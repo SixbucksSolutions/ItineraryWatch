@@ -20,6 +20,7 @@ NAMES = (CFN_EXEC_POLICY_NAME, PERMISSIONS_BOUNDARY_NAME)
 ACCOUNT_VARIABLE = "${aws:PrincipalAccount}"
 # The account a request is made in, which the policy variable stands for in these tests.
 ACCOUNT = "123456789012"
+OTHER_ACCOUNT = "999999999999"
 BOUNDARY_ARN = f"arn:aws:iam::{ACCOUNT_VARIABLE}:policy/{PERMISSIONS_BOUNDARY_NAME}"
 # IAM's limit on a customer-managed policy, which does not count white space.
 MANAGED_POLICY_LIMIT = 6144
@@ -96,6 +97,26 @@ def test_policy_names_no_account_and_no_other_region(name: str) -> None:
     text = _text(name)
     assert re.search(r"\d{12}", text) is None
     assert "us-east-1" not in text
+
+
+def _variable_before_the_resource(arn: str) -> bool:
+    # IAM substitutes a policy variable in an ARN only after its fifth colon, in the resource
+    # part; one in the account field, or anywhere before it, is not substituted.
+    return "${" in ":".join(arn.split(":")[:5])
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_no_policy_variable_is_in_an_arns_account_field(name: str) -> None:
+    """A variable MAY appear only in an ARN's resource part, after its fifth colon."""
+    for statement in _statements(name):
+        for resource in _listed(statement["Resource"]):
+            assert not _variable_before_the_resource(resource), resource
+
+
+def test_the_variable_check_can_find_one_in_the_account_field() -> None:
+    """The check above finds a variable in the account field, so its silence means something."""
+    assert _variable_before_the_resource(f"arn:aws:iam::{ACCOUNT_VARIABLE}:role/x")
+    assert not _variable_before_the_resource(f"arn:aws:s3:::bucket-{ACCOUNT_VARIABLE}")
 
 
 def test_the_account_check_can_find_an_account_id() -> None:
@@ -243,6 +264,14 @@ def test_changing_either_policy_is_denied(action: str, name: str) -> None:
             "logs:CreateLogGroup",
             f"arn:aws:logs:us-east-2:{ACCOUNT}:log-group:itinerarywatch-app-L-1",
         ),
+        (
+            "iam:ListOpenIDConnectProviderTags",
+            f"arn:aws:iam::{ACCOUNT}:oidc-provider/token.actions.githubusercontent.com",
+        ),
+        (
+            "logs:GetDataProtectionPolicy",
+            f"arn:aws:logs:us-east-2:{ACCOUNT}:log-group:/aws/lambda/itinerarywatch-app-Fn-1",
+        ),
         ("s3:GetObject", f"arn:aws:s3:::cdk-itinwatch-assets-{ACCOUNT}-us-east-2/a.zip"),
         (
             "ssm:GetParameters",
@@ -292,9 +321,7 @@ def test_the_boundary_holds_no_iam_writes() -> None:
         for action in _listed(statement["Action"]):
             if action.startswith("iam:"):
                 assert action == "iam:PassRole"
-                assert (
-                    statement["Resource"] == f"arn:aws:iam::{ACCOUNT_VARIABLE}:role/{NAME_PREFIX}-*"
-                )
+                assert statement["Resource"] == f"arn:aws:iam::*:role/{NAME_PREFIX}-*"
                 assert statement["Condition"] == {
                     "StringEquals": {"iam:PassedToService": "scheduler.amazonaws.com"},
                 }
@@ -309,7 +336,7 @@ def test_the_boundary_lets_a_role_assume_only_the_bootstrap_roles() -> None:
     ]
     assert len(assuming) == 1
     assert assuming[0]["Resource"] == (
-        f"arn:aws:iam::{ACCOUNT_VARIABLE}:role/cdk-itinwatch-*-role-{ACCOUNT_VARIABLE}-us-east-2"
+        f"arn:aws:iam::*:role/cdk-itinwatch-*-role-{ACCOUNT_VARIABLE}-us-east-2"
     )
 
 
@@ -349,8 +376,8 @@ def test_the_boundary_allows_what_the_app_needs(action: str, resource: str) -> N
     [
         ("lambda:InvokeFunction", f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:agentspace-fn"),
         (
-            "lambda:InvokeFunction",
-            "arn:aws:lambda:us-east-2:999999999999:function:itinerarywatch-x",
+            "sts:AssumeRole",
+            f"arn:aws:iam::{OTHER_ACCOUNT}:role/cdk-itinwatch-deploy-role-{OTHER_ACCOUNT}-us-east-2",
         ),
         ("dynamodb:GetItem", f"arn:aws:dynamodb:us-east-2:{ACCOUNT}:table/agentspace-table"),
         (

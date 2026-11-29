@@ -90,6 +90,7 @@
       "Action": [
         "logs:*LogGroup",
         "logs:*RetentionPolicy",
+        "logs:GetDataProtectionPolicy",
         "logs:TagResource",
         "logs:UntagResource",
         "logs:ListTagsForResource"
@@ -135,7 +136,11 @@
     {
       "Sid": "Certificates",
       "Effect": "Allow",
-      "Action": ["acm:DescribeCertificate", "acm:ListTagsForCertificate", "acm:AddTagsToCertificate"],
+      "Action": [
+        "acm:DescribeCertificate",
+        "acm:ListTagsForCertificate",
+        "acm:AddTagsToCertificate"
+      ],
       "Resource": "arn:aws:acm:us-east-2:*:certificate/*"
     },
     {
@@ -147,14 +152,20 @@
         "acm:UpdateCertificateOptions"
       ],
       "Resource": "arn:aws:acm:us-east-2:*:certificate/*",
-      "Condition": {"StringEquals": {"aws:ResourceTag/project": "itinerarywatch"}}
+      "Condition": { "StringEquals": { "aws:ResourceTag/project": "itinerarywatch" } }
     },
     {
       "Sid": "UnscopedInRegion",
       "Effect": "Allow",
-      "Action": ["acm:RequestCertificate", "logs:DescribeLogGroups", "secretsmanager:GetRandomPassword"],
+      "Action": [
+        "acm:RequestCertificate",
+        "logs:DescribeLogGroups",
+        "logs:DescribeIndexPolicies",
+        "logs:DescribeResourcePolicies",
+        "secretsmanager:GetRandomPassword"
+      ],
       "Resource": "*",
-      "Condition": {"StringEquals": {"aws:RequestedRegion": "us-east-2"}}
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "us-east-2" } }
     },
     {
       "Sid": "RolesWithBoundary",
@@ -206,7 +217,11 @@
     {
       "Sid": "OidcProvider",
       "Effect": "Allow",
-      "Action": ["iam:CreateOpenIDConnectProvider", "iam:GetOpenIDConnectProvider"],
+      "Action": [
+        "iam:CreateOpenIDConnectProvider",
+        "iam:GetOpenIDConnectProvider",
+        "iam:ListOpenIDConnectProviderTags"
+      ],
       "Resource": "arn:aws:iam::*:oidc-provider/token.actions.githubusercontent.com"
     },
     {
@@ -214,7 +229,7 @@
       "Effect": "Allow",
       "Action": "iam:TagOpenIDConnectProvider",
       "Resource": "arn:aws:iam::*:oidc-provider/token.actions.githubusercontent.com",
-      "Condition": {"StringEquals": {"aws:RequestTag/project": "itinerarywatch"}}
+      "Condition": { "StringEquals": { "aws:RequestTag/project": "itinerarywatch" } }
     },
     {
       "Sid": "OwnOidcProvider",
@@ -227,7 +242,7 @@
         "iam:RemoveClientIDFromOpenIDConnectProvider"
       ],
       "Resource": "arn:aws:iam::*:oidc-provider/token.actions.githubusercontent.com",
-      "Condition": {"StringEquals": {"aws:ResourceTag/project": "itinerarywatch"}}
+      "Condition": { "StringEquals": { "aws:ResourceTag/project": "itinerarywatch" } }
     },
     {
       "Sid": "DenyOtherBoundary",

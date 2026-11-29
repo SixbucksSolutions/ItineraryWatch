@@ -5,13 +5,13 @@
       "Sid": "AssumeCdkBootstrapRoles",
       "Effect": "Allow",
       "Action": "sts:AssumeRole",
-      "Resource": "arn:aws:iam::${aws:PrincipalAccount}:role/cdk-itinwatch-*-role-${aws:PrincipalAccount}-us-east-2"
+      "Resource": "arn:aws:iam::*:role/cdk-itinwatch-*-role-${aws:PrincipalAccount}-us-east-2"
     },
     {
       "Sid": "InvokeFunctions",
       "Effect": "Allow",
       "Action": "lambda:InvokeFunction",
-      "Resource": "arn:aws:lambda:us-east-2:${aws:PrincipalAccount}:function:itinerarywatch-*"
+      "Resource": "arn:aws:lambda:us-east-2:*:function:itinerarywatch-*"
     },
     {
       "Sid": "TableData",
@@ -31,15 +31,15 @@
         "dynamodb:GetRecords",
         "dynamodb:GetShardIterator"
       ],
-      "Resource": "arn:aws:dynamodb:us-east-2:${aws:PrincipalAccount}:table/itinerarywatch-*"
+      "Resource": "arn:aws:dynamodb:us-east-2:*:table/itinerarywatch-*"
     },
     {
       "Sid": "WriteLogs",
       "Effect": "Allow",
       "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
       "Resource": [
-        "arn:aws:logs:us-east-2:${aws:PrincipalAccount}:log-group:itinerarywatch-*",
-        "arn:aws:logs:us-east-2:${aws:PrincipalAccount}:log-group:/aws/lambda/itinerarywatch-*"
+        "arn:aws:logs:us-east-2:*:log-group:itinerarywatch-*",
+        "arn:aws:logs:us-east-2:*:log-group:/aws/lambda/itinerarywatch-*"
       ]
     },
     {
@@ -47,15 +47,15 @@
       "Effect": "Allow",
       "Action": ["ses:SendEmail", "ses:SendRawEmail"],
       "Resource": [
-        "arn:aws:ses:us-east-2:${aws:PrincipalAccount}:identity/*",
-        "arn:aws:ses:us-east-2:${aws:PrincipalAccount}:configuration-set/itinerarywatch-*"
+        "arn:aws:ses:us-east-2:*:identity/*",
+        "arn:aws:ses:us-east-2:*:configuration-set/itinerarywatch-*"
       ]
     },
     {
       "Sid": "ReadSecrets",
       "Effect": "Allow",
       "Action": ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
-      "Resource": "arn:aws:secretsmanager:us-east-2:${aws:PrincipalAccount}:secret:itinerarywatch-*"
+      "Resource": "arn:aws:secretsmanager:us-east-2:*:secret:itinerarywatch-*"
     },
     {
       "Sid": "ManageSchedules",
@@ -67,16 +67,16 @@
         "scheduler:GetSchedule"
       ],
       "Resource": [
-        "arn:aws:scheduler:us-east-2:${aws:PrincipalAccount}:schedule/*/itinerarywatch-*",
-        "arn:aws:scheduler:us-east-2:${aws:PrincipalAccount}:schedule/itinerarywatch-*"
+        "arn:aws:scheduler:us-east-2:*:schedule/*/itinerarywatch-*",
+        "arn:aws:scheduler:us-east-2:*:schedule/itinerarywatch-*"
       ]
     },
     {
       "Sid": "PassRolesToTheScheduler",
       "Effect": "Allow",
       "Action": "iam:PassRole",
-      "Resource": "arn:aws:iam::${aws:PrincipalAccount}:role/itinerarywatch-*",
-      "Condition": {"StringEquals": {"iam:PassedToService": "scheduler.amazonaws.com"}}
+      "Resource": "arn:aws:iam::*:role/itinerarywatch-*",
+      "Condition": { "StringEquals": { "iam:PassedToService": "scheduler.amazonaws.com" } }
     }
   ]
 }

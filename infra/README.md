@@ -59,14 +59,17 @@ the AWS CLI before the bootstrap (step 4 below).
   tests check the files against them.
 - **Both policies name the `itinwatch` qualifier and `us-east-2`**, as the bootstrap does. A changed
   qualifier MUST be changed in both files too (see "For a self-hoster").
-- **No account id is in either file (D3).** An ARN names the account either with the policy
-  variable `${aws:PrincipalAccount}`, which IAM replaces with the caller's account, or with `*`.
-  The execution policy uses `*` wherever its action can only act in the caller's own account, which
-  is true of every control-plane action in it and of every IAM action, so `*` matches nothing more;
-  it keeps the policy within IAM's limit. It keeps the variable for the assets bucket, since bucket
-  names are global, and for the boundary's ARN, which a `StringEquals` condition compares exactly.
-  The boundary uses the variable throughout, because data-plane actions such as invoking a function
-  or reading an item can cross accounts through a resource policy.
+- **No account id is in either file (D3).** Every ARN's account field is `*`. **A policy variable
+  MUST NOT be put in an ARN's account field**: IAM substitutes a variable in a `Resource` only in
+  the resource part, after the ARN's fifth colon, and a test checks it. The policy variable
+  `${aws:PrincipalAccount}`, which IAM replaces with the caller's account, is used where the
+  account appears in a resource's name or in a condition: the assets bucket's name, the bootstrap
+  roles' names in the boundary's `sts:AssumeRole`, and the boundary's ARN, which a `StringEquals`
+  condition compares exactly.
+- **A `*` account field reaches another account's resource only where that account's own resource
+  policy grants it to one of these roles**, which no account does unless its owner chooses to. The
+  identity policies CDK writes name this account's resources exactly, and the boundary only caps
+  them.
 
 ### What the execution policy allows
 
@@ -78,16 +81,16 @@ the AWS CLI before the bootstrap (step 4 below).
 | `Tables` | DynamoDB's table actions, including describing, tagging, backups, time to live and resource policies; not reading or writing items | Tables `itinerarywatch-*`, with their indexes and streams |
 | `Apis` | API Gateway's `GET`, `POST`, `PUT`, `PATCH` and `DELETE` and REST API policies | REST and HTTP APIs, custom domain names and tags, in `us-east-2` |
 | `Schedules` | EventBridge Scheduler's schedule and schedule-group actions and tags | Schedules named `itinerarywatch-*` in any group, every schedule in a group named `itinerarywatch-*`, and groups named `itinerarywatch-*` |
-| `LogGroups` | Creating, deleting and tagging log groups and setting their retention | Log groups `itinerarywatch-*` and `/aws/lambda/itinerarywatch-*` |
+| `LogGroups` | Creating, deleting and tagging log groups, setting their retention, and reading their data protection policy | Log groups `itinerarywatch-*` and `/aws/lambda/itinerarywatch-*` |
 | `Email` | SES's email identity actions, configuration sets and tags; not sending | Every identity in `us-east-2`, and configuration sets `itinerarywatch-*` |
 | `Secrets` | Creating, describing, updating, deleting and tagging secrets and their resource policies; not reading a secret's value | Secrets `itinerarywatch-*` |
 | `Certificates` | Describing, listing the tags of, and tagging ACM certificates | Every certificate in `us-east-2` |
 | `OwnCertificates` | Deleting a certificate, removing its tags, or changing its options | Certificates in `us-east-2` tagged `project: itinerarywatch` |
-| `UnscopedInRegion` | `acm:RequestCertificate`, `logs:DescribeLogGroups` and `secretsmanager:GetRandomPassword`, which take no resource ARN | `*`, in `us-east-2` only |
+| `UnscopedInRegion` | `acm:RequestCertificate`, `logs:DescribeLogGroups`, `logs:DescribeIndexPolicies`, `logs:DescribeResourcePolicies` and `secretsmanager:GetRandomPassword`, which take no resource ARN | `*`, in `us-east-2` only |
 | `RolesWithBoundary` | Creating a role, putting, attaching, detaching or deleting its policies, and setting its boundary | Roles `itinerarywatch-*`, only when the role's boundary is `itinerarywatch-boundary` |
 | `Roles` | Reading, tagging and updating a role, its trust policy and its description, and deleting it | Roles `itinerarywatch-*` |
 | `PassRoles` | Passing a role to Lambda, EventBridge Scheduler or API Gateway, and no other service | Roles `itinerarywatch-*` |
-| `OidcProvider` | Creating and reading GitHub's OIDC provider | `oidc-provider/token.actions.githubusercontent.com` |
+| `OidcProvider` | Creating and reading GitHub's OIDC provider, and listing its tags | `oidc-provider/token.actions.githubusercontent.com` |
 | `TagOidcProvider` | Tagging it, only with `project: itinerarywatch` | The same provider |
 | `OwnOidcProvider` | Deleting it, removing its tags, or changing its thumbprints or client IDs | The same provider, only when it is tagged `project: itinerarywatch` |
 | `DenyOtherBoundary` | **Denies** creating a role, or setting a role's boundary, with any boundary but `itinerarywatch-boundary`, or with none | Every role |
@@ -120,7 +123,7 @@ the AWS CLI before the bootstrap (step 4 below).
 - **No KMS permission is needed**: the bootstrap encrypts its assets bucket with the AWS-managed
   `aws/s3` key, whose key policy lets any principal in the account decrypt through S3. The
   bootstrap MUST NOT be given `--bootstrap-customer-key`, which would need one.
-- **The policy is 5,855 of IAM's 6,144 characters** (white space is not counted), which a test
+- **The policy is 5,983 of IAM's 6,144 characters** (white space is not counted), which a test
   checks. A widening that does not fit SHOULD go into a second policy, `itinerarywatch-cfn-exec-2`,
   given to `--cloudformation-execution-policies` beside the first, comma-separated, and added to
   `DenyPolicyChanges`.
