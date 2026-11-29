@@ -5,6 +5,8 @@
   "name": "itinerarywatch",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-27",
+  // The Worker is served on its workers.dev address. Stating it keeps a deploy from changing it.
+  "workers_dev": true,
   "observability": {
     "enabled": true,
   },
