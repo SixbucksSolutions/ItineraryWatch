@@ -199,17 +199,124 @@ the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion`
 
 **Every dependency MUST be pinned to an exact version.** The Python ones are in `pyproject.toml` and
 `uv.lock`. The CDK CLI is an npm package run through `npx`, not installed in the repository,
-so its version is written here and in `.github/workflows/infra.yml`; **the two MUST agree.**
+so its version is written here, in `.github/workflows/infra.yml` and in
+`.github/workflows/deploy.yml`; **the three MUST agree.**
 
 | Tool | Version | Where it is pinned |
 |---|---|---|
-| CDK CLI (`aws-cdk` on npm) | 2.1149.0 | This file and `.github/workflows/infra.yml` (`CDK_CLI_VERSION`) |
+| CDK CLI (`aws-cdk` on npm) | 2.1149.0 | This file, `.github/workflows/infra.yml` and `.github/workflows/deploy.yml` (`CDK_CLI_VERSION` in both) |
 | `aws-cdk-lib` | 2.278.0 | `pyproject.toml`, `uv.lock` |
 | `constructs` | 10.8.1 | `pyproject.toml`, `uv.lock` |
-| Python | 3.14 | `.python-version`; `uv` downloads it when it is missing |
+| Python | 3.15 | `.python-version`, `pyproject.toml` (`requires-python`, and ruff's `target-version`); `uv` downloads it when it is missing |
 | Node.js | The version in the repository's `.nvmrc` | `.nvmrc` |
-| `uv` | 0.13.10 | `.github/workflows/infra.yml` |
+| `uv` | 0.13.10 | `.github/workflows/infra.yml` and `.github/workflows/deploy.yml` |
 | `ruff`, `mypy`, `pytest` | 0.17.6, 2.4.1, 9.2.0 | `pyproject.toml`, `uv.lock` |
+
+## Python version
+
+**The CDK app runs on Python 3.15** (D38), the latest series `uv` offers as a final release. The
+finding behind the move, recorded 2026-11-29:
+
+- **Neither `aws-cdk-lib` nor `jsii` declares 3.15 yet.** `aws-cdk-lib` 2.278.0 (released
+  2026-11-20, the latest on PyPI and the pinned version), `jsii` 1.143.0 (2026-11-16) and
+  `constructs` 10.8.1 all state `requires-python >=3.10`, which allows 3.15, and list the
+  classifiers `Programming Language :: Python :: 3.10` to `3.14` and none for `3.15`.
+- **jsii tests on 3.15 in its own CI**: its pull request #5316, "ci: test with Python 3.15", was
+  merged on 2026-11-16, about two hours after the 1.143.0 release, so that release's own CI did not
+  run it. The `Test (Python 3.15)` job passes on jsii's `main` (checked 2026-11-29), and jsii's
+  Python runtime (`packages/@jsii/python-runtime`) has not changed since 1.143.0. No release has
+  added a 3.15 classifier.
+- **`uv python list` offers CPython 3.15.2**, a final release (the next series, 3.16.0a2, is an
+  alpha and MUST NOT be used).
+- **On 3.15.2 every check passes with the pinned packages and no package changed version**:
+  `ruff check`, `ruff format --check`, `mypy --strict`, all 181 tests, and `cdk synth` of both
+  stacks (the CDK CLI starts the app with `uv run`). The lock file changed only its
+  `requires-python`, its resolution markers and its lists of wheels, which now hold 3.15's: every
+  package with compiled wheels (`ast-serialize`, `librt`, `mypy`, `ruff`) has them for 3.15 on
+  Linux x86_64 and arm64.
+- **So 3.15 is supported in practice and not yet by declaration.** A failure on a later
+  `aws-cdk-lib` or `jsii` that names Python 3.15 MUST be fixed by pinning back to the last version
+  that works, and `.python-version`, `requires-python` and ruff's `target-version` (all three MUST
+  agree) MAY go back to 3.14 only if no version works.
+- **A move to a newer series** (3.16) is a change of its own, made when it is final and the same
+  checks pass.
+
+## Deploys
+
+**`.github/workflows/deploy.yml` deploys the application stack on each push to `main`**, and on
+nothing else: not on a pull request, and it has no manual trigger. A failed run MAY be re-run from
+its page on GitHub, but **only the newest run on `main` MAY be re-run**: a re-run deploys the commit
+it first ran on, so re-running an older one would deploy older code over newer. Terry runs the
+bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is built on them.
+
+- **What the job does**, in order: it checks out the repository; stops with an error, before any
+  AWS step, if the repository variable `AWS_DEPLOY_ROLE_ARN` is empty; assumes that role through
+  GitHub's OIDC token (`aws-actions/configure-aws-credentials`, with no access key and a session
+  named for the run) in `us-east-2`; sets up `uv` and Node as `infra.yml` does; runs
+  `uv sync --locked`; and runs, from `infra/`,
+  `npx --yes aws-cdk@<pinned version> deploy itinerarywatch-app --exclusively --require-approval never --no-notices`.
+- **Only `itinerarywatch-app` is deployed.** The job MUST NOT use `--all` and MUST NOT name
+  `itinerarywatch-deploy-role`: that stack holds the role the job assumes, and CI MUST NOT change
+  its own access. A change to it is Terry's, as in step 6 above.
+- **The job MUST NOT name a GitHub environment**, because the role's trust policy accepts only the
+  `sub` of a job with none (see "What is here"). It holds `id-token: write` and `contents: read`
+  and nothing else.
+- **A running deploy is never cancelled by a later push**: the workflow's concurrency group queues
+  the next push behind it, and GitHub keeps at most one waiting, the newest. The job's 30-minute
+  timeout does stop the CDK CLI, but not CloudFormation, which finishes or rolls back the stack on
+  its own.
+- **The CDK CLI version is the one in `infra.yml` and in "Pinned versions"**; the three MUST agree.
+- **No secret is used.** The role's credentials last at most one hour and exist only in the job.
+- **No account id is in the repository.** The CDK CLI reads the account from the role's
+  credentials and gives it to the app as `CDK_DEFAULT_ACCOUNT` (`environment()` in `config.py`).
+  The app makes no context lookup, so no `cdk.context.json` is written, and the bootstrap's lookup
+  role stays unused.
+- **The workflow builds no Rust yet.** The story that adds the first `RustFunction`
+  (`cargo-lambda-cdk`) MUST add the Rust toolchain from `crates/rust-toolchain.toml` and
+  `cargo-lambda` with `ziglang`, installed as `rust.yml` installs them, to `deploy.yml` before the
+  deploy step; the comment at the top of the workflow shows the steps. It MUST add `cargo-lambda-cdk`
+  to `pyproject.toml` at an exact version in the same change.
+
+### The two repository variables
+
+| Variable | Read by `deploy.yml` | Holds |
+|---|---|---|
+| `AWS_DEPLOY_ROLE_ARN` | Yes | The ARN of `itinerarywatch-github-deploy`, from the deploy-role stack's `DeployRoleArn` output |
+| `AWS_ACCOUNT_ID` | No | The account's id |
+
+- **`AWS_ACCOUNT_ID` is not needed to deploy**: the role's ARN already holds the account, and the CDK
+  CLI takes the account from the credentials. It stays set for a later workflow that needs the
+  account, such as one that builds a function's ARN. It MUST NOT be used to put an account into
+  the CDK app's environment.
+- **Both are variables, not secrets** (step 8). An empty `AWS_DEPLOY_ROLE_ARN` fails the job's
+  check step, before any AWS step, with a message that says so.
+
+### What a failed deploy means
+
+- **`AccessDenied` from CloudFormation**, naming an action and a resource, means the CloudFormation
+  execution role's policy lacks that action (D47). The fix is a reviewed change that widens
+  `policies/` and its tests, as "Changing a policy later" says, and **Terry then applies the new
+  policy version from his laptop**: CI and agents MUST NOT. The job is run again afterwards.
+- **`Not authorized to perform sts:AssumeRoleWithWebIdentity` in the "Assume the deploy role"
+  step** means the role's trust policy refused the OIDC token's `sub` or `aud`: the job names an
+  environment, or ran on a branch other than `main`. Terry checks it against the deploy-role stack.
+- **The CDK CLI's warning `current credentials could not be used to assume
+  'arn:aws:iam::...:role/cdk-itinwatch-...', but are for the right account. Proceeding anyway.`**
+  in the deploy step, followed by an `AccessDenied`, means the GitHub deploy role could not assume
+  that bootstrap role: its inline policy or the boundary lacks it, or the bootstrap's role is
+  missing. Terry checks the deploy-role stack and step 5.
+- **`Could not assume role` with the message that the identity provider is not found** means the
+  deploy-role stack's OIDC provider is missing or not GitHub's: Terry checks step 2.
+- **A `CheckBootstrapVersion` rule failure, or `This CDK deployment requires bootstrap stack
+  version '6', found ...`**, means the `CDKToolkit-itinwatch` stack is older than the version the
+  template requires (6 today). Terry runs `cdk bootstrap` again, with both execution policies as in
+  step 5.
+- **`itinerarywatch-app: stack has no resources, skipping deployment.`** is a warning, not a
+  failure. While the stack is empty the CDK CLI makes no CloudFormation stack, so a first deploy
+  proves the OIDC login, the role chain (the template's upload through the file-publishing role,
+  and the stack lookup through the deploy role), and not the execution policy. The first story that
+  adds a resource is the first to use it. If every resource is later removed, the CLI deletes the
+  existing stack.
 
 ## Run the checks
 
@@ -268,7 +375,7 @@ in that one window**, because later steps use the variables earlier ones set.
   IAM policies, IAM roles, an OIDC provider, an S3 bucket, an ECR repository, an SSM parameter and
   CloudFormation stacks.
 - **Node.js** at the version in the repository's `.nvmrc`, for `npx` and the CDK CLI.
-- **`uv`**, which installs Python 3.14 and the pinned packages for the CDK app.
+- **`uv`**, which installs Python 3.15 and the pinned packages for the CDK app.
 - **The `gh` CLI**, signed in to GitHub as a user who can change the repository's settings.
 - **A clone of this repository**, on an up-to-date `main`.
 
@@ -450,8 +557,8 @@ echo "$ROLE_ARN"
 ### 8. Set the two repository variables
 
 **They MUST be GitHub Actions variables, not secrets**: neither is a secret, and a variable stays
-readable in the workflow logs that need it. The deploy workflow (E0.2-T03-S03) reads
-`AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN`.
+readable in the workflow logs that need it. The deploy workflow reads `AWS_DEPLOY_ROLE_ARN` only
+(see "Deploys"); `AWS_ACCOUNT_ID` is kept for a later workflow that needs the account.
 
 PowerShell:
 
