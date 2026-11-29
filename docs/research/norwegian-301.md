@@ -227,7 +227,7 @@ Added at 2:25pm EST, after the coordinator relayed run 6 (2:24pm EST).
   this host to `https://httpbin.org/anything` carrying `X-Forwarded-For`, `X-Real-IP`,
   `CF-Connecting-IP` and `Forwarded` came back listing only `Cf-Connecting-Ip` and `Forwarded` of
   the four. httpbin hides `X-Forwarded-For` and `X-Real-Ip` unless the URL has `?show_env=1`, and
-  reports the forwarded chain in its `origin` field instead (`192.0.2.7,18.119.140.85` in my
+  reports the forwarded chain in its `origin` field instead (`192.0.2.7,<this host's address>` in my
   test: the address I sent, then this host's).
 - **So the missing `X-Forwarded-For` is not evidence either way.** The reading that decides is
   run 6's `origin` field. Two addresses, the first `2a06:98c0:3600::103`, mean Cloudflare sent the

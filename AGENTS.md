@@ -60,6 +60,16 @@ design calls (D2).
   `AWS_EC2_METADATA_DISABLED=true`** and no other AWS credential in its environment. Deploys go
   through GitHub's OIDC only.
 
+## Building on the host
+
+- **Every Rust build on the agentspace host SHOULD share one target directory**, by setting
+  `CARGO_TARGET_DIR=/home/ubuntu/.cache/itinerarywatch-target`, so that worktrees do not each
+  compile their own copy of the dependencies and fill the host's disk (2026-11-29: one worktree's
+  `target/` reached 2.5 GiB).
+- **A dev lead MUST clear its stories' build output and scratch once their PRs are merged**: the
+  host's disk is shared by every turn.
+- **No document MAY hold the host's public address**; write "the host's address" instead.
+
 ## Writing
 
 - **Every rule in a document MUST use RFC 2119 wording**, and the document MUST say so at the top.
