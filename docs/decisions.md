@@ -536,3 +536,20 @@ the keeper relayed it: the reports go to Terry's phone through swimcoach's CLI, 
   not yet such a reason: the redirect MUST be understood first.
 - **E0.1-T04-S01's verdict MUST say, for each line, whether a plain request works from a Worker**,
   and why not where it does not.
+
+## D33: A request MAY state the market its search is for
+
+**The architect, 2026-11-29**, on a point E0.1-T03-S02's reviewer raised, beside D23 and D32. Terry
+MAY overrule it.
+
+- **A search is for one market**, such as the US market in US dollars, which a user's search URL
+  names (Celebrity's `country=USA&currency=USD`) or which the user means (Norwegian's).
+- **A probe or an adapter MAY state that market in its request**, by whatever the cruise line's own
+  site uses for it: a path, a query parameter, a header or a cookie. Norwegian's plain probe sends
+  `Cookie: ak_country=USA` on this ground, after Norwegian placed a Worker's requests in its UK
+  market (proof runs 1 to 3, 2026-11-29).
+- **Stating the market is not disguising the client.** A request MUST NOT pretend to be a browser
+  beyond the `User-Agent` D24 records, MUST NOT replay another session's cookies, and MUST NOT
+  hide automation; that stays Terry's open decision.
+- **Results from another market than the search's MUST count as a failed read in the checker**
+  (D9). In v0.1's probes they are noted.
