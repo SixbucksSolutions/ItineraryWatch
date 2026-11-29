@@ -6,6 +6,12 @@
       "cap_hours": 11.5,
       "seed_active_hours": 1.32,
       "tickets": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13]
+    },
+    {
+      "name": "v0.1-T04",
+      "start": "2026-11-29T20:07:11Z",
+      "cap_hours": 2.5,
+      "tickets": [10, 11, 13]
     }
   ]
 }
