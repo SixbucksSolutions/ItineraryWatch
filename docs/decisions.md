@@ -724,3 +724,16 @@ launch.
 - **The epics MUST be built in that order**, each ending with its demo (D18).
 - **v0.2's stories MUST NOT be laid out until Terry says so** (D18), and its first turn MUST NOT
   start until Terry has provided its AWS account and deploy role (docs/roadmap.md).
+
+## D43: Epic v0.2's stories, proposed; no AWS credential on the host
+
+**The architect, 2026-11-29**, on Terry's "Yes lay out stories. We have AWS CLI installed and happy
+to get you whatever creds you need".
+
+- **v0.2's description is in [docs/epics/v0.2.md](epics/v0.2.md)**: eight stories in four turns,
+  sized `s`, `s`, `m` and `s` from its plan block, proposed and awaiting Terry's approval.
+- **No AWS credential of Terry's MAY be given to the host or to any agent.** Terry runs the one-time
+  bootstrap himself, from the laptop with his AWS CLI (`cdk bootstrap` in `us-east-2` and the
+  deploy-role stack E0.2-T01-S02 writes), and every deploy after it goes through GitHub's OIDC to
+  that role, which only this repository's `main` branch MAY assume. A self-hosted instance is set up
+  the same way (D3).
