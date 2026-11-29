@@ -21,7 +21,10 @@
 //! deserialise.
 //!
 //! The JSON is v0.1's wire format: field names in camelCase, enum values in `snake_case`, and an
-//! absent value written as `null`, never left out.
+//! absent value written as `null`, never left out. Reading is more lenient, as serde is by
+//! default: a field that can be null reads as null when it is missing, and an unknown field is
+//! ignored. Serde's `deny_unknown_fields` does not work beside the `flatten` that [`Verdict`] is
+//! written with, so it is not used.
 
 mod redirect;
 
@@ -97,6 +100,33 @@ pub enum FailureReason {
     BrowserError,
 }
 
+impl FailureReason {
+    /// The reason's name on the wire, such as `"not_json"`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Unreachable => "unreachable",
+            Self::Refused => "refused",
+            Self::Challenge => "challenge",
+            Self::MaintenancePage => "maintenance_page",
+            Self::HttpStatus => "http_status",
+            Self::NotJson => "not_json",
+            Self::UnexpectedShape => "unexpected_shape",
+            Self::FiltersNotEchoed => "filters_not_echoed",
+            Self::Incomplete => "incomplete",
+            Self::EmptyUnconfirmed => "empty_unconfirmed",
+            Self::NotImplemented => "not_implemented",
+            Self::BrowserError => "browser_error",
+        }
+    }
+}
+
+impl std::fmt::Display for FailureReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// The outcome of a read together with its reason, so that the two cannot disagree.
 ///
 /// On the wire it is two fields, `outcome` and `reason`, and `reason` is null exactly when
@@ -167,7 +197,7 @@ impl std::fmt::Display for VerdictError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::ReadWithReason(reason) => {
-                write!(f, "A read has no reason, but this one has {reason:?}")
+                write!(f, "A read has no reason, but this one has `{reason}`")
             }
             Self::FailedWithoutReason => {
                 f.write_str("A failed read has a reason, but this one has none")

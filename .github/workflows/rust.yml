@@ -36,8 +36,15 @@ jobs:
 
       # Installs the exact toolchain that crates/rust-toolchain.toml pins, with rustfmt, clippy and
       # the arm64 target. Rustup is preinstalled on the runner, and no third-party action is involved.
+      # Rustup 1.28 and later install it on `rustup toolchain install` with no argument; an older
+      # rustup refuses that, and installs it on `rustup show` instead. The versions are printed so
+      # that a run's log shows the compiler it used.
       - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
+        run: |
+          rustup --version
+          rustup toolchain install || rustup show
+          rustc --version
+          cargo --version
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -58,7 +65,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/cargo-lambda-venv"
           "$RUNNER_TEMP/cargo-lambda-venv/bin/pip" install --disable-pip-version-check \
-            "cargo-lambda==$CARGO_LAMBDA_VERSION" "ziglang==$ZIGLANG_VERSION"
+            --only-binary=:all: "cargo-lambda==$CARGO_LAMBDA_VERSION" "ziglang==$ZIGLANG_VERSION"
           echo "$RUNNER_TEMP/cargo-lambda-venv/bin" >> "$GITHUB_PATH"
 
       - name: Build for Lambda on arm64

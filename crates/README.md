@@ -23,10 +23,10 @@ RFC 2119 keywords; the capitals are load-bearing.
 merged**; CI runs them on each pull request (`.github/workflows/rust.yml`).
 
 ```sh
-cargo fmt --check
-cargo clippy --all-targets --all-features -- -D warnings
-cargo test
-cargo lambda build --release --arm64
+cargo fmt --all --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+cargo lambda build --release --arm64 --locked
 ```
 
 - **Clippy's `pedantic` group is an error**, as are its default lints (D35). **A lint MAY be

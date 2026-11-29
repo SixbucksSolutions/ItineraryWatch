@@ -3,8 +3,10 @@
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
 //! - The sentence MUST name only the redirect target's scheme, host and path. Its query string and
-//!   fragment MUST NOT be reported, since they could carry a token, and neither MAY any user name
-//!   or password in the URL.
+//!   fragment MUST NOT be reported, since they could carry a token, and any user name or password
+//!   in the URL MUST NOT be reported either.
+//! - It MUST read a `Location` header as v0.1 did, through the WHATWG URL rules that the `url`
+//!   crate implements, so that v0.1's and v0.2's records of the same redirect agree.
 
 use url::Url;
 
@@ -33,7 +35,9 @@ pub fn redirect_sentence(status: Option<u16>, redirect: Option<Redirect<'_>>) ->
     let (Some(300..=399), Some(redirect)) = (status, redirect) else {
         return String::new();
     };
-    let location = redirect.location.map_or("", str::trim);
+    let location = redirect
+        .location
+        .map_or("", |location| location.trim_matches(is_js_space));
     if location.is_empty() {
         return " It carried no Location header.".to_owned();
     }
@@ -57,6 +61,14 @@ pub fn redirect_sentence(status: Option<u16>, redirect: Option<Redirect<'_>>) ->
         ""
     };
     format!(" Its Location header points to {cut}{dropped}.")
+}
+
+/// Whether JavaScript's `String.prototype.trim` strips `c`, as v0.1's `location.trim()` did.
+///
+/// It differs from [`char::is_whitespace`] in two characters: it strips U+FEFF, the byte order
+/// mark, and keeps U+0085, the next-line control.
+fn is_js_space(c: char) -> bool {
+    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
 }
 
 #[cfg(test)]
@@ -186,6 +198,87 @@ mod tests {
         assert_eq!(
             redirect_sentence(Some(301), Some(to("https://www.ncl.com:443/x"))),
             " Its Location header points to https://www.ncl.com/x.",
+        );
+    }
+
+    #[test]
+    fn trims_the_location_as_javascript_does() {
+        assert_eq!(
+            redirect_sentence(Some(301), Some(to("\u{feff}\u{a0} /x\t\n"))),
+            " Its Location header points to https://www.ncl.com/x.",
+        );
+        assert_eq!(
+            redirect_sentence(Some(301), Some(to("\u{feff}"))),
+            " It carried no Location header."
+        );
+        assert_eq!(
+            redirect_sentence(Some(301), Some(to("/x\u{85}"))),
+            " Its Location header points to https://www.ncl.com/x%C2%85.",
+        );
+    }
+
+    #[test]
+    fn names_an_ipv6_host_and_its_port() {
+        assert_eq!(
+            redirect_sentence(Some(301), Some(to("https://[::1]:8443/x?y"))),
+            " Its Location header points to https://[::1]:8443/x, its query left out.",
+        );
+        assert_eq!(
+            redirect_sentence(Some(301), Some(to("https://[::1]:443/x"))),
+            " Its Location header points to https://[::1]/x.",
+        );
+    }
+
+    #[test]
+    fn a_port_is_default_only_for_the_target_s_own_scheme() {
+        assert_eq!(
+            redirect_sentence(Some(301), Some(to("//other.example:80/p"))),
+            " Its Location header points to https://other.example:80/p.",
+        );
+        assert_eq!(
+            redirect_sentence(Some(301), Some(to("http://other.example:80/p"))),
+            " Its Location header points to http://other.example/p.",
+        );
+    }
+
+    #[test]
+    fn an_empty_query_or_fragment_is_not_said_to_be_left_out() {
+        for location in [
+            "https://www.ncl.com/x?",
+            "https://www.ncl.com/x#",
+            "https://www.ncl.com/x?#",
+        ] {
+            assert_eq!(
+                redirect_sentence(Some(301), Some(to(location))),
+                " Its Location header points to https://www.ncl.com/x.",
+            );
+        }
+    }
+
+    #[test]
+    fn a_query_or_fragment_alone_resolves_against_the_request() {
+        for location in ["?only=query", "#fragment"] {
+            assert_eq!(
+                redirect_sentence(Some(301), Some(to(location))),
+                " Its Location header points to https://www.ncl.com/api/v2/vacations/search, \
+                 its query left out.",
+            );
+        }
+    }
+
+    #[test]
+    fn names_an_international_host_and_path_in_ascii() {
+        assert_eq!(
+            redirect_sentence(Some(301), Some(to("https://bücher.example/straße"))),
+            " Its Location header points to https://xn--bcher-kva.example/stra%C3%9Fe.",
+        );
+    }
+
+    #[test]
+    fn names_a_non_hierarchical_target_as_v0_1_did() {
+        assert_eq!(
+            redirect_sentence(Some(301), Some(to("mailto:someone@example.com"))),
+            " Its Location header points to mailto://someone@example.com.",
         );
     }
 

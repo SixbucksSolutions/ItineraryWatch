@@ -100,6 +100,8 @@ fn every_failure_reason_has_v0_1_s_name() {
         );
         let read: FailureReason = serde_json::from_value(json!(name)).expect("It deserialises");
         assert_eq!(read, reason);
+        assert_eq!(reason.as_str(), name);
+        assert_eq!(reason.to_string(), name);
     }
 }
 
@@ -149,7 +151,9 @@ fn a_read_with_a_reason_does_not_deserialise() {
     let text = with(PLAIN_READ, "reason", json!("not_json"));
     let error = serde_json::from_str::<ProbeReport>(&text).expect_err("It MUST be refused");
     assert!(
-        error.to_string().contains("A read has no reason"),
+        error
+            .to_string()
+            .contains("A read has no reason, but this one has `not_json`"),
         "{error}"
     );
 }
