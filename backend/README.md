@@ -50,3 +50,35 @@ workerd, and is committed. **A change that edits `wrangler.jsonc` or upgrades `w
 the `CLOUDFLARE_ACCOUNT_ID` environment variable and the credentials from `CLOUDFLARE_API_TOKEN`.
 Local secrets, when there are any, MUST be kept in `backend/.dev.vars`, which git ignores, and MUST
 NOT be committed.
+
+## Deploy
+
+The workflow [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) deploys the Worker
+to Terry's Cloudflare account, on its `workers.dev` address.
+
+- **A push to `main` deploys**, which is each merge of a pull request. A run first repeats every
+  check and a dry-run bundle, so a broken `main` is not deployed.
+- **It deploys by hand too**: on GitHub, open Actions, choose Deploy and Run workflow, with `main`
+  as the branch. A run on any other branch does nothing.
+- **Two deploys never overlap.** One in progress is never cancelled.
+- **It uses two repository secrets and no others**: `CLOUDFLARE_API_TOKEN` and
+  `CLOUDFLARE_ACCOUNT_ID`. Only the deploy step sees them. The token SHOULD be scoped to the
+  `itinerarywatch` Worker, and neither secret MAY be printed, logged or committed.
+- **It leaves the Worker's secrets alone.** The deploy MUST NOT run `wrangler secret`, MUST NOT
+  pass `--secrets-file` and MUST NOT write any secret. Terry sets secrets such as `PROBE_KEY` in the
+  Cloudflare dashboard, and `wrangler deploy` keeps the secrets already on the Worker.
+- **`wrangler.jsonc` MUST NOT declare a variable or a binding with the name of one of the Worker's
+  secrets**, such as `PROBE_KEY`. A deploy would replace that secret: wrangler warns, and in CI it
+  goes ahead without asking.
+
+To run the same command by hand, from `backend/`, with `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID` already set in the environment:
+
+```sh
+npx --no-install wrangler deploy
+```
+
+The token MUST NOT be typed on the command line, where the shell's history keeps it.
+
+Add `--dry-run --outdir <a folder outside the repository>` to bundle the Worker without credentials
+and without deploying.

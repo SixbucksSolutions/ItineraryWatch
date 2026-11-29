@@ -42,3 +42,8 @@ jobs:
 
       - name: Test
         run: npm test
+
+      # Proves the Worker bundles. A dry run needs no credentials and makes no Cloudflare API calls.
+      - name: Bundle the Worker as a dry run
+        working-directory: backend
+        run: npx --no-install wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker-dry-run"
