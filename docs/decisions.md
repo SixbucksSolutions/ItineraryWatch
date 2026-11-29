@@ -411,6 +411,12 @@ This narrows the clean room in AGENTS.md, which otherwise stands.
   refuses a non-browser `User-Agent` with a 403; and it takes a filter string, a sort and a
   pagination of a count and a skip, and returns each cruise's itinerary (its days, ports and their
   times, its ship) with its sailings and their dates, and a total.
+- **Norwegian's facts taken under this exception** (Terry, 2026-11-29): its search is a GET to
+  `https://www.ncl.com/api/v2/vacations/search`, built from a `/vacations` search URL on `ncl.com`
+  by taking its `dates`, `destinations` and `durations` parameters, with `durations` a
+  comma-separated list of `1-4`, `5-8`, `9-14` and `15`, and adding
+  `filterConfig=search-filters-configuration`, `limit=12` and `offset=0`; it needs a browser-like
+  `User-Agent`. The research found the same API independently (docs/research/norwegian-search.md).
 
 ## D25: The architect's lease is held through every turn and released last
 
