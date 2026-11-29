@@ -157,3 +157,14 @@ D1's lease, mailbox and sign-in duties from the architect to the keeper; the res
   sent anyway, it MUST say which of the watch's searches could not be checked**, for example
   "Norwegian: couldn't be checked today".
 - **Open:** how often the owner is emailed while a search keeps failing. Not yet decided.
+
+## D10: Every sailing keeps its full history
+
+**Terry, 2026-11-29.** This adds to D6, which reports a sailing's changes from one check to the next.
+
+- **ItineraryWatch MUST keep the full history of each sailing's days**: every version of its ports,
+  sea days and times in port that a check has read, with when it was first and last read.
+  **History MUST NOT be discarded** once a sailing is no longer in a search's results or has
+  sailed.
+- **A user MUST be able to see how a sailing's ports and times in port have changed over time.**
+- **A failed check MUST NOT add to a sailing's history** (D9).
