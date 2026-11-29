@@ -5,7 +5,7 @@
 //!
 //! - The request MUST carry `Brand: C`, or the shared endpoint answers with Royal Caribbean's
 //!   results, and the browser-like `User-Agent`, or Akamai refuses it (D24). Its headers and query
-//!   are v0.1's (`backend/src/probe/celebrity.ts`).
+//!   are v0.1's, from its `celebrity.ts` (removed with v0.1's Worker in E0.2-T02-S03).
 //! - The query asks for no market or currency, so a response states none; the summary says so.
 
 use std::collections::BTreeMap;

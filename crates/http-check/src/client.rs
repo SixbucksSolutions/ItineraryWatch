@@ -4,7 +4,9 @@
 //!
 //! - The client MUST NOT follow a redirect, keep cookies or use a proxy, and MUST give up after
 //!   [`TIMEOUT`].
-//! - [`send`] MUST make exactly one request and MUST NOT retry it.
+//! - [`send`] MUST make exactly one request and MUST NOT retry it. reqwest retries a request that
+//!   a server refuses at the protocol level, such as an HTTP/2 `REFUSED_STREAM`, unless told not
+//!   to, so the client MUST be built with [`reqwest::retry::never`].
 
 use std::time::{Duration, Instant, SystemTime};
 
@@ -97,6 +99,7 @@ pub(crate) struct Exchange {
 pub(crate) fn client(backend: Backend) -> Result<Client, String> {
     let builder = Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
         .timeout(TIMEOUT)
         .no_proxy();
     let builder = match backend {

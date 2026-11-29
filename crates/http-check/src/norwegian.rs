@@ -2,9 +2,9 @@
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
-//! - The request MUST carry v0.1's headers (`backend/src/probe/norwegian.ts`): the browser-like
-//!   `User-Agent`, the app's own `Accept`, `Cache-Control: no-cache` and `Cookie: ak_country=USA`,
-//!   which states the market (D33), and no other cookie.
+//! - The request MUST carry v0.1's headers, from its `norwegian.ts` (removed with v0.1's Worker in
+//!   E0.2-T02-S03): the browser-like `User-Agent`, the app's own `Accept`, `Cache-Control:
+//!   no-cache` and `Cookie: ak_country=USA`, which states the market (D33), and no other cookie.
 //! - The market MUST be checked: a response is the US market in US dollars only when its
 //!   `x-nclh-country` is `us` and every itinerary's `currencyCode` is `USD` (D9, D33).
 //! - The sailings API is not called: this check makes one request.
