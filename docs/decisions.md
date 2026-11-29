@@ -447,3 +447,17 @@ and so blocked E0.1-T03-S02's proof run.
 - **Once a turn's work is merged and its lease released, the architect MUST archive that turn's dev
   lead session**, without asking again. A dev lead MUST NOT be archived while its turn has a PR
   open or work running.
+
+## D28: The backend uses the latest TypeScript 7.x
+
+**Terry, 2026-11-29**: "If I didn't specify, the backend should use latest TS 7.x."
+
+- **The backend MUST be type-checked with the latest released TypeScript 7.x**, tracking new 7.x
+  releases. A beta, release candidate or nightly MUST NOT be used. On 2026-11-29 the latest is
+  7.0.2; 7.1 is in beta.
+- **The skeleton (E0.1-T01-S01) used TypeScript 6.0**, because the lint rules come from
+  `typescript-eslint`, whose latest release (8.74.0) supports TypeScript only below 6.1.
+- **So, until `typescript-eslint` supports 7.x, TypeScript 6.0 MAY stay installed for the linter
+  alone**, and TypeScript 7.x MUST be the compiler that `npm run typecheck` runs. Once
+  `typescript-eslint` supports 7.x, TypeScript 6.0 MUST be removed.
+- **The change MUST NOT land while v0.1's T03 has a PR open**, since both touch the lockfile.
