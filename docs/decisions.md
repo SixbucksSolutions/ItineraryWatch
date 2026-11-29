@@ -632,8 +632,10 @@ ItineraryWatch to AWS and D35 made its backend Rust.
   backend's. **T04's unfinished work is kept, unmerged, on three branches for reference:**
   `claude/e0.1-t04-s01-verdict-demo` (the verdict draft, `docs/reach.md`, and the demo page),
   `claude/e0.1-t04-s02-typescript-7` (PR #18) and `claude/e0.1-t04-s03-more-linters`.
-- **v0.1's Worker stays deployed for now**, with its probe routes keyed by `PROBE_KEY`. Taking it
-  down, and the Cloudflare token and secrets with it, is a step of the replanned work.
+- **v0.1's Worker stayed deployed until v0.2 took it down**: its code left the repository with
+  E0.2-T02-S03 (PR #21), and on 2026-11-29 Terry deleted the Worker, revoked its token and deleted
+  the repository secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `PROBE_KEY`. The
+  architect checked that the repository holds no secret and that the Worker's address answers 404.
 - **The roadmap (`docs/roadmap.md`, D18, D19) is to be replanned** for AWS and Rust. Until Terry
   approves the new one, no new epic MAY start.
 
