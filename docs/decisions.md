@@ -524,3 +524,15 @@ the keeper relayed it: the reports go to Terry's phone through swimcoach's CLI, 
 - **A milestone is stopped only on Terry's word**, as swimcoach's rules say. agentspace stops a turn's
   milestone when its dev lead is archived; whether ItineraryWatch does the same is Terry's call,
   which the keeper has put to him.
+
+## D32: A plain request is preferred; Browser Rendering is the last resort
+
+**Terry, 2026-11-29**: "Just don't want to pay for simple HTTP GETs and parsing if we can avoid it."
+
+- **The checker MUST read a cruise line's search with plain requests to its own API wherever that
+  works**, as it does for Celebrity's GraphQL API and Norwegian's REST API.
+- **Browser Rendering MUST be used for a line only when no plain request can read it**, and the
+  reason MUST be recorded. Norwegian's plain read failing with a 301 from a Worker on 2026-11-29 is
+  not yet such a reason: the redirect MUST be understood first.
+- **E0.1-T04-S01's verdict MUST say, for each line, whether a plain request works from a Worker**,
+  and why not where it does not.
