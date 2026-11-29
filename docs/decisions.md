@@ -209,8 +209,8 @@ chosen.
   what can run (Terry: "language choice is influenced by backend hosting choice").
 - **D3 still holds**: an instance MUST NOT depend on Terry's own accounts, and everything an
   instance needs MUST be configuration.
-- **Open:** what the fallback means for the design, for example whether the code MUST run on both
-  hosts from the start. Not yet decided.
+- **What the fallback means for the design**, for example whether the code MUST run on both hosts
+  from the start, was left open here and is decided in D14.
 
 ## D13: The frontend is a static Svelte app over a REST API
 
@@ -223,3 +223,15 @@ chosen.
   API.
 - **The checker, the sailing history and the notifier (D11) are backend parts**, behind the same
   API where a user or the owner needs to see them.
+
+## D14: AWS is an alternative to Workers, not a backup
+
+**Terry, 2026-11-29.** This settles the question D12 left open, and corrects how D12 read his
+"fallback/backup": he meant an alternative, not a second host.
+
+- **Cloudflare Workers is the preferred host.** **AWS (Lambda) is an acceptable alternative, to be
+  chosen only if ItineraryWatch's design would not fit Workers well.** Terry: "Cloudflare is
+  preferred but AWS would be acceptable alternative if our design wouldn't fit well as Workers."
+- **The code MUST NOT be required to run on both hosts.** AWS is not a backup that ItineraryWatch is
+  built, tested or deployed for alongside Workers.
+- **Whether the design fits Workers is the architect's to assess, and Terry's to decide.**
