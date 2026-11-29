@@ -15,8 +15,25 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 
 - **The role's trust policy** has one statement: it accepts `sts:AssumeRoleWithWebIdentity` from
   GitHub's OIDC provider only when the token's `aud` is `sts.amazonaws.com` and its `sub` is exactly
-  `repo:SixbucksSolutions/ItineraryWatch:ref:refs/heads/main`, both compared with `StringEquals`. No
-  wildcard is used.
+  `repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main`, both compared
+  with `StringEquals`. No wildcard is used.
+- **That `sub` is GitHub's immutable subject**, which this repository has switched on: the owner
+  and the repository each carry GitHub's numeric id after an `@` (45902113 and 1476226327, public
+  ids, not secrets). **It MUST stay on, and the trust policy MUST name the immutable form**: a
+  repository deleted and created again under the same name gets a new id, so it cannot assume the
+  role, which a plain `repo:<owner>/<name>` subject would let it do. The first deploy, on
+  2026-11-29, failed for this reason: the trust policy named the plain form, and GitHub sent the
+  immutable one.
+- **How to read the subject's prefix**, with the GitHub CLI and read access to the repository:
+
+  ```bash
+  gh api repos/SixbucksSolutions/ItineraryWatch/actions/oidc/customization/sub
+  ```
+
+  It prints `use_immutable_subject` (MUST be `true`) and `sub_claim_prefix`, such as
+  `repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327`; a job on `main` gets that prefix
+  followed by `:ref:refs/heads/main`. The ids are the `githubOwnerId` and `githubRepositoryId`
+  context values (see "For a self-hoster").
 - **So the deploy job MUST NOT name a GitHub environment** (`environment:`): a job that does gets
   the `sub` `repo:<owner>/<name>:environment:<name>`, which the trust policy refuses.
 - **The role's one permission** is `sts:AssumeRole` on three of the roles `cdk bootstrap` creates
@@ -299,7 +316,10 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   policy version from his laptop**: CI and agents MUST NOT. The job is run again afterwards.
 - **`Not authorized to perform sts:AssumeRoleWithWebIdentity` in the "Assume the deploy role"
   step** means the role's trust policy refused the OIDC token's `sub` or `aud`: the job names an
-  environment, or ran on a branch other than `main`. Terry checks it against the deploy-role stack.
+  environment, ran on a branch other than `main`, or the repository's subject is not the one the
+  trust policy names (its immutable form, or its ids; see "What is here"). Terry checks it against
+  the deploy-role stack and the `gh api` call there, and after a fix redeploys the role as
+  "Redeploying the deploy role" says.
 - **The CDK CLI's warning `current credentials could not be used to assume
   'arn:aws:iam::...:role/cdk-itinwatch-...', but are for the right account. Proceeding anyway.`**
   in the deploy step, followed by an `AccessDenied`, means the GitHub deploy role could not assume
@@ -538,6 +558,21 @@ PowerShell and bash:
 npx --yes aws-cdk@2.1149.0 deploy itinerarywatch-deploy-role
 ```
 
+### Redeploying the deploy role
+
+**When a merged change alters the deploy-role stack, such as its trust policy, Terry redeploys it
+from his laptop**, as in step 6, with the same identity and from `infra/` on an up-to-date `main`.
+CI MUST NOT deploy it, and no agent MAY. The CDK CLI shows the IAM change and asks for approval;
+Terry reads it, then answers `y`. The role keeps its name and ARN, so the repository variables do
+not change. **The failed deploy run is then run again**; only the newest run on `main` MAY be run
+again, since a re-run deploys its original commit.
+
+```bash
+git switch main
+git pull
+npx --yes aws-cdk@2.1149.0 deploy itinerarywatch-deploy-role
+```
+
 ### 7. Read the role ARN
 
 PowerShell:
@@ -620,12 +655,16 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
 | Context key | Default | Change it to |
 |---|---|---|
 | `githubRepository` | `SixbucksSolutions/ItineraryWatch` | The `owner/name` of the self-hoster's repository |
+| `githubOwnerId` | `45902113` | GitHub's numeric id of the repository's owner, from the `gh api` call in "What is here" |
+| `githubRepositoryId` | `1476226327` | GitHub's numeric id of the repository, from the same call |
 | `githubBranch` | `main` | The one branch allowed to deploy |
 | `@aws-cdk/core:bootstrapQualifier` | `itinwatch` | The qualifier given to `cdk bootstrap --qualifier`, if it was another one |
 | `githubOidcProviderExists` | `false` | `true` if the account already has GitHub's OIDC provider: an account holds one provider per URL, so the stack then uses it instead of creating a second |
 
+- **The self-hoster's repository MUST have GitHub's immutable OIDC subject switched on**
+  (`use_immutable_subject: true` in that call), since the trust policy names that form only.
 - **The values are checked at synthesis**: a repository, branch or qualifier that is not a plain
-  name, such as one holding `*`, stops it, and so does a `githubOidcProviderExists` that is not
+  name, such as one holding `*`, or an id that is not a number, stops it, and so does a `githubOidcProviderExists` that is not
   `true` or `false`.
 - **`githubOidcProviderExists` MUST NOT be changed after the deploy-role stack is first deployed**:
   turning it on would delete the provider the stack created, and turning it off would try to create

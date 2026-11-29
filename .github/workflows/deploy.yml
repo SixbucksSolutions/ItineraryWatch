@@ -79,13 +79,16 @@ jobs:
             exit 1
           fi
 
-      # OIDC only: no access key is passed. The session name shows the run in CloudTrail.
+      # OIDC only: no access key is passed. The session name shows the run in CloudTrail. One
+      # attempt only: the action retries a failed AssumeRole 12 times by default, and a trust
+      # policy's refusal does not change between attempts, so the job MUST fail at once.
       - name: Assume the deploy role
         uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: itinerarywatch-deploy-${{ github.run_id }}-${{ github.run_attempt }}
+          retry-max-attempts: 1
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.4.0

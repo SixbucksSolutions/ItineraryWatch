@@ -23,7 +23,8 @@ ACCOUNT = "123456789012"
 QUALIFIER = "itinwatch"
 APP = "itinerarywatch-app"
 DEPLOY_ROLE = "itinerarywatch-deploy-role"
-SUBJECT = "repo:SixbucksSolutions/ItineraryWatch:ref:refs/heads/main"
+# GitHub's immutable subject: the owner and the repository each carry their numeric id.
+SUBJECT = "repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main"
 OIDC_HOST = "token.actions.githubusercontent.com"
 BOOTSTRAP_ROLE_KINDS = ("deploy", "file-publishing", "image-publishing")
 ONE_HOUR_IN_SECONDS = 3600
@@ -213,12 +214,14 @@ def test_repository_branch_and_qualifier_come_from_context() -> None:
         DEPLOY_ROLE,
         {
             "githubRepository": "example/their-fork",
+            "githubOwnerId": "1234",
+            "githubRepositoryId": 56789,
             "githubBranch": "release/1",
             "@aws-cdk/core:bootstrapQualifier": "custom1",
         },
     )
     text = json.dumps(template.to_json())
-    assert "repo:example/their-fork:ref:refs/heads/release/1" in text
+    assert "repo:example@1234/their-fork@56789:ref:refs/heads/release/1" in text
     assert "cdk-custom1-deploy-role-" in text
     assert "SixbucksSolutions" not in text
 
@@ -260,6 +263,11 @@ def test_synthesis_without_an_account_still_names_only_us_east_2(
     [
         ("githubRepository", "owner/*"),
         ("githubRepository", "no-slash"),
+        ("githubOwnerId", "45902113*"),
+        ("githubOwnerId", "0"),
+        ("githubOwnerId", True),
+        ("githubRepositoryId", ""),
+        ("githubRepositoryId", "12a"),
         ("githubBranch", "ma*n"),
         ("githubBranch", ""),
         ("@aws-cdk/core:bootstrapQualifier", "has-dash"),
@@ -267,7 +275,7 @@ def test_synthesis_without_an_account_still_names_only_us_east_2(
         ("githubOidcProviderExists", 1),
     ],
 )
-def test_bad_context_is_refused(key: str, value: str) -> None:
+def test_bad_context_is_refused(key: str, value: object) -> None:
     """A value that is not a plain name stops synthesis."""
     with pytest.raises(ValueError, match="is not valid"):
         build({key: value})
@@ -372,3 +380,13 @@ def test_apis_and_email_resources_carry_the_project_tag() -> None:
         assert resources, kind
         for resource in resources.values():
             assert _project_tagged(resource["Properties"]), kind
+
+
+def test_the_subject_is_the_immutable_one() -> None:
+    """The trust policy names GitHub's immutable subject, with no plain-name form beside it."""
+    trust = _role_properties(_template(DEPLOY_ROLE))["AssumeRolePolicyDocument"]
+    condition = trust["Statement"][0]["Condition"]["StringEquals"]
+    assert condition[f"{OIDC_HOST}:sub"] == (
+        "repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main"
+    )
+    assert "repo:SixbucksSolutions/ItineraryWatch:" not in json.dumps(trust)
