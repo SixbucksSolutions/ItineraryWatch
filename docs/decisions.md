@@ -898,3 +898,29 @@ sized from its plan, for T04 only.
 - **"Only reviewed merges to `main` deploy" (D47) rests on practice, not enforcement**: branch
   protection is not available on this repository's GitHub plan. **No agent MAY push to `main`
   except the architect**, merging reviewed PRs and committing documents.
+
+## D51: The probe is invoked through its own GitHub role
+
+**The architect, 2026-11-29**, for E0.2-T04-S01, put to Terry before T04 started; he did not
+overrule it. The deploy role (D43) can only assume CDK's bootstrap roles, so it cannot invoke a
+Lambda function.
+
+- **The application stack MUST create a second role, `itinerarywatch-github-probe`**, which
+  `probe-run.yml` assumes through GitHub's OIDC.
+- **It MUST trust only `main`, by GitHub's immutable OIDC subject** (D50), through the OIDC provider
+  the deploy-role stack already holds, which the application stack references and MUST NOT create.
+- **It MUST carry `itinerarywatch-boundary`** (D47), like every role ItineraryWatch creates, and
+  **MUST be allowed `lambda:InvokeFunction` on the probe function only**, and nothing else.
+- **CI creates it, within the scoped execution policy**, so Terry deploys nothing by hand. If the
+  policy or the boundary lacks an action the role needs, the story MUST widen both in the same change
+  and say so, and Terry applies the new policy versions (D47).
+- **`probe-run.yml` MUST run only by `workflow_dispatch` on `main`**, MUST NOT name a GitHub
+  environment, and writes only the probe's reports, which hold no secret (as D26 did for v0.1).
+
+## D52: v0.2's T04 starts
+
+**Terry, 2026-11-29**: "Start T04", to the architect on the `l` host (D49).
+
+- **E0.2-T04-S01, the probe and the demo (card #23), starts** once the keeper has made T04's plan
+  lease, told agentspace (D1), added the `v0.2-T04` milestone (D31) and moved the card to In
+  Progress.
