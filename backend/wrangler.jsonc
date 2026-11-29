@@ -1,0 +1,11 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  // The Worker's name on Cloudflare. No account_id lives here (D3): a deploy takes it from
+  // the CLOUDFLARE_ACCOUNT_ID environment variable.
+  "name": "itinerarywatch",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-27",
+  "observability": {
+    "enabled": true,
+  },
+}

@@ -1,0 +1,11 @@
+# Generated or locked files.
+package-lock.json
+**/worker-configuration.d.ts
+**/.wrangler/
+**/dist/
+**/coverage/
+
+# Markdown is written by hand, so Prettier leaves it alone.
+*.md
+**/*.md
+docs/
