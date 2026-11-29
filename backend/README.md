@@ -24,8 +24,10 @@ secret `PROBE_KEY`:
 - **While `PROBE_KEY` is unset or empty:** every request answers 503 `{"error":"probe_disabled"}`.
 - **A method other than GET, with the right key:** 405.
 
-**Terry sets `PROBE_KEY` himself, in the Cloudflare dashboard. No agent or workflow MAY set, read or
-print it**, and it MUST NOT be committed. To run a probe locally, put a key of your own in
+**Terry sets `PROBE_KEY` himself, in the Cloudflare dashboard and as the repository's Actions secret
+`PROBE_KEY`. No agent MAY set, read or print it**, and it MUST NOT be committed. One workflow,
+[`probe-run.yml`](../.github/workflows/probe-run.yml), MAY pass the repository secret to its
+requests to the probe routes, never printing it (D26, [docs/runs/README.md](../docs/runs/README.md)). To run a probe locally, put a key of your own in
 `backend/.dev.vars` (which git ignores) as `PROBE_KEY=...`; `wrangler types` then sees it, so
 `npm run typecheck` fails locally until that file is moved aside.
 

@@ -1,0 +1,178 @@
+# Runs the probe routes on the deployed Worker, by hand, and records what each one answered.
+# It calls each chosen route once, in turn, with no retries, so each cruise line's search is
+# loaded once per route (the v0.1 epic's gentle rule, D23). It reads one repository secret,
+# PROBE_KEY, in one step, as D26 allows, and never prints it, never puts it on a command line and
+# never writes it to an output. It never deploys, never sets a secret and never changes the
+# repository.
+# The run's record is its job summary and one artifact (docs/runs/README.md says how to fetch it).
+name: Probe run
+
+on:
+  workflow_dispatch:
+    inputs:
+      probes:
+        description: Which probe routes to call, each once
+        type: choice
+        options:
+          - plain
+          - browser
+          - all
+        default: plain
+
+# Two runs never overlap, and one in progress is never cancelled, because a run calls the cruise
+# lines. A run still waiting when a newer one arrives is replaced by the newer one.
+concurrency:
+  group: probe-run
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  WORKER_URL: https://itinerarywatch.sixbuckssolutions.workers.dev
+
+jobs:
+  probe:
+    # A manual run on any branch other than main calls nothing.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Only this step sees PROBE_KEY. The key goes into a file made with umask 077 and curl reads
+      # the header from that file, so `ps` never shows it. The step never runs under `set -x`.
+      - name: Call the probe routes
+        env:
+          PROBE_KEY: ${{ secrets.PROBE_KEY }}
+          PROBES: ${{ inputs.probes }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+
+          if [ -z "${PROBE_KEY:-}" ]; then
+            echo "::error title=PROBE_KEY is empty::The repository secret PROBE_KEY is not set or is empty. Nothing was called. Terry sets it under the repository's Settings, Secrets and variables, Actions."
+            exit 1
+          fi
+
+          case "$PROBES" in
+            plain) routes="/probe/celebrity /probe/norwegian" ;;
+            browser) routes="/probe/celebrity/browser /probe/norwegian/browser" ;;
+            all) routes="/probe/celebrity /probe/norwegian /probe/celebrity/browser /probe/norwegian/browser" ;;
+            *)
+              echo "::error title=Unknown probes input::The probes input MUST be plain, browser or all."
+              exit 1
+              ;;
+          esac
+
+          out="$RUNNER_TEMP/probe-run"
+          auth="$RUNNER_TEMP/probe-auth-header"
+          pattern="$RUNNER_TEMP/probe-key-pattern"
+          mkdir -p "$out"
+          # If the step stops before phase 2 has checked every body, no body is left to upload.
+          checked=0
+          trap 'rm -f "$auth" "$pattern"; if [ "$checked" != 1 ]; then rm -rf "$out"; echo "::error title=Record discarded::The step stopped before every body was checked for the probe key, so none is uploaded."; fi' EXIT
+
+          # The two files that hold the key. printf is a shell builtin, so the key is on no command line.
+          # The key then leaves the environment, so no command below inherits it.
+          printf 'Authorization: Bearer %s\n' "$PROBE_KEY" > "$auth"
+          printf '%s\n' "$PROBE_KEY" > "$pattern"
+          unset PROBE_KEY
+
+          # Phase 1: one call to each route, in turn. A failed call is recorded and the next goes on.
+          : > "$out/index.jsonl"
+          for route in $routes; do
+            name="$(printf '%s' "${route#/}" | tr / -)"
+            case "$route" in
+              */browser) max_time=120 ;;
+              *) max_time=60 ;;
+            esac
+            started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            curl_exit=0
+            status="$(curl --silent --show-error --max-time "$max_time" \
+              --output "$out/$name.json" --write-out '%{http_code}' \
+              -H "@$auth" "$WORKER_URL$route")" || curl_exit=$?
+            # curl writes no status at all when it fails before a request, such as on a bad option.
+            case "$status" in
+              '' | *[!0-9]*) status=000 ;;
+            esac
+            jq -n -c --arg route "$route" --arg file "$name.json" --arg status "$status" \
+              --arg startedAt "$started" --argjson curlExit "$curl_exit" \
+              '{route: $route, file: $file, status: ($status | tonumber), startedAt: $startedAt, curlExit: $curlExit, withheld: false}' \
+              >> "$out/index.jsonl"
+          done
+          rm -f "$auth"
+
+          # Phase 2: no body may hold the key. Every body on disk is checked, whatever the index says.
+          # A body that holds the key, or that grep cannot check, is deleted, and the run fails.
+          # The pattern comes from a file, so the key is on no command line here either.
+          leaked=0
+          for path in "$out"/*.json; do
+            [ -f "$path" ] || continue
+            file="$(basename "$path")"
+            grep_exit=0
+            grep -F -q -f "$pattern" "$path" || grep_exit=$?
+            if [ "$grep_exit" -ne 1 ]; then
+              rm -f "$path"
+              echo "::error title=Body withheld::A response body held the probe key, or could not be checked for it, so it was deleted and not written out: $file"
+              leaked=1
+              jq -c --arg file "$file" 'if .file == $file then .withheld = true else . end' \
+                "$out/index.jsonl" > "$out/index.next"
+              mv "$out/index.next" "$out/index.jsonl"
+            fi
+          done
+          rm -f "$pattern"
+          checked=1
+
+          # Phase 3: write the record. Nothing below can see the key.
+          jq -s 'map({route, status, startedAt, curlExit, withheld})' "$out/index.jsonl" > "$out/runs.json"
+          {
+            echo "# Probe run: $PROBES"
+            echo
+            echo "Worker: \`$WORKER_URL\`. Each route was called once, with no retries."
+          } >> "$GITHUB_STEP_SUMMARY"
+          while IFS= read -r entry; do
+            route="$(jq -r '.route' <<< "$entry")"
+            status="$(jq -r '.status' <<< "$entry")"
+            started="$(jq -r '.startedAt' <<< "$entry")"
+            file="$(jq -r '.file' <<< "$entry")"
+            withheld="$(jq -r '.withheld' <<< "$entry")"
+            curl_exit="$(jq -r '.curlExit' <<< "$entry")"
+            if [ "$status" = "0" ]; then
+              shown="No HTTP status"
+            else
+              shown="HTTP $status"
+            fi
+            {
+              echo
+              echo "## \`$route\`: $shown, started $started UTC"
+              echo
+              if [ "$withheld" = "true" ]; then
+                echo "The body held the probe key, or could not be checked for it, and was withheld."
+              elif [ "$curl_exit" != "0" ]; then
+                echo "The call failed before a full response (curl exit $curl_exit)."
+              elif [ ! -s "$out/$file" ]; then
+                echo "The body is empty."
+              elif jq . "$out/$file" > "$out/pretty.tmp" 2>/dev/null; then
+                echo '```json'
+                cat "$out/pretty.tmp"
+                echo '```'
+              else
+                echo "The body is not JSON ($(wc -c < "$out/$file") bytes). It is in the artifact."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+          done < "$out/index.jsonl"
+          rm -f "$out/pretty.tmp" "$out/index.jsonl"
+
+          if [ "$leaked" -ne 0 ]; then
+            exit 1
+          fi
+
+      # All the bodies and runs.json, as one artifact named for the run. This step has no secrets.
+      - name: Upload the record
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: probe-run-${{ github.run_id }}
+          path: ${{ runner.temp }}/probe-run
+          retention-days: 90
+          if-no-files-found: ignore
