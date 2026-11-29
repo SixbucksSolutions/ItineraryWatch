@@ -17,8 +17,8 @@ The backend is one Cloudflare Worker, written in TypeScript (D15). Its routes:
   `https://www.cloudflare.com/cdn-cgi/trace`); `akamai` (the client IP, location, network and echoed
   `X-Forwarded-For` of `https://whatismyip.akamai.com/advanced?debug`); `akamaiWithoutXff` (the same
   with `X-Forwarded-For` deleted from the request's own fresh headers, plus `xffArrived`); and
-  `httpbin` (every header name `https://httpbin.org/anything` received, and the values of seven
-  address-related ones). Each has its own `...Error` and is null when it could not be read, and one
+  `httpbin` (every header name `https://httpbin.org/anything?show_env=1` received, its `origin`,
+  the forwarded address chain, and the values of seven address-related headers). Each has its own `...Error` and is null when it could not be read, and one
   failing never hides the others. It calls no cruise line, makes four requests with no retries, builds
   each from scratch (none carries the probe key or any incoming header) and MUST NOT set an address
   header (D33).
