@@ -8,6 +8,12 @@
  * itineraries carry ships and no departure dates; the dates come from each itinerary's sailings
  * API.
  *
+ * Both APIs are asked for under the `/us/en/` path prefix. From the deployed Worker, Norwegian
+ * answered the un-prefixed search request with a 301 in proof runs 1 and 2 (12:46pm and 1:24pm EST
+ * on 2026-11-29), and run 2 recorded its `Location`: the same path under `/uk/en/`. Inferred, not
+ * proven: the prefix names the market, so the probe asks for the US market, which the search is
+ * for. Neither API has been seen answering under `/us/en/`; proof run 3 tests it.
+ *
  * - The probe MUST fetch the search API once, with no loops or retries. A request MUST NOT follow
  *   a redirect, since following one is another request; a redirect is reported by its status and by
  *   the scheme, host and path its `Location` header names, never its query string.
@@ -44,8 +50,8 @@ export const NORWEGIAN_REQUEST_HEADERS: Readonly<Record<string, string>> = Objec
   Accept: "application/json, text/plain, */*",
 });
 
-const SEARCH_API = "https://www.ncl.com/api/v2/vacations/search";
-const SAILINGS_API = "https://www.ncl.com/api/vacations/sailings/";
+const SEARCH_API = "https://www.ncl.com/us/en/api/v2/vacations/search";
+const SAILINGS_API = "https://www.ncl.com/us/en/api/vacations/sailings/";
 
 /** The query parameters the probe sets on the search API itself, whatever the search URL says. */
 const API_PARAMS: readonly (readonly [string, string])[] = [
@@ -548,6 +554,27 @@ export function norwegianPerShip(itineraries: readonly NorwegianItinerary[]): Sh
   return [...counts].map(([ship, { shipCode, count }]) => ({ ship, shipCode, count }));
 }
 
+/**
+ * A note when the response names a market other than the US one the search is for: an
+ * `x-nclh-country` that is not `us`, or a currency that is not USD. It is a note, not a failure.
+ */
+export function otherMarketNote(market: Market): string | null {
+  const country = market.country;
+  const currency = market.currency;
+  const otherCountry = country !== null && country.trim().toLowerCase() !== "us";
+  const otherCurrency = currency !== null && currency.trim().toUpperCase() !== "USD";
+  if (!otherCountry && !otherCurrency) {
+    return null;
+  }
+  const named = [
+    otherCountry ? `x-nclh-country ${country}` : null,
+    otherCurrency ? `currency ${currency}` : null,
+  ]
+    .filter((part) => part !== null)
+    .join(" and ");
+  return `The response names ${named}, not the US market (us, USD) the search is for, so the results may be another market's.`;
+}
+
 /** Runs the probe: deps.fetch once for the search API, then at most 3 sailings calls (D23), one at a time, no retries. */
 export async function probeNorwegian(deps: ProbeDeps): Promise<ProbeReport> {
   const requestUrl = norwegianSearchApiUrl(NORWEGIAN_SEARCH_URL);
@@ -608,6 +635,11 @@ export async function probeNorwegian(deps: ProbeDeps): Promise<ProbeReport> {
     country: response.headers.get("x-nclh-country"),
     currency: reading.itineraries[0]?.currencyCode ?? null,
   };
+
+  const marketNote = otherMarketNote(market);
+  if (marketNote !== null) {
+    notes.push(marketNote);
+  }
 
   const subrequests: Subrequest[] = [];
   const results: ResultSummary[] = [];
