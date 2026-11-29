@@ -1,0 +1,25 @@
+[package]
+name = "http-check"
+description = "One-request checks of the Rust HTTP client against fingerprint echoes and each cruise line (E0.2-T02-S02, D35)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+# The TLS backend is chosen at build time. `rustls` is the default because it cross-compiles to
+# arm64 Lambda with cargo-lambda's Zig linker; `native-tls` links the system's OpenSSL, needs its
+# headers, and MUST stay non-default, since OpenSSL does not cross-compile in CI's Lambda build.
+[features]
+default = ["rustls"]
+rustls = ["reqwest/rustls"]
+native-tls = ["reqwest/native-tls"]
+
+[dependencies]
+report = { path = "../report" }
+reqwest.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

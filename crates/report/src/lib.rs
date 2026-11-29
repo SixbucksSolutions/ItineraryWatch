@@ -1,6 +1,6 @@
 //! The one report every probe returns, whatever the cruise line and however it fetched the search
-//! (the v0.1 epic, `docs/epics/v0.1.md`), ported from v0.1's `backend/src/probe/report.ts`
-//! (E0.2-T01-S01).
+//! (the v0.1 epic, `docs/epics/v0.1.md`), ported from v0.1's `report.ts` (removed with v0.1's
+//! Worker in E0.2-T02-S03) in E0.2-T01-S01.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
