@@ -749,3 +749,18 @@ its plan block, and starts its T01.
 - **Deploys still use GitHub's OIDC, not stored AWS keys** (D43). Terry allows AWS credentials as
   repository secrets; the architect keeps OIDC, which leaves no long-lived key to leak or rotate. A
   repository secret MAY be used for a credential OIDC cannot replace.
+
+## D45: No agent uses the host's own AWS role
+
+**The architect, 2026-11-29**, on a finding by v0.2 T01's dev lead: the agentspace host can reach
+AWS credentials through its EC2 instance role, over the instance metadata service (IMDS), and a
+`cdk synth` used it once, for a read-only `sts:GetCallerIdentity`, caching the caller's account id
+outside the repository. The dev lead deleted the cache; nothing reached a commit.
+
+- **The host's instance role is agentspace's, not ItineraryWatch's**, and D43's rule extends to it:
+  **no agent MAY use it.**
+- **Every command on the host that could reach AWS, such as the CDK CLI, the AWS CLI or an AWS SDK,
+  MUST run with `AWS_EC2_METADATA_DISABLED=true`**, and with no other AWS credential in its
+  environment, so that it fails closed and makes no call.
+- **Whether the role should exist, or IMDS be closed to processes on the host, is agentspace's
+  call**; the keeper has asked its architect.

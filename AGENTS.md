@@ -53,6 +53,13 @@ design calls (D2).
   design MUST NOT be copied or followed**, and the exception MUST NOT be read as covering anything
   else. An agent working from such a fact writes its own code.
 
+## AWS on the host
+
+- **No agent MAY use an AWS credential on the agentspace host** (D43, D45): not Terry's, and not
+  the host's own EC2 instance role. **Every command that could reach AWS MUST run with
+  `AWS_EC2_METADATA_DISABLED=true`** and no other AWS credential in its environment. Deploys go
+  through GitHub's OIDC only.
+
 ## Writing
 
 - **Every rule in a document MUST use RFC 2119 wording**, and the document MUST say so at the top.
