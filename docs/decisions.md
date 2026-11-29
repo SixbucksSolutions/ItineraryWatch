@@ -332,5 +332,18 @@ plan as the alternative if Access did not offer what was needed.
 - **Every story MUST be done in under 3 hours.** A story that would take longer MUST be split.
 - **An epic's description MUST say, for each story, its entry requirements**, so that its turn can
   be checked against this rule.
-- **v0.1's description is in [docs/epics/v0.1.md](epics/v0.1.md)**, proposed and awaiting Terry's
-  approval.
+- **v0.1's description is in [docs/epics/v0.1.md](epics/v0.1.md)**, proposed here and approved in
+  D21.
+
+## D21: v0.1 is approved, in progress, with all its stories ready for work
+
+**Terry, 2026-11-29**: "Epic should be in In Progress. All stories in RFW". This approves
+[docs/epics/v0.1.md](epics/v0.1.md) as drafted.
+
+- **v0.1's epic card MUST be in the board's In Progress lane**, carrying the epic's description and
+  its one `agentspace-plan` block.
+- **Each of v0.1's nine stories MUST have its own card in Ready For Work**, titled with its name and
+  title, such as "E0.1-T01-S01 Skeleton", and carrying its entry requirements and what it delivers.
+- **The cards are made by the keeper, as Bot** (D8), from this repository's copy of the epic.
+- **No dev lead MAY start T01 until the keeper has told agentspace's architect** (D1), because the
+  first turn on the host is measured.
