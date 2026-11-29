@@ -122,6 +122,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "celebrity"
+version = "0.2.0"
+dependencies = [
+ "http",
+ "report",
+ "reqwest",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
