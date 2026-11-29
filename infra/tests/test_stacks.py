@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from aws_cdk import App, Stack
+from aws_cdk import aws_iam as iam
 from aws_cdk.assertions import Match, Template
 
 from app import build
@@ -21,6 +22,8 @@ SUBJECT = "repo:SixbucksSolutions/ItineraryWatch:ref:refs/heads/main"
 OIDC_HOST = "token.actions.githubusercontent.com"
 BOOTSTRAP_ROLE_KINDS = ("deploy", "file-publishing", "image-publishing", "lookup")
 ONE_HOUR_IN_SECONDS = 3600
+BOUNDARY = "itinerarywatch-boundary"
+BOUNDARY_ARN = f"arn:aws:iam::{ACCOUNT}:policy/{BOUNDARY}"
 
 
 @pytest.fixture(autouse=True)
@@ -38,6 +41,22 @@ def _template(name: str, context: Mapping[str, object] | None = None) -> Templat
     return Template.from_stack(_stack(build(context), name))
 
 
+def _stacks(app: App) -> list[Stack]:
+    return [child for child in app.node.children if isinstance(child, Stack)]
+
+
+def _resolved(value: object) -> str:
+    # The synthesizer writes the boundary as a join of the partition and account pseudo
+    # parameters; this renders it as the ARN CloudFormation resolves it to.
+    if isinstance(value, str):
+        return value
+    assert isinstance(value, dict)
+    if "Ref" in value:
+        return {"AWS::Partition": "aws", "AWS::AccountId": ACCOUNT}[value["Ref"]]
+    separator, parts = value["Fn::Join"]
+    return str(separator).join(_resolved(part) for part in parts)
+
+
 def _role_properties(template: Template) -> dict[str, Any]:
     roles = template.find_resources("AWS::IAM::Role")
     assert len(roles) == 1
@@ -52,8 +71,7 @@ def test_app_stack_has_no_resources() -> None:
 
 def test_app_has_exactly_the_two_stacks() -> None:
     """No other stack exists."""
-    stacks = [child.node.id for child in build().node.children if isinstance(child, Stack)]
-    assert sorted(stacks) == [APP, DEPLOY_ROLE]
+    assert sorted(stack.node.id for stack in _stacks(build())) == [APP, DEPLOY_ROLE]
 
 
 @pytest.mark.parametrize("name", [APP, DEPLOY_ROLE])
@@ -248,3 +266,52 @@ def test_bad_context_is_refused(key: str, value: str) -> None:
     """A value that is not a plain name stops synthesis."""
     with pytest.raises(ValueError, match="is not valid"):
         build({key: value})
+
+
+@pytest.mark.parametrize("exists", [False, True])
+def test_every_role_in_every_stack_carries_the_boundary(exists: object) -> None:
+    """Each IAM role the app makes carries the `itinerarywatch-boundary` policy (D47)."""
+    roles = 0
+    for stack in _stacks(build({"githubOidcProviderExists": exists})):
+        for role in Template.from_stack(stack).find_resources("AWS::IAM::Role").values():
+            roles += 1
+            boundary = _resolved(role["Properties"]["PermissionsBoundary"])
+            assert boundary == BOUNDARY_ARN
+    # The deploy role is there in both cases, so the loop above has checked something.
+    assert roles == 1
+
+
+def test_a_role_a_later_story_adds_carries_the_boundary_too() -> None:
+    """The boundary reaches a role added to any stack, whether a CDK role or a raw CfnRole."""
+    app = build()
+    stack = _stack(app, APP)
+    principal = iam.ServicePrincipal("lambda.amazonaws.com")
+    iam.Role(stack, "LaterRole", assumed_by=principal)
+    iam.CfnRole(
+        stack,
+        "LaterRawRole",
+        assume_role_policy_document=iam.PolicyDocument(
+            statements=[iam.PolicyStatement(actions=["sts:AssumeRole"], principals=[principal])],
+        ),
+    )
+    roles = Template.from_stack(stack).find_resources("AWS::IAM::Role")
+    assert len(roles) == 2  # noqa: PLR2004 - The two roles made just above.
+    for role in roles.values():
+        assert _resolved(role["Properties"]["PermissionsBoundary"]) == BOUNDARY_ARN
+
+
+def test_the_boundary_needs_no_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With no account set, the boundary's ARN uses CloudFormation's account pseudo parameter."""
+    monkeypatch.delenv("CDK_DEFAULT_ACCOUNT")
+    boundary = _role_properties(_template(DEPLOY_ROLE))["PermissionsBoundary"]
+    assert {"Ref": "AWS::AccountId"} in boundary["Fn::Join"][1]
+    assert _resolved(boundary) == BOUNDARY_ARN
+
+
+def test_every_stack_name_has_the_project_prefix() -> None:
+    """Each stack's name starts with `itinerarywatch`, so CDK's generated names do too (D47)."""
+    stacks = _stacks(build())
+    assert stacks
+    for stack in stacks:
+        assert stack.stack_name.startswith("itinerarywatch-")
+        assert stack.node.id == stack.stack_name

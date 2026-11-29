@@ -6,7 +6,9 @@ import aws_cdk as cdk
 
 from itinerarywatch_infra.app_stack import AppStack
 from itinerarywatch_infra.config import (
+    CONTEXT_PERMISSIONS_BOUNDARY,
     NAME_PREFIX,
+    PERMISSIONS_BOUNDARY_NAME,
     PROJECT_TAG_KEY,
     PROJECT_TAG_VALUE,
     bootstrap_qualifier,
@@ -29,6 +31,11 @@ def build(context: Mapping[str, object] | None = None) -> cdk.App:
     repository, the branch and the bootstrap qualifier through it.
     """
     app = cdk.App(context=dict(context) if context else None)
+    # Every IAM role in every stack carries the `itinerarywatch-boundary` permissions boundary
+    # (D47). CDK's own context key does it: each stack reads it and applies the boundary to each
+    # `AWS::IAM::Role`, its own and those made by lower-level constructs. It is set here, not in
+    # cdk.json, so that it holds in the tests too and no caller can turn it off.
+    app.node.set_context(CONTEXT_PERMISSIONS_BOUNDARY, {"name": PERMISSIONS_BOUNDARY_NAME})
     env = environment()
     # Each stack gets its own synthesizer with the one qualifier, so that its bootstrap roles,
     # assets bucket and version parameter are ItineraryWatch's own (D46), even where cdk.json's
