@@ -334,3 +334,26 @@ support needs them.
 - **Public echo services built on Workers** would have shown a Worker's outgoing headers directly;
   the three I tried refused (a key was needed, or they were rate limited), so that check is left
   to run 6.
+
+## A second opinion, checked against the runs
+
+**Added by the architect on 2026-11-29**, after Terry relayed another agent's reading of the same
+problem. That agent had not seen runs 7 and 8.
+
+- **It held that the placeholder in `X-Forwarded-For` was probably an artifact** of an echo service
+  hosted on Cloudflare, since Cloudflare's header reference says a subrequest to a non-Cloudflare
+  host carries the client's address. **Runs 7 and 8 say otherwise (observed):** Akamai's own echo,
+  served by Akamai, received `X-Forwarded-For: 2a06:98c0:3600::103` with a Cloudflare IPv4 client
+  address, and placed the request in London; httpbin, hosted on AWS, received
+  `2a06:98c0:3600::103,104.22.17.65`, whose second entry is the connecting Cloudflare address that
+  httpbin's own load balancer appends. So a Worker's direct `fetch` to a host outside Cloudflare
+  carries the placeholder, which is not what the header reference describes.
+- **It asked whether `www.ncl.com` is proxied by Cloudflare.** It is not: it is a CNAME to Akamai's
+  `edgekey.net`, and Cloudflare's edge refuses the name with error 1001 (above). So its second case
+  holds: Akamai takes the location from `X-Forwarded-For`.
+- **It adds that Kenton Varda, the Workers tech lead, has said geo-IP databases place
+  `2a06:98c0:3600::103` in GB** (relayed, not checked here), which matches the RIPE record above.
+- **Its suggestions, against what was done:** fetching an echo host outside Cloudflare is runs 7 and
+  8; deleting `X-Forwarded-For` was tried and Cloudflare added it back; setting it is untested and
+  bounded by D33; changing Norwegian's Akamai configuration is not open to ItineraryWatch; and
+  `wrangler dev --remote` could not run on the host and adds a `cf-workers-preview-token` header.
