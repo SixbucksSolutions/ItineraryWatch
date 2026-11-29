@@ -8,6 +8,9 @@
  * - `GET /probe/celebrity/browser` and `GET /probe/norwegian/browser` run one Browser Rendering
  *   probe of that line's search, through the `BROWSER` binding, and answer its report.
  *
+ * - `GET /probe/where` answers which data centre and country the Worker runs in and where its
+ *   outgoing requests leave from (backend/src/probe/where.ts). It calls no cruise line.
+ *
  * Each probe route needs the probe key (backend/src/probe/key.ts).
  */
 
@@ -18,6 +21,7 @@ import { refuseWithoutKey } from "./probe/key";
 import { probeNorwegian } from "./probe/norwegian";
 import { probeNorwegianBrowser } from "./probe/norwegian-browser";
 import type { ProbeDeps, ProbeReport } from "./probe/report";
+import { probeWhere } from "./probe/where";
 
 const JSON_HEADERS = { "content-type": "application/json" } as const;
 
@@ -63,12 +67,7 @@ function health(request: Request): Response {
  * Runs a probe for a request that carries the key. The report is the answer, whether the read
  * succeeded or failed, so the status is 200 either way; the report's `outcome` says which.
  */
-async function probe(
-  request: Request,
-  env: Env,
-  run: (deps: ProbeDeps) => Promise<ProbeReport>,
-  deps: ProbeDeps,
-): Promise<Response> {
+async function probe(request: Request, env: Env, run: () => Promise<unknown>): Promise<Response> {
   const refusal = await refuseWithoutKey(request, env.PROBE_KEY);
   if (refusal !== null) {
     return refusal;
@@ -77,7 +76,7 @@ async function probe(
     return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
   }
   try {
-    return json(await run(deps), 200, { "cache-control": "no-store" });
+    return json(await run(), 200, { "cache-control": "no-store" });
   } catch {
     // A probe reports every failure it can name. Anything else MUST still answer, without saying
     // more about what went wrong.
@@ -102,7 +101,11 @@ export async function handle(
 
   const run = Object.hasOwn(PROBES, pathname) ? PROBES[pathname] : undefined;
   if (run !== undefined) {
-    return probe(request, env, run, deps);
+    return probe(request, env, () => run(deps));
+  }
+
+  if (pathname === "/probe/where") {
+    return probe(request, env, () => probeWhere(request, deps));
   }
 
   return json({ error: "not_found" }, 404);

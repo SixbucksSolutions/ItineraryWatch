@@ -20,7 +20,8 @@ records what each answered.
   nothing.
 - **It has one input, `probes`:** `plain` (the default) calls `/probe/celebrity` and
   `/probe/norwegian`; `browser` calls `/probe/celebrity/browser` and `/probe/norwegian/browser`;
-  `all` calls the four.
+  `all` calls the four; `where` calls `/probe/where` only, which calls no cruise line; and
+  `plain-where` calls `/probe/celebrity`, `/probe/norwegian` and then `/probe/where`.
 - **Each run calls each route once**, in turn, with no retries: the epic's gentle rule (D23). A
   route that answers anything but 200 is recorded, not retried, and the others still run. A run
   with `all` loads each line's search twice, once by plain fetch and once through Browser

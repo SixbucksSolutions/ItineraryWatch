@@ -11,6 +11,17 @@ The backend is one Cloudflare Worker, written in TypeScript (D15). Its routes:
   its report, whether the read succeeded or failed. The report's shape is
   [`src/probe/report.ts`](src/probe/report.ts); its `outcome` is `read` only when the probe
   positively recognised the search's results, and `failed`, with a `reason`, otherwise (D9).
+- **`GET /probe/where`** answers 200 with where the Worker runs and how three outside services see
+  its outgoing requests ([`src/probe/where.ts`](src/probe/where.ts)): `incoming` (`request.cf.colo`
+  and `country`); `egress` (the `ip`, `colo`, `loc` and `warp` of Cloudflare's
+  `https://www.cloudflare.com/cdn-cgi/trace`); `akamai` (the client IP, location, network and echoed
+  `X-Forwarded-For` of `https://whatismyip.akamai.com/advanced?debug`); `akamaiWithoutXff` (the same
+  with `X-Forwarded-For` deleted from the request's own fresh headers, plus `xffArrived`); and
+  `httpbin` (every header name `https://httpbin.org/anything` received, and the values of seven
+  address-related ones). Each has its own `...Error` and is null when it could not be read, and one
+  failing never hides the others. It calls no cruise line, makes four requests with no retries, builds
+  each from scratch (none carries the probe key or any incoming header) and MUST NOT set an address
+  header (D33).
 - **`GET /probe/celebrity/browser` and `GET /probe/norwegian/browser`** each run one Browser
   Rendering probe of that line's search (below) and answer 200 with a report of the same shape, its
   `method` `browser_rendering` and its `browser` facts filled in. A plain-fetch report's `browser` is

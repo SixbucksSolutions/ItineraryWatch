@@ -17,6 +17,8 @@ on:
           - plain
           - browser
           - all
+          - where
+          - plain-where
         default: plain
 
 # Two runs never overlap, and one in progress is never cancelled, because a run calls the cruise
@@ -58,8 +60,10 @@ jobs:
             plain) routes="/probe/celebrity /probe/norwegian" ;;
             browser) routes="/probe/celebrity/browser /probe/norwegian/browser" ;;
             all) routes="/probe/celebrity /probe/norwegian /probe/celebrity/browser /probe/norwegian/browser" ;;
+            where) routes="/probe/where" ;;
+            plain-where) routes="/probe/celebrity /probe/norwegian /probe/where" ;;
             *)
-              echo "::error title=Unknown probes input::The probes input MUST be plain, browser or all."
+              echo "::error title=Unknown probes input::The probes input MUST be plain, browser, all, where or plain-where."
               exit 1
               ;;
           esac
@@ -84,6 +88,7 @@ jobs:
             name="$(printf '%s' "${route#/}" | tr / -)"
             case "$route" in
               */browser) max_time=120 ;;
+              /probe/where) max_time=60 ;;
               *) max_time=60 ;;
             esac
             started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
