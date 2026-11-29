@@ -387,3 +387,27 @@ in D21.
 - **This is for v0.1's probes only.** How the checker reads every sailing of a search, and how
   hard it MAY call a cruise line to do so, is decided when the adapters are (v0.2 and v0.4), and
   the checker's limits in v0.8.
+
+## D24: Facts about a cruise line's public API MAY come from Terry, even from the earlier project
+
+**Terry, 2026-11-29**: "Exception. I airlifted in a shortcut that wouldn't affect design decisions."
+This narrows the clean room in AGENTS.md, which otherwise stands.
+
+- **Terry pasted a piece of the earlier project's code** that calls Celebrity's search API. The
+  architect stopped before using it, and Terry chose this exception over keeping the clean room
+  strict.
+- **Facts about a cruise line's public API MAY come from Terry**, even where he learned them on the
+  earlier project: an endpoint, its method, a header it requires, and the names and meaning of its
+  parameters and fields. Such facts describe the cruise line's site, not the earlier project, and do
+  not decide ItineraryWatch's design.
+- **The earlier project's code, its structure and its design MUST NOT be copied or followed.** An
+  agent working from such a fact writes its own code, from this repository's documents and the
+  cruise line's own responses.
+- **Nothing else changes**: the earlier project's repository and everything else it left MUST NOT be
+  read (AGENTS.md).
+- **The facts taken under this exception so far** are Celebrity's: its search is a GraphQL query,
+  `cruiseSearch`, sent by POST to `https://www.celebritycruises.com/cruises/graph`; it needs a
+  `Brand: C` header, without which the shared endpoint answers with Royal Caribbean's results; it
+  refuses a non-browser `User-Agent` with a 403; and it takes a filter string, a sort and a
+  pagination of a count and a skip, and returns each cruise's itinerary (its days, ports and their
+  times, its ship) with its sailings and their dates, and a total.

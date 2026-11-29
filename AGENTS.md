@@ -47,6 +47,11 @@ design calls (D2).
   ignore it, MUST NOT use it as a source for anything written here, and MUST NOT cite it.
 - **Every design, spec and line of code here MUST be written from this repository's own documents
   and from what Terry says**, never from the earlier project's.
+- **One exception, D24: facts about a cruise line's public API MAY come from Terry**, even where he
+  learned them on the earlier project: an endpoint, its method, a header it requires, and the names
+  and meaning of its parameters and fields. **The earlier project's code, its structure and its
+  design MUST NOT be copied or followed**, and the exception MUST NOT be read as covering anything
+  else. An agent working from such a fact writes its own code.
 
 ## Writing
 
