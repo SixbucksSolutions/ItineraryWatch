@@ -636,3 +636,21 @@ ItineraryWatch to AWS and D35 made its backend Rust.
   down, and the Cloudflare token and secrets with it, is a step of the replanned work.
 - **The roadmap (`docs/roadmap.md`, D18, D19) is to be replanned** for AWS and Rust. Until Terry
   approves the new one, no new epic MAY start.
+
+## D37: The database is DynamoDB
+
+**Terry, 2026-11-29**: "I gave a long standing RDS PGSQL or you can use dynamo or even S3 -- at
+trivial scale for MVP I legit don't care". He delegated the choice; this replaces D15's D1.
+
+- **The architect chose DynamoDB, on-demand, in one table** holding accounts, watches, searches,
+  each search's listings and each sailing's versions (D10, D11).
+- **Why not Terry's existing RDS PostgreSQL:** a Lambda function reaches RDS privately only inside
+  a VPC, and a Lambda function in a VPC reaches the internet, which the checker needs for every
+  cruise line, only through a NAT gateway, a standing monthly cost that is not trivial. Making the
+  database public instead weakens it. Using it would also tie Terry's instance to a resource the
+  design does not create, against D3's "everything an instance needs MUST be configuration".
+- **Why not S3:** a sailing's versions and a search's listings are read and written per item, and
+  S3 offers no conditional or per-item queries without building them.
+- **DynamoDB needs no VPC, authenticates by IAM, costs effectively nothing at this scale, and is
+  created by the same infrastructure code as the rest**, so a self-hosted instance gets it with no
+  extra step (D3).
