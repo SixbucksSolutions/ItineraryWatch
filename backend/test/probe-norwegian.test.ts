@@ -32,7 +32,7 @@ const KEY = "a-test-key-that-is-not-a-real-one";
 const NOW = new Date("2026-11-29T15:54:13.000Z");
 
 const SEARCH_API_URL =
-  "https://www.ncl.com/api/v2/vacations/search?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc&filterConfig=search-filters-configuration&limit=24&offset=0";
+  "https://www.ncl.com/api/v2/vacations/search?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc&filterConfig=search-filters-configuration&limit=12&offset=0";
 
 const [PEARL1, PEARL2, DAWN1] = recordedSearch.itineraries;
 if (PEARL1 === undefined || PEARL2 === undefined || DAWN1 === undefined) {
@@ -178,7 +178,7 @@ describe("The Norwegian search URL and its helpers", () => {
     );
   });
 
-  it("Turns the page's search URL into the search API's URL with the filter config and one page of 24", () => {
+  it("Turns the page's search URL into the search API's URL with the filter config and one page of 12", () => {
     expect(norwegianSearchApiUrl(NORWEGIAN_SEARCH_URL)).toBe(SEARCH_API_URL);
   });
 
@@ -195,7 +195,7 @@ describe("The Norwegian search URL and its helpers", () => {
       durations: "5-8",
       sort: "price_asc",
       filterConfig: "search-filters-configuration",
-      limit: "24",
+      limit: "12",
       offset: "0",
     });
   });
