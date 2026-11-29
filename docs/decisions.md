@@ -439,3 +439,11 @@ and so blocked E0.1-T03-S02's proof run.
   key, and writes only the probes' reports, which hold no secret.
 - **No agent MAY set, read or print the key.** An agent runs the workflow with `gh workflow run` and
   reads its reports.
+
+## D27: A turn's dev lead is archived once its turn has ended
+
+**Terry, 2026-11-29**: "when turns have ended, archive their dev lead please".
+
+- **Once a turn's work is merged and its lease released, the architect MUST archive that turn's dev
+  lead session**, without asking again. A dev lead MUST NOT be archived while its turn has a PR
+  open or work running.
