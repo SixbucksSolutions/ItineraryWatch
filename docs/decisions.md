@@ -100,7 +100,7 @@ meanings throughout ItineraryWatch's documents, code and emails.
 - **The changes MUST be rolled up into a daily summary for each of a user's watches**, with a
   section per cruise line. Terry's sketch of one, "a very summarized concept" in his words:
 
-  ```
+  ```text
   Changes to 2028-01 (Caribbean):
 
   Celebrity:

@@ -9,7 +9,7 @@ test reaches the network. **A fixture MUST NOT hold a cookie, token or key value
 ## Recorded
 
 | File | What it is |
-|---|---|
+| --- | --- |
 | `recorded-graph-response.json` | The body of one real response from Celebrity's search API (D24) |
 
 - **When and from where:** one `POST https://www.celebritycruises.com/cruises/graph` made at
@@ -39,7 +39,7 @@ test reaches the network. **A fixture MUST NOT hold a cookie, token or key value
 recorded. Their status and headers are set in the test.
 
 | File | Stands for |
-|---|---|
+| --- | --- |
 | `constructed-akamai-access-denied.html` | Akamai's 403 "Access Denied" page (`server: AkamaiGHost`) |
 | `constructed-under-maintenance.html` | The 200 "Under Maintenance" page (`server: AkamaiNetStorage`) |
 | `constructed-server-error.html` | A 500 page |

@@ -35,7 +35,7 @@ Worker was not changed, nothing was pushed and no probe route was called.
 All three used the probe's `User-Agent` and `Accept`, no cookie, no redirect followed.
 
 | # | When (local, UTC) | Request | Result |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 1 | 2:19pm EST, 19:19:49Z | The search API, un-prefixed, `limit=12`, plus `X-Forwarded-For: 2a06:98c0:3600::103` | `301`, `server: AkamaiGHost`, `content-length: 0`, no `content-type`, `Location` = the same path and the whole query under `/uk/en/`. `x-nclh-country: us`. Cookies set: `ak_country=USA`, `Ncl_region=OH`, `ak_location` naming Columbus |
 | 2 | 2:20pm EST, 19:20:08Z | The same request with no `X-Forwarded-For` (the control) | `200`, `application/json`, `server: istio-envoy`, `x-nclh-country: us`, `total` 13, 12 returned, `USD` |
 | 3 | 2:20pm EST, 19:20:24Z | `/uk/en/api/v2/vacations/search` with the same query and the same `X-Forwarded-For` (what following the redirect would get) | `200`, `application/json`, `server: istio-envoy`, `x-nclh-country: gb`, `total` 13, 12 returned, `GBP` |
@@ -63,7 +63,7 @@ All three used the probe's `User-Agent` and `Accept`, no cookie, no redirect fol
 it and, with `?debug`, the request headers it received. Observed between 2:18pm and 2:22pm EST:
 
 | Sent | Akamai's answer |
-|---|---|
+| --- | --- |
 | No extra header | `Client-IP` this host, `Location: COLUMBUS, OH, US`, `Network: aws AS 16509` |
 | `X-Forwarded-For: 2a06:98c0:3600::103` | `Client-IP` still this host, `Location: LONDON, EN, GB`, `Network: AS 132892` |
 | `CF-Connecting-IP`, `True-Client-IP` or `X-Real-IP` with that address, each alone | Columbus: no effect |
@@ -91,7 +91,7 @@ it and, with `?debug`, the request headers it received. Observed between 2:18pm 
   The GB verdict therefore did not come from the caller's address.
 - **The registry and public databases disagree about the address (observed).** RIPE lists
   `2a06:98c0:3000::/36` as `CLOUDFLARENET-EU`, country `GB`
-  (https://rest.db.ripe.net/search.json?query-string=2a06:98c0:3600::103); ipinfo.io and
+  (<https://rest.db.ripe.net/search.json?query-string=2a06:98c0:3600::103>); ipinfo.io and
   ip-api.com place the address in Portland, Oregon. Akamai follows the registry's country.
 
 ## Explaining the 301
@@ -106,27 +106,27 @@ it and, with `?debug`, the request headers it received. Observed between 2:18pm 
   `X-Forwarded-For` "has an identical value to the `CF-Connecting-IP` header" when the incoming
   request had none. `CF-IPCountry` "is removed from requests made from a Worker to an origin that
   is not proxied behind Cloudflare".
-  Source: https://developers.cloudflare.com/fundamentals/reference/http-headers/
+  Source: <https://developers.cloudflare.com/fundamentals/reference/http-headers/>
 - **Akamai can geolocate by `X-Forwarded-For`.** Its EdgeWorkers location object: "If the HTTP
   request contains an `X-Forwarded-For` header, this header will be used to provide the location."
   Its property match on location offers "Connecting IP only", "X-Forwarded-For IPs only" or both,
   and notes "the first IP should be the original client".
-  Sources: https://techdocs.akamai.com/edgeworkers/docs/user-location-object and
-  https://techdocs.akamai.com/property-mgr/docs/user-loc-data
+  Sources: <https://techdocs.akamai.com/edgeworkers/docs/user-location-object> and
+  <https://techdocs.akamai.com/property-mgr/docs/user-loc-data>
 - **Akamai sends its geolocation (EdgeScape) to the origin** in `X-Akamai-Edgescape`, and an
   address's values can be checked only with credentials, in Edge Diagnostics.
-  Source: https://techdocs.akamai.com/property-mgr/docs/content-tgting
+  Source: <https://techdocs.akamai.com/property-mgr/docs/content-tgting>
 - **Browser Rendering's traffic is a browser's own.** "All rendering traffic comes from Cloudflare
   IP ranges and requests include automatic headers, such as `cf-biso-request-id` and
   `cf-biso-devtools`", and sessions open "close to the incoming request". The FAQ names no
-  client-address header. Source: https://developers.cloudflare.com/browser-run/faq/
+  client-address header. Source: <https://developers.cloudflare.com/browser-run/faq/>
 - **Cloudflare's egress addresses are per data centre**, and "an IP identifies a datacenter".
-  Source: https://blog.cloudflare.com/cloudflare-servers-dont-own-ips-anymore/
+  Source: <https://blog.cloudflare.com/cloudflare-servers-dont-own-ips-anymore/>
 - **Norwegian picks a visitor's market site from the visitor's address.** Customers abroad report
   being redirected to their country's site and needing a VPN for the US one; these are forum
   anecdotes from 2017 to 2023, not Norwegian's statement.
-  Sources: https://boards.cruisecritic.co.uk/topic/2649206-how-do-you-view-ncl-us-site-from-outside-us/
-  and https://boards.cruisecritic.com.au/topic/2716861-from-uk-but-want-access-us-site
+  Sources: <https://boards.cruisecritic.co.uk/topic/2649206-how-do-you-view-ncl-us-site-from-outside-us/>
+  and <https://boards.cruisecritic.com.au/topic/2716861-from-uk-but-want-access-us-site>
 
 ### What I infer
 
@@ -155,7 +155,7 @@ Run 6's `/probe/where` reads `request.cf.colo`, `https://www.cloudflare.com/cdn-
 echo with `?debug`, the same echo with `X-Forwarded-For` deleted, and `https://httpbin.org/anything`.
 
 | Reading | If the forwarded header is the cause | If Akamai places the egress address itself in GB | If neither |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `request.cf.colo` | A US data centre near the runner's region | The same | The same |
 | `cdn-cgi/trace` | `ip=2a06:98c0:3600::103`, because `www.cloudflare.com` is a Cloudflare zone and the fetch is cross-zone. It never shows the IPv4 address Akamai sees | The same | The same |
 | Akamai echo, `Client-IP` | A Cloudflare IPv4 address | A Cloudflare IPv4 address | A Cloudflare IPv4 address |
@@ -176,17 +176,17 @@ confirms the forwarded header. **Setting `X-Forwarded-For` to a US address is ex
 forbids spoofing a visitor's location.
 
 | Rank | Solution | Likely to work | Cost and complexity | D32, D33, D24 |
-|---|---|---|---|---|
-| 1 | **A small relay outside Cloudflare, for Norwegian only**: an AWS Lambda function URL in a US region makes the plain GET and returns the body to the Worker | Very high. The same request from AWS us-east-2 has returned 200 `us` every time, most recently at 2:20pm EST | Money: inside Lambda's free tier of one million requests a month (https://aws.amazon.com/lambda/pricing/). Complexity: a second platform to deploy, a shared secret between Worker and function, and an AWS account for every self-hosted instance (D3) | Inside all three. D15 already names AWS for the checker if a Worker cannot read a line |
-| 2 | **A raw TCP socket from the Worker** (`connect()` from `cloudflare:sockets` with TLS, and a hand-written HTTP/1.1 GET) | Medium to high. A socket is a byte stream, so Cloudflare cannot add HTTP headers (inferred; the page does not say). Unknown: how Akamai places the sockets' addresses, which come "from a prefix that is not part of" Cloudflare's published ranges, and how Akamai's bot defence scores the different TLS client | No money. About 150 lines and tests: writing the request, reading a chunked and compressed response. Source: https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/ | Inside D32. D33 needs the architect's reading: nothing is spoofed and no location is stated, but `CF-Worker`, Cloudflare's own label on the request, is no longer sent |
-| 3 | **Browser Rendering loads only the JSON URL** | High. The browser's own call to this API read 200 `us` twice; a direct navigation to the URL is a slightly different request and is untested | Seconds of browser time per search. Workers Paid includes 10 browser hours a month, then $0.09 an hour (https://developers.cloudflare.com/browser-rendering/pricing/). The binding already exists | D32's last resort, and the reason could now be recorded. Inside D33: the browser is not disguised |
+| --- | --- | --- | --- | --- |
+| 1 | **A small relay outside Cloudflare, for Norwegian only**: an AWS Lambda function URL in a US region makes the plain GET and returns the body to the Worker | Very high. The same request from AWS us-east-2 has returned 200 `us` every time, most recently at 2:20pm EST | Money: inside Lambda's free tier of one million requests a month (<https://aws.amazon.com/lambda/pricing/>). Complexity: a second platform to deploy, a shared secret between Worker and function, and an AWS account for every self-hosted instance (D3) | Inside all three. D15 already names AWS for the checker if a Worker cannot read a line |
+| 2 | **A raw TCP socket from the Worker** (`connect()` from `cloudflare:sockets` with TLS, and a hand-written HTTP/1.1 GET) | Medium to high. A socket is a byte stream, so Cloudflare cannot add HTTP headers (inferred; the page does not say). Unknown: how Akamai places the sockets' addresses, which come "from a prefix that is not part of" Cloudflare's published ranges, and how Akamai's bot defence scores the different TLS client | No money. About 150 lines and tests: writing the request, reading a chunked and compressed response. Source: <https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/> | Inside D32. D33 needs the architect's reading: nothing is spoofed and no location is stated, but `CF-Worker`, Cloudflare's own label on the request, is no longer sent |
+| 3 | **Browser Rendering loads only the JSON URL** | High. The browser's own call to this API read 200 `us` twice; a direct navigation to the URL is a slightly different request and is untested | Seconds of browser time per search. Workers Paid includes 10 browser hours a month, then $0.09 an hour (<https://developers.cloudflare.com/browser-rendering/pricing/>). The binding already exists | D32's last resort, and the reason could now be recorded. Inside D33: the browser is not disguised |
 | 4 | **A market choice that Norwegian's own site honours**: whatever its country selector sets when a visitor abroad chooses the US site | Unknown, perhaps one in three. Forum posts say URL edits sometimes work and sometimes do not. Not tested: my 3 requests were spent on the cause | No money, a few lines if it exists. Finding it needs a few more research requests to Norwegian, which the architect would have to allow | The cleanest fit for D33, which allows "a path, a query parameter, a header or a cookie" the site itself uses |
 | 5 | **Deleting or emptying `X-Forwarded-For` in the Worker** | Low. Cloudflare probably adds it after the Worker's code runs. Run 6 tests it at no cost | None | Inside all three: it states nothing |
 | 6 | **A Cloudflare support ticket** (draft below) | Certain to get an answer about behaviour; low odds of a switch that removes the header | Free on Workers Paid; days, not minutes | Inside all three. Worth filing beside whichever fix is tried |
 | 7 | **The Worker states its own egress address** in `X-Forwarded-For`, learned from an echo call in the same run | Medium. It needs the Worker to be able to set the header, and Akamai to place that address in the US | One more request per run to a third party, and the address MAY differ between two requests | It needs Terry's ruling. The address is the request's true source and no visitor's, but the coordinator has said setting any address is out, so it is listed only for completeness |
 | 8 | **Following the redirect, or calling `/uk/en/api/...` directly** | Works today (request 3): 200, the same 12 codes | None | Outside D33 as written: `x-nclh-country: gb` and `GBP` are another market's results. Only Terry can change that |
 | 9 | **Another Norwegian hostname or API path** | Low. The redirect prefixed whatever path was sent, `/us/en/` included, which looks like one rule over the whole host. Not tested | None | Inside all three |
-| 10 | **Cloudflare features that move the Worker or its address**: Smart Placement, placement hints, Regional Services, dedicated egress addresses, Workers VPC or a tunnel | Very low for this cause: none of them changes the header. A tunnel is a relay that needs an always-on host, which is worse than rank 1 | Dedicated egress addresses come through an account team (https://developers.cloudflare.com/smart-shield/configuration/dedicated-egress-ips/other-products/) | Inside all three, but beside the point |
+| 10 | **Cloudflare features that move the Worker or its address**: Smart Placement, placement hints, Regional Services, dedicated egress addresses, Workers VPC or a tunnel | Very low for this cause: none of them changes the header. A tunnel is a relay that needs an always-on host, which is worse than rank 1 | Dedicated egress addresses come through an account team (<https://developers.cloudflare.com/smart-shield/configuration/dedicated-egress-ips/other-products/>) | Inside all three, but beside the point |
 
 **What I would try first, and why.**
 
@@ -204,9 +204,9 @@ forbids spoofing a visitor's location.
 
 **A second risk for the real checker, whichever fix is chosen (documented and inferred).** Cron
 Triggers "run on underutilized machines"
-(https://developers.cloudflare.com/workers/configuration/cron-triggers/), and placement "only
+(<https://developers.cloudflare.com/workers/configuration/cron-triggers/>), and placement "only
 affects the execution of fetch event handlers"
-(https://developers.cloudflare.com/workers/configuration/placement/). Once the forwarded header is
+(<https://developers.cloudflare.com/workers/configuration/placement/>). Once the forwarded header is
 out of the way, Akamai will geolocate the connecting address, and a scheduled run in a data centre
 outside the US could be sent to another market (Akamai placed one Cloudflare sample address in
 London). The proof runs do not show this, because a US runner called the Worker. The checker
@@ -252,8 +252,8 @@ Added at 2:25pm EST, after the coordinator relayed run 6 (2:24pm EST).
   echoed header is the egress address. Adding `?show_env=1` to the httpbin URL shows the header
   there too.
 - **Parsing the echo:** its body is one line of HTML with `<br>` between fields. The first
-  `Client-IP: `, `Location: ` and `Network: ` are the client's; a second `Location: ` and
-  `Network: ` after `Akamai Server IP: ` are the edge server's and MUST NOT be taken for the
+  `Client-IP:`, `Location:` and `Network:` are the client's; a second `Location:` and
+  `Network:` after `Akamai Server IP:` are the edge server's and MUST NOT be taken for the
   client's. With `?debug` the received headers follow the second `<hr>`, each as `Name: value`
   up to the next `<br>`.
 - **If the egress address is the cause, the ranking changes.** Deleting the header (rank 5) and
@@ -322,7 +322,7 @@ support needs them.
   the documents and the reproduction, not observed. Run 6 observes it.
 - **Whether a Worker can delete or change that header** on a subrequest to a non-Cloudflare
   origin. A 2022 community thread reports that `X-Real-IP` drives both headers
-  (https://community.cloudflare.com/t/overriding-cf-connecting-ip-in-subrequests-destined-for-a-non-cloudflare-customer-zone/352850);
+  (<https://community.cloudflare.com/t/overriding-cf-connecting-ip-in-subrequests-destined-for-a-non-cloudflare-customer-zone/352850>);
   I could read only its search summary, because the page refused my fetch.
 - **Norwegian's exact edge rule**: which countries map to which market, and whether any cookie,
   parameter or path exempts a request. Only one forwarded address was tried.

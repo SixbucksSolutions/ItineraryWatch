@@ -37,7 +37,7 @@ options `isSelected: true`, and the filter bar showed "Destination 1", "Duration
 and "Sort By Duration Longest to Shortest". Plain requests 4 and 5 used the rewritten form.
 
 | Celebrity part | Norwegian parameter | Notes |
-|---|---|---|
+| --- | --- | --- |
 | `nights:9~11,gte12` | `durations=15,9-14` | Four fixed buckets, labelled in days: `1-4`, `5-8`, `9-14` and `15` ("15+ Days"). `9-14` plus `15` is "9 or more". |
 | `startDate:2028-01-01~2028-01-31` | `dates=Jan-2028` | The date filter is by calendar month (`Mon-YYYY`), offered from Nov-2026 to Oct-2028. Terry's range is exactly one month; the unfiltered search counted 2,635 for `Jan-2028`. |
 | `visiting:CARI` | `destinations=CARIBBEAN` | One "Caribbean" destination, not split into Eastern, Western and Southern. Bahamas, Bermuda and Panama Canal are separate destinations and were not added. |
@@ -59,7 +59,7 @@ and "Sort By Duration Longest to Shortest". Plain requests 4 and 5 used the rewr
 All on 2026-11-29; local is the host's time zone.
 
 | # | UTC | Local | Kind | User-Agent | What | Result |
-|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- |
 | 1 | 14:48:52Z | 9:48am EST | Plain | A Chrome User-Agent | `/robots.txt` | 200, 2,632 bytes |
 | 2 | 14:49:18Z | 9:49am EST | Headless load 1 | Not recorded | `/vacations`, no filters | Page 200, then the browser crashed after about 1 s |
 | 3 | 14:50:54Z | 9:50am EST | Headless load 2 | Chrome 142 on Linux | The search URL | Page 200, results shown |
@@ -70,7 +70,7 @@ All on 2026-11-29; local is the host's time zone.
 | 8 | 14:54:15Z | 9:54am EST | Headless load 3 | Chrome 142 on Linux | An empty-result search | Page 200, "Your Search returned 0 matches" |
 
 **It stayed gentle:** no retries, no loops, no itinerary page opened and nothing clicked. Each
-headless load also made the page's own sub-requests to www.ncl.com (about 8 before load 1 crashed, 16
+headless load also made the page's own sub-requests to `www.ncl.com` (about 8 before load 1 crashed, 16
 in load 2, 17 in load 3), plus static scripts and images, as any visitor's browser does.
 
 **robots.txt (observed, request 1).** One group, `User-agent: *`. It disallows, among others,
@@ -120,7 +120,7 @@ The results came from:
 **Response shape (observed).**
 
 | Path | Holds |
-|---|---|
+| --- | --- |
 | `itineraries[]` | The list: 12 of 13 in load 2, all 13 in request 6 |
 | `total` | The count of itineraries: 13 |
 | `offset`, `limit` | 0 and 12 (0 and 24 in request 6) |
@@ -140,7 +140,7 @@ lists POP, SLU, BGI, SJU, PHI, ANU. The visiting order is in the sailings call's
 **Examples (request 6):**
 
 | Itinerary code | packageId | Ship | Days | From |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `PEARL12PHLPHISLUBGIANUSJUPOPPHL` | 25389799 | Norwegian Pearl | 12 | Philadelphia |
 | `DAWN12JAXNPIFPOPOPSAMTOVANUPHISJUJAX` | 25855830 | Norwegian Dawn | 12 | Jacksonville |
 | `GEM9MIANPICBRORJWILFMHMIA` | 26161723 | Norwegian Gem | 9 | Miami |

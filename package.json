@@ -8,6 +8,7 @@
   "scripts": {
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint . --max-warnings=0",
+    "lint:md": "markdownlint-cli2",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "npm test --workspaces --if-present"
@@ -16,6 +17,7 @@
     "@eslint/js": "^10.0.1",
     "eslint": "^10.16.0",
     "globals": "^17.14.0",
+    "markdownlint-cli2": "^0.24.2",
     "prettier": "^3.10.1",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0"

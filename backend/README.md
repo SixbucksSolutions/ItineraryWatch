@@ -100,7 +100,7 @@ Each runs from the repository root, over every workspace:
 | Command                | Does                                                                   |
 | ---------------------- | ---------------------------------------------------------------------- |
 | `npm run typecheck`    | Checks `worker-configuration.d.ts` is current, then `tsc --noEmit`     |
-| `npm run lint`         | ESLint with `typescript-eslint`'s strict type-checked rules, 0 warnings |
+| `npm run lint`         | ESLint with `typescript-eslint` strict type-checked rules, 0 warnings  |
 | `npm run format:check` | Prettier, without writing; `npm run format` writes                     |
 | `npm test`             | Vitest, once, with the tests running inside workerd                    |
 

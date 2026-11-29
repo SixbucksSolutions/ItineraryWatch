@@ -21,7 +21,7 @@ level only; **an epic's stories MUST NOT be laid out until Terry says so** (docs
 ## The epics
 
 | Version | Epic | What it delivers | The demo |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | v0.1 | Reach | The repository's TypeScript skeleton, a Worker deployed to Terry's Cloudflare account, and the proof D15 asks for: whether a Worker can read a Celebrity search and a Norwegian search, and whether it needs Browser Rendering to do so | A deployed Worker fetches Terry's Celebrity example search and a Norwegian search and shows what it read from each, or exactly why it could not |
 | v0.2 | Celebrity | The Celebrity adapter: a search URL in, common sailing records out (D5), or a failure (D9) | The adapter reads the Jan 2028 Caribbean search and shows its sailings, among them the Eclipse sailing of 2028-01-17 with every day's port and times matching Celebrity's page |
 | v0.3 | History | The D1 database, the sailing history (D10) and its comparison (D11), and checks run on a schedule by Cron Triggers | Scheduled checks of a Celebrity search build a history; a changed, a new and a removed sailing each show as such; a failed check adds nothing |

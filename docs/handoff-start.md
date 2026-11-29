@@ -58,7 +58,7 @@ Terry's seven lanes. localswim v2 keeps every board in one state store, a privat
 `C:\Projects\localswim-state-store`, which the service commits to itself; an agent MUST NOT edit it.
 
 | Lane | ID |
-|---|---|
+| --- | --- |
 | Backlog | `fbea5333-22a3-4c79-82fd-4b91471eabcd` |
 | Ready For Work | `1c0c9e66-2997-442b-a02e-86914fefb89b` |
 | In Progress | `6299d39a-4854-4ada-a1c8-8b624d30bc20` |
@@ -69,6 +69,7 @@ Terry's seven lanes. localswim v2 keeps every board in one state store, a privat
 
 **How agentspace works its board, which has served Terry well; adopting each is your call with
 his:**
+
 - **Calls run as Bot.** Load the credential for one run only, the way the watcher's `lib\env.ps1`
   does: `. C:\Projects\claude-localswim-watcher\lib\env.ps1; Set-LocalswimEnv; try { ... } finally
   { Clear-LocalswimEnv }`. **The token MUST NOT be printed, logged or passed as a command
@@ -111,7 +112,7 @@ the clean room and MAY be read).
 ## Who does what
 
 | Who | Does |
-|---|---|
+| --- | --- |
 | Terry | Says what ItineraryWatch is, approves its design and epic, says when stories are laid out, moves cards out of Backlog and into Completed, writes its entry in his agentspace project list, and signs in on its host |
 | ItineraryWatch's architect (you) | Owns ItineraryWatch's design, decisions, epic and stories on this board; starts its dev leads; reviews and merges its pull requests. **Runs on ItineraryWatch's agentspace host, with its agents** (ItineraryWatch D8, which replaced the architect's lease duty in D1) |
 | ItineraryWatch's keeper, on the laptop | **Creates, renews and releases ItineraryWatch's agentspace lease**, carries the mailboxes to agentspace's architect, watches Terry's board changes and makes Bot's card writes; makes no design calls (ItineraryWatch D8) |
@@ -124,6 +125,7 @@ MUST NOT edit `C:\Projects\agentspace`.
 agentspace D114). `as_to_iw` is yours to read, and `iw_to_as` is yours to send to. agentspace's
 script `C:\Projects\agentspace\scripts\mailbox.ps1` does both; running it reads nothing of the
 earlier project, so the clean room allows it.
+
 - **Watch your inbox from the start of your session**, under the Monitor tool, re-armed at each
   expiry: `pwsh -NoProfile -File 'C:/Projects/agentspace/scripts/mailbox.ps1' -Action Watch -Box as_to_iw 2>&1`.
 - **Send with** `pwsh -NoProfile -File C:\Projects\agentspace\scripts\mailbox.ps1 -Action Send -Box iw_to_as -Text '<message>'`.
@@ -144,7 +146,7 @@ earlier project, so the clean room allows it.
 **As of 10:40pm Eastern, 2026-11-28.**
 
 | What | State |
-|---|---|
+| --- | --- |
 | This repository | `SixbucksSolutions/ItineraryWatch`, private, `main` at its first commit; checked out at `C:\Projects\ItineraryWatch` |
 | The earlier project | Renamed `SixbucksSolutions/ItineraryWatch-legacy` on 2026-11-28; MUST NOT be read |
 | The board | Made, with no cards |

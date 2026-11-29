@@ -1,0 +1,26 @@
+// markdownlint-cli2 for the repository's Markdown (D30). RFC 2119 keywords; the capitals are load-bearing.
+// It starts from markdownlint's default rules, all on. A rule MAY be turned off or loosened here only
+// with a one-line reason, and MUST NOT be only because existing docs break it when fixing them is cheap.
+// Run it with `npm run lint:md`. Prettier does not format Markdown here (.prettierignore), so no rule
+// here can disagree with it.
+{
+  "config": {
+    // Turned off. Docs are wrapped by hand near 100 columns and hold wide tables, long URLs and
+    // inline code, so a line limit is style that costs rewrapping and adds no correctness.
+    "MD013": false,
+    // Loosened. Sub-headings such as "Observed" repeat under different sections, and only
+    // identical headings under one parent are ambiguous.
+    "MD024": { "siblings_only": true },
+  },
+  "globs": ["**/*.md"],
+  "ignores": [
+    // Ignored. It is not Markdown prose: its one line, "@AGENTS.md", imports AGENTS.md (MD041).
+    "CLAUDE.md",
+    // Ignored. Installed packages, other agents' worktrees and generated output are not ours to lint.
+    "**/node_modules/**",
+    ".claude/**",
+    "**/dist/**",
+    "**/coverage/**",
+    "**/.wrangler/**",
+  ],
+}
