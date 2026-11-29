@@ -524,7 +524,11 @@ the keeper relayed it: the reports go to Terry's phone through swimcoach's CLI, 
 - **A milestone is stopped only on Terry's word**, as swimcoach's rules say. agentspace stops a turn's
   milestone when its dev lead is archived; whether ItineraryWatch does the same is Terry's call,
   which the keeper has put to him. **`v0.1-T01` was stopped on Terry's word** ("Yes, stop T01",
-  2026-11-29); the general rule is not yet decided.
+  2026-11-29).
+- **A turn's milestone and its dev lead MUST have the same lifespan** (Terry, 2026-11-29:
+  "milestones and dev agents have identical lifespans"): the milestone starts when the dev lead
+  starts, and the keeper stops it when the architect archives the dev lead (D27), with no further
+  word from Terry. **A release's milestone, such as `v0.1`, still ends only on Terry's word.**
 
 ## D32: A plain request is preferred; Browser Rendering is the last resort
 
