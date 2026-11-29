@@ -62,15 +62,15 @@ decision or in AGENTS.md; this list says where.**
 
 ## Where it stands
 
-**As of 2026-11-29, while v0.2's T03 runs.** The architect who wrote this updates it before the
-switch; if a line here is stale, `docs/decisions.md` and `git log` are right.
+**As of 2026-11-29, 5:55pm EST, with T03 merged and before the switch to `l`.** If a line here is
+stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
 |---|---|
 | The design | D1 to D49. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
 | v0.1 | Aborted in T04 (D36). Its research and runs are in `docs/research/` and `docs/runs/`, and its Worker and secrets are gone |
 | The roadmap | v0.2 to v1.0, approved (D42), in [docs/roadmap.md](roadmap.md) |
-| v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17) and T02 (#19, #20, #24) merged. T03 (#21, #22, #18) running: the two readers and the deploy workflow |
+| v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17), T02 (#19, #20, #24) and T03 (#21, #22, #18) merged: the Rust workspace and CDK app, the client check, v0.1's teardown, the scoped policies, both readers (D50) and the deploy workflow. The first deploy through OIDC is green (run 46319824367, 2026-11-29), with an empty application stack. T04 (#23) is next, on Terry's word |
 | AWS | The Sixbucks account (D46) bootstrapped by Terry (D48): the scoped policies (D47), `CDKToolkit-itinwatch`, the OIDC role `itinerarywatch-github-deploy`, and the repository variables `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` |
 | The domain | `itinerarywatch.com` on Cloudflare Registrar and DNS, transfer-locked (D39) |
 | The host | T04 runs on `l` (D49); the architect's lease is held through every turn and released last (D25) |
@@ -90,12 +90,16 @@ switch; if a line here is stale, `docs/decisions.md` and `git log` are right.
   only `lambda:InvokeFunction` on the probe. CI creates it, within the scoped policy, so Terry has
   nothing to redeploy by hand.
 - **Size:** T04's plan says `s`; it runs on the `l` host (D49).
+- **For the probe's deploy:** `deploy.yml` builds no Rust yet; its header says which steps the first
+  `RustFunction` MUST add. The readers are blocking; run them in `spawn_blocking` (D50). The
+  application stack's first resources are the scoped execution policy's first real use (D47): an
+  `AccessDenied` in the deploy names what it lacks. Every push to `main` deploys, documents
+  included.
 
 ## Open questions
 
 - **D9:** how often the owner is emailed while a search keeps failing.
 - **D11:** whether the backend's parts ship as one program or several, now on Lambda.
-- **D38:** whether the CDK app can move to Python 3.15 (T03's deploy story checks).
 - **D45:** agentspace narrows the host's instance role under its card #0283.
 - **D47:** three accepted gaps in the scoped policy, which a later epic MAY close if AWS adds
   conditions for them.
