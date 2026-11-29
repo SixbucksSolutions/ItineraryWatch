@@ -2,7 +2,7 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Status: approved by Terry on 2026-11-29 (D19).** D18 sets its shape: one epic per version, each
+**Status: to be replanned (D36)**, since D34 and D35 moved the backend to AWS and Rust. It was approved by Terry on 2026-11-29 (D19). D18 sets its shape: one epic per version, each
 ending with a demo, and D19 numbers them v0.1 to v0.9, then v1.0. This file holds the epics at epic
 level only; **an epic's stories MUST NOT be laid out until Terry says so** (docs/handoff-start.md).
 

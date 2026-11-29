@@ -617,3 +617,20 @@ D34's TypeScript for the backend; the frontend stays Svelte in TypeScript (D13).
 - **The TypeScript rules (D28 to D30) apply to the frontend**, and to v0.1's Worker code while it
   remains.
 - **Go stays the fallback** if Rust meets a problem on Lambda or with a cruise line that Go does not.
+
+## D36: Epic v0.1 is aborted in T04, and the roadmap is to be replanned
+
+**Terry, 2026-11-29**: "Let's abort this epic and replan as needed", after D34 moved
+ItineraryWatch to AWS and D35 made its backend Rust.
+
+- **v0.1 Reach is aborted during its T04.** T01 to T03 ran in full and are merged: the research on
+  how each line serves its results, the probes, eight proof runs, and the cause of Norwegian's 301
+  (`docs/research/`, `docs/runs/`). Those findings MUST be carried into the replanned work.
+- **T04 is not merged.** Its verdict (`docs/reach.md`) and demo page were not finished, and its
+  TypeScript 7 and linter PR, #18, was closed unmerged, since the backend it modernised is to be
+  rewritten in Rust. D28 to D30's rules still govern the TypeScript frontend; D35 sets the
+  backend's.
+- **v0.1's Worker stays deployed for now**, with its probe routes keyed by `PROBE_KEY`. Taking it
+  down, and the Cloudflare token and secrets with it, is a step of the replanned work.
+- **The roadmap (`docs/roadmap.md`, D18, D19) is to be replanned** for AWS and Rust. Until Terry
+  approves the new one, no new epic MAY start.
