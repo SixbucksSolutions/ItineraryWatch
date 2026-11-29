@@ -502,3 +502,25 @@ This adds to D29.
   existing code breaks it, when fixing the code is cheap.
 - **A rule MAY be silenced in one place only with an inline comment that names the rule and gives
   the reason.**
+
+## D31: Milestones are reported to Terry's phone through swimcoach
+
+**Terry, 2026-11-29**: "Please ask your keeper to talk to agent space about the mandatory status
+reporting through locakswim. Need a v0.1 milestone and v0.1-T01 milestone". agentspace's answer, as
+the keeper relayed it: the reports go to Terry's phone through swimcoach's CLI, not the board.
+
+- **ItineraryWatch MUST report its milestones to swimcoach** by the rules pasted into AGENTS.md from
+  swimcoach's `docs/agents/swimcoach-reporting.md`: a report at a milestone's start, then at most one
+  per milestone per 5 minutes and at least one per 10 minutes while work goes on.
+- **The keeper runs the CLI** (`scripts/report-milestones.ps1`, `scripts/milestones.json`, keeper
+  commit 2278930), since the CLI and its configuration are on the laptop only (D8).
+- **The milestones are one per release, such as `v0.1`, and one per turn, such as `v0.1-T01`.** A
+  milestone counts its own stories' cards only. On 2026-11-29 they are `v0.1` (its stories, cap
+  11.5 hours), `v0.1-T01` (#2 to #4, cap 3 hours, as Terry asked) and `v0.1-T03` (#8 and #9, cap 3
+  hours, the turn running).
+- **The architect MUST tell the keeper when a turn's dev lead starts**, so that its milestone is
+  added in the same step as its stories move to In Progress, **and when the dev lead is archived**
+  (D27).
+- **A milestone is stopped only on Terry's word**, as swimcoach's rules say. agentspace stops a turn's
+  milestone when its dev lead is archived; whether ItineraryWatch does the same is Terry's call,
+  which the keeper has put to him.
