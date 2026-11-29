@@ -116,8 +116,8 @@ meanings throughout ItineraryWatch's documents, code and emails.
 **Terry, 2026-11-29.**
 
 - **A watch with no changes on a day MUST NOT send its user an email.**
-- **Open:** how a failed search is reported, so that a search ItineraryWatch can no longer read is
-  not mistaken for one that has not changed. Not yet decided.
+- **How a failed search is reported**, so that a search ItineraryWatch can no longer read is not
+  mistaken for one that has not changed, was left open here and is decided in D9.
 
 ## D8: The architect runs on the host; a keeper stays on the laptop
 
@@ -140,3 +140,20 @@ D1's lease, mailbox and sign-in duties from the architect to the keeper; the res
     lease's port forward.
 - **The keeper MUST NOT make design calls.** A design question that reaches it goes to the
   architect or to Terry.
+
+## D9: A failed search alerts the owner and is noted in the user's summary
+
+**Terry, 2026-11-29.** This settles the question D7 left open.
+
+- **A check fails when ItineraryWatch cannot trust what it read from a search**: the cruise line's
+  site could not be reached or refused the request, or its results could not be read, for example
+  after the site changed its pages. **An empty result MUST count as a failure unless the check can
+  tell that the site itself said the search has no results.**
+- **A failed check MUST NOT produce new, changed or removed sailings.** The last check that
+  succeeded stays the one the next check is compared with.
+- **The instance owner MUST be emailed when a search fails.** Who the owner is, and their address,
+  MUST be configuration (D3).
+- **A failed search alone MUST NOT email a user** (D7 still holds). **When a user's daily summary is
+  sent anyway, it MUST say which of the watch's searches could not be checked**, for example
+  "Norwegian: couldn't be checked today".
+- **Open:** how often the owner is emailed while a search keeps failing. Not yet decided.

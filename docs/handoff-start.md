@@ -113,7 +113,8 @@ the clean room and MAY be read).
 | Who | Does |
 |---|---|
 | Terry | Says what ItineraryWatch is, approves its design and epic, says when stories are laid out, moves cards out of Backlog and into Completed, writes its entry in his agentspace project list, and signs in on its host |
-| ItineraryWatch's architect (you) | Owns ItineraryWatch's design, decisions, epic and stories on this board; starts its dev leads; reviews and merges its pull requests. **Creates, renews and releases ItineraryWatch's own agentspace lease, and runs its agents on that host** (Terry, 2026-11-29; agentspace D110's change) |
+| ItineraryWatch's architect (you) | Owns ItineraryWatch's design, decisions, epic and stories on this board; starts its dev leads; reviews and merges its pull requests. **Runs on ItineraryWatch's agentspace host, with its agents** (ItineraryWatch D8, which replaced the architect's lease duty in D1) |
+| ItineraryWatch's keeper, on the laptop | **Creates, renews and releases ItineraryWatch's agentspace lease**, carries the mailboxes to agentspace's architect, watches Terry's board changes and makes Bot's card writes; makes no design calls (ItineraryWatch D8) |
 | agentspace's architect | Keeps agentspace working for ItineraryWatch: its install, its region, its hosts' health, measuring the first turn's footprint, and fixing anything agentspace gets wrong |
 
 **A question for agentspace goes to agentspace's architect, not into agentspace's repository**: you
