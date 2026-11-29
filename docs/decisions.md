@@ -629,7 +629,9 @@ ItineraryWatch to AWS and D35 made its backend Rust.
 - **T04 is not merged.** Its verdict (`docs/reach.md`) and demo page were not finished, and its
   TypeScript 7 and linter PR, #18, was closed unmerged, since the backend it modernised is to be
   rewritten in Rust. D28 to D30's rules still govern the TypeScript frontend; D35 sets the
-  backend's.
+  backend's. **T04's unfinished work is kept, unmerged, on three branches for reference:**
+  `claude/e0.1-t04-s01-verdict-demo` (the verdict draft, `docs/reach.md`, and the demo page),
+  `claude/e0.1-t04-s02-typescript-7` (PR #18) and `claude/e0.1-t04-s03-more-linters`.
 - **v0.1's Worker stays deployed for now**, with its probe routes keyed by `PROBE_KEY`. Taking it
   down, and the Cloudflare token and secrets with it, is a step of the replanned work.
 - **The roadmap (`docs/roadmap.md`, D18, D19) is to be replanned** for AWS and Rust. Until Terry
