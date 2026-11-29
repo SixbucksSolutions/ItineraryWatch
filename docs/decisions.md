@@ -319,3 +319,18 @@ plan as the alternative if Access did not offer what was needed.
   v0.01, v0.02 numbering.
 - **How an epic added before v1.0 would be numbered is not yet decided.**
 - **The stories of v0.1 MUST NOT be laid out until Terry says so** (D18).
+
+## D20: How an epic's stories are named, placed and sized
+
+**Terry, 2026-11-29.**
+
+- **A story MUST be named `E<epic>-T<mm>-S<nn>`**: its epic's version without the `v`, then its turn
+  and its number in that turn, each two digits. Terry: "Epic-turn-story." For example,
+  `E0.1-T01-S01` is v0.1's first story in its first turn.
+- **Each story MUST start in the first turn in which its entry requirements are met**: the stories
+  it needs are done in an earlier turn, and anything Terry provides for it is in place.
+- **Every story MUST be done in under 3 hours.** A story that would take longer MUST be split.
+- **An epic's description MUST say, for each story, its entry requirements**, so that its turn can
+  be checked against this rule.
+- **v0.1's description is in [docs/epics/v0.1.md](epics/v0.1.md)**, proposed and awaiting Terry's
+  approval.

@@ -13,6 +13,8 @@ level only; **an epic's stories MUST NOT be laid out until Terry says so** (docs
 - **Each epic builds on the ones before it**, in the order given. Changing the order is Terry's call.
 - **The epics are numbered v0.1 to v0.9, then v1.0** (D19). How an epic added before v1.0 would be
   numbered is not yet decided.
+- **Each epic's description is in `docs/epics/`**, once it is written: v0.1's is
+  [docs/epics/v0.1.md](epics/v0.1.md).
 - **v0.1 is a proof, and its result can change what follows.** If a Worker cannot read the cruise
   lines' searches, the checker moves to AWS (D15) from v0.2 on, and the later epics stay as they are.
 
