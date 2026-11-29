@@ -293,7 +293,7 @@ plan as the alternative if Access did not offer what was needed.
 - **A self-hosted instance needs a Clerk account**, which Clerk's free plan provides, as well as its
   Cloudflare account, and the setup documentation MUST say so (D3).
 
-## D18: The roadmap is one epic per version, v0.01 to v1.0, each ending with a demo
+## D18: The roadmap is one epic per version, v0.01 to v1.0, each ending with a demo (numbering changed by D19)
 
 **Terry, 2026-11-29.**
 
@@ -305,5 +305,17 @@ plan as the alternative if Access did not offer what was needed.
 - **Each epic MUST end with a demo**, which Terry watches.
 - **The roadmap MUST stay at epic level.** An epic's stories MUST NOT be laid out until Terry says
   so.
-- **The epics in docs/roadmap.md are the architect's proposal** until Terry approves them, and the
-  approval is recorded here when he gives it.
+- **The epics in docs/roadmap.md are the architect's proposal** until Terry approves them. D19
+  records his approval.
+
+## D19: The roadmap is approved, numbered v0.1 to v0.9, then v1.0
+
+**Terry, 2026-11-29**: "nope that's great. drop leading zero so it becomes 0.1 to 0.9 followed by
+1.0". This approves D18's proposal and replaces its numbering.
+
+- **The epics in [docs/roadmap.md](roadmap.md) are approved as laid out**: Reach, Celebrity, History,
+  Norwegian, Summaries, Accounts, Web app, Owner, Self-hosting and Family launch.
+- **They MUST be numbered v0.1 to v0.9, then v1.0**, with no leading zero. This replaces D18's
+  v0.01, v0.02 numbering.
+- **How an epic added before v1.0 would be numbered is not yet decided.**
+- **The stories of v0.1 MUST NOT be laid out until Terry says so** (D18).
