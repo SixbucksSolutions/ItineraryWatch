@@ -1,0 +1,65 @@
+# Checks the Rust workspace in crates/ on each pull request and on each push to main (D35).
+# It checks the formatting, runs clippy with warnings as errors, runs the tests, and builds the
+# workspace for AWS Lambda on arm64 (the provided.al2023 runtime) with cargo-lambda.
+# The toolchain, with its components and the Lambda target, comes from crates/rust-toolchain.toml.
+# This workflow only runs the checks: it uses no secrets and deploys nothing. Deploys get their own workflow.
+name: Rust
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: rust-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The cargo-lambda release, installed from PyPI. Its wheel needs ziglang, which links the arm64
+  # build from this x86_64 runner, so ziglang is pinned too. Bumping either MUST be its own change.
+  CARGO_LAMBDA_VERSION: 1.9.2
+  ZIGLANG_VERSION: 0.17.1
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: crates
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      # Installs the exact toolchain that crates/rust-toolchain.toml pins, with rustfmt, clippy and
+      # the arm64 target. Rustup is preinstalled on the runner, and no third-party action is involved.
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates
+
+      - name: Check the formatting
+        run: cargo fmt --all --check
+
+      - name: Run clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Run the tests
+        run: cargo test --locked
+
+      # A virtual environment keeps the install clear of the runner's system Python.
+      - name: Install cargo-lambda
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cargo-lambda-venv"
+          "$RUNNER_TEMP/cargo-lambda-venv/bin/pip" install --disable-pip-version-check \
+            "cargo-lambda==$CARGO_LAMBDA_VERSION" "ziglang==$ZIGLANG_VERSION"
+          echo "$RUNNER_TEMP/cargo-lambda-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Build for Lambda on arm64
+        run: cargo lambda build --release --arm64 --locked
