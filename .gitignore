@@ -5,3 +5,11 @@ coverage/
 .dev.vars*
 .env*
 crates/target/
+
+# The CDK app in infra/.
+infra/cdk.out/
+infra/.venv/
+__pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
