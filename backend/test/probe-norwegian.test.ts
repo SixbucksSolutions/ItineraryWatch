@@ -8,6 +8,7 @@ import {
   probeNorwegian,
 } from "../src/probe/norwegian";
 import type { ProbeDeps, ProbeReport } from "../src/probe/report";
+import { noLoadPage, testEnv } from "./browser-page";
 import akamai403 from "./fixtures/norwegian/constructed-akamai-403.html?raw";
 import status200Html from "./fixtures/norwegian/constructed-200-html.html?raw";
 import status500Html from "./fixtures/norwegian/constructed-500.html?raw";
@@ -99,6 +100,7 @@ function fakeDeps(routes: Routes, now: () => Date = () => NOW): FakeDeps {
         inFlight -= 1;
       }
     },
+    loadPage: noLoadPage,
     now,
   };
 }
@@ -224,6 +226,7 @@ describe("A read of the recorded search", () => {
     expect(report).toMatchObject({
       line: "norwegian",
       method: "plain_fetch",
+      browser: null,
       searchUrl: NORWEGIAN_SEARCH_URL,
       requestUrl: SEARCH_API_URL,
       outcome: "read",
@@ -579,6 +582,40 @@ describe("A failed search", () => {
     );
     expect(report.reason).toBe("http_status");
     expect(report.http.status).toBe(302);
+    expect(report.detail).toContain("Location header points to https://www.ncl.com/maintenance.");
+  });
+
+  it("Names a redirect's Location by scheme, host and path only, never its query", async () => {
+    const { report, deps } = await failedRun(
+      reply(301, "", {
+        server: "cloudflare",
+        location: "https://user:pass@www.ncl.com:8443/api/v2/vacations/search/?token=SECRET#frag",
+      }),
+    );
+    expect(deps.calls).toHaveLength(1);
+    expect(report.reason).toBe("http_status");
+    expect(report.http.status).toBe(301);
+    expect(report.http.server).toBe("cloudflare");
+    expect(report.detail).toContain(
+      "Location header points to https://www.ncl.com:8443/api/v2/vacations/search/, its query left out.",
+    );
+    expect(JSON.stringify(report)).not.toMatch(/SECRET|frag|user|pass@/);
+  });
+
+  it("Resolves a relative Location against the request, and cuts a long one", async () => {
+    const relative = await failedRun(reply(308, "", { location: "/vacations/search?x=1" }));
+    expect(relative.report.detail).toContain(
+      "Location header points to https://www.ncl.com/vacations/search, its query left out.",
+    );
+    const long = await failedRun(reply(302, "", { location: `/${"a".repeat(500)}` }));
+    const target = /points to (\S+?)\.$/.exec(long.report.detail)?.[1] ?? "";
+    expect(target.length).toBeLessThanOrEqual(201);
+    expect(target.endsWith("…")).toBe(true);
+  });
+
+  it("Says when a redirect carried no Location header", async () => {
+    const { report } = await failedRun(reply(301, "", { server: "cloudflare" }));
+    expect(report.detail).toContain("It carried no Location header.");
   });
 
   it("Never counts a 200 alone as a read: an HTML page is not_json", async () => {
@@ -740,7 +777,7 @@ describe("The number of fetches", () => {
 
 describe("GET /probe/norwegian", () => {
   async function get(deps: ProbeDeps, headers: Record<string, string>): Promise<Response> {
-    return handle(new Request(`${BASE}/probe/norwegian`, { headers }), { PROBE_KEY: KEY }, deps);
+    return handle(new Request(`${BASE}/probe/norwegian`, { headers }), testEnv(KEY), deps);
   }
 
   it("Answers 200 with the report of the recorded search when the key is right", async () => {

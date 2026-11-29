@@ -477,28 +477,3 @@ and _add_ eslint". This replaces D28's plan to keep TypeScript 6.0 for `typescri
 - **A blocked card, #12, MUST track upgrading to TypeScript 7.1 and adding ESLint back**, alongside
   `oxlint` ("_add_", not replace). It is blocked until TypeScript 7.1 is released and
   `typescript-eslint` supports it.
-
-## D30: More linters, with strict but sane rule sets
-
-**Terry, 2026-11-29**: "more linters the merrier. use rulesets that are strict but sane -- they need
-to add more value than pain. We can ignore any rules/rulesets that are too painful to justify."
-This adds to D29.
-
-- **Every kind of file the repository holds SHOULD have a linter**, run in CI on every pull
-  request. **A finding MUST fail CI**: no linter MAY be left to warn without failing.
-- **The architect chose these, on 2026-11-29:**
-  - **TypeScript:** `oxlint` with its type-aware `oxlint-tsgolint` rules (D29), and **Biome's
-    linter** beside it. Biome's formatter MUST stay off: Prettier formats.
-  - **GitHub Actions workflows:** `actionlint`, which also runs `shellcheck` on their `run:` steps.
-  - **Shell scripts:** `shellcheck`, on `scripts/*.sh`.
-  - **Markdown:** `markdownlint`, through `markdownlint-cli2`.
-  - **ESLint comes back** with card #12 (D29).
-- **Each linter MUST start from its strict rule set**: for `oxlint`, its correctness, suspicious,
-  perf and pedantic categories and its type-aware rules; for Biome, its recommended rules; for the
-  others, their defaults.
-- **A rule or rule set MAY be turned off when it costs more than it is worth**, such as one that
-  flags this repository's long Markdown tables. **Each one turned off MUST be listed in that
-  linter's configuration with a one-line reason.** A rule MUST NOT be turned off only because
-  existing code breaks it, when fixing the code is cheap.
-- **A rule MAY be silenced in one place only with an inline comment that names the rule and gives
-  the reason.**

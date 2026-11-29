@@ -4,15 +4,20 @@
  * Its routes:
  * - `GET /health` says the Worker is up.
  * - `GET /probe/celebrity` and `GET /probe/norwegian` run one plain-fetch probe of that line's
- *   search and answer its report (backend/src/probe/report.ts). Each needs the probe key
- *   (backend/src/probe/key.ts).
+ *   search and answer its report (backend/src/probe/report.ts).
+ * - `GET /probe/celebrity/browser` and `GET /probe/norwegian/browser` run one Browser Rendering
+ *   probe of that line's search, through the `BROWSER` binding, and answer its report.
+ *
+ * Each probe route needs the probe key (backend/src/probe/key.ts).
  */
 
+import { browserPageLoader } from "./probe/browser";
 import { probeCelebrity } from "./probe/celebrity";
+import { probeCelebrityBrowser } from "./probe/celebrity-browser";
 import { refuseWithoutKey } from "./probe/key";
 import { probeNorwegian } from "./probe/norwegian";
+import { probeNorwegianBrowser } from "./probe/norwegian-browser";
 import type { ProbeDeps, ProbeReport } from "./probe/report";
-import { liveDeps } from "./probe/report";
 
 const JSON_HEADERS = { "content-type": "application/json" } as const;
 
@@ -23,7 +28,18 @@ const HEALTH_METHODS = ["GET", "HEAD"] as const;
 const PROBES: Readonly<Record<string, (deps: ProbeDeps) => Promise<ProbeReport>>> = {
   "/probe/celebrity": probeCelebrity,
   "/probe/norwegian": probeNorwegian,
+  "/probe/celebrity/browser": probeCelebrityBrowser,
+  "/probe/norwegian/browser": probeNorwegianBrowser,
 };
+
+/** The deps a deployed probe uses: the runtime's fetch and clock, and the `BROWSER` binding. */
+function liveDeps(env: Env): ProbeDeps {
+  return {
+    fetch: (input, init) => fetch(input, init),
+    now: () => new Date(),
+    loadPage: browserPageLoader(env.BROWSER),
+  };
+}
 
 function json(body: unknown, status: number, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -69,11 +85,14 @@ async function probe(
   }
 }
 
-/** Answers one request. `deps` lets a test give the probes recorded responses. */
+/**
+ * Answers one request. `deps` lets a test give the probes recorded responses and page loads; when
+ * it is omitted, the live deps are built from `env`.
+ */
 export async function handle(
   request: Request,
   env: Env,
-  deps: ProbeDeps = liveDeps,
+  deps: ProbeDeps = liveDeps(env),
 ): Promise<Response> {
   const { pathname } = new URL(request.url);
 

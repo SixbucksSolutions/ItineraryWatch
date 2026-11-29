@@ -10,7 +10,8 @@
  *
  * - A run MUST make exactly one request: one POST of the search, with no loops and no retries. It
  *   MUST NOT follow a redirect, since following one is another request; a redirect is reported by
- *   its status.
+ *   its status and by the scheme, host and path its `Location` header names, never its query
+ *   string.
  * - The request MUST carry `Brand: C`, or the shared endpoint answers with Royal Caribbean's
  *   results, and a browser-like `User-Agent`, or Akamai refuses it with a 403 (D24).
  * - A response MUST be reported as a read only when it is positively recognised as Celebrity's
@@ -24,11 +25,12 @@ import type {
   HttpFacts,
   ProbeDeps,
   ProbeReport,
+  Redirect,
   ResultCount,
   ResultSummary,
   ShipCount,
 } from "./report";
-import { NO_RESPONSE, httpFacts } from "./report";
+import { NO_RESPONSE, httpFacts, redirectSentence } from "./report";
 
 /** Terry's example Celebrity search (README.md, D2). */
 export const CELEBRITY_SEARCH_URL =
@@ -134,33 +136,54 @@ export function celebritySearchBody(filters: string): {
   };
 }
 
-// The report.
+// The judgement and the report.
 
-interface ReportParts {
-  readonly fetchedAt: Date;
-  readonly http: HttpFacts;
+/**
+ * What one response to the search was judged to be, before the probe adds how it loaded the search.
+ * The plain-fetch probe and the Browser Rendering probe judge by the same rules, so a read by either
+ * means the same.
+ */
+export interface CelebrityJudgement {
+  readonly outcome: "read" | "failed";
+  readonly reason: FailureReason | null;
+  readonly detail: string;
+  readonly count: ResultCount | null;
+  readonly perShip: readonly ShipCount[] | null;
+  readonly results: readonly ResultSummary[] | null;
+  readonly notes: readonly string[];
+}
+
+interface FailureParts {
   readonly detail: string;
   readonly count?: ResultCount;
   readonly notes?: readonly string[];
 }
 
-function failed(reason: FailureReason, parts: ReportParts): ProbeReport {
+function failure(reason: FailureReason, parts: FailureParts): CelebrityJudgement {
   return {
-    line: "celebrity",
-    method: "plain_fetch",
-    searchUrl: CELEBRITY_SEARCH_URL,
-    requestUrl: CELEBRITY_GRAPH_URL,
-    fetchedAt: parts.fetchedAt.toISOString(),
     outcome: "failed",
-    http: parts.http,
     reason,
     detail: parts.detail,
     count: parts.count ?? null,
     perShip: null,
     results: null,
+    notes: parts.notes ?? [],
+  };
+}
+
+/** The plain-fetch report for a judgement of the probe's own request. */
+function plainReport(fetchedAt: Date, http: HttpFacts, judgement: CelebrityJudgement): ProbeReport {
+  return {
+    line: "celebrity",
+    method: "plain_fetch",
+    searchUrl: CELEBRITY_SEARCH_URL,
+    requestUrl: CELEBRITY_GRAPH_URL,
+    fetchedAt: fetchedAt.toISOString(),
+    ...judgement,
+    http,
     market: null,
     subrequests: [],
-    notes: parts.notes ?? [],
+    browser: null,
   };
 }
 
@@ -425,25 +448,22 @@ function firstResults(cruises: readonly Cruise[]): ResultSummary[] {
   return results;
 }
 
-/** Classifies one response to the search. Never fetches. */
-export async function readCelebrityResponse(
-  response: Response,
-  fetchedAt: Date,
-): Promise<ProbeReport> {
-  const http = httpFacts(response);
-  const { status } = response;
-  const server = http.server === null ? "with no server header" : `from server ${http.server}`;
-
-  let text: string;
-  try {
-    text = await response.text();
-  } catch (error) {
-    return failed("unreachable", {
-      fetchedAt,
-      http,
-      detail: `Celebrity answered with HTTP ${String(status)}, but its body could not be read: ${quote(errorMessage(error))}.`,
-    });
+/**
+ * Judges one response to the search from its HTTP facts and its body, by the rules the plain-fetch
+ * probe was written to (D9). Pure: it never fetches. `sourceNotes` say where the response came from,
+ * and a read carries them after its count note.
+ */
+export function judgeCelebrityResponse(
+  http: HttpFacts,
+  text: string,
+  sourceNotes: readonly string[],
+  redirect?: Redirect,
+): CelebrityJudgement {
+  const { status } = http;
+  if (status === null) {
+    return failure("unreachable", { detail: "Celebrity's response carried no HTTP status." });
   }
+  const server = http.server === null ? "with no server header" : `from server ${http.server}`;
 
   // Rules 1 and 2: the status.
   if (status === 401 || status === 403 || status === 429) {
@@ -452,9 +472,7 @@ export async function readCelebrityResponse(
       title !== null && /access denied/i.test(title) ? `Akamai's "Access Denied" page` : null,
       /^AkamaiGHost$/i.test(http.server ?? "") ? "server AkamaiGHost" : null,
     ].filter((part) => part !== null);
-    return failed("refused", {
-      fetchedAt,
-      http,
+    return failure("refused", {
       detail:
         akamai.length > 0
           ? `Celebrity refused the request with HTTP ${String(status)}, ${akamai.join(" and ")}.`
@@ -462,10 +480,8 @@ export async function readCelebrityResponse(
     });
   }
   if (status !== 200) {
-    return failed("http_status", {
-      fetchedAt,
-      http,
-      detail: `Celebrity answered with HTTP ${String(status)}, ${server}, instead of 200.`,
+    return failure("http_status", {
+      detail: `Celebrity answered with HTTP ${String(status)}, ${server}, instead of 200.${redirectSentence(status, redirect)}`,
     });
   }
 
@@ -476,15 +492,11 @@ export async function readCelebrityResponse(
   } catch {
     const title = htmlTitle(text);
     if (title !== null && /under maintenance/i.test(title)) {
-      return failed("maintenance_page", {
-        fetchedAt,
-        http,
+      return failure("maintenance_page", {
         detail: `Celebrity answered with a 200 "Under Maintenance" page ${server}, not with results.`,
       });
     }
-    return failed("not_json", {
-      fetchedAt,
-      http,
+    return failure("not_json", {
       detail: `Celebrity answered with a 200 whose ${String(text.length)}-character body, of type ${http.contentType ?? "none"}, is not JSON.`,
     });
   }
@@ -492,7 +504,7 @@ export async function readCelebrityResponse(
   // Rule 5: the shape.
   const results = readResults(body);
   if (typeof results === "string") {
-    return failed("unexpected_shape", { fetchedAt, http, detail: results });
+    return failure("unexpected_shape", { detail: results });
   }
   const { cruises, total } = results;
 
@@ -502,9 +514,7 @@ export async function readCelebrityResponse(
   ];
   if (foreign.length > 0) {
     const one = foreign.length === 1;
-    return failed("unexpected_shape", {
-      fetchedAt,
-      http,
+    return failure("unexpected_shape", {
       detail: `The results look like another brand's, since ship code${one ? "" : "s"} ${foreign.join(", ")} ${one ? "is" : "are"} not one of Celebrity's.`,
     });
   }
@@ -515,9 +525,7 @@ export async function readCelebrityResponse(
     for (const check of checks) {
       const violation = check(cruise);
       if (violation !== null) {
-        return failed("filters_not_echoed", {
-          fetchedAt,
-          http,
+        return failure("filters_not_echoed", {
           detail: `The results are not this search's: ${violation}.`,
           notes,
         });
@@ -527,26 +535,20 @@ export async function readCelebrityResponse(
 
   // Rules 8 and 9: the total.
   if (total > cruises.length) {
-    return failed("incomplete", {
-      fetchedAt,
-      http,
+    return failure("incomplete", {
       detail: `Celebrity's results say there are ${String(total)} cruises but list ${String(cruises.length)}, so the read is partial.`,
       count: { value: total, unit: "itineraries" },
       notes,
     });
   }
   if (total < cruises.length) {
-    return failed("unexpected_shape", {
-      fetchedAt,
-      http,
+    return failure("unexpected_shape", {
       detail: `Celebrity's results list ${String(cruises.length)} cruises but give a total of ${String(total)}.`,
       notes,
     });
   }
   if (total === 0) {
-    return failed("empty_unconfirmed", {
-      fetchedAt,
-      http,
+    return failure("empty_unconfirmed", {
       detail:
         "Celebrity's results are empty, and nothing yet shows that Celebrity itself said the search has none (D9).",
       count: { value: 0, unit: "itineraries" },
@@ -557,22 +559,42 @@ export async function readCelebrityResponse(
   // Rule 10: a read.
   const sailings = cruises.reduce((sum, cruise) => sum + cruise.sailings.length, 0);
   return {
-    line: "celebrity",
-    method: "plain_fetch",
-    searchUrl: CELEBRITY_SEARCH_URL,
-    requestUrl: CELEBRITY_GRAPH_URL,
-    fetchedAt: fetchedAt.toISOString(),
     outcome: "read",
-    http,
     reason: null,
     detail: `Celebrity's API listed ${String(total)} itineraries with ${String(sailings)} sailings for the search.`,
     count: { value: total, unit: "itineraries" },
     perShip: perShip(cruises),
     results: firstResults(cruises),
-    market: null,
-    subrequests: [],
-    notes: [COUNT_NOTE, API_NOTE, MARKET_NOTE, ...notes],
+    notes: [COUNT_NOTE, ...sourceNotes, ...notes],
   };
+}
+
+/** Classifies one response to the probe's own request. Never fetches. */
+export async function readCelebrityResponse(
+  response: Response,
+  fetchedAt: Date,
+): Promise<ProbeReport> {
+  const http = httpFacts(response);
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    return plainReport(
+      fetchedAt,
+      http,
+      failure("unreachable", {
+        detail: `Celebrity answered with HTTP ${String(response.status)}, but its body could not be read: ${quote(errorMessage(error))}.`,
+      }),
+    );
+  }
+  return plainReport(
+    fetchedAt,
+    http,
+    judgeCelebrityResponse(http, text, [API_NOTE, MARKET_NOTE], {
+      location: response.headers.get("location"),
+      requestUrl: CELEBRITY_GRAPH_URL,
+    }),
+  );
 }
 
 /** Runs the probe once: one POST of the search to Celebrity's GraphQL API, with no retries. */
@@ -588,11 +610,13 @@ export async function probeCelebrity(deps: ProbeDeps): Promise<ProbeReport> {
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
   } catch (error) {
-    return failed("unreachable", {
+    return plainReport(
       fetchedAt,
-      http: NO_RESPONSE,
-      detail: `The request to Celebrity's API failed before any response: ${quote(errorMessage(error))}.`,
-    });
+      NO_RESPONSE,
+      failure("unreachable", {
+        detail: `The request to Celebrity's API failed before any response: ${quote(errorMessage(error))}.`,
+      }),
+    );
   }
   return readCelebrityResponse(response, fetchedAt);
 }

@@ -12,4 +12,10 @@
   "observability": {
     "enabled": true,
   },
+  // Cloudflare's Browser Rendering, for the browser probes (E0.1-T03-S01). It needs the Workers
+  // Paid plan (D15). The compatibility date above turns on nodejs_compat, which
+  // @cloudflare/puppeteer needs, so no flag is set here.
+  "browser": {
+    "binding": "BROWSER",
+  },
 }

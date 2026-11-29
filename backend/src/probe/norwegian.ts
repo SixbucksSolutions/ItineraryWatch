@@ -9,7 +9,8 @@
  * API.
  *
  * - The probe MUST fetch the search API once, with no loops or retries. A request MUST NOT follow
- *   a redirect, since following one is another request; a redirect is reported by its status.
+ *   a redirect, since following one is another request; a redirect is reported by its status and by
+ *   the scheme, host and path its `Location` header names, never its query string.
  * - After a read with at least one itinerary, it MAY fetch the sailings of the first 3 itineraries
  *   in response order, one at a time, with no retries, and MUST NOT fetch more (D23).
  * - A response MUST be reported as a read only when it is positively recognised as the search's
@@ -25,11 +26,12 @@ import type {
   Market,
   ProbeDeps,
   ProbeReport,
+  Redirect,
   ResultSummary,
   ShipCount,
   Subrequest,
 } from "./report";
-import { NO_RESPONSE, httpFacts } from "./report";
+import { NO_RESPONSE, httpFacts, redirectSentence } from "./report";
 
 /** The Norwegian search for the same trip as Terry's Celebrity example (docs/research/norwegian-search.md). */
 export const NORWEGIAN_SEARCH_URL =
@@ -163,6 +165,7 @@ function isJsonContentType(contentType: string | null): boolean {
 function statusFailure(
   http: HttpFacts,
   what: string,
+  redirect: Redirect | undefined,
 ): { readonly reason: FailureReason; readonly detail: string } | null {
   const server = http.server ?? "an unnamed server";
   if (http.status === 401 || http.status === 403 || http.status === 429) {
@@ -174,7 +177,7 @@ function statusFailure(
   if (http.status !== 200) {
     return {
       reason: "http_status",
-      detail: `The ${what} answered ${String(http.status)} from ${server} instead of 200.`,
+      detail: `The ${what} answered ${String(http.status)} from ${server} instead of 200.${redirectSentence(http.status, redirect)}`,
     };
   }
   return null;
@@ -254,6 +257,17 @@ function unechoedFilter(searchUrl: string, filters: Record<string, unknown>): st
   return null;
 }
 
+/** How a search response is read. */
+export interface NorwegianSearchOptions {
+  /**
+   * True when a total above the itineraries held is not `incomplete`, as for the page's own call,
+   * which asks 12 at a time. The read then holds the itineraries it was given.
+   */
+  readonly allowPartial?: boolean;
+  /** The response's `Location` header and request URL, so a 3xx failure can say where it pointed. */
+  readonly redirect?: Redirect;
+}
+
 /**
  * Recognises the search API's response for `searchUrl`, or says exactly why it is not the search's
  * results (D9). A 200 alone MUST NOT be a read.
@@ -262,8 +276,9 @@ export function readNorwegianSearch(
   searchUrl: string,
   http: HttpFacts,
   body: string,
+  options: NorwegianSearchOptions = {},
 ): NorwegianSearchReading {
-  const status = statusFailure(http, "search API");
+  const status = statusFailure(http, "search API", options.redirect);
   if (status !== null) {
     return { outcome: "failed", ...status };
   }
@@ -317,6 +332,18 @@ export function readNorwegianSearch(
     };
   }
 
+  const ships = new Set(itineraries.map((itinerary) => itinerary.ship)).size;
+  const onShips = `on ${String(ships)} ${ships === 1 ? "ship" : "ships"}`;
+
+  if (total > itineraries.length && options.allowPartial === true) {
+    return {
+      outcome: "read",
+      total,
+      itineraries,
+      detail: `The search API answered 200 with a total of ${String(total)} itineraries, held the first ${String(itineraries.length)} ${onShips}, and echoed the search's own filters.`,
+    };
+  }
+
   if (total > itineraries.length) {
     return {
       outcome: "failed",
@@ -335,12 +362,11 @@ export function readNorwegianSearch(
     };
   }
 
-  const ships = new Set(itineraries.map((itinerary) => itinerary.ship)).size;
   return {
     outcome: "read",
     total,
     itineraries,
-    detail: `The search API answered 200 with all ${String(total)} itineraries on ${String(ships)} ${ships === 1 ? "ship" : "ships"}, and echoed the search's own filters.`,
+    detail: `The search API answered 200 with all ${String(total)} itineraries ${onShips}, and echoed the search's own filters.`,
   };
 }
 
@@ -355,8 +381,9 @@ export function readNorwegianSailings(
   itineraryCode: string,
   http: HttpFacts,
   body: string,
+  redirect?: Redirect,
 ): NorwegianSailingsReading {
-  const status = statusFailure(http, "sailings API");
+  const status = statusFailure(http, "sailings API", redirect);
   if (status !== null) {
     return { outcome: "failed", ...status };
   }
@@ -482,7 +509,10 @@ async function probeSailings(
           reason: "unreachable",
           detail: "The sailings API's body could not be read.",
         }
-      : readNorwegianSailings(itinerary.code, http, body);
+      : readNorwegianSailings(itinerary.code, http, body, {
+          location: response.headers.get("location"),
+          requestUrl: url,
+        });
 
   if (reading.outcome === "failed") {
     return {
@@ -504,7 +534,8 @@ async function probeSailings(
   };
 }
 
-function perShip(itineraries: readonly NorwegianItinerary[]): ShipCount[] {
+/** The itineraries' count on each ship, in the order the ships first appear. */
+export function norwegianPerShip(itineraries: readonly NorwegianItinerary[]): ShipCount[] {
   const counts = new Map<string, { shipCode: string | null; count: number }>();
   for (const itinerary of itineraries) {
     const entry = counts.get(itinerary.ship);
@@ -539,6 +570,7 @@ export async function probeNorwegian(deps: ProbeDeps): Promise<ProbeReport> {
     market: null,
     subrequests: [],
     notes: [],
+    browser: null,
   });
 
   let response: Response;
@@ -557,7 +589,9 @@ export async function probeNorwegian(deps: ProbeDeps): Promise<ProbeReport> {
   if (body === null) {
     return failed(http, "unreachable", "The search API's body could not be read.");
   }
-  const reading = readNorwegianSearch(NORWEGIAN_SEARCH_URL, http, body);
+  const reading = readNorwegianSearch(NORWEGIAN_SEARCH_URL, http, body, {
+    redirect: { location: response.headers.get("location"), requestUrl },
+  });
   if (reading.outcome === "failed") {
     return failed(http, reading.reason, reading.detail);
   }
@@ -607,10 +641,11 @@ export async function probeNorwegian(deps: ProbeDeps): Promise<ProbeReport> {
     reason: null,
     detail: reading.detail,
     count: { value: reading.total, unit: "itineraries" },
-    perShip: perShip(reading.itineraries),
+    perShip: norwegianPerShip(reading.itineraries),
     results,
     market,
     subrequests,
     notes,
+    browser: null,
   };
 }
