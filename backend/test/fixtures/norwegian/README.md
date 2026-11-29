@@ -60,6 +60,12 @@ file with a change, or a body the research or the site's behaviour describes.
 **The `sailId` values and dates in the constructed sailings are invented**; their itinerary codes
 are those the search names.
 
+**`backend/test/probe-norwegian-browser.test.ts` uses these files as the bodies of responses a
+browser captured, and builds two more bodies in the test itself, with no file** (both are
+constructed, not recorded, and hold no cookie, token or key): the recorded search cut to its first 12
+itineraries with `total` still 13, as the page's `limit=12` call answers, and the recorded search
+with every filter option unselected and `total` 2635, as the "Featured Itineraries" call answers.
+
 ## Regenerating
 
 **A regenerated fixture MUST come from the script and not from an edit by hand**, so that the

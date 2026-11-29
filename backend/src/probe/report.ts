@@ -7,16 +7,20 @@
  * - A probe MUST report `outcome: "read"` only when it positively recognised the response as the
  *   search's results. Every other response MUST be `outcome: "failed"` with a `reason` (D9). A 200
  *   alone MUST NOT count as a read.
- * - A probe MUST load each search once, with no loops or retries. Where the search's results carry
- *   no departure dates, it MAY also make one request for each of the first 3 results' sailings
- *   (D23), each recorded in `subrequests`.
+ * - A probe MUST load each search once, with no loops or retries: one plain request, or one page
+ *   load through Browser Rendering. Where the search's results carry no departure dates, a
+ *   plain-fetch probe MAY also make one request for each of the first 3 results' sailings (D23),
+ *   each recorded in `subrequests`.
+ * - A plain-fetch report's `browser` MUST be null; a Browser Rendering report's MUST NOT be.
  */
+
+import type { PageLoad, PagePlan } from "./browser";
 
 /** The cruise lines that have a probe. */
 export type CruiseLine = "celebrity" | "norwegian";
 
-/** How the probe loaded the search. E0.1-T03-S01 adds `"browser_rendering"`. */
-export type ProbeMethod = "plain_fetch";
+/** How the probe loaded the search: one plain request, or one page load through Browser Rendering. */
+export type ProbeMethod = "plain_fetch" | "browser_rendering";
 
 /**
  * Why a read failed. Each names one kind of failure, so a run's record can be compared across
@@ -44,7 +48,12 @@ export type FailureReason =
   /** No results, and nothing in the response said the site itself found none (D9). */
   | "empty_unconfirmed"
   /** The probe for this line is not written yet. */
-  | "not_implemented";
+  | "not_implemented"
+  /**
+   * The Browser Rendering binding could not launch a browser, or the browser failed, before the
+   * site's answer could be judged. It is not the site's doing.
+   */
+  | "browser_error";
 
 /** What a count counts. */
 export type CountUnit = "itineraries" | "sailings" | "unknown";
@@ -96,6 +105,20 @@ export interface Market {
   readonly currency: string | null;
 }
 
+/** What the browser saw on a Browser Rendering load. */
+export interface BrowserFacts {
+  /** The URL the page ended on, or null when the load never got that far. */
+  readonly finalUrl: string | null;
+  /** The page's `<title>`, or null. */
+  readonly title: string | null;
+  /** `navigator.webdriver` as the page saw it; null when it was not read. */
+  readonly webdriver: boolean | null;
+  /** `navigator.userAgent` as the page saw it; null when it was not read. */
+  readonly userAgent: string | null;
+  /** How many responses the page fetched that the line's reader watches. */
+  readonly watchedResponses: number;
+}
+
 /** What one probe run read from one search, or exactly why it could not. */
 export interface ProbeReport {
   readonly line: CruiseLine;
@@ -122,19 +145,20 @@ export interface ProbeReport {
   readonly subrequests: readonly Subrequest[];
   /** What the report cannot say and why, such as a results request that is not known. */
   readonly notes: readonly string[];
+  /** What the browser saw, on a Browser Rendering report; null on every plain-fetch report. */
+  readonly browser: BrowserFacts | null;
 }
 
-/** What a probe needs from outside, so a test can give it recorded responses. */
+/**
+ * What a probe needs from outside, so a test can give it recorded responses and constructed page
+ * loads. The Worker's own deps are built from its `env` (backend/src/index.ts).
+ */
 export interface ProbeDeps {
   readonly fetch: (input: string, init?: RequestInit) => Promise<Response>;
   readonly now: () => Date;
+  /** Loads one page through Browser Rendering, once (backend/src/probe/browser.ts). */
+  readonly loadPage: (plan: PagePlan) => Promise<PageLoad>;
 }
-
-/** The deps a deployed probe uses: the runtime's fetch and clock. */
-export const liveDeps: ProbeDeps = {
-  fetch: (input, init) => fetch(input, init),
-  now: () => new Date(),
-};
 
 /** The HTTP facts of a response. */
 export function httpFacts(response: Response): HttpFacts {
@@ -147,3 +171,38 @@ export function httpFacts(response: Response): HttpFacts {
 
 /** The HTTP facts when no response came back. */
 export const NO_RESPONSE: HttpFacts = { status: null, server: null, contentType: null };
+
+/** A redirect's `Location` header and the URL of the request it answered, which it resolves against. */
+export interface Redirect {
+  readonly location: string | null;
+  readonly requestUrl: string;
+}
+
+/** The longest redirect target a `detail` names, in characters. */
+const MAX_LOCATION_CHARS = 200;
+
+/**
+ * A sentence saying where a 3xx answer's `Location` header points, to end a failure's `detail`
+ * with, or an empty string when the status is not 3xx or no redirect is given. It names only the
+ * scheme, host and path: the query string and fragment MUST NOT be reported, since they could carry
+ * a token, and neither MAY any user name or password in the URL.
+ */
+export function redirectSentence(status: number | null, redirect: Redirect | undefined): string {
+  if (status === null || status < 300 || status > 399 || redirect === undefined) {
+    return "";
+  }
+  const location = redirect.location?.trim() ?? "";
+  if (location === "") {
+    return " It carried no Location header.";
+  }
+  let target: URL;
+  try {
+    target = new URL(location, redirect.requestUrl);
+  } catch {
+    return " Its Location header is not a URL.";
+  }
+  const where = `${target.protocol}//${target.host}${target.pathname}`;
+  const cut = where.length > MAX_LOCATION_CHARS ? `${where.slice(0, MAX_LOCATION_CHARS)}…` : where;
+  const dropped = target.search !== "" || target.hash !== "" ? ", its query left out" : "";
+  return ` Its Location header points to ${cut}${dropped}.`;
+}

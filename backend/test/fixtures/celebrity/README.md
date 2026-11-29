@@ -44,6 +44,8 @@ recorded. Their status and headers are set in the test.
 | `constructed-under-maintenance.html` | The 200 "Under Maintenance" page (`server: AkamaiNetStorage`) |
 | `constructed-server-error.html` | A 500 page |
 
-Every other variant the tests use (a sailing outside the filter, a Royal Caribbean looking response,
-a short page, an empty result, an `errors` array and so on) is built in the test from the recorded
-response by changing one thing, and is named `constructed` there.
+`backend/test/probe-celebrity-browser.test.ts` uses the recorded response, and the maintenance page
+for its title, as the body of a response a browser captured. Every other variant the tests use (a
+sailing outside the filter, a Royal Caribbean looking response, a short page, an empty result, an
+`errors` array and so on) is built in the test from the recorded response by changing one thing, and
+is named `constructed` there.

@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@cloudflare/puppeteer": "^2.0.1",
     "@cloudflare/vitest-plugin": "^1.10.1",
     "@types/node": "^26.6.11",
     "typescript": "~6.0.3",

@@ -18,6 +18,7 @@ import {
   readCelebrityResponse,
 } from "../src/probe/celebrity";
 import type { FailureReason, ProbeDeps, ProbeReport } from "../src/probe/report";
+import { noLoadPage, testEnv } from "./browser-page";
 import accessDeniedPage from "./fixtures/celebrity/constructed-akamai-access-denied.html?raw";
 import serverErrorPage from "./fixtures/celebrity/constructed-server-error.html?raw";
 import maintenancePage from "./fixtures/celebrity/constructed-under-maintenance.html?raw";
@@ -99,6 +100,7 @@ function expectFailed(report: ProbeReport, reason: FailureReason): void {
   expect(report.detail).not.toBe("");
   expect(report.results).toBeNull();
   expect(report.subrequests).toEqual([]);
+  expect(report.browser).toBeNull();
 }
 
 function capital(text: string): string {
@@ -150,6 +152,7 @@ describe("Reading the recorded response", () => {
     expect(report.reason).toBeNull();
     expect(report.line).toBe("celebrity");
     expect(report.method).toBe("plain_fetch");
+    expect(report.browser).toBeNull();
     expect(report.searchUrl).toBe(CELEBRITY_SEARCH_URL);
     expect(report.requestUrl).toBe(CELEBRITY_GRAPH_URL);
     expect(report.fetchedAt).toBe("2026-11-29T16:30:00.000Z");
@@ -567,6 +570,7 @@ function recording(
       calls.push({ input, init });
       return Promise.resolve(answer());
     },
+    loadPage: noLoadPage,
     now: () => now,
   };
 }
@@ -652,6 +656,7 @@ describe("probeCelebrity", () => {
         calls += 1;
         throw new TypeError("Network connection lost");
       },
+      loadPage: noLoadPage,
       now: () => new Date("2026-11-29T18:00:00.000Z"),
     });
     expectFailed(report, "unreachable");
@@ -675,6 +680,7 @@ describe("probeCelebrity", () => {
     const report = await probeCelebrity({
       // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
       fetch: () => Promise.reject("Timed out"),
+      loadPage: noLoadPage,
       now: () => FETCHED_AT,
     });
     expectFailed(report, "unreachable");
@@ -691,11 +697,7 @@ describe("GET /probe/celebrity", () => {
 
   it("Answers 200 with the read report, from deps alone", async () => {
     const deps = recording(() => respond(recordedBody));
-    const response = await handle(
-      request({ authorization: `Bearer ${KEY}` }),
-      { PROBE_KEY: KEY },
-      deps,
-    );
+    const response = await handle(request({ authorization: `Bearer ${KEY}` }), testEnv(KEY), deps);
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/json");
@@ -717,11 +719,7 @@ describe("GET /probe/celebrity", () => {
     const deps = recording(() =>
       respond(accessDeniedPage, { status: 403, server: "AkamaiGHost", contentType: HTML_TYPE }),
     );
-    const response = await handle(
-      request({ authorization: `Bearer ${KEY}` }),
-      { PROBE_KEY: KEY },
-      deps,
-    );
+    const response = await handle(request({ authorization: `Bearer ${KEY}` }), testEnv(KEY), deps);
 
     expect(response.status).toBe(200);
     const report = await response.json<ProbeReport>();
@@ -733,8 +731,52 @@ describe("GET /probe/celebrity", () => {
 
   it("Calls no cruise line when the key is missing", async () => {
     const deps = recording(() => respond(recordedBody));
-    const response = await handle(request({}), { PROBE_KEY: KEY }, deps);
+    const response = await handle(request({}), testEnv(KEY), deps);
     expect(response.status).toBe(401);
     expect(deps.calls).toEqual([]);
+  });
+});
+
+describe("A redirect from Celebrity's API", () => {
+  function redirect(status: number, location: string | null): Response {
+    const headers = new Headers({ server: "AkamaiGHost" });
+    if (location !== null) {
+      headers.set("location", location);
+    }
+    return new Response(null, { status, headers });
+  }
+
+  it("Names where its Location points, by scheme, host and path only, never its query", async () => {
+    const report = await readCelebrityResponse(
+      redirect(301, "https://www.celebritycruises.com/maintenance/index.html?auth=SECRET#x"),
+      FETCHED_AT,
+    );
+    expectFailed(report, "http_status");
+    expect(report.http.status).toBe(301);
+    expect(report.detail).toContain(
+      "Location header points to https://www.celebritycruises.com/maintenance/index.html, its query left out.",
+    );
+    expect(JSON.stringify(report)).not.toContain("SECRET");
+  });
+
+  it("Resolves a relative Location against the graph endpoint", async () => {
+    const report = await readCelebrityResponse(redirect(302, "/cruises/graph/"), FETCHED_AT);
+    expect(report.detail).toContain(
+      "Location header points to https://www.celebritycruises.com/cruises/graph/.",
+    );
+  });
+
+  it("Says when a redirect carried no Location header", async () => {
+    const report = await readCelebrityResponse(redirect(307, null), FETCHED_AT);
+    expectFailed(report, "http_status");
+    expect(report.detail).toContain("It carried no Location header.");
+  });
+
+  it("Says nothing of a Location on a status that is not a redirect", async () => {
+    const report = await readCelebrityResponse(
+      new Response("{}", { status: 500, headers: { location: "https://example.com/" } }),
+      FETCHED_AT,
+    );
+    expect(report.detail).not.toContain("Location");
   });
 });

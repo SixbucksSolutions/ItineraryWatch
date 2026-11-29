@@ -11,7 +11,38 @@ The backend is one Cloudflare Worker, written in TypeScript (D15). Its routes:
   its report, whether the read succeeded or failed. The report's shape is
   [`src/probe/report.ts`](src/probe/report.ts); its `outcome` is `read` only when the probe
   positively recognised the search's results, and `failed`, with a `reason`, otherwise (D9).
+- **`GET /probe/celebrity/browser` and `GET /probe/norwegian/browser`** each run one Browser
+  Rendering probe of that line's search (below) and answer 200 with a report of the same shape, its
+  `method` `browser_rendering` and its `browser` facts filled in. A plain-fetch report's `browser` is
+  null.
 - **Every other path answers 404.**
+
+## Browser Rendering
+
+The browser probes load each line's search page through Cloudflare's Browser Rendering, with
+[`@cloudflare/puppeteer`](https://developers.cloudflare.com/browser-rendering/puppeteer/), and read
+the results from the page's own requests ([`src/probe/browser.ts`](src/probe/browser.ts)).
+
+- **The binding is `BROWSER`**, declared in `wrangler.jsonc` as `"browser": { "binding": "BROWSER" }`.
+  `@cloudflare/puppeteer` needs Node.js compatibility, which the Worker's compatibility date turns
+  on, so no flag is set.
+- **A self-hosted instance MUST be on the Workers Paid plan for the browser probes (D15)**, with
+  Browser Rendering enabled on its account. Terry's instance is on it. The plain-fetch probes do not
+  need it.
+- **The probe does not disguise the browser.** It MUST NOT set a `User-Agent` or extra headers,
+  MUST NOT run a script before the page's own, and MUST NOT change `navigator.webdriver` or any
+  other fingerprint; only the viewport is set. Whether to disguise it is Terry's open decision, so
+  each report says in a note that the browser was not disguised, and records the `User-Agent` and
+  `navigator.webdriver` the page saw.
+- **A run loads the page once**: one navigation, with no reload, retry, click or scroll, and no
+  request of the probe's own. It waits up to 30 seconds for the navigation, then for a response the
+  reader needs and about 5 seconds more, 35 seconds at most from the start of the navigation, and
+  closes the browser. Launching the browser is cut off after 15 seconds and every other step after
+  5, so a run ends well inside the proof run's 120-second limit.
+- **The tests never launch a browser**: they give the probes constructed page loads through
+  `ProbeDeps.loadPage`. `npx wrangler dev` runs the binding against a Chrome it downloads to the
+  local machine. On linux/arm64, such as the agentspace host, that Chrome is an x86-64 build and
+  does not start (seen on 2026-11-29), so there the browser probes answer `browser_error`.
 
 ## The probe key
 
