@@ -17,6 +17,8 @@
       "!**/dist",
       "!**/coverage",
       "!backend/worker-configuration.d.ts",
+      // Ignored: the recorded and constructed fixtures are kept as they came, and Biome's HTML
+      // linter flags the captured pages the tests depend on.
       "!backend/test/fixtures",
     ],
   },

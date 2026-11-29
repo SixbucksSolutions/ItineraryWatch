@@ -95,17 +95,16 @@ Then open `http://localhost:8787/health`.
 
 ## Checks
 
-RFC 2119 keywords; the capitals are load-bearing. Each runs from the repository root, over every
-workspace:
+Each runs from the repository root, over every workspace:
 
-| Command                | Does                                                                                                                                         |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run typecheck`    | Checks `worker-configuration.d.ts` is current, then `tsc --noEmit` with TypeScript 7.x (D28)                                                  |
-| `npm run lint`         | Runs both linters below; a finding of either fails it                                                                                        |
-| `npm run lint:oxlint`  | Oxlint with its type-aware rules from `oxlint-tsgolint`, with `--deny-warnings` (D29, D30); configured in `.oxlintrc.json`                    |
-| `npm run lint:biome`   | Biome's linter and its organize-imports check, with `--error-on-warnings` (D30); configured in `biome.jsonc`; Biome's formatter is off         |
-| `npm run format:check` | Prettier, without writing; `npm run format` writes                                                                                           |
-| `npm test`             | Vitest, once, with the tests running inside workerd                                                                                          |
+| Command | Does |
+| --- | --- |
+| `npm run typecheck` | Checks `worker-configuration.d.ts` is current, then `tsc --noEmit` with TypeScript 7.x (D28) |
+| `npm run lint` | Runs both linters below; a finding of either fails it |
+| `npm run lint:oxlint` | Oxlint with its type-aware rules from `oxlint-tsgolint`, with `--deny-warnings` (D29, D30); configured in `.oxlintrc.json` |
+| `npm run lint:biome` | Biome's linter and its organize-imports check, with `--error-on-warnings` (D30); configured in `biome.jsonc`; Biome's formatter is off |
+| `npm run format:check` | Prettier, without writing; `npm run format` writes |
+| `npm test` | Vitest, once, with the tests running inside workerd |
 
 - **TypeScript 7.x is the only TypeScript installed (D28, D29).** TypeScript 6.0 MUST NOT be
   installed, and a beta, release candidate or nightly MUST NOT be used.
@@ -115,7 +114,7 @@ workspace:
   inline comment that names the rule and gives the reason, such as
   `// oxlint-disable-next-line <rule> -- <reason>`.
 - **Prettier formats and the linters MUST NOT.** Biome's formatter is off, so the two never fight.
-  After `biome check --write` fixes the import order, run `npm run format`.
+  `npx biome check --write` fixes the import order, and `npm run format` SHOULD run after it.
 - **ESLint comes back with card #12 (D29)**, beside the two linters here.
 
 ## Runtime types

@@ -8,7 +8,7 @@
   "scripts": {
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run lint:oxlint && npm run lint:biome",
-    "lint:oxlint": "oxlint --type-aware --deny-warnings",
+    "lint:oxlint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives-severity=error",
     "lint:biome": "biome check --error-on-warnings",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

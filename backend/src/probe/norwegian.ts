@@ -677,7 +677,7 @@ export async function probeNorwegian(deps: ProbeDeps): Promise<ProbeReport> {
     );
     // The sailings requests MUST run one at a time, so the loop awaits each before the next.
     for (const itinerary of first) {
-      // oxlint-disable-next-line no-await-in-loop -- The sailings requests MUST run one at a time.
+      // oxlint-disable-next-line eslint/no-await-in-loop -- The sailings requests MUST run one at a time.
       const outcome = await probeSailings(deps, itinerary, dates);
       subrequests.push(outcome.subrequest);
       results.push(...outcome.results);

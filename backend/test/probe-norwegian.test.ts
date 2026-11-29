@@ -615,9 +615,9 @@ describe("A failed sailings call", () => {
       expect(failed).toMatchObject({ url: SECOND, outcome: "failed", reason });
       expect(failed?.http.status).toBe(status);
       expect(failed?.http.contentType).toBe(contentType);
-      if (status === null) {
-        expect(failed?.http).toEqual(NO_HTTP);
-      }
+      // With no status, nothing else of the response is known either.
+      const expectedHttp: unknown = status === null ? NO_HTTP : failed?.http;
+      expect(failed?.http).toEqual(expectedHttp);
 
       // Its itinerary has one result with no date; the others are as before.
       expect(report.results).toEqual([

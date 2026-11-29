@@ -536,6 +536,7 @@ describe("Failures", () => {
     expect(report.fetchedAt).toBe("2026-11-29T16:30:00.000Z");
     expect(report.http).toEqual(http);
 
+    // oxlint-disable vitest/no-conditional-expect -- each case of this test table asserts its own expected count.
     switch (count ?? "null") {
       case "null":
         expect(report.count).toBeNull();
@@ -548,6 +549,7 @@ describe("Failures", () => {
       case "any":
         break;
     }
+    // oxlint-enable vitest/no-conditional-expect
   });
 
   it("Never reads a 200 alone", async () => {

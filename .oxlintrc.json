@@ -39,23 +39,38 @@
     "typescript/require-await": "error",
     // Off: wants every object, array and class parameter wrapped in Readonly<>, which costs far more than it finds.
     "typescript/prefer-readonly-parameter-types": "off",
-    // Off: a limit on how many modules one file imports; the test files import many fixtures and helpers.
-    "import/max-dependencies": "off",
     // Off: flags every ?? and ?: in a test, which tests use to narrow types and build data, not to branch on the outcome.
     "vitest/no-conditional-in-test": "off",
-    // Off: the same cause as no-conditional-in-test; a switch over expected cases is how one test table is written.
-    "vitest/no-conditional-expect": "off",
     // Not off: Vitest takes a failure message as expect's second argument, which the rule's default forbids.
     "vitest/valid-expect": ["error", { "maxArgs": 2 }],
     // Not off: the tests' own expect... helpers (expectFailed and the like) are assertions.
-    "vitest/expect-expect": ["error", { "assertFunctionNames": ["expect", "expect*"] }]
+    "vitest/expect-expect": ["error", { "assertFunctionNames": ["expect", "expect*"] }],
+    // On: the type-aware rules outside the four categories (style, restriction, nursery), which D30's
+    // "its type-aware rules" includes.
+    "typescript/consistent-type-exports": "error",
+    "typescript/dot-notation": "error",
+    "typescript/no-unnecessary-condition": "error",
+    "typescript/no-unnecessary-qualifier": "error",
+    "typescript/non-nullable-type-assertion-style": "error",
+    "typescript/prefer-find": "error",
+    "typescript/prefer-optional-chain": "error",
+    "typescript/prefer-readonly": "error",
+    "typescript/prefer-reduce-type-parameter": "error",
+    "typescript/prefer-regexp-exec": "error",
+    "typescript/prefer-return-this-type": "error",
+    "typescript/prefer-string-starts-ends-with": "error",
+    "typescript/use-unknown-in-catch-callback-variable": "error",
+    // Off: marking every promise-returning arrow async adds noise and fights typescript/require-await; no-floating-promises already guards the promises.
+    "typescript/promise-function-async": "off"
   },
   "overrides": [
     {
       "files": ["backend/test/**/*.ts"],
       "rules": {
         // Off in tests: a test awaits each case in turn so a failure names the case that failed.
-        "eslint/no-await-in-loop": "off"
+        "eslint/no-await-in-loop": "off",
+        // Off in tests: a test file imports many fixtures and helpers; the source stays under the limit.
+        "import/max-dependencies": "off"
       }
     }
   ]
