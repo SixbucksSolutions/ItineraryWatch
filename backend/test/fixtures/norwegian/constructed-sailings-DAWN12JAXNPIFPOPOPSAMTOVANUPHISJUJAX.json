@@ -1,0 +1,89 @@
+{
+  "itineraryCode": "DAWN12JAXNPIFPOPOPSAMTOVANUPHISJUJAX",
+  "pricingStateRooms": [
+    {
+      "sailId": "62001",
+      "sailStartDate": "2028-01-04T00:00",
+      "sailEndDate": "2028-01-16T00:00",
+      "stateroomType": "INSIDE",
+      "status": "AVAILABLE"
+    },
+    {
+      "sailId": "62001",
+      "sailStartDate": "2028-01-04T00:00",
+      "sailEndDate": "2028-01-16T00:00",
+      "stateroomType": "OCEANVIEW",
+      "status": "AVAILABLE"
+    },
+    {
+      "sailId": "62001",
+      "sailStartDate": "2028-01-04T00:00",
+      "sailEndDate": "2028-01-16T00:00",
+      "stateroomType": "BALCONY",
+      "status": "AVAILABLE"
+    },
+    {
+      "sailId": "62001",
+      "sailStartDate": "2028-01-04T00:00",
+      "sailEndDate": "2028-01-16T00:00",
+      "stateroomType": "MINISUITE",
+      "status": "AVAILABLE"
+    },
+    {
+      "sailId": "62001",
+      "sailStartDate": "2028-01-04T00:00",
+      "sailEndDate": "2028-01-16T00:00",
+      "stateroomType": "SUITE",
+      "status": "AVAILABLE"
+    },
+    {
+      "sailId": "62001",
+      "sailStartDate": "2028-01-04T00:00",
+      "sailEndDate": "2028-01-16T00:00",
+      "stateroomType": "HAVEN",
+      "status": "AVAILABLE"
+    },
+    {
+      "sailId": "62002",
+      "sailStartDate": "2028-01-16T00:00",
+      "sailEndDate": "2028-01-28T00:00",
+      "stateroomType": "INSIDE",
+      "status": "AVAILABLE"
+    },
+    {
+      "sailId": "62002",
+      "sailStartDate": "2028-01-16T00:00",
+      "sailEndDate": "2028-01-28T00:00",
+      "stateroomType": "OCEANVIEW",
+      "status": "AVAILABLE"
+    },
+    {
+      "sailId": "62002",
+      "sailStartDate": "2028-01-16T00:00",
+      "sailEndDate": "2028-01-28T00:00",
+      "stateroomType": "BALCONY",
+      "status": "AVAILABLE"
+    },
+    {
+      "sailId": "62002",
+      "sailStartDate": "2028-01-16T00:00",
+      "sailEndDate": "2028-01-28T00:00",
+      "stateroomType": "MINISUITE",
+      "status": "AVAILABLE"
+    },
+    {
+      "sailId": "62002",
+      "sailStartDate": "2028-01-16T00:00",
+      "sailEndDate": "2028-01-28T00:00",
+      "stateroomType": "SUITE",
+      "status": "AVAILABLE"
+    },
+    {
+      "sailId": "62002",
+      "sailStartDate": "2028-01-16T00:00",
+      "sailEndDate": "2028-01-28T00:00",
+      "stateroomType": "HAVEN",
+      "status": "AVAILABLE"
+    }
+  ]
+}

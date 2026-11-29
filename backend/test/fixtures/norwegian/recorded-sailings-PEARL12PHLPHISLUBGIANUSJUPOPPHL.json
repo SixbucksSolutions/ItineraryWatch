@@ -1,0 +1,47 @@
+{
+  "itineraryCode": "PEARL12PHLPHISLUBGIANUSJUPOPPHL",
+  "pricingStateRooms": [
+    {
+      "sailId": "61908",
+      "sailStartDate": "2028-01-15T00:00",
+      "sailEndDate": "2028-01-27T00:00",
+      "stateroomType": "INSIDE",
+      "status": "AVAILABLE"
+    },
+    {
+      "sailId": "61908",
+      "sailStartDate": "2028-01-15T00:00",
+      "sailEndDate": "2028-01-27T00:00",
+      "stateroomType": "OCEANVIEW",
+      "status": "AVAILABLE"
+    },
+    {
+      "sailId": "61908",
+      "sailStartDate": "2028-01-15T00:00",
+      "sailEndDate": "2028-01-27T00:00",
+      "stateroomType": "BALCONY",
+      "status": "AVAILABLE"
+    },
+    {
+      "sailId": "61908",
+      "sailStartDate": "2028-01-15T00:00",
+      "sailEndDate": "2028-01-27T00:00",
+      "stateroomType": "MINISUITE",
+      "status": "AVAILABLE"
+    },
+    {
+      "sailId": "61908",
+      "sailStartDate": "2028-01-15T00:00",
+      "sailEndDate": "2028-01-27T00:00",
+      "stateroomType": "SUITE",
+      "status": "AVAILABLE"
+    },
+    {
+      "sailId": "61908",
+      "sailStartDate": "2028-01-15T00:00",
+      "sailEndDate": "2028-01-27T00:00",
+      "stateroomType": "HAVEN",
+      "status": "AVAILABLE"
+    }
+  ]
+}

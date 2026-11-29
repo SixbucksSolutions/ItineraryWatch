@@ -1,0 +1,8 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "server": "istio-envoy",
+    "x-nclh-country": "us"
+  }
+}
