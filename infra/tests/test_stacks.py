@@ -1,6 +1,7 @@
 """Tests of the two stacks, over their synthesized templates."""
 
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -13,7 +14,9 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 ACCOUNT = "123456789012"
-QUALIFIER = "hnb659fds"
+QUALIFIER = "itinwatch"
+APP = "itinerarywatch-app"
+DEPLOY_ROLE = "itinerarywatch-deploy-role"
 SUBJECT = "repo:SixbucksSolutions/ItineraryWatch:ref:refs/heads/main"
 OIDC_HOST = "token.actions.githubusercontent.com"
 BOOTSTRAP_ROLE_KINDS = ("deploy", "file-publishing", "image-publishing", "lookup")
@@ -44,16 +47,64 @@ def _role_properties(template: Template) -> dict[str, Any]:
 
 def test_app_stack_has_no_resources() -> None:
     """The application stack is empty until later stories fill it."""
-    assert "Resources" not in _template("ItineraryWatchApp").to_json()
+    assert "Resources" not in _template(APP).to_json()
 
 
 def test_app_has_exactly_the_two_stacks() -> None:
     """No other stack exists."""
     stacks = [child.node.id for child in build().node.children if isinstance(child, Stack)]
-    assert sorted(stacks) == ["ItineraryWatchApp", "ItineraryWatchDeployRole"]
+    assert sorted(stacks) == [APP, DEPLOY_ROLE]
 
 
-@pytest.mark.parametrize("name", ["ItineraryWatchApp", "ItineraryWatchDeployRole"])
+@pytest.mark.parametrize("name", [APP, DEPLOY_ROLE])
+def test_stacks_use_the_itinwatch_bootstrap_only(name: str) -> None:
+    """Each stack is bootstrapped with ItineraryWatch's own qualifier, never the default (D46)."""
+    stack = _stack(build(), name)
+    template = json.dumps(Template.from_stack(stack).to_json())
+    assert f"/cdk-bootstrap/{QUALIFIER}/version" in template
+    assert "hnb659fds" not in template
+
+
+def test_the_bootstrap_resources_in_the_assembly_are_itinwatch_only() -> None:
+    """The cloud assembly's role, bucket and parameter names never name the default qualifier."""
+    assembly = build().synth()
+    for name in (APP, DEPLOY_ROLE):
+        artifact = assembly.get_stack_artifact(name)
+        assert f"cdk-{QUALIFIER}-deploy-role-" in (artifact.assume_role_arn or "")
+        assert (
+            artifact.bootstrap_stack_version_ssm_parameter == f"/cdk-bootstrap/{QUALIFIER}/version"
+        )
+        assert f"cdk-{QUALIFIER}-cfn-exec-role-" in (
+            artifact.cloud_formation_execution_role_arn or ""
+        )
+        assets = Path(assembly.directory, f"{name}.assets.json").read_text()
+        assert f"cdk-{QUALIFIER}-assets-" in assets
+        assert f"cdk-{QUALIFIER}-file-publishing-role-" in assets
+    manifests = list(Path(assembly.directory).glob("*.json"))
+    assert manifests
+    assert all("hnb659fds" not in path.read_text() for path in manifests)
+
+
+@pytest.mark.parametrize("name", [APP, DEPLOY_ROLE])
+def test_stacks_carry_the_project_tag(name: str) -> None:
+    """Each stack carries the project tag itself, for CloudFormation to pass on (D46)."""
+    assert _stack(build(), name).tags.tag_values() == {"project": "itinerarywatch"}
+
+
+def test_the_role_and_provider_carry_the_project_tag() -> None:
+    """The role and the OIDC provider carry the project tag in the template (D46)."""
+    template = _template(DEPLOY_ROLE)
+    tag = Match.array_with([{"Key": "project", "Value": "itinerarywatch"}])
+    template.has_resource_properties("AWS::IAM::Role", {"Tags": tag})
+    template.has_resource_properties("AWS::IAM::OIDCProvider", {"Tags": tag})
+
+
+def test_the_role_name_has_the_project_prefix() -> None:
+    """The one name the app sets starts with the project's prefix (D46)."""
+    assert _role_properties(_template(DEPLOY_ROLE))["RoleName"] == "itinerarywatch-github-deploy"
+
+
+@pytest.mark.parametrize("name", [APP, DEPLOY_ROLE])
 def test_stacks_are_in_us_east_2_only(name: str) -> None:
     """Both stacks use us-east-2, and us-east-1 appears nowhere (D39)."""
     stack = _stack(build(), name)
@@ -65,13 +116,13 @@ def test_stacks_are_in_us_east_2_only(name: str) -> None:
 def test_synthesis_needs_no_account(monkeypatch: pytest.MonkeyPatch) -> None:
     """With no account set, synthesis still works and the template uses the pseudo parameter."""
     monkeypatch.delenv("CDK_DEFAULT_ACCOUNT")
-    template = _template("ItineraryWatchDeployRole")
+    template = _template(DEPLOY_ROLE)
     assert "AWS::AccountId" in json.dumps(template.to_json())
 
 
 def test_deploy_role_stack_has_one_provider_and_one_role_and_nothing_else() -> None:
     """The stack holds the OIDC provider and the role only."""
-    template = _template("ItineraryWatchDeployRole")
+    template = _template(DEPLOY_ROLE)
     template.resource_count_is("AWS::IAM::OIDCProvider", 1)
     template.resource_count_is("AWS::IAM::Role", 1)
     types = sorted(resource["Type"] for resource in template.to_json()["Resources"].values())
@@ -80,7 +131,7 @@ def test_deploy_role_stack_has_one_provider_and_one_role_and_nothing_else() -> N
 
 def test_oidc_provider_is_githubs_with_the_sts_audience() -> None:
     """The provider is GitHub's, for the audience sts.amazonaws.com."""
-    _template("ItineraryWatchDeployRole").has_resource_properties(
+    _template(DEPLOY_ROLE).has_resource_properties(
         "AWS::IAM::OIDCProvider",
         {"Url": f"https://{OIDC_HOST}", "ClientIdList": ["sts.amazonaws.com"]},
     )
@@ -88,7 +139,7 @@ def test_oidc_provider_is_githubs_with_the_sts_audience() -> None:
 
 def test_trust_policy_allows_only_the_main_branch_of_the_repository() -> None:
     """The trust policy names the audience and the exact subject, with StringEquals."""
-    trust = _role_properties(_template("ItineraryWatchDeployRole"))["AssumeRolePolicyDocument"]
+    trust = _role_properties(_template(DEPLOY_ROLE))["AssumeRolePolicyDocument"]
     assert len(trust["Statement"]) == 1
     statement = trust["Statement"][0]
     assert statement["Effect"] == "Allow"
@@ -99,23 +150,24 @@ def test_trust_policy_allows_only_the_main_branch_of_the_repository() -> None:
             f"{OIDC_HOST}:sub": SUBJECT,
         },
     }
-    assert list(statement["Principal"]) == ["Federated"]
+    provider = next(iter(_template(DEPLOY_ROLE).find_resources("AWS::IAM::OIDCProvider")))
+    assert statement["Principal"] == {"Federated": {"Ref": provider}}
 
 
 def test_session_lasts_one_hour() -> None:
     """The role's longest session is one hour."""
-    properties = _role_properties(_template("ItineraryWatchDeployRole"))
+    properties = _role_properties(_template(DEPLOY_ROLE))
     assert properties["MaxSessionDuration"] == ONE_HOUR_IN_SECONDS
 
 
 def test_only_permission_is_assuming_the_four_bootstrap_roles() -> None:
     """The role's one policy lets it assume the bootstrap's four roles, listed one by one."""
-    policies = _role_properties(_template("ItineraryWatchDeployRole"))["Policies"]
+    policies = _role_properties(_template(DEPLOY_ROLE))["Policies"]
     assert len(policies) == 1
     statements = policies[0]["PolicyDocument"]["Statement"]
     assert len(statements) == 1
     assert statements[0]["Effect"] == "Allow"
-    assert statements[0]["Action"] == ["sts:AssumeRole", "sts:TagSession"]
+    assert statements[0]["Action"] == "sts:AssumeRole"
     assert statements[0]["Resource"] == [
         f"arn:aws:iam::{ACCOUNT}:role/cdk-{QUALIFIER}-{kind}-role-{ACCOUNT}-us-east-2"
         for kind in BOOTSTRAP_ROLE_KINDS
@@ -124,7 +176,7 @@ def test_only_permission_is_assuming_the_four_bootstrap_roles() -> None:
 
 def test_output_gives_the_role_arn() -> None:
     """The one output is the role's ARN, for the repository variable."""
-    template = _template("ItineraryWatchDeployRole")
+    template = _template(DEPLOY_ROLE)
     assert list(template.to_json()["Outputs"]) == ["DeployRoleArn"]
     template.has_output(
         "DeployRoleArn",
@@ -135,11 +187,11 @@ def test_output_gives_the_role_arn() -> None:
 def test_repository_branch_and_qualifier_come_from_context() -> None:
     """A self-hoster changes the repository, the branch and the qualifier through context."""
     template = _template(
-        "ItineraryWatchDeployRole",
+        DEPLOY_ROLE,
         {
             "githubRepository": "example/their-fork",
             "githubBranch": "release/1",
-            "bootstrapQualifier": "custom1",
+            "@aws-cdk/core:bootstrapQualifier": "custom1",
         },
     )
     text = json.dumps(template.to_json())
@@ -148,13 +200,36 @@ def test_repository_branch_and_qualifier_come_from_context() -> None:
     assert "SixbucksSolutions" not in text
 
 
-def test_an_existing_provider_is_imported_instead_of_created() -> None:
-    """An account that already has GitHub's provider names it, and none is created."""
-    arn = f"arn:aws:iam::{ACCOUNT}:oidc-provider/{OIDC_HOST}"
-    template = _template("ItineraryWatchDeployRole", {"githubOidcProviderArn": arn})
+@pytest.mark.parametrize("flag", [True, "true"])
+def test_an_existing_provider_is_used_instead_of_created(flag: object) -> None:
+    """An account that already has GitHub's provider uses it, and none is created."""
+    template = _template(DEPLOY_ROLE, {"githubOidcProviderExists": flag})
     template.resource_count_is("AWS::IAM::OIDCProvider", 0)
     template.resource_count_is("AWS::IAM::Role", 1)
-    assert arn in json.dumps(template.to_json())
+    trust = _role_properties(template)["AssumeRolePolicyDocument"]
+    arn = f"arn:aws:iam::{ACCOUNT}:oidc-provider/{OIDC_HOST}"
+    assert trust["Statement"][0]["Principal"] == {"Federated": arn}
+
+
+@pytest.mark.parametrize("flag", [False, "false"])
+def test_a_provider_is_created_unless_told_otherwise(flag: object) -> None:
+    """The stack creates GitHub's provider when the flag is false."""
+    _template(DEPLOY_ROLE, {"githubOidcProviderExists": flag}).resource_count_is(
+        "AWS::IAM::OIDCProvider",
+        1,
+    )
+
+
+def test_synthesis_without_an_account_still_names_only_us_east_2(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CI synthesizes with no account; the bootstrap role ARNs then use the pseudo parameter."""
+    monkeypatch.delenv("CDK_DEFAULT_ACCOUNT")
+    policies = _role_properties(_template(DEPLOY_ROLE))["Policies"]
+    resources = json.dumps(policies[0]["PolicyDocument"]["Statement"][0]["Resource"])
+    assert resources.count("-us-east-2") == len(BOOTSTRAP_ROLE_KINDS)
+    assert "us-east-1" not in resources
+    assert "*" not in resources
 
 
 @pytest.mark.parametrize(
@@ -164,7 +239,9 @@ def test_an_existing_provider_is_imported_instead_of_created() -> None:
         ("githubRepository", "no-slash"),
         ("githubBranch", "ma*n"),
         ("githubBranch", ""),
-        ("bootstrapQualifier", "has-dash"),
+        ("@aws-cdk/core:bootstrapQualifier", "has-dash"),
+        ("githubOidcProviderExists", "yes"),
+        ("githubOidcProviderExists", 1),
     ],
 )
 def test_bad_context_is_refused(key: str, value: str) -> None:

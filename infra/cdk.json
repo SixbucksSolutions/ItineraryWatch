@@ -1,19 +1,10 @@
 {
   "app": "uv run --locked python app.py",
   "watch": {
-    "include": [
-      "**"
-    ],
-    "exclude": [
-      "README.md",
-      "cdk*.json",
-      "uv.lock",
-      "**/__pycache__",
-      ".venv",
-      "tests",
-      "cdk.out"
-    ]
+    "include": ["**"],
+    "exclude": ["README.md", "cdk*.json", "uv.lock", "**/__pycache__", ".venv", "tests", "cdk.out"]
   },
+  "toolkitStackName": "CDKToolkit-itinwatch",
   "versionReporting": false,
   "analyticsReporting": false,
   "context": {
@@ -61,6 +52,7 @@
     "@aws-cdk/aws-events:eventsTargetQueueSameAccount": true,
     "@aws-cdk/aws-events:requireEventBusPolicySid": true,
     "@aws-cdk/aws-iam:importedRoleStackSafeDefaultPolicyName": true,
+    "@aws-cdk/aws-iam:importedUserAndGroupStackSafeDefaultPolicyName": true,
     "@aws-cdk/aws-iam:minimizePolicies": true,
     "@aws-cdk/aws-iam:oidcRejectUnauthorizedConnections": true,
     "@aws-cdk/aws-kms:aliasNameRef": true,
@@ -93,6 +85,7 @@
     "@aws-cdk/aws-stepfunctions:useDistributedMapResultWriterV2": true,
     "@aws-cdk/core:annotationsInValidationReport": true,
     "@aws-cdk/core:aspectPrioritiesMutating": true,
+    "@aws-cdk/core:bootstrapQualifier": "itinwatch",
     "@aws-cdk/core:cfnIncludeRejectComplexResourceUpdateCreatePolicyIntrinsics": true,
     "@aws-cdk/core:checkSecretUsage": true,
     "@aws-cdk/core:defaultCrossStackReferences": "weak",
@@ -100,10 +93,7 @@
     "@aws-cdk/core:enablePartitionLiterals": true,
     "@aws-cdk/core:explicitStackTags": true,
     "@aws-cdk/core:includePrefixInUniqueNameGeneration": true,
-    "@aws-cdk/core:target-partitions": [
-      "aws",
-      "aws-cn"
-    ],
+    "@aws-cdk/core:target-partitions": ["aws", "aws-cn"],
     "@aws-cdk/core:validateAgainstDefaultRules": true,
     "@aws-cdk/core:validateSnapshotRemovalPolicy": true,
     "@aws-cdk/custom-resources:logApiResponseDataPropertyTrueDefault": false,

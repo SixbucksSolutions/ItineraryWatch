@@ -13,8 +13,14 @@ if TYPE_CHECKING:
 # Every AWS resource of an ItineraryWatch instance lives in this region (D39).
 REGION = "us-east-2"
 
-# The qualifier `cdk bootstrap` uses unless it is told another one.
-DEFAULT_BOOTSTRAP_QUALIFIER = "hnb659fds"
+# ItineraryWatch's own bootstrap qualifier, so that its bootstrap roles and assets bucket never
+# mix with anything else in a shared account (D46). `cdk bootstrap` MUST be given the same one.
+DEFAULT_BOOTSTRAP_QUALIFIER = "itinwatch"
+
+# The tag every resource carries, and the prefix of every name that is set (D46).
+PROJECT_TAG_KEY = "project"
+PROJECT_TAG_VALUE = "itinerarywatch"
+NAME_PREFIX = "itinerarywatch"
 
 # Terry's own instance; a self-hoster changes these through context (`-c key=value`).
 DEFAULT_GITHUB_REPOSITORY = "SixbucksSolutions/ItineraryWatch"
@@ -22,8 +28,9 @@ DEFAULT_GITHUB_BRANCH = "main"
 
 CONTEXT_GITHUB_REPOSITORY = "githubRepository"
 CONTEXT_GITHUB_BRANCH = "githubBranch"
-CONTEXT_BOOTSTRAP_QUALIFIER = "bootstrapQualifier"
-CONTEXT_OIDC_PROVIDER_ARN = "githubOidcProviderArn"
+# CDK's own key: the stack synthesizer and `cdk bootstrap` both read it.
+CONTEXT_BOOTSTRAP_QUALIFIER = "@aws-cdk/core:bootstrapQualifier"
+CONTEXT_OIDC_PROVIDER_EXISTS = "githubOidcProviderExists"
 
 _REPOSITORY_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _BRANCH_PATTERN = re.compile(r"[A-Za-z0-9_./-]+")
@@ -37,7 +44,7 @@ class DeployRoleConfig:
     github_repository: str
     github_branch: str
     bootstrap_qualifier: str
-    existing_oidc_provider_arn: str | None
+    oidc_provider_exists: bool
 
     @property
     def github_subject(self) -> str:
@@ -65,6 +72,17 @@ def _context_text(scope: Construct, key: str, default: str) -> str:
     return value
 
 
+def _context_flag(scope: Construct, key: str) -> bool:
+    # cdk.json gives a JSON boolean; `-c key=value` on the command line gives a string.
+    value = scope.node.try_get_context(key)
+    if value is None or value is False or value == "false":
+        return False
+    if value is True or value == "true":
+        return True
+    message = f"Context value {key} is not valid: {value!r}; it MUST be true or false."
+    raise ValueError(message)
+
+
 def _checked(key: str, value: str, pattern: re.Pattern[str]) -> str:
     # The trust policy matches with StringEquals, so a wildcard would only match itself, but a
     # value that is not a plain name is a mistake worth stopping at synthesis.
@@ -74,12 +92,17 @@ def _checked(key: str, value: str, pattern: re.Pattern[str]) -> str:
     return value
 
 
+def bootstrap_qualifier(scope: Construct) -> str:
+    """Read the bootstrap qualifier, which every stack's synthesizer and the deploy role use."""
+    return _checked(
+        CONTEXT_BOOTSTRAP_QUALIFIER,
+        _context_text(scope, CONTEXT_BOOTSTRAP_QUALIFIER, DEFAULT_BOOTSTRAP_QUALIFIER),
+        _QUALIFIER_PATTERN,
+    )
+
+
 def deploy_role_config(scope: Construct) -> DeployRoleConfig:
     """Read the deploy-role stack's settings from the app's context."""
-    provider_arn = scope.node.try_get_context(CONTEXT_OIDC_PROVIDER_ARN)
-    if provider_arn is not None and not isinstance(provider_arn, str):
-        message = f"Context value {CONTEXT_OIDC_PROVIDER_ARN} MUST be a string."
-        raise TypeError(message)
     return DeployRoleConfig(
         github_repository=_checked(
             CONTEXT_GITHUB_REPOSITORY,
@@ -91,10 +114,6 @@ def deploy_role_config(scope: Construct) -> DeployRoleConfig:
             _context_text(scope, CONTEXT_GITHUB_BRANCH, DEFAULT_GITHUB_BRANCH),
             _BRANCH_PATTERN,
         ),
-        bootstrap_qualifier=_checked(
-            CONTEXT_BOOTSTRAP_QUALIFIER,
-            _context_text(scope, CONTEXT_BOOTSTRAP_QUALIFIER, DEFAULT_BOOTSTRAP_QUALIFIER),
-            _QUALIFIER_PATTERN,
-        ),
-        existing_oidc_provider_arn=provider_arn or None,
+        bootstrap_qualifier=bootstrap_qualifier(scope),
+        oidc_provider_exists=_context_flag(scope, CONTEXT_OIDC_PROVIDER_EXISTS),
     )

@@ -19,6 +19,9 @@ permissions:
 env:
   # The CDK CLI's version, pinned. Keep it equal to the one in infra/README.md.
   CDK_CLI_VERSION: 2.1149.0
+  # No step needs AWS (D45): with the metadata service switched off and no credential set, the CDK
+  # app, its tests and the CDK CLI cannot find a credential, so they fail closed.
+  AWS_EC2_METADATA_DISABLED: "true"
 
 jobs:
   checks:
@@ -60,10 +63,8 @@ jobs:
         run: uv run --locked pytest
 
       # Synthesis needs no credential and no account: with none, the templates use CloudFormation's
-      # own account pseudo parameter. The metadata service is switched off so that the CDK CLI
-      # cannot look for credentials there either.
+      # own account pseudo parameter.
       - name: Synthesize the stacks
         env:
-          AWS_EC2_METADATA_DISABLED: "true"
           CDK_DISABLE_VERSION_CHECK: "1"
         run: npx --yes "aws-cdk@${CDK_CLI_VERSION}" synth

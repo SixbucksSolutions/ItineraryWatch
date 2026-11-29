@@ -2,10 +2,16 @@
 
 from typing import TYPE_CHECKING
 
-from aws_cdk import CfnOutput, Duration, Environment, Stack
+from aws_cdk import CfnOutput, Duration, Environment, IStackSynthesizer, Stack
 from aws_cdk import aws_iam as iam
 
-from itinerarywatch_infra.config import REGION, DeployRoleConfig
+from itinerarywatch_infra.config import (
+    NAME_PREFIX,
+    PROJECT_TAG_KEY,
+    PROJECT_TAG_VALUE,
+    REGION,
+    DeployRoleConfig,
+)
 
 if TYPE_CHECKING:
     from constructs import Construct
@@ -31,12 +37,19 @@ class DeployRoleStack(Stack):
         construct_id: str,
         *,
         env: Environment,
+        synthesizer: IStackSynthesizer,
         config: DeployRoleConfig,
     ) -> None:
         """Create the stack in `env`, for the repository and branch in `config`."""
-        super().__init__(scope, construct_id, env=env)
+        super().__init__(
+            scope,
+            construct_id,
+            env=env,
+            synthesizer=synthesizer,
+            tags={PROJECT_TAG_KEY: PROJECT_TAG_VALUE},
+        )
 
-        if config.existing_oidc_provider_arn is None:
+        if not config.oidc_provider_exists:
             # The native resource needs no custom-resource Lambda function, and no thumbprint:
             # AWS verifies GitHub's provider against its own trusted certificate authorities.
             provider = iam.OidcProviderNative(
@@ -47,14 +60,16 @@ class DeployRoleStack(Stack):
             )
             provider_arn = provider.oidc_provider_arn
         else:
-            # An account holds one provider per URL, so a self-hoster whose account already has
-            # GitHub's provider names it here instead of creating a second one.
-            provider_arn = config.existing_oidc_provider_arn
+            # An account holds one provider per URL, so an account that already has GitHub's,
+            # such as one shared with another project (D46), names it here instead of creating a
+            # second. Its ARN is fixed by the URL, so no account id is written down, and the trust
+            # policy's principal is then that provider.
+            provider_arn = f"arn:aws:iam::{self.account}:oidc-provider/{_OIDC_HOST}"
 
         role = iam.Role(
             self,
             "DeployRole",
-            role_name="itinerarywatch-github-deploy",
+            role_name=f"{NAME_PREFIX}-github-deploy",
             description="Assumed by GitHub Actions through OIDC to deploy ItineraryWatch.",
             max_session_duration=Duration.hours(1),
             assumed_by=iam.FederatedPrincipal(
@@ -71,7 +86,9 @@ class DeployRoleStack(Stack):
                 "AssumeCdkBootstrapRoles": iam.PolicyDocument(
                     statements=[
                         iam.PolicyStatement(
-                            actions=["sts:AssumeRole", "sts:TagSession"],
+                            # No sts:TagSession: the CDK CLI passes session tags only when
+                            # the synthesizer sets them, and this app's synthesizer sets none.
+                            actions=["sts:AssumeRole"],
                             resources=[
                                 self._bootstrap_role_arn(config.bootstrap_qualifier, kind)
                                 for kind in _BOOTSTRAP_ROLE_KINDS
