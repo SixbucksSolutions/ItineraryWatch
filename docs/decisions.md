@@ -292,3 +292,15 @@ plan as the alternative if Access did not offer what was needed.
   and MUST match it to an ItineraryWatch account.
 - **A self-hosted instance needs a Clerk account**, which Clerk's free plan provides, as well as its
   Cloudflare account, and the setup documentation MUST say so (D3).
+
+## D18: The roadmap is one epic per version, v0.01 to v1.0, each ending with a demo
+
+**Terry, 2026-11-29.**
+
+- **ItineraryWatch's work MUST be laid out as epics from v0.01 through v1.0**, held in
+  [docs/roadmap.md](roadmap.md).
+- **Each epic MUST end with a demo**, which Terry watches.
+- **The roadmap MUST stay at epic level.** An epic's stories MUST NOT be laid out until Terry says
+  so.
+- **The epics in docs/roadmap.md are the architect's proposal** until Terry approves them, and the
+  approval is recorded here when he gives it.
