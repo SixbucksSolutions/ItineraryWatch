@@ -1,0 +1,20 @@
+[package]
+name = "celebrity"
+description = "Reads one Celebrity Cruises search through its cruiseSearch GraphQL query (E0.2-T03-S01)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+http.workspace = true
+report = { path = "../report" }
+# The rustls backend with aws-lc-rs, which cross-compiles to arm64 Lambda (rust-http-client.md).
+reqwest = { workspace = true, features = ["rustls"] }
+serde_json.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true
