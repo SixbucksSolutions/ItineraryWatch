@@ -235,3 +235,25 @@ chosen.
 - **The code MUST NOT be required to run on both hosts.** AWS is not a backup that ItineraryWatch is
   built, tested or deployed for alongside Workers.
 - **Whether the design fits Workers is the architect's to assess, and Terry's to decide.**
+
+## D15: The backend runs on Workers in TypeScript, over one D1 database
+
+**Terry, 2026-11-29.** This applies D14: the architect assessed the design as fitting Workers, with
+one part unproven, and Terry agreed.
+
+- **The backend MUST be written in TypeScript and MUST run on Cloudflare Workers**: the REST API
+  (D13), the checker, the sailing history and the notifier (D11). Terry's instance is on the Workers
+  Paid plan.
+- **The database MUST be one D1 database**, a single central SQLite, holding every user's accounts,
+  watches, searches and sailing history. **Durable Objects MUST NOT be used to hold a watch's or a
+  user's data**, because a sailing's history and a search are shared across watches (D11) and the
+  owner's views span every watch (D9).
+- **The scheduler is Cron Triggers.** Email is sent through an email provider's HTTP API, chosen
+  later.
+- **Whether a Worker can read the cruise lines' searches is not yet proven**: their sites may block
+  requests from Cloudflare, or need a real browser to show their results. **A story early in the
+  first epic MUST prove that a Worker can read a Celebrity search and a Norwegian search.** If it
+  cannot, only the checker SHOULD move to AWS, and it MUST then hand its sailing records to the
+  Workers API, so the rest stays on Workers.
+- **If the checker needs Cloudflare's Browser Rendering, a self-hosted instance needs a Workers
+  Paid plan, and the setup documentation MUST say so** (D3).
