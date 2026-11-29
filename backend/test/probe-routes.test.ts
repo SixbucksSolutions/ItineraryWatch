@@ -88,6 +88,24 @@ describe.each(ROUTES)("%s", (route) => {
   });
 });
 
+describe("A probe that throws", () => {
+  it.each(ROUTES)("Answers %s with 500 and no detail", async (route) => {
+    const deps: ProbeDeps = {
+      fetch: () => Promise.reject(new Error("Unreachable in this test")),
+      now: () => {
+        throw new Error("A clock that fails");
+      },
+    };
+    const response = await handle(
+      new Request(`${BASE}${route}`, { headers: { authorization: `Bearer ${KEY}` } }),
+      { PROBE_KEY: KEY },
+      deps,
+    );
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "probe_error" });
+  });
+});
+
 describe("Paths beside the probe routes", () => {
   it.each(["/probe", "/probe/", "/probe/royal", "/probe/celebrity/", "/probe/toString"])(
     "Answers %s with 404",

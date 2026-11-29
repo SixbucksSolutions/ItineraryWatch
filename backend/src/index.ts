@@ -60,7 +60,13 @@ async function probe(
   if (request.method !== "GET") {
     return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
   }
-  return json(await run(deps), 200, { "cache-control": "no-store" });
+  try {
+    return json(await run(deps), 200, { "cache-control": "no-store" });
+  } catch {
+    // A probe reports every failure it can name. Anything else MUST still answer, without saying
+    // more about what went wrong.
+    return json({ error: "probe_error" }, 500, { "cache-control": "no-store" });
+  }
 }
 
 /** Answers one request. `deps` lets a test give the probes recorded responses. */
