@@ -429,6 +429,20 @@ describe("parseTrace", () => {
 });
 
 describe("parseAkamai", () => {
+  it("Reads the page's <br>-separated HTML, keeping the client's Location over the server's", () => {
+    // Constructed in the layout seen from the host on 2026-11-29, with documentation-range addresses.
+    const html =
+      "<html><br>Client-IP: 192.0.2.7<br>Location: LONDON, GB<br>Network: AS 13335<br><br><br><hr><br>" +
+      "Akamai Server IP: 198.51.100.1/198.51.100.2<br>Location: CHICAGO, IL, US<br>Network: AS 20940<br>" +
+      "<br>X-Forwarded-For: 2001:db8::103<br>Accept: */*<br></html>";
+    expect(parseAkamai(html)).toEqual({
+      clientIp: "192.0.2.7",
+      location: "LONDON, GB",
+      network: "AS 13335",
+      xForwardedFor: "2001:db8::103",
+    });
+  });
+
   it("Reads Client-IP, Location, Network and the echoed X-Forwarded-For", () => {
     expect(parseAkamai(AKAMAI_BODY)).toEqual({
       clientIp: "192.0.2.7",
