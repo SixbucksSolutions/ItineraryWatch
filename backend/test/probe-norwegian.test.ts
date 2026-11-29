@@ -169,7 +169,7 @@ function expectBrowserLikeHeaders(calls: readonly Call[]): void {
   }
 }
 
-const NO_HTTP = { status: null, server: null, contentType: null };
+const NO_HTTP = { status: null, server: null, contentType: null, cacheStatus: null, age: null };
 
 describe("The Norwegian search URL and its helpers", () => {
   it("Names the search for Terry's trip in the form the site's own page rewrites it to", () => {
@@ -238,7 +238,13 @@ describe("A read of the recorded search", () => {
       requestUrl: SEARCH_API_URL,
       outcome: "read",
       reason: null,
-      http: { status: 200, server: "istio-envoy", contentType: "application/json" },
+      http: {
+        status: 200,
+        server: "istio-envoy",
+        contentType: "application/json",
+        cacheStatus: null,
+        age: null,
+      },
       count: { value: 13, unit: "itineraries" },
       market: { country: "us", currency: "USD" },
     });
@@ -279,6 +285,17 @@ describe("A read of the recorded search", () => {
     expect(deps.calls).toHaveLength(4);
     for (const call of deps.calls) {
       expect(call.url).toMatch(/^https:\/\/www\.ncl\.com\/api\//);
+    }
+  });
+
+  it("Passes cache no-store and sends Cache-Control no-cache on every request", async () => {
+    const deps = fakeDeps(recordedRoutes());
+    await probeNorwegian(deps);
+    expect(deps.calls).toHaveLength(4);
+    for (const call of deps.calls) {
+      expect(call.init?.cache, call.url).toBe("no-store");
+      expect(requestHeaders(call).get("cache-control"), call.url).toBe("no-cache");
+      expect(call.init?.redirect, call.url).toBe("manual");
     }
   });
 
@@ -440,7 +457,13 @@ describe("The sailings of a read", () => {
       SAILINGS_URLS.map((url) => ({
         url,
         outcome: "read",
-        http: { status: 200, server: "istio-envoy", contentType: "application/json" },
+        http: {
+          status: 200,
+          server: "istio-envoy",
+          contentType: "application/json",
+          cacheStatus: null,
+          age: null,
+        },
         reason: null,
       })),
     );
@@ -656,7 +679,13 @@ describe("A failed search", () => {
   it.each([401, 403, 429])("Reports refused for an HTTP %i", async (status) => {
     const { report } = await failedRun(reply(status, akamai403, HTML_HEADERS));
     expect(report.reason).toBe("refused");
-    expect(report.http).toEqual({ status, server: "AkamaiGHost", contentType: "text/html" });
+    expect(report.http).toEqual({
+      status,
+      server: "AkamaiGHost",
+      contentType: "text/html",
+      cacheStatus: null,
+      age: null,
+    });
   });
 
   it("Reports refused for Akamai's 403 block page", async () => {
@@ -727,7 +756,13 @@ describe("A failed search", () => {
   it("Never counts a 200 alone as a read: an HTML page is not_json", async () => {
     const { report } = await failedRun(reply(200, status200Html, HTML_HEADERS));
     expect(report.reason).toBe("not_json");
-    expect(report.http).toEqual({ status: 200, server: "AkamaiGHost", contentType: "text/html" });
+    expect(report.http).toEqual({
+      status: 200,
+      server: "AkamaiGHost",
+      contentType: "text/html",
+      cacheStatus: null,
+      age: null,
+    });
   });
 
   it.each([
@@ -819,7 +854,13 @@ describe("A search that has no results", () => {
     expect(report).toMatchObject({
       outcome: "read",
       reason: null,
-      http: { status: 200, server: "istio-envoy", contentType: "application/json" },
+      http: {
+        status: 200,
+        server: "istio-envoy",
+        contentType: "application/json",
+        cacheStatus: null,
+        age: null,
+      },
       count: { value: 0, unit: "itineraries" },
       market: { country: "us" },
     });

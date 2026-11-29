@@ -30,8 +30,14 @@ const JSON_TYPE = "application/json; charset=utf-8";
 const HTML_TYPE = "text/html; charset=utf-8";
 
 /** The HTTP facts of the recorded response, from Celebrity's search API at 11:01am EST. */
-const RECORDED_HTTP = { status: 200, server: "istio-envoy", contentType: JSON_TYPE };
-const NO_HTTP = { status: null, server: null, contentType: null };
+const RECORDED_HTTP = {
+  status: 200,
+  server: "istio-envoy",
+  contentType: JSON_TYPE,
+  cacheStatus: null,
+  age: null,
+};
+const NO_HTTP = { status: null, server: null, contentType: null, cacheStatus: null, age: null };
 
 // A response body as data, so a constructed variant is the recorded response with one change.
 type Json = null | boolean | number | string | Json[] | JsonObject;
@@ -255,7 +261,13 @@ interface FailureCase {
   readonly label: string;
   readonly response: () => Response;
   readonly reason: FailureReason;
-  readonly http: { status: number; server: string | null; contentType: string | null };
+  readonly http: {
+    status: number;
+    server: string | null;
+    contentType: string | null;
+    cacheStatus: null;
+    age: null;
+  };
   /** A count would be another search's or none, so it MUST be null unless the case says. */
   readonly count?: "null" | "null_or_zero" | "any";
 }
@@ -290,7 +302,7 @@ const FAILURES: readonly FailureCase[] = [
     response: () =>
       respond(accessDeniedPage, { status, server: "AkamaiGHost", contentType: HTML_TYPE }),
     reason: "refused",
-    http: { status, server: "AkamaiGHost", contentType: HTML_TYPE },
+    http: { status, server: "AkamaiGHost", contentType: HTML_TYPE, cacheStatus: null, age: null },
   })),
   ...[
     [500, serverErrorPage, HTML_TYPE],
@@ -304,7 +316,13 @@ const FAILURES: readonly FailureCase[] = [
     response: () =>
       respond(String(body), { status: Number(status), contentType: String(contentType) }),
     reason: "http_status",
-    http: { status: Number(status), server: "istio-envoy", contentType: String(contentType) },
+    http: {
+      status: Number(status),
+      server: "istio-envoy",
+      contentType: String(contentType),
+      cacheStatus: null,
+      age: null,
+    },
   })),
   // A 200 that is not the search.
   {
@@ -312,7 +330,13 @@ const FAILURES: readonly FailureCase[] = [
     response: () =>
       respond(maintenancePage, { server: "AkamaiNetStorage", contentType: HTML_TYPE }),
     reason: "maintenance_page",
-    http: { status: 200, server: "AkamaiNetStorage", contentType: HTML_TYPE },
+    http: {
+      status: 200,
+      server: "AkamaiNetStorage",
+      contentType: HTML_TYPE,
+      cacheStatus: null,
+      age: null,
+    },
   },
   ...bodies("not_json", "", [
     [
@@ -576,6 +600,17 @@ function recording(
 }
 
 describe("probeCelebrity", () => {
+  it("Passes cache no-store and sends Cache-Control no-cache on its one request", async () => {
+    const deps = recording(() => respond(recordedBody));
+    await probeCelebrity(deps);
+
+    expect(deps.calls).toHaveLength(1);
+    const [call] = deps.calls;
+    expect(call?.init?.cache).toBe("no-store");
+    expect(new Headers(call?.init?.headers).get("cache-control")).toBe("no-cache");
+    expect(call?.init?.redirect).toBe("manual");
+  });
+
   it("Posts the search to the graph endpoint once, with the browser headers and Brand C", async () => {
     const deps = recording(() => respond(recordedBody));
     await probeCelebrity(deps);

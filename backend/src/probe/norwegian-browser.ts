@@ -16,7 +16,7 @@
  *   above the itineraries held is not `incomplete`: the page asks 12 at a time and the probe presses
  *   nothing, so a read counts the total and lists the itineraries held (D9).
  * - `readNorwegianPage` MUST be pure: it never loads or fetches.
- * - A report MUST NOT carry a response's body, a cookie or any header but `x-nclh-country`, and a
+ * - A report MUST NOT carry a response's body, a cookie or any header but `x-nclh-country`, the two cache facts of its HTTP facts, and a
  *   redirect's `location` only as its scheme, host and path.
  */
 

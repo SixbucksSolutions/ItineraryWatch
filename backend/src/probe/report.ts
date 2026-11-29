@@ -63,6 +63,10 @@ export interface HttpFacts {
   readonly status: number | null;
   readonly server: string | null;
   readonly contentType: string | null;
+  /** The response's `cf-cache-status`, such as `HIT` or `DYNAMIC`. */
+  readonly cacheStatus: string | null;
+  /** The response's `age` in seconds, as sent: how long a cache has held it. */
+  readonly age: string | null;
 }
 
 /** How many results the search has, and what kind of thing it counted (D5). */
@@ -166,11 +170,19 @@ export function httpFacts(response: Response): HttpFacts {
     status: response.status,
     server: response.headers.get("server"),
     contentType: response.headers.get("content-type"),
+    cacheStatus: response.headers.get("cf-cache-status"),
+    age: response.headers.get("age"),
   };
 }
 
 /** The HTTP facts when no response came back. */
-export const NO_RESPONSE: HttpFacts = { status: null, server: null, contentType: null };
+export const NO_RESPONSE: HttpFacts = {
+  status: null,
+  server: null,
+  contentType: null,
+  cacheStatus: null,
+  age: null,
+};
 
 /** A redirect's `Location` header and the URL of the request it answered, which it resolves against. */
 export interface Redirect {

@@ -37,7 +37,13 @@ import maintenancePage from "./fixtures/celebrity/constructed-under-maintenance.
 import recordedBody from "./fixtures/celebrity/recorded-graph-response.json?raw";
 
 const FILTERS = celebrityFilterString(CELEBRITY_SEARCH_URL);
-const RECORDED_HTTP = { status: 200, server: "istio-envoy", contentType: JSON_TYPE };
+const RECORDED_HTTP = {
+  status: 200,
+  server: "istio-envoy",
+  contentType: JSON_TYPE,
+  cacheStatus: null,
+  age: null,
+};
 const MAINTENANCE_TITLE = "Celebrity Cruises - Under Maintenance";
 
 const PAGE_QUERY = CELEBRITY_PAGE_QUERY;
@@ -323,14 +329,26 @@ describe("The same rules as the plain probe, on the captured response", () => {
     [500, "http_status"],
     [302, "http_status"],
   ] as const)("Fails a captured response with status %i as %s", (status, reason) => {
-    const http = { status, server: "AkamaiGHost", contentType: "text/html" };
+    const http = {
+      status,
+      server: "AkamaiGHost",
+      contentType: "text/html",
+      cacheStatus: null,
+      age: null,
+    };
     const report = read(celebrityLoad({ captured: [graphCapture("<html></html>", { http })] }));
     expectFailed(report, reason);
     expect(report.http).toEqual(http);
   });
 
   it("Fails a 200 captured response whose body is the Under Maintenance page as maintenance_page", () => {
-    const http = { status: 200, server: "AkamaiNetStorage", contentType: "text/html" };
+    const http = {
+      status: 200,
+      server: "AkamaiNetStorage",
+      contentType: "text/html",
+      cacheStatus: null,
+      age: null,
+    };
     const report = read(celebrityLoad({ captured: [graphCapture(maintenancePage, { http })] }));
     expectFailed(report, "maintenance_page");
   });
@@ -342,7 +360,13 @@ describe("The same rules as the plain probe, on the captured response", () => {
   });
 
   it("Judges a captured redirect, whose body a browser cannot read, by its status and Location", () => {
-    const http = { status: 301, server: "AkamaiGHost", contentType: null };
+    const http = {
+      status: 301,
+      server: "AkamaiGHost",
+      contentType: null,
+      cacheStatus: null,
+      age: null,
+    };
     const report = read(
       celebrityLoad({
         captured: [

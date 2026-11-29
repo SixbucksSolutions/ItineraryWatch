@@ -14,7 +14,8 @@
  *   `navigator.webdriver` or another fingerprint. Only the viewport is set, to an ordinary size.
  * - It SHOULD NOT intercept or abort the page's own requests, and does not: it only listens.
  * - It MUST close the browser in a `finally`, and MUST NOT throw: a failure is in `error`.
- * - It MUST NOT log or keep a cookie, any header but `x-nclh-country` and `location`, or a body
+ * - It MUST NOT log or keep a cookie, any header but `x-nclh-country`, `location`, and the two cache
+ *   facts of a response's HTTP facts (`cf-cache-status` and `age`), or a body
  *   the plan does not watch. A redirect's body cannot be read, so a captured 3xx has a null body.
  */
 
@@ -155,6 +156,8 @@ function facts(response: HTTPResponse): HttpFacts {
     status: response.status(),
     server: headers.server ?? null,
     contentType: headers["content-type"] ?? null,
+    cacheStatus: headers["cf-cache-status"] ?? null,
+    age: headers.age ?? null,
   };
 }
 

@@ -46,6 +46,8 @@ const RECORDED_HTTP = {
   status: recordedSearchMeta.status,
   server: recordedSearchMeta.headers.server,
   contentType: recordedSearchMeta.headers["content-type"],
+  cacheStatus: null,
+  age: null,
 };
 
 /** What the recorded search has per ship, counted from the capture. */
@@ -222,7 +224,13 @@ describe("A read of the page's own filtered search response", () => {
 
   it("Takes the request URL and HTTP facts from the captured response, not the document", () => {
     const load = norwegianLoad({
-      document: documentHttp({ status: 200, server: "AkamaiGHost", contentType: "text/html" }),
+      document: documentHttp({
+        status: 200,
+        server: "AkamaiGHost",
+        contentType: "text/html",
+        cacheStatus: null,
+        age: null,
+      }),
       captured: [searchCapture()],
     });
     const report = read(load);
@@ -331,7 +339,13 @@ describe("The same rules as the plain probe, on the filtered response", () => {
     [500, "http_status"],
     [302, "http_status"],
   ] as const)("Fails a filtered response with status %i as %s", (status, reason) => {
-    const http = { status, server: "AkamaiGHost", contentType: "text/html" };
+    const http = {
+      status,
+      server: "AkamaiGHost",
+      contentType: "text/html",
+      cacheStatus: null,
+      age: null,
+    };
     const report = read(norwegianLoad({ captured: [searchCapture("<html></html>", { http })] }));
     expectFailed(report, reason);
     expect(report.http).toEqual(http);
@@ -378,7 +392,13 @@ describe("The same rules as the plain probe, on the filtered response", () => {
   });
 
   it("Judges a captured redirect, whose body a browser cannot read, by its status and Location", () => {
-    const http = { status: 301, server: "cloudflare", contentType: null };
+    const http = {
+      status: 301,
+      server: "cloudflare",
+      contentType: null,
+      cacheStatus: null,
+      age: null,
+    };
     const report = read(
       norwegianLoad({
         captured: [

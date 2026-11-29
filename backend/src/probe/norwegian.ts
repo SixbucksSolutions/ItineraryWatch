@@ -27,6 +27,11 @@
  * model: until now the probe asked for 24. The search has 13 itineraries, so a read of 12 is
  * `incomplete`; that is expected, since proof run 5 tests whether the 301 goes away.
  *
+ * Every request passes `cache: "no-store"` and sends `Cache-Control: no-cache`, because Terry's
+ * hypothesis, unproven, is that Cloudflare's cache served a stored 301 (a 301 is cacheable, and
+ * every Worker-side response showed `server: cloudflare`). Each report's HTTP facts carry the
+ * response's `cf-cache-status` and `age`, which show whether a cache answered.
+ *
  * - The probe MUST fetch the search API once, with no loops or retries. A request MUST NOT follow
  *   a redirect, since following one is another request; a redirect is reported by its status and by
  *   the scheme, host and path its `Location` header names, never its query string.
@@ -65,6 +70,7 @@ export const NORWEGIAN_REQUEST_HEADERS: Readonly<Record<string, string>> = Objec
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
   Accept: "application/json, text/plain, */*",
   Cookie: "ak_country=USA",
+  "Cache-Control": "no-cache",
 });
 
 const SEARCH_API = "https://www.ncl.com/api/v2/vacations/search";
@@ -482,6 +488,7 @@ function get(deps: ProbeDeps, url: string): Promise<Response> {
     method: "GET",
     headers: { ...NORWEGIAN_REQUEST_HEADERS },
     redirect: "manual",
+    cache: "no-store",
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 }

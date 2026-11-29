@@ -16,8 +16,11 @@
  *   results, and a browser-like `User-Agent`, or Akamai refuses it with a 403 (D24).
  * - A response MUST be reported as a read only when it is positively recognised as Celebrity's
  *   results for this search (D9). A 200 alone MUST NOT be a read.
+ * - The request MUST pass `cache: "no-store"` and send `Cache-Control: no-cache`, because Terry's
+ *   hypothesis, unproven, is that Cloudflare's cache served Norwegian's plain probe a stored 301.
  * - The probe MUST NOT log the response's body, its headers or any cookie, and MUST NOT report
- *   them beyond the status, `server` and `content-type`, and a shortened GraphQL error message.
+ *   them beyond the status, `server`, `content-type`, `cf-cache-status` and `age`, and a shortened
+ *   GraphQL error message.
  */
 
 import type {
@@ -46,6 +49,7 @@ export const CELEBRITY_REQUEST_HEADERS: Readonly<Record<string, string>> = {
   Accept: "application/json",
   "Content-Type": "application/json",
   Brand: "C",
+  "Cache-Control": "no-cache",
 };
 
 /**
@@ -607,6 +611,7 @@ export async function probeCelebrity(deps: ProbeDeps): Promise<ProbeReport> {
       headers: CELEBRITY_REQUEST_HEADERS,
       body: JSON.stringify(celebritySearchBody(celebrityFilterString(CELEBRITY_SEARCH_URL))),
       redirect: "manual",
+      cache: "no-store",
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
   } catch (error) {
