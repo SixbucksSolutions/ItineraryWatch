@@ -1,0 +1,31 @@
+# The ItineraryWatch backend's Cargo workspace (D35). README.md says how to build and check it.
+
+[workspace]
+resolver = "3"
+members = ["report"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT"
+publish = false
+repository = "https://github.com/SixbucksSolutions/ItineraryWatch"
+
+[workspace.dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+url = "2.5.9"
+
+# CI runs Clippy with `-D warnings`, so each `warn` here fails CI too.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+
+# Clippy's default lints and its pedantic group are errors (D35). A lint MAY be allowed here only
+# with a one-line comment giving its reason (D30); none is allowed yet.
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
