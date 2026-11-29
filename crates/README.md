@@ -8,6 +8,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 | Crate | What it holds |
 |---|---|
 | `http-check` | A binary of one-request checks of the Rust HTTP client (D35, E0.2-T02-S02): a TLS fingerprint echo, Akamai's echo, and one search per cruise line, each on a chosen TLS backend. Its record, with the client chosen and why: [`docs/research/rust-http-client.md`](../docs/research/rust-http-client.md) |
+| `norwegian` | Norwegian's reader (E0.2-T03-S02): a `/vacations` search URL in, its search API request out, and the response read into a report, with the market (D33) and the filters' echo checked and at most 3 sailings calls for departure dates (D23). `examples/read_once.rs` reads one search live |
 | `report` | The report every probe returns, ported from v0.1's `report.ts` (removed with v0.1's Worker in E0.2-T02-S03) with its JSON wire format unchanged |
 
 ## The toolchain

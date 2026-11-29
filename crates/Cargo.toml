@@ -2,7 +2,7 @@
 
 [workspace]
 resolver = "3"
-members = ["http-check", "report"]
+members = ["http-check", "norwegian", "report"]
 
 [workspace.package]
 version = "0.2.0"
