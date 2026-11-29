@@ -29,11 +29,14 @@ here, and the captured bodies are not in the repository. The host's own public a
   requests were made with it, and it is the binary's default feature.
 - **It builds for Lambda arm64 with no OpenSSL (observed).** `cargo lambda build --release --arm64
   --locked` produced `target/lambda/http-check/bootstrap` (4.6 MB, ELF aarch64), linked against
-  glibc only: `ldd` finds no `libssl` or `libcrypto`. It built with the Zig on the host's `PATH`
-  and again with that Zig removed, when cargo-lambda used its own ziglang 0.17.1, CI's pin. That
-  it used 0.17.1 is inferred from there being no other `zig` on `PATH`. native-tls needs OpenSSL's
-  headers and libraries for the target, which CI's x86_64 to arm64 build lacks (the task's premise,
-  **not tried** here).
+  glibc only: `ldd` finds no `libssl` or `libcrypto`. It built with the Zig 0.18 development build
+  on the host's `PATH`. The researcher's second build, meant to use cargo-lambda's own ziglang
+  0.17.1 (CI's pin), probably still found that Zig through a second copy on `PATH` (inferred: with
+  no `zig` on `PATH` and no ziglang reachable, cargo-lambda refuses to build, as the reviewer saw).
+  The reviewer's rebuild at 4:51pm EST used 0.17.1, with no `zig` on `PATH` and ziglang reached
+  through the cargo-lambda environment's `python3`, as CI's is, and passed (observed). native-tls
+  needs OpenSSL's headers and libraries for the target, which CI's x86_64 to arm64 build lacks
+  (the task's premise, **not tried** here).
 - **Neither line refused it (observed).** Celebrity answered 200 and Norwegian answered 200, each
   to one request from rustls (requests 5 and 6 below).
 - **Neither backend looks like a browser (inferred).** Neither sends GREASE values, and both differ
@@ -71,8 +74,13 @@ here, and the captured bodies are not in the repository. The host's own public a
   the session's scratchpad, not the repository.
 - **Each command makes exactly one request** (observed in the source and in the six runs): a
   blocking client that follows **no redirect**, keeps **no cookies**, uses **no proxy**, gives up
-  after 15 seconds, and makes **no retry**. A redirect is reported by its status and by the
-  scheme, host and path of its `Location`, never its query string.
+  after 15 seconds, and makes **no retry** of its own. A redirect is reported by its status and by
+  the scheme, host and path of its `Location`, never its query string.
+- **reqwest 0.13 retries a request refused at the protocol level** unless told not to, such as one
+  an HTTP/2 server refuses with `REFUSED_STREAM` before processing it (observed in reqwest's
+  source, in review). The six runs were made before the client was told; the reviewer added
+  `retry(reqwest::retry::never())` afterwards. Such a retry was possible in the runs, and nothing
+  in their output suggests one (inferred).
 - **It prints** the backend, the request line, the names of the headers it set, the send time (UTC),
   the elapsed time, the status, the HTTP version and the decompressed body size. It prints the
   values only of allowlisted headers and of every header whose name contains `akamai`, the names
@@ -188,10 +196,10 @@ between the two requests (observed).
 | Headers Akamai received | `User-Agent` (Chrome 142), `Accept: application/json, text/plain, */*`, `Accept-Encoding: gzip,br`, `Cache-Control: no-cache` | The same |
 | Its own notes | "Your Browser does NOT accept/send back Cookies"; "Your Browser does NOT send Referer information" | The same |
 | `Set-Cookie` names | `Edge_Cookie` | The same |
-| Response header names | `content-type: text/html`, `cache-control: max-age=0, no-cache, no-store`, `pragma`, `connection`, `expires`, `date` | The same |
+| Response header names | `content-type: text/html`, `content-length: 708`, `cache-control: max-age=0, no-cache, no-store`, `pragma`, `connection`, `expires`, `date` | The same |
 
 - **Akamai placed the host in Columbus, Ohio, on AWS's network** (observed), the same place
-  `norwegian-301.md` recorded the host in earlier on 2026-11-29.
+  [`norwegian-301.md`](norwegian-301.md) recorded the host in earlier on 2026-11-29.
 - **No `X-Forwarded-For`, `Via` or other forwarded header reached Akamai** (observed): the list is
   the four headers above. Its debug listing shows neither `Host` nor `Connection`; whether it omits
   them by design was not settled (not observed).
@@ -202,8 +210,9 @@ between the two requests (observed).
 ## The requests made
 
 **Six requests, each made once by hand, with no retry, no repeat and no redirect.** Four went to
-echoes and one to each line. No fallback request was needed, so none was made: the epic's rule
-allowed a native-tls request to a cruise line only after a refusal of rustls, and there was none.
+echoes and one to each line, as the epic's story row budgets. No fallback request was needed, so
+none was made: the check's rules allowed a native-tls request to a cruise line only after a refusal
+of rustls, and there was none.
 
 | # | Time (EST) | Time (UTC) | Backend | Request | Result | Elapsed |
 |---|---|---|---|---|---|---|
@@ -296,7 +305,7 @@ unless marked.
 
 ## The market check (D9, D33)
 
-**D9 makes a result from another market than the search's a failed read in the checker (D33), and
+**D33 makes a result from another market than the search's a failed read in the checker (D9), and
 the epic's rule says a read MUST check the market.** This check asked, for each line, whether the
 answer shows the US market in US dollars.
 
@@ -311,8 +320,9 @@ answer shows the US market in US dollars.
 - **The same six cruises as v0.1's recorded response do not help** (inferred): that response came
   from the same query, so it states no market either.
 - **That the host egressed from Columbus, Ohio, on AWS's network** (observed, Akamai's echo) makes a
-  US default plausible (inferred), but D33 records that an edge can pick a market from other
-  signals, and nothing here shows which signal Celebrity's edge used.
+  US default plausible (inferred), but D33 records that Norwegian placed a Worker's requests in its
+  UK market, so an edge's choice cannot be assumed, and nothing here shows what Celebrity's edge
+  went by.
 - **Finding: E0.2-T03-S01's reader MUST state or check the market for Celebrity.** D33 lets a
   request state the market by whatever the line's own site uses, a path, a query parameter, a
   header or a cookie. The search URL carries `country=USA&currency=USD`. Which of those Celebrity's
@@ -343,7 +353,7 @@ answer shows the US market in US dollars.
 ## What is not settled
 
 - **Celebrity's market and currency** (above).
-- **Whether either line would refuse native-tls.** Not observed: the epic's rule allowed a
+- **Whether either line would refuse native-tls.** Not observed: the check's rules allowed a
   native-tls request to a line only after a refusal, and there was none.
 - **Whether Akamai scores the mismatch between a Chrome `User-Agent` and a non-Chrome handshake.**
   Not observed. Both lines answered 200 today, Bot Manager's scoring is not visible, and a score
@@ -355,7 +365,11 @@ answer shows the US market in US dollars.
   decision (D33).
 - **The negotiated cipher.** The echo does not report it and reqwest does not expose it.
 - **CI's x86_64 to arm64 cross build of aws-lc-sys.** Not run here, since the host is arm64. The
-  native build with CI's ziglang 0.17.1 passed. CI on the pull request is the test.
+  native build with CI's ziglang 0.17.1 passed, and so did the reverse cross build, arm64 to
+  x86_64 with `cargo lambda build --x86-64` (observed, by the reviewer at 4:51pm EST). aws-lc-sys
+  0.47 picks its `cc` builder for `aarch64-unknown-linux-gnu`, with pregenerated bindings, and
+  needs NASM only for Windows on x86, so neither CMake nor NASM is needed (observed in its build
+  script). It is likely to pass in CI with no change (inferred). CI on the pull request is the test.
 - **Whether native-tls cross-builds for Lambda.** Not tried, on the task's premise that it does
   not in CI.
 - **How rustls-platform-verifier finds the root certificates on `provided.al2023`.** It is version
