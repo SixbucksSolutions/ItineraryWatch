@@ -347,3 +347,27 @@ plan as the alternative if Access did not offer what was needed.
 - **The cards are made by the keeper, as Bot** (D8), from this repository's copy of the epic.
 - **No dev lead MAY start T01 until the keeper has told agentspace's architect** (D1), because the
   first turn on the host is measured.
+
+## D22: The architect and the keeper talk through their own pair of mailboxes
+
+**Terry, 2026-11-29**: "Set up the pair". This adds to D8: the keeper keeps agentspace's two
+mailboxes, and gains a pair of its own with the architect.
+
+- **The architect and the keeper MUST have their own two mailboxes on the laptop's message queue**:
+  `arch_to_keeper`, which the architect sends to and the keeper reads, and `keeper_to_arch`, the
+  other way. One reader per mailbox, as Terry's global instructions require.
+- **The architect reaches the queue from the host at `127.0.0.1:53147`**, through the lease's port
+  forward, with [scripts/mailbox.sh](../scripts/mailbox.sh), which speaks the queue client's wire
+  contract with curl. The keeper uses [scripts/mailbox.ps1](../scripts/mailbox.ps1) and the laptop's
+  `localpost-client.exe`.
+- **The pair's ids MUST NOT be printed, logged, committed or pasted.** They were made on the host,
+  in `~/.config/agent-mailbox/itinerarywatch-keeper.json`, readable by its owner only. **The keeper
+  MUST copy that file over SSH** into
+  `C:\Projects\shared-message-queue\mailboxes\itinerarywatch-keeper.json` without printing it. If an
+  id ever reaches a transcript, both MUST be replaced.
+- **Each side MUST watch its inbox under the Monitor tool from the start of its session**, and
+  re-arm the watcher when it expires.
+- **The mailboxes work only while the lease's port forward is up.** A watcher MUST say so when a read
+  fails, so a dropped tunnel is never read as a quiet inbox.
+- **`iw_to_as` and `as_to_iw` stay the keeper's** (D8): a second reader on `as_to_iw` would fight
+  the keeper's over its cursor.

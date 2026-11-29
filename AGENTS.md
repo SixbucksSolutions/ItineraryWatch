@@ -24,7 +24,7 @@ design calls (D2).
   ItineraryWatch's agentspace host**, in `/home/ubuntu/ItineraryWatch`. **One keeper session stays
   on the laptop** for the lease, the mailboxes to agentspace's architect and the board's Bot
   writes, and makes no design calls. An agent on the host that needs one of those asks the keeper,
-  through Terry or `SendMessage`.
+  through Terry or `SendMessage`; the architect also has its own mailboxes with the keeper (D22).
 - **Where it stands:** [docs/handoff-start.md](docs/handoff-start.md), the handoff to its first
   architect from agentspace's. **The first architect MUST read it before anything else but this
   file**, and work through its "Start here" in order.
