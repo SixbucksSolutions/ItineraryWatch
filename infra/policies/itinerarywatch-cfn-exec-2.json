@@ -1,0 +1,164 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ApiRead",
+      "Effect": "Allow",
+      "Action": "apigateway:GET",
+      "Resource": [
+        "arn:aws:apigateway:us-east-2::/restapis*",
+        "arn:aws:apigateway:us-east-2::/apis*",
+        "arn:aws:apigateway:us-east-2::/domainnames*",
+        "arn:aws:apigateway:us-east-2::/tags/*"
+      ]
+    },
+    {
+      "Sid": "ApiCreate",
+      "Effect": "Allow",
+      "Action": "apigateway:POST",
+      "Resource": [
+        "arn:aws:apigateway:us-east-2::/restapis",
+        "arn:aws:apigateway:us-east-2::/apis",
+        "arn:aws:apigateway:us-east-2::/domainnames"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/project": "itinerarywatch"
+        }
+      }
+    },
+    {
+      "Sid": "ApiOwned",
+      "Effect": "Allow",
+      "Action": [
+        "apigateway:POST",
+        "apigateway:PUT",
+        "apigateway:PATCH",
+        "apigateway:DELETE",
+        "apigateway:UpdateRestApiPolicy"
+      ],
+      "Resource": [
+        "arn:aws:apigateway:us-east-2::/restapis/*",
+        "arn:aws:apigateway:us-east-2::/apis/*",
+        "arn:aws:apigateway:us-east-2::/domainnames/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/project": "itinerarywatch"
+        }
+      }
+    },
+    {
+      "Sid": "HttpApiChildren",
+      "Effect": "Allow",
+      "Action": ["apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE"],
+      "Resource": "arn:aws:apigateway:us-east-2::/apis/*/*"
+    },
+    {
+      "Sid": "ApiTags",
+      "Effect": "Allow",
+      "Action": ["apigateway:PUT", "apigateway:DELETE"],
+      "Resource": "arn:aws:apigateway:us-east-2::/tags/*"
+    },
+    {
+      "Sid": "EmailRead",
+      "Effect": "Allow",
+      "Action": ["ses:GetEmailIdentity", "ses:GetConfigurationSet*", "ses:ListTagsForResource"],
+      "Resource": [
+        "arn:aws:ses:us-east-2:*:identity/*",
+        "arn:aws:ses:us-east-2:*:configuration-set/itinerarywatch-*"
+      ]
+    },
+    {
+      "Sid": "EmailCreate",
+      "Effect": "Allow",
+      "Action": ["ses:CreateEmailIdentity", "ses:CreateConfigurationSet", "ses:TagResource"],
+      "Resource": [
+        "arn:aws:ses:us-east-2:*:identity/*",
+        "arn:aws:ses:us-east-2:*:configuration-set/itinerarywatch-*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/project": "itinerarywatch"
+        }
+      }
+    },
+    {
+      "Sid": "EmailOwned",
+      "Effect": "Allow",
+      "Action": [
+        "ses:DeleteEmailIdentity",
+        "ses:PutEmailIdentity*",
+        "ses:DeleteConfigurationSet*",
+        "ses:PutConfigurationSet*",
+        "ses:*ConfigurationSetEventDestination",
+        "ses:UntagResource"
+      ],
+      "Resource": [
+        "arn:aws:ses:us-east-2:*:identity/*",
+        "arn:aws:ses:us-east-2:*:configuration-set/itinerarywatch-*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/project": "itinerarywatch"
+        }
+      }
+    },
+    {
+      "Sid": "Schedules",
+      "Effect": "Allow",
+      "Action": [
+        "scheduler:*Schedule",
+        "scheduler:*ScheduleGroup",
+        "scheduler:TagResource",
+        "scheduler:UntagResource",
+        "scheduler:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:scheduler:us-east-2:*:schedule/*/itinerarywatch-*",
+        "arn:aws:scheduler:us-east-2:*:schedule/itinerarywatch-*",
+        "arn:aws:scheduler:us-east-2:*:schedule-group/itinerarywatch-*"
+      ]
+    },
+    {
+      "Sid": "Secrets",
+      "Effect": "Allow",
+      "Action": [
+        "secretsmanager:CreateSecret",
+        "secretsmanager:DeleteSecret",
+        "secretsmanager:DescribeSecret",
+        "secretsmanager:UpdateSecret",
+        "secretsmanager:PutSecretValue",
+        "secretsmanager:*ResourcePolicy",
+        "secretsmanager:TagResource",
+        "secretsmanager:UntagResource"
+      ],
+      "Resource": "arn:aws:secretsmanager:us-east-2:*:secret:itinerarywatch-*"
+    },
+    {
+      "Sid": "Certificates",
+      "Effect": "Allow",
+      "Action": [
+        "acm:DescribeCertificate",
+        "acm:ListTagsForCertificate",
+        "acm:AddTagsToCertificate"
+      ],
+      "Resource": "arn:aws:acm:us-east-2:*:certificate/*"
+    },
+    {
+      "Sid": "OwnCertificates",
+      "Effect": "Allow",
+      "Action": [
+        "acm:DeleteCertificate",
+        "acm:RemoveTagsFromCertificate",
+        "acm:UpdateCertificateOptions"
+      ],
+      "Resource": "arn:aws:acm:us-east-2:*:certificate/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/project": "itinerarywatch"
+        }
+      }
+    }
+  ]
+}

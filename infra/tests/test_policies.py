@@ -1,4 +1,4 @@
-"""Tests of the two IAM policy documents in `policies/` (D47)."""
+"""Tests of the IAM policy documents in `policies/` (D47)."""
 
 import json
 import re
@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from itinerarywatch_infra.config import (
+    CFN_EXEC_2_POLICY_NAME,
     CFN_EXEC_POLICY_NAME,
     NAME_PREFIX,
     PERMISSIONS_BOUNDARY_NAME,
@@ -16,7 +17,9 @@ from itinerarywatch_infra.config import (
 )
 
 POLICIES = Path(__file__).parent.parent / "policies"
-NAMES = (CFN_EXEC_POLICY_NAME, PERMISSIONS_BOUNDARY_NAME)
+# The execution policy is split in two files, attached together to the execution role.
+EXECUTION = (CFN_EXEC_POLICY_NAME, CFN_EXEC_2_POLICY_NAME)
+NAMES = (*EXECUTION, PERMISSIONS_BOUNDARY_NAME)
 ACCOUNT_VARIABLE = "${aws:PrincipalAccount}"
 # The account a request is made in, which the policy variable stands for in these tests.
 ACCOUNT = "123456789012"
@@ -46,8 +49,12 @@ def _policy(name: str) -> dict[str, Any]:
     return document
 
 
-def _statements(name: str, effect: str | None = None) -> list[dict[str, Any]]:
-    statements: list[dict[str, Any]] = _policy(name)["Statement"]
+def _statements(names: str | tuple[str, ...], effect: str | None = None) -> list[dict[str, Any]]:
+    statements: list[dict[str, Any]] = [
+        statement
+        for name in ((names,) if isinstance(names, str) else names)
+        for statement in _policy(name)["Statement"]
+    ]
     return [s for s in statements if effect is None or s["Effect"] == effect]
 
 
@@ -60,11 +67,11 @@ def _matches(pattern: str, value: str) -> bool:
     return fnmatchcase(value.lower(), pattern.lower())
 
 
-def _allows(name: str, action: str, resource: str) -> list[dict[str, Any]]:
-    """Return the Allow statements of `name` that cover `action` on `resource` in ACCOUNT."""
+def _allows(names: str | tuple[str, ...], action: str, resource: str) -> list[dict[str, Any]]:
+    """Return the Allow statements of `names` that cover `action` on `resource` in ACCOUNT."""
     return [
         statement
-        for statement in _statements(name, "Allow")
+        for statement in _statements(names, "Allow")
         if any(_matches(pattern, action) for pattern in _listed(statement["Action"]))
         and any(
             _matches(pattern.replace(ACCOUNT_VARIABLE, ACCOUNT), resource)
@@ -74,7 +81,7 @@ def _allows(name: str, action: str, resource: str) -> list[dict[str, Any]]:
 
 
 def test_the_policy_files_are_named_as_in_config() -> None:
-    """The files are exactly the two policies the README creates, by their names in config.py."""
+    """The files are exactly the policies the README creates, by their names in config.py."""
     assert sorted(path.stem for path in POLICIES.glob("*.json")) == sorted(NAMES)
 
 
@@ -164,7 +171,7 @@ def test_an_allow_on_every_resource_is_held_to_us_east_2(name: str) -> None:
 def test_role_permissions_need_the_boundary() -> None:
     """Every Allow that puts permissions on a role carries the boundary condition (D47)."""
     found = 0
-    for statement in _statements(CFN_EXEC_POLICY_NAME, "Allow"):
+    for statement in _statements(EXECUTION, "Allow"):
         actions = {action.lower() for action in _listed(statement["Action"])}
         if actions & ROLE_PERMISSION_ACTIONS:
             found += 1
@@ -176,7 +183,7 @@ def test_role_permissions_need_the_boundary() -> None:
     for action in ROLE_PERMISSION_ACTIONS:
         assert not any(
             _matches(pattern, action)
-            for statement in _statements(CFN_EXEC_POLICY_NAME, "Allow")
+            for statement in _statements(EXECUTION, "Allow")
             if "Condition" not in statement
             for pattern in _listed(statement["Action"])
         ), action
@@ -185,7 +192,7 @@ def test_role_permissions_need_the_boundary() -> None:
 def test_iam_is_allowed_only_on_project_roles_and_githubs_provider() -> None:
     """Every IAM Allow is on `itinerarywatch-*` roles or GitHub's OIDC provider, by ARN."""
     provider = "arn:aws:iam::*:oidc-provider/token.actions.githubusercontent.com"
-    for statement in _statements(CFN_EXEC_POLICY_NAME, "Allow"):
+    for statement in _statements(EXECUTION, "Allow"):
         if any(action.startswith("iam:") for action in _listed(statement["Action"])):
             assert all(action.startswith("iam:") for action in _listed(statement["Action"]))
             assert statement["Resource"] in {ROLE_PATTERN, provider}
@@ -193,9 +200,7 @@ def test_iam_is_allowed_only_on_project_roles_and_githubs_provider() -> None:
 
 def test_pass_role_names_the_services() -> None:
     """A role MAY be passed only to the services that run as one."""
-    passing = _allows(
-        CFN_EXEC_POLICY_NAME, "iam:PassRole", f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-x"
-    )
+    passing = _allows(EXECUTION, "iam:PassRole", f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-x")
     assert len(passing) == 1
     services = passing[0]["Condition"]["StringEquals"]["iam:PassedToService"]
     assert sorted(services) == [
@@ -207,9 +212,7 @@ def test_pass_role_names_the_services() -> None:
 
 def test_another_boundary_and_removing_one_are_denied() -> None:
     """A role MUST NOT be created with another boundary or none, nor have its boundary removed."""
-    denies = {
-        statement["Sid"]: statement for statement in _statements(CFN_EXEC_POLICY_NAME, "Deny")
-    }
+    denies = {statement["Sid"]: statement for statement in _statements(EXECUTION, "Deny")}
     other = denies["DenyOtherBoundary"]
     assert set(_listed(other["Action"])) == {"iam:CreateRole", "iam:PutRolePermissionsBoundary"}
     assert other["Resource"] == "*"
@@ -229,17 +232,17 @@ def test_another_boundary_and_removing_one_are_denied() -> None:
     ],
 )
 @pytest.mark.parametrize("name", NAMES)
-def test_changing_either_policy_is_denied(action: str, name: str) -> None:
-    """The execution policy MUST NOT let a template change either of the two policies."""
-    arn = f"arn:aws:iam::*:policy/{name}"
+def test_changing_any_of_the_policies_is_denied(action: str, name: str) -> None:
+    """The execution policy MUST NOT let a template change any of the policies, its own included."""
+    arn = f"arn:aws:iam::{ACCOUNT}:policy/{name}"
     denied = [
         statement
         for statement in _statements(CFN_EXEC_POLICY_NAME, "Deny")
         if any(_matches(pattern, action) for pattern in _listed(statement["Action"]))
-        and arn in _listed(statement["Resource"])
+        and any(_matches(pattern, arn) for pattern in _listed(statement["Resource"]))
     ]
     assert denied
-    assert not _allows(CFN_EXEC_POLICY_NAME, action, arn.replace("*", ACCOUNT))
+    assert not _allows(EXECUTION, action, arn)
 
 
 @pytest.mark.parametrize(
@@ -281,7 +284,7 @@ def test_changing_either_policy_is_denied(action: str, name: str) -> None:
 )
 def test_the_execution_policy_allows_what_the_stacks_create(action: str, resource: str) -> None:
     """The names CloudFormation and CDK give ItineraryWatch's resources are covered."""
-    assert _allows(CFN_EXEC_POLICY_NAME, action, resource)
+    assert _allows(EXECUTION, action, resource)
 
 
 @pytest.mark.parametrize(
@@ -312,7 +315,7 @@ def test_the_execution_policy_allows_what_the_stacks_create(action: str, resourc
 )
 def test_the_execution_policy_allows_nothing_else(action: str, resource: str) -> None:
     """Another project's resources, other regions and data-plane actions are not allowed."""
-    assert not _allows(CFN_EXEC_POLICY_NAME, action, resource)
+    assert not _allows(EXECUTION, action, resource)
 
 
 def test_the_boundary_holds_no_iam_writes() -> None:
@@ -335,9 +338,17 @@ def test_the_boundary_lets_a_role_assume_only_the_bootstrap_roles() -> None:
         if "sts:AssumeRole" in _listed(statement["Action"])
     ]
     assert len(assuming) == 1
-    assert assuming[0]["Resource"] == (
-        f"arn:aws:iam::*:role/cdk-itinwatch-*-role-{ACCOUNT_VARIABLE}-us-east-2"
-    )
+    assert assuming[0]["Resource"] == [
+        f"arn:aws:iam::*:role/cdk-itinwatch-{kind}-role-{ACCOUNT_VARIABLE}-us-east-2"
+        for kind in ("deploy", "file-publishing", "image-publishing")
+    ]
+
+
+@pytest.mark.parametrize("name", [*EXECUTION, PERMISSIONS_BOUNDARY_NAME])
+def test_nothing_can_assume_the_lookup_role(name: str) -> None:
+    """The bootstrap's lookup role holds ReadOnlyAccess across the shared account (D46)."""
+    lookup = f"arn:aws:iam::{ACCOUNT}:role/cdk-itinwatch-lookup-role-{ACCOUNT}-us-east-2"
+    assert not _allows(name, "sts:AssumeRole", lookup)
 
 
 @pytest.mark.parametrize(
@@ -395,3 +406,138 @@ def test_the_boundary_allows_what_the_app_needs(action: str, resource: str) -> N
 def test_the_boundary_allows_nothing_outside_the_project(action: str, resource: str) -> None:
     """A role under the boundary reaches nothing of another project's."""
     assert not _allows(PERMISSIONS_BOUNDARY_NAME, action, resource)
+
+
+REQUEST_TAG = {"StringEquals": {"aws:RequestTag/project": "itinerarywatch"}}
+RESOURCE_TAG = {"StringEquals": {"aws:ResourceTag/project": "itinerarywatch"}}
+API = "arn:aws:apigateway:us-east-2::"
+IDENTITY = f"arn:aws:ses:us-east-2:{ACCOUNT}:identity/itinerarywatch.com"
+CONFIGURATION_SET = f"arn:aws:ses:us-east-2:{ACCOUNT}:configuration-set/itinerarywatch-mail"
+
+
+def _conditions(names: str | tuple[str, ...], action: str, resource: str) -> list[object]:
+    """Return the condition of each Allow that covers the request, None for an unconditioned one."""
+    return [statement.get("Condition") for statement in _allows(names, action, resource)]
+
+
+@pytest.mark.parametrize("collection", ["/restapis", "/apis", "/domainnames"])
+def test_creating_an_api_or_domain_needs_the_project_tag_in_the_request(collection: str) -> None:
+    """A REST API, HTTP API or domain name MAY be created only tagged `project: itinerarywatch`."""
+    assert _conditions(EXECUTION, "apigateway:POST", f"{API}{collection}") == [REQUEST_TAG]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        # A REST API and its children, which inherit its tags for access control.
+        "/restapis/a1b2c3d4e5",
+        "/restapis/a1b2c3d4e5/stages/prod",
+        "/restapis/a1b2c3d4e5/deployments",
+        "/restapis/a1b2c3d4e5/resources/r1/methods/GET",
+        # A domain name and its mappings, which inherit its tags.
+        "/domainnames/api.itinerarywatch.com",
+        "/domainnames/api.itinerarywatch.com/basepathmappings",
+        "/domainnames/api.itinerarywatch.com/apimappings/m1",
+        # An HTTP API itself.
+        "/apis/a1b2c3d4e5",
+    ],
+)
+@pytest.mark.parametrize(
+    "action",
+    ["apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE"],
+)
+def test_changing_an_api_needs_its_project_tag(path: str, action: str) -> None:
+    """Every change to an existing API, domain name or REST API child needs the resource tag."""
+    assert _conditions(EXECUTION, action, f"{API}{path}") == [RESOURCE_TAG]
+
+
+def test_changing_a_rest_api_policy_needs_its_project_tag() -> None:
+    """A REST API's resource policy is changed only on a tagged API."""
+    conditions = _conditions(EXECUTION, "apigateway:UpdateRestApiPolicy", f"{API}/restapis/a1")
+    assert conditions == [RESOURCE_TAG]
+
+
+@pytest.mark.parametrize(
+    "path", ["/restapis/a1", "/apis/a1/routes/r1", "/domainnames/x", "/tags/x"]
+)
+def test_reading_an_api_is_unconditioned(path: str) -> None:
+    """GET is allowed on every API Gateway resource in us-east-2, tagged or not."""
+    assert None in _conditions(EXECUTION, "apigateway:GET", f"{API}{path}")
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/apis/a1/routes", "/apis/a1/integrations/i1", "/apis/a1/stages/prod", "/apis/a1/deployments"],
+)
+def test_an_http_apis_children_stay_unconditioned(path: str) -> None:
+    """A known gap: AWS documents tag inheritance for REST APIs only, not for HTTP API children.
+
+    The README states it. A tag condition here could refuse T03's deploy, so the children of an
+    HTTP API in us-east-2 MAY be changed without one; the API itself MAY not.
+    """
+    for action in ("apigateway:POST", "apigateway:PATCH", "apigateway:DELETE"):
+        allowing = _allows(EXECUTION, action, f"{API}{path}")
+        assert [statement["Sid"] for statement in allowing if "Condition" not in statement] == [
+            "HttpApiChildren",
+        ]
+
+
+def test_api_tags_are_changed_without_a_condition() -> None:
+    """A known gap: an API Gateway tags resource takes no tag condition key, so tagging is open."""
+    for action in ("apigateway:PUT", "apigateway:DELETE"):
+        assert _conditions(EXECUTION, action, f"{API}/tags/arn%3Aaws%3Aapigateway") == [None]
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        ("ses:CreateEmailIdentity", IDENTITY),
+        ("ses:CreateConfigurationSet", CONFIGURATION_SET),
+        ("ses:TagResource", IDENTITY),
+    ],
+)
+def test_creating_email_resources_needs_the_project_tag_in_the_request(
+    action: str,
+    resource: str,
+) -> None:
+    """An SES identity or configuration set MAY be created or tagged only with the project tag."""
+    assert _conditions(EXECUTION, action, resource) == [REQUEST_TAG]
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        ("ses:DeleteEmailIdentity", IDENTITY),
+        ("ses:PutEmailIdentityDkimAttributes", IDENTITY),
+        ("ses:PutEmailIdentityMailFromAttributes", IDENTITY),
+        ("ses:PutEmailIdentityConfigurationSetAttributes", IDENTITY),
+        ("ses:UntagResource", IDENTITY),
+        ("ses:DeleteConfigurationSet", CONFIGURATION_SET),
+        ("ses:PutConfigurationSetSendingOptions", CONFIGURATION_SET),
+        ("ses:CreateConfigurationSetEventDestination", CONFIGURATION_SET),
+        ("ses:UpdateConfigurationSetEventDestination", CONFIGURATION_SET),
+    ],
+)
+def test_changing_email_resources_needs_their_project_tag(action: str, resource: str) -> None:
+    """Every change to an existing SES identity or configuration set needs the resource tag."""
+    assert _conditions(EXECUTION, action, resource) == [RESOURCE_TAG]
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        ("ses:GetEmailIdentity", IDENTITY),
+        ("ses:GetConfigurationSet", CONFIGURATION_SET),
+        ("ses:ListTagsForResource", IDENTITY),
+    ],
+)
+def test_reading_email_resources_is_unconditioned(action: str, resource: str) -> None:
+    """CloudFormation MAY read any SES identity, and project configuration sets, in us-east-2."""
+    assert _conditions(EXECUTION, action, resource) == [None]
+
+
+@pytest.mark.parametrize("action", ["ses:SendEmail", "ses:SendRawEmail"])
+def test_the_boundary_sends_only_from_tagged_identities(action: str) -> None:
+    """A role under the boundary sends only through identities tagged `project: itinerarywatch`."""
+    assert _conditions(PERMISSIONS_BOUNDARY_NAME, action, IDENTITY) == [RESOURCE_TAG]
+    assert _conditions(PERMISSIONS_BOUNDARY_NAME, action, CONFIGURATION_SET) == [RESOURCE_TAG]

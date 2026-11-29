@@ -27,6 +27,8 @@ NAME_PREFIX = "itinerarywatch"
 # execution role holds the execution policy, and MAY create a role only with the boundary on it.
 PERMISSIONS_BOUNDARY_NAME = f"{NAME_PREFIX}-boundary"
 CFN_EXEC_POLICY_NAME = f"{NAME_PREFIX}-cfn-exec"
+# The execution policy's second half: IAM refuses a managed policy over 6,144 characters.
+CFN_EXEC_2_POLICY_NAME = f"{NAME_PREFIX}-cfn-exec-2"
 
 # Terry's own instance; a self-hoster changes these through context (`-c key=value`).
 DEFAULT_GITHUB_REPOSITORY = "SixbucksSolutions/ItineraryWatch"

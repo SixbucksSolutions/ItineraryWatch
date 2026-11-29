@@ -5,7 +5,11 @@
       "Sid": "AssumeCdkBootstrapRoles",
       "Effect": "Allow",
       "Action": "sts:AssumeRole",
-      "Resource": "arn:aws:iam::*:role/cdk-itinwatch-*-role-${aws:PrincipalAccount}-us-east-2"
+      "Resource": [
+        "arn:aws:iam::*:role/cdk-itinwatch-deploy-role-${aws:PrincipalAccount}-us-east-2",
+        "arn:aws:iam::*:role/cdk-itinwatch-file-publishing-role-${aws:PrincipalAccount}-us-east-2",
+        "arn:aws:iam::*:role/cdk-itinwatch-image-publishing-role-${aws:PrincipalAccount}-us-east-2"
+      ]
     },
     {
       "Sid": "InvokeFunctions",
@@ -49,7 +53,12 @@
       "Resource": [
         "arn:aws:ses:us-east-2:*:identity/*",
         "arn:aws:ses:us-east-2:*:configuration-set/itinerarywatch-*"
-      ]
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/project": "itinerarywatch"
+        }
+      }
     },
     {
       "Sid": "ReadSecrets",
@@ -76,7 +85,11 @@
       "Effect": "Allow",
       "Action": "iam:PassRole",
       "Resource": "arn:aws:iam::*:role/itinerarywatch-*",
-      "Condition": { "StringEquals": { "iam:PassedToService": "scheduler.amazonaws.com" } }
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": "scheduler.amazonaws.com"
+        }
+      }
     }
   ]
 }

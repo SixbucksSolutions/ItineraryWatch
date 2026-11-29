@@ -19,9 +19,12 @@ if TYPE_CHECKING:
 _OIDC_HOST = "token.actions.githubusercontent.com"
 _OIDC_AUDIENCE = "sts.amazonaws.com"
 
-# The roles `cdk bootstrap` creates, which `cdk deploy` assumes. The deploy role gets these four
+# The roles `cdk bootstrap` creates, which `cdk deploy` assumes. The deploy role gets these three
 # and nothing else: the bootstrap's own deploy role holds the permissions to change resources.
-_BOOTSTRAP_ROLE_KINDS = ("deploy", "file-publishing", "image-publishing", "lookup")
+# The lookup role is left out: it holds ReadOnlyAccess across the shared account (D46), and the app
+# makes no context lookup. An app that adds one, such as a `from_lookup`, needs it back, with
+# Terry's word.
+_BOOTSTRAP_ROLE_KINDS = ("deploy", "file-publishing", "image-publishing")
 
 
 class DeployRoleStack(Stack):

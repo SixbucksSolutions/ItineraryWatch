@@ -51,40 +51,6 @@
       "Resource": "arn:aws:dynamodb:us-east-2:*:table/itinerarywatch-*"
     },
     {
-      "Sid": "Apis",
-      "Effect": "Allow",
-      "Action": [
-        "apigateway:GET",
-        "apigateway:POST",
-        "apigateway:PUT",
-        "apigateway:PATCH",
-        "apigateway:DELETE",
-        "apigateway:UpdateRestApiPolicy"
-      ],
-      "Resource": [
-        "arn:aws:apigateway:us-east-2::/restapis*",
-        "arn:aws:apigateway:us-east-2::/apis*",
-        "arn:aws:apigateway:us-east-2::/domainnames*",
-        "arn:aws:apigateway:us-east-2::/tags/*"
-      ]
-    },
-    {
-      "Sid": "Schedules",
-      "Effect": "Allow",
-      "Action": [
-        "scheduler:*Schedule",
-        "scheduler:*ScheduleGroup",
-        "scheduler:TagResource",
-        "scheduler:UntagResource",
-        "scheduler:ListTagsForResource"
-      ],
-      "Resource": [
-        "arn:aws:scheduler:us-east-2:*:schedule/*/itinerarywatch-*",
-        "arn:aws:scheduler:us-east-2:*:schedule/itinerarywatch-*",
-        "arn:aws:scheduler:us-east-2:*:schedule-group/itinerarywatch-*"
-      ]
-    },
-    {
       "Sid": "LogGroups",
       "Effect": "Allow",
       "Action": [
@@ -101,60 +67,6 @@
       ]
     },
     {
-      "Sid": "Email",
-      "Effect": "Allow",
-      "Action": [
-        "ses:CreateEmailIdentity",
-        "ses:DeleteEmailIdentity",
-        "ses:GetEmailIdentity",
-        "ses:PutEmailIdentity*",
-        "ses:*ConfigurationSet*",
-        "ses:TagResource",
-        "ses:UntagResource",
-        "ses:ListTagsForResource"
-      ],
-      "Resource": [
-        "arn:aws:ses:us-east-2:*:identity/*",
-        "arn:aws:ses:us-east-2:*:configuration-set/itinerarywatch-*"
-      ]
-    },
-    {
-      "Sid": "Secrets",
-      "Effect": "Allow",
-      "Action": [
-        "secretsmanager:CreateSecret",
-        "secretsmanager:DeleteSecret",
-        "secretsmanager:DescribeSecret",
-        "secretsmanager:UpdateSecret",
-        "secretsmanager:PutSecretValue",
-        "secretsmanager:*ResourcePolicy",
-        "secretsmanager:TagResource",
-        "secretsmanager:UntagResource"
-      ],
-      "Resource": "arn:aws:secretsmanager:us-east-2:*:secret:itinerarywatch-*"
-    },
-    {
-      "Sid": "Certificates",
-      "Effect": "Allow",
-      "Action": [
-        "acm:DescribeCertificate",
-        "acm:ListTagsForCertificate",
-        "acm:AddTagsToCertificate"
-      ],
-      "Resource": "arn:aws:acm:us-east-2:*:certificate/*"
-    },
-    {
-      "Sid": "OwnCertificates",
-      "Effect": "Allow",
-      "Action": [
-        "acm:DeleteCertificate",
-        "acm:RemoveTagsFromCertificate",
-        "acm:UpdateCertificateOptions"
-      ],
-      "Resource": "arn:aws:acm:us-east-2:*:certificate/*",
-      "Condition": { "StringEquals": { "aws:ResourceTag/project": "itinerarywatch" } }
-    },
-    {
       "Sid": "UnscopedInRegion",
       "Effect": "Allow",
       "Action": [
@@ -165,7 +77,11 @@
         "secretsmanager:GetRandomPassword"
       ],
       "Resource": "*",
-      "Condition": { "StringEquals": { "aws:RequestedRegion": "us-east-2" } }
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-east-2"
+        }
+      }
     },
     {
       "Sid": "RolesWithBoundary",
@@ -229,7 +145,11 @@
       "Effect": "Allow",
       "Action": "iam:TagOpenIDConnectProvider",
       "Resource": "arn:aws:iam::*:oidc-provider/token.actions.githubusercontent.com",
-      "Condition": { "StringEquals": { "aws:RequestTag/project": "itinerarywatch" } }
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/project": "itinerarywatch"
+        }
+      }
     },
     {
       "Sid": "OwnOidcProvider",
@@ -242,7 +162,11 @@
         "iam:RemoveClientIDFromOpenIDConnectProvider"
       ],
       "Resource": "arn:aws:iam::*:oidc-provider/token.actions.githubusercontent.com",
-      "Condition": { "StringEquals": { "aws:ResourceTag/project": "itinerarywatch" } }
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/project": "itinerarywatch"
+        }
+      }
     },
     {
       "Sid": "DenyOtherBoundary",
@@ -273,7 +197,7 @@
       ],
       "Resource": [
         "arn:aws:iam::*:policy/itinerarywatch-boundary",
-        "arn:aws:iam::*:policy/itinerarywatch-cfn-exec"
+        "arn:aws:iam::*:policy/itinerarywatch-cfn-exec*"
       ]
     }
   ]

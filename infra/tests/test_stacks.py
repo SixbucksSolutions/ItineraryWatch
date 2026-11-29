@@ -6,10 +6,15 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from aws_cdk import App, Stack
+from aws_cdk import aws_apigateway as apigateway
+from aws_cdk import aws_apigatewayv2 as apigatewayv2
+from aws_cdk import aws_certificatemanager as acm
 from aws_cdk import aws_iam as iam
+from aws_cdk import aws_ses as ses
 from aws_cdk.assertions import Match, Template
 
 from app import build
+from itinerarywatch_infra.config import environment
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -20,7 +25,7 @@ APP = "itinerarywatch-app"
 DEPLOY_ROLE = "itinerarywatch-deploy-role"
 SUBJECT = "repo:SixbucksSolutions/ItineraryWatch:ref:refs/heads/main"
 OIDC_HOST = "token.actions.githubusercontent.com"
-BOOTSTRAP_ROLE_KINDS = ("deploy", "file-publishing", "image-publishing", "lookup")
+BOOTSTRAP_ROLE_KINDS = ("deploy", "file-publishing", "image-publishing")
 ONE_HOUR_IN_SECONDS = 3600
 BOUNDARY = "itinerarywatch-boundary"
 BOUNDARY_ARN = f"arn:aws:iam::{ACCOUNT}:policy/{BOUNDARY}"
@@ -178,8 +183,8 @@ def test_session_lasts_one_hour() -> None:
     assert properties["MaxSessionDuration"] == ONE_HOUR_IN_SECONDS
 
 
-def test_only_permission_is_assuming_the_four_bootstrap_roles() -> None:
-    """The role's one policy lets it assume the bootstrap's four roles, listed one by one."""
+def test_only_permission_is_assuming_the_three_bootstrap_roles() -> None:
+    """The role's one policy lets it assume the bootstrap's three roles, listed one by one."""
     policies = _role_properties(_template(DEPLOY_ROLE))["Policies"]
     assert len(policies) == 1
     statements = policies[0]["PolicyDocument"]["Statement"]
@@ -315,3 +320,55 @@ def test_every_stack_name_has_the_project_prefix() -> None:
     for stack in stacks:
         assert stack.stack_name.startswith("itinerarywatch-")
         assert stack.node.id == stack.stack_name
+
+
+def test_the_deploy_role_cannot_assume_the_lookup_role() -> None:
+    """The lookup role holds ReadOnlyAccess across the shared account, so it is left out (D46)."""
+    text = json.dumps(_role_properties(_template(DEPLOY_ROLE))["Policies"])
+    assert f"cdk-{QUALIFIER}-deploy-role-" in text
+    assert "lookup" not in text
+
+
+def _project_tagged(properties: dict[str, Any]) -> bool:
+    # CloudFormation writes tags as a list of Key and Value for most types, and as a map for
+    # API Gateway V2's.
+    tags = properties.get("Tags")
+    if isinstance(tags, dict):
+        return tags.get("project") == "itinerarywatch"
+    return {"Key": "project", "Value": "itinerarywatch"} in (tags or [])
+
+
+def test_apis_and_email_resources_carry_the_project_tag() -> None:
+    """The app's tag reaches the resources whose create and change the policy ties to it (D47)."""
+    app = build()
+    stack = Stack(app, "itinerarywatch-tag-probe", env=environment())
+    rest = apigateway.RestApi(stack, "Rest")
+    rest.root.add_method("GET")
+    apigatewayv2.HttpApi(stack, "Http")
+    certificate = acm.Certificate.from_certificate_arn(
+        stack,
+        "Certificate",
+        f"arn:aws:acm:us-east-2:{ACCOUNT}:certificate/example",
+    )
+    apigateway.DomainName(
+        stack,
+        "Domain",
+        domain_name="api.example.com",
+        certificate=certificate,
+    )
+    ses.EmailIdentity(stack, "Identity", identity=ses.Identity.domain("example.com"))
+    ses.ConfigurationSet(stack, "Mail", configuration_set_name="itinerarywatch-mail")
+    template = Template.from_stack(stack)
+    for kind in (
+        "AWS::ApiGateway::RestApi",
+        "AWS::ApiGateway::Stage",
+        "AWS::ApiGateway::DomainName",
+        "AWS::ApiGatewayV2::Api",
+        "AWS::ApiGatewayV2::Stage",
+        "AWS::SES::EmailIdentity",
+        "AWS::SES::ConfigurationSet",
+    ):
+        resources = template.find_resources(kind)
+        assert resources, kind
+        for resource in resources.values():
+            assert _project_tagged(resource["Properties"]), kind
