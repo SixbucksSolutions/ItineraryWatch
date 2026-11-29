@@ -162,7 +162,7 @@ echo with `?debug`, the same echo with `X-Forwarded-For` deleted, and `https://h
 | Akamai echo, `Location` and `Network` | `LONDON, EN, GB`, `AS 132892` (the network of the forwarded address, not of the egress address, which is AS 13335) | GB with `AS 13335` | A US city, `AS 13335` |
 | Akamai echo, `?debug` headers | `X-Forwarded-For: 2a06:98c0:3600::103`, which the probe did not set | No `X-Forwarded-For` | No `X-Forwarded-For` |
 | The echo with `X-Forwarded-For` deleted | A US city and no header if the runtime honours the deletion; unchanged if Cloudflare adds the header after the Worker's code | Unchanged | Unchanged |
-| `httpbin.org/anything` | `Cf-Connecting-Ip` and the first entry of `origin` are the fixed Worker address; `Cf-Worker` names the workers.dev zone | `origin` holds one address, or the caller's | To be read |
+| `httpbin.org/anything` | The first entry of `origin` is the fixed Worker address and a second entry follows it; `Cf-Worker` names the workers.dev zone. The header list itself cannot show `X-Forwarded-For` (see "Run 6's partial results") | `origin` holds one address | To be read |
 
 - **`httpbin.org` has IPv6 addresses**, so the address it reports MAY be an IPv6 one that Norwegian
   never sees. Akamai's echo is the reading to trust for the egress address.
@@ -213,6 +213,55 @@ London). The proof runs do not show this, because a US runner called the Worker.
 SHOULD check `x-nclh-country` on every read, as D33 already requires, and a placement hint such as
 `region = "aws:us-east-1"` on a Worker whose fetch handler the scheduled handler calls is the
 feature to try if it happens. Ranks 2 and 3 carry this risk; rank 1 does not.
+
+## Run 6's partial results, and what they do to the hypothesis
+
+Added at 2:25pm EST, after the coordinator relayed run 6 (2:24pm EST).
+
+- **Reported:** the Worker ran in MSP, country US. `cdn-cgi/trace` gave
+  `ip=2a06:98c0:3600::103`, `colo=MSP`, `loc=US`, as predicted. `httpbin.org/anything` listed
+  `Accept-Encoding`, `Cache-Control`, `Cdn-Loop`, `Cf-Ew-Via`, `Cf-Ray`, `Cf-Visitor`, `Cf-Worker`,
+  `Host` and `Pragma`, and no `X-Forwarded-For`, `Cf-Connecting-Ip` or `Forwarded`. The Akamai
+  echo was not parsed. Norwegian's plain request was still answered 301 to `/uk/en/`.
+- **httpbin's header list cannot show `X-Forwarded-For` (observed, 2:25pm EST).** A request from
+  this host to `https://httpbin.org/anything` carrying `X-Forwarded-For`, `X-Real-IP`,
+  `CF-Connecting-IP` and `Forwarded` came back listing only `Cf-Connecting-Ip` and `Forwarded` of
+  the four. httpbin hides `X-Forwarded-For` and `X-Real-Ip` unless the URL has `?show_env=1`, and
+  reports the forwarded chain in its `origin` field instead (`192.0.2.7,18.119.140.85` in my
+  test: the address I sent, then this host's).
+- **So the missing `X-Forwarded-For` is not evidence either way.** The reading that decides is
+  run 6's `origin` field. Two addresses, the first `2a06:98c0:3600::103`, mean Cloudflare sent the
+  header. One address means it did not.
+- **The missing `Cf-Connecting-Ip` and `Forwarded` are real**, since httpbin does show those. My
+  prediction that `Cf-Connecting-Ip` would carry the fixed Worker address was wrong, and the
+  table above is corrected. **This weakens the hypothesis a little**: Cloudflare's reference says
+  `X-Forwarded-For` normally equals `CF-Connecting-IP`, so an absent `CF-Connecting-IP` makes an
+  absent `X-Forwarded-For` more plausible than I had assumed.
+- **What Akamai's edge could see that httpbin's listing does not:** `X-Forwarded-For` (hidden, as
+  above), and the connecting address. `httpbin.org` has IPv6 addresses and `www.ncl.com` has
+  none, so the Worker MAY have reached httpbin from an IPv6 address and Norwegian from an IPv4
+  one.
+- **Two explanations remain, and they are the first two columns of the table above.** Either the
+  header is sent and Akamai geolocates it, or no header is sent and Akamai places the MSP data
+  centre's IPv4 egress address outside the US. Akamai placed six of my seven Cloudflare sample
+  addresses in US cities and one in London, so the second is possible. What is established either
+  way: Norwegian's redirect is made at Akamai's edge from its geolocation, and it follows
+  `X-Forwarded-For` when one is present (requests 1 and 2).
+- **Run 7's Akamai echo decides between them.** `Network: AS 132892` with an echoed
+  `X-Forwarded-For` is the header; `Network: AS 13335` with a location outside the US and no
+  echoed header is the egress address. Adding `?show_env=1` to the httpbin URL shows the header
+  there too.
+- **Parsing the echo:** its body is one line of HTML with `<br>` between fields. The first
+  `Client-IP: `, `Location: ` and `Network: ` are the client's; a second `Location: ` and
+  `Network: ` after `Akamai Server IP: ` are the edge server's and MUST NOT be taken for the
+  client's. With `?debug` the received headers follow the second `<hr>`, each as `Name: value`
+  up to the next `<br>`.
+- **If the egress address is the cause, the ranking changes.** Deleting the header (rank 5) and
+  the Worker stating its own address (rank 7) no longer apply. The raw socket (rank 2) becomes a
+  gamble on how Akamai places a different prefix. The Lambda relay (rank 1) and Browser Rendering
+  (rank 3) still work, though Browser Rendering then depends on which address its browser leaves
+  from, and its two reads so far were `us`. Placement hints and the ticket's question 5, on
+  pinning the egress country, become the Cloudflare-side questions that matter.
 
 ## Draft support ticket for Cloudflare
 
