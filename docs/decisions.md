@@ -460,4 +460,5 @@ and so blocked E0.1-T03-S02's proof run.
 - **So, until `typescript-eslint` supports 7.x, TypeScript 6.0 MAY stay installed for the linter
   alone**, and TypeScript 7.x MUST be the compiler that `npm run typecheck` runs. Once
   `typescript-eslint` supports 7.x, TypeScript 6.0 MUST be removed.
-- **The change MUST NOT land while v0.1's T03 has a PR open**, since both touch the lockfile.
+- **The change MUST NOT land while v0.1's T03 has a PR open**, since both touch the lockfile. Terry
+  folded it into T04 as E0.1-T04-S02 ("Fold into T04").
