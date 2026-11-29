@@ -33,9 +33,16 @@ CFN_EXEC_2_POLICY_NAME = f"{NAME_PREFIX}-cfn-exec-2"
 # Terry's own instance; a self-hoster changes these through context (`-c key=value`).
 DEFAULT_GITHUB_REPOSITORY = "SixbucksSolutions/ItineraryWatch"
 DEFAULT_GITHUB_BRANCH = "main"
+# GitHub's own numeric ids of that repository's owner and of the repository, which its immutable
+# OIDC subject carries (`gh api repos/<owner>/<name>/actions/oidc/customization/sub` prints them in
+# `sub_claim_prefix`). They are public ids, not secrets.
+DEFAULT_GITHUB_OWNER_ID = "45902113"
+DEFAULT_GITHUB_REPOSITORY_ID = "1476226327"
 
 CONTEXT_GITHUB_REPOSITORY = "githubRepository"
 CONTEXT_GITHUB_BRANCH = "githubBranch"
+CONTEXT_GITHUB_OWNER_ID = "githubOwnerId"
+CONTEXT_GITHUB_REPOSITORY_ID = "githubRepositoryId"
 # CDK's own key: the stack synthesizer and `cdk bootstrap` both read it.
 CONTEXT_BOOTSTRAP_QUALIFIER = "@aws-cdk/core:bootstrapQualifier"
 # CDK's own key too: each stack applies the boundary it names to every IAM role in it.
@@ -44,6 +51,7 @@ CONTEXT_OIDC_PROVIDER_EXISTS = "githubOidcProviderExists"
 
 _REPOSITORY_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _BRANCH_PATTERN = re.compile(r"[A-Za-z0-9_./-]+")
+_ID_PATTERN = re.compile(r"[1-9][0-9]{0,19}")
 _QUALIFIER_PATTERN = re.compile(r"[A-Za-z0-9]{1,10}")
 
 
@@ -52,14 +60,25 @@ class DeployRoleConfig:
     """What the deploy-role stack needs to know about an instance."""
 
     github_repository: str
+    github_owner_id: str
+    github_repository_id: str
     github_branch: str
     bootstrap_qualifier: str
     oidc_provider_exists: bool
 
     @property
     def github_subject(self) -> str:
-        """The `sub` claim GitHub gives a workflow run on the configured branch."""
-        return f"repo:{self.github_repository}:ref:refs/heads/{self.github_branch}"
+        """The `sub` claim GitHub gives a workflow run on the configured branch.
+
+        It is GitHub's immutable subject, which the repository MUST have switched on: each of the
+        owner and the repository is named with its numeric id after an `@`, so that a repository
+        deleted and created again under the same name, which gets a new id, cannot match it.
+        """
+        owner, name = self.github_repository.split("/")
+        return (
+            f"repo:{owner}@{self.github_owner_id}/{name}@{self.github_repository_id}"
+            f":ref:refs/heads/{self.github_branch}"
+        )
 
 
 def environment() -> Environment:
@@ -80,6 +99,19 @@ def _context_text(scope: Construct, key: str, default: str) -> str:
         message = f"Context value {key} MUST be a string."
         raise TypeError(message)
     return value
+
+
+def _context_id(scope: Construct, key: str, default: str) -> str:
+    # `-c key=value` gives a string, and cdk.json MAY give a JSON number.
+    value = scope.node.try_get_context(key)
+    if value is None:
+        return default
+    if isinstance(value, str):
+        return value
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value)
+    message = f"Context value {key} is not valid: {value!r}; it MUST be a number."
+    raise ValueError(message)
 
 
 def _context_flag(scope: Construct, key: str) -> bool:
@@ -118,6 +150,16 @@ def deploy_role_config(scope: Construct) -> DeployRoleConfig:
             CONTEXT_GITHUB_REPOSITORY,
             _context_text(scope, CONTEXT_GITHUB_REPOSITORY, DEFAULT_GITHUB_REPOSITORY),
             _REPOSITORY_PATTERN,
+        ),
+        github_owner_id=_checked(
+            CONTEXT_GITHUB_OWNER_ID,
+            _context_id(scope, CONTEXT_GITHUB_OWNER_ID, DEFAULT_GITHUB_OWNER_ID),
+            _ID_PATTERN,
+        ),
+        github_repository_id=_checked(
+            CONTEXT_GITHUB_REPOSITORY_ID,
+            _context_id(scope, CONTEXT_GITHUB_REPOSITORY_ID, DEFAULT_GITHUB_REPOSITORY_ID),
+            _ID_PATTERN,
         ),
         github_branch=_checked(
             CONTEXT_GITHUB_BRANCH,
