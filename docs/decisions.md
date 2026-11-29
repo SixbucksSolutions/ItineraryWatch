@@ -371,3 +371,19 @@ mailboxes, and gains a pair of its own with the architect.
   fails, so a dropped tunnel is never read as a quiet inbox.
 - **`iw_to_as` and `as_to_iw` stay the keeper's** (D8): a second reader on `as_to_iw` would fight
   the keeper's over its cursor.
+
+## D23: A probe MAY fetch the first 3 results' sailings when a search gives no dates
+
+**The architect, 2026-11-29**, answering the question E0.1-T01-S03 raised
+([docs/research/norwegian-search.md](research/norwegian-search.md)), within the epic Terry approved
+in D21.
+
+- **Norwegian's search API lists itineraries with ships and no departure dates**; each itinerary's
+  dates need a second request, to its sailings API.
+- **A probe run MUST still load each search once** ([docs/epics/v0.1.md](epics/v0.1.md)). **Where a
+  search's results carry no departure dates, a run MAY also make one request for each of the first
+  3 results' sailings, and no more**, with no loops or retries, so that E0.1-T02-S03 can report
+  "the first few by ship and departure date" as E0.1-T02-S02 does.
+- **This is for v0.1's probes only.** How the checker reads every sailing of a search, and how
+  hard it MAY call a cruise line to do so, is decided when the adapters are (v0.2 and v0.4), and
+  the checker's limits in v0.8.
