@@ -168,3 +168,32 @@ D1's lease, mailbox and sign-in duties from the architect to the keeper; the res
   sailed.
 - **A user MUST be able to see how a sailing's ports and times in port have changed over time.**
 - **A failed check MUST NOT add to a sailing's history** (D9).
+
+## D11: The high-level architecture
+
+**Terry, 2026-11-29.** This settles the architecture D4 asks for before a hosting provider is chosen.
+It names what each part needs, not who provides it.
+
+- **ItineraryWatch MUST have four parts:**
+  1. **A web app** for accounts, watches and the owner's settings. **It MUST show each sailing's
+     history** (D10), each version of its days and what changed between them, and the daily
+     summaries MUST link to it.
+  2. **A checker** that runs on a schedule, with **one adapter per cruise line**. An adapter takes a
+     search URL and returns either common sailing records (D5) or a failure (D9). **Adding a cruise
+     line MUST need only a new adapter.**
+  3. **The sailing history and its comparison.**
+     - **A sailing MUST be identified by its cruise line, ship and departure date** (D5), and **has
+       one history**, shared by every search that lists it (D10).
+     - **Each search MUST keep a record of which sailings it listed, and when.**
+     - **After a check succeeds**, a sailing whose days differ from its latest version gets a new
+       version and is a changed sailing; a sailing the search did not list before is a new
+       sailing; and a sailing the search listed before and no longer does is a removed sailing
+       (D6).
+  4. **A notifier** that sends each watch's daily summary (D6), sends nothing on a quiet day (D7),
+     and sends the failure notes and the owner's alerts (D9).
+- **Beneath them, ItineraryWatch needs a database, a scheduler and a way to send email.** Each is
+  chosen later and MUST NOT tie the design to one provider (D4).
+- **Whether the parts ship as one program or several is not yet decided.**
+- **Known limit:** if a cruise line moves a departure to another ship, ItineraryWatch reports one
+  sailing removed and another added, not one sailing changed. This SHOULD be revisited once the
+  adapters show how the cruise lines behave.
