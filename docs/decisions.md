@@ -669,3 +669,21 @@ don't mind. I hate TS with a passion, but use it where necessary (front end and 
   taking the next only where the earlier ones do not fit. **TypeScript MUST be used only where it is
   necessary**: the Svelte frontend (D13), and v0.1's Worker code while it remains.
 - **D37 stands**: Terry confirmed DynamoDB ("Dynamo is fine").
+
+## D39: us-east-2, Cloudflare DNS, a CloudFront and R2 frontend, and SES
+
+**Terry, 2026-11-29**: "Region: because I worked at AWS I refuse to use us-east-1 because I saw how
+the sausage is made. Us-east-2 only please. DNS: Cloudflare. I'll move the itinerarywatch.com domain
+over to CF. Frontend: CloudFront CDN backed by R2 please. Email: SES."
+
+- **Every AWS resource of Terry's instance MUST be in `us-east-2`**, and `us-east-1` MUST NOT be
+  used, with the one question below still open.
+- **DNS MUST be on Cloudflare**, for `itinerarywatch.com`, which Terry moves there.
+- **The static frontend (D13) MUST be served by CloudFront from an R2 bucket.**
+- **Email MUST be sent with SES**, in `us-east-2`. Until the account leaves SES's sandbox, it can
+  send only to verified addresses, which is enough for Terry and his family at first.
+- **A self-hosted instance then needs an AWS account, a Cloudflare account and a Clerk account**
+  (D3, D17), and its setup documentation MUST say so.
+- **Open:** CloudFront accepts a TLS certificate for a custom domain only from ACM in `us-east-1`.
+  Whether that one certificate MAY live there, or the frontend is served some other way, is Terry's
+  call.
