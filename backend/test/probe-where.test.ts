@@ -225,7 +225,7 @@ describe("GET /probe/where, the report", () => {
     );
     expect(TRACE_URL).toBe("https://www.cloudflare.com/cdn-cgi/trace");
     expect(AKAMAI_URL).toBe("https://whatismyip.akamai.com/advanced?debug");
-    expect(HTTPBIN_URL).toBe("https://httpbin.org/anything");
+    expect(HTTPBIN_URL).toBe("https://httpbin.org/anything?show_env=1");
     for (const call of deps.calls) {
       expect(call.init?.cache, call.url).toBe("no-store");
       expect(call.init?.method, call.url).toBe("GET");
@@ -481,6 +481,13 @@ describe("parseAkamai", () => {
 });
 
 describe("parseHttpbin", () => {
+  it("Reports httpbin's origin, the forwarded chain, and null when it is missing", () => {
+    expect(parseHttpbin(HTTPBIN_BODY)?.origin).toBe("192.0.2.55");
+    const chain = JSON.stringify({ headers: {}, origin: "2001:db8::103, 192.0.2.9" });
+    expect(parseHttpbin(chain)?.origin).toBe("2001:db8::103, 192.0.2.9");
+    expect(parseHttpbin(JSON.stringify({ headers: {} }))?.origin).toBeNull();
+  });
+
   it("Gives every received header's name, sorted, and the seven kept values", () => {
     const facts = parseHttpbin(HTTPBIN_BODY);
     expect(facts?.headerNames).toEqual([

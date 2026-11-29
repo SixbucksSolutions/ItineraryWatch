@@ -96,7 +96,11 @@ export function parseTrace(body: string): Egress {
 export const AKAMAI_URL = "https://whatismyip.akamai.com/advanced?debug";
 
 /** httpbin's endpoint that echoes the request it received. */
-export const HTTPBIN_URL = "https://httpbin.org/anything";
+/**
+ * httpbin's echo. `show_env=1` makes it list the forwarding headers it otherwise hides, such as
+ * X-Forwarded-For, and its `origin` is the forwarded chain, comma-separated.
+ */
+export const HTTPBIN_URL = "https://httpbin.org/anything?show_env=1";
 
 /** The httpbin headers whose VALUES the report keeps; every received header's name is kept. */
 const HTTPBIN_VALUE_HEADERS = [
@@ -128,6 +132,8 @@ export interface AkamaiFactsWithoutXff extends AkamaiFacts {
 export interface HttpbinFacts {
   /** The name of every header httpbin says it received, sorted. */
   readonly headerNames: readonly string[];
+  /** httpbin's `origin`: the forwarded address chain as it saw it, comma-separated, or null. */
+  readonly origin: string | null;
   /** The value of each of seven address-related headers, null when httpbin did not receive it. */
   readonly values: Readonly<Record<(typeof HTTPBIN_VALUE_HEADERS)[number], string | null>>;
 }
@@ -240,7 +246,8 @@ export function parseHttpbin(body: string): HttpbinFacts | null {
   const values = Object.fromEntries(
     HTTPBIN_VALUE_HEADERS.map((name) => [name, value(name)] as const),
   ) as HttpbinFacts["values"];
-  return { headerNames: Object.keys(received).sort(), values };
+  const origin = typeof json.origin === "string" ? json.origin : null;
+  return { headerNames: Object.keys(received).sort(), origin, values };
 }
 
 /** The report of one run of the where probe. */
