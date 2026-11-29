@@ -767,5 +767,22 @@ outside the repository. The dev lead deleted the cache; nothing reached a commit
   `AmazonSSMManagedInstanceCore`: the SSM agent's own calls, plus reading Parameter Store across
   agentspace's account; it cannot change infrastructure. IMDS cannot be closed without breaking the
   host. agentspace narrows the role under #0283.
-- **It is agentspace's account, not Terry's ItineraryWatch account**, so nothing of
-  ItineraryWatch's MAY be kept in that account's SSM Parameter Store.
+- **ItineraryWatch shares that account (D46)**, so nothing of ItineraryWatch's MAY be kept in its
+  SSM Parameter Store.
+
+## D46: ItineraryWatch shares Sixbucks Solutions' AWS account with agentspace
+
+**Terry, 2026-11-29**: "agentspace and itinerary watch are both sixbucks solutions LLC projects, so
+they both are in the sixbucks AWS account. We can make IAM users where needed."
+
+- **Terry's instance MUST deploy into the Sixbucks Solutions AWS account**, in `us-east-2` (D39),
+  the account agentspace's hosts run in.
+- **ItineraryWatch's CDK bootstrap MUST use its own qualifier** (`itinwatch`) and its own toolkit
+  stack, so that its bootstrap roles and assets bucket never mix with agentspace's or anything else
+  in the account, and its deploy role (D43) MUST be scoped to that qualifier's roles only.
+- **ItineraryWatch's secrets MUST be kept in AWS Secrets Manager, never in SSM Parameter Store**,
+  which the agentspace host's instance role can read across the account (D45).
+- **Every ItineraryWatch resource SHOULD carry a `project: itinerarywatch` tag and an `itinerarywatch`
+  name prefix**, so that it is told apart from agentspace's.
+- **No IAM user is needed while deploys use GitHub's OIDC** (D43, D44). One MAY be made later where
+  OIDC cannot serve, with Terry's word.
