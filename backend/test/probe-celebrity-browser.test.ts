@@ -23,14 +23,14 @@ import {
 import type { FailureReason, ProbeReport } from "../src/probe/report";
 import { NO_RESPONSE } from "../src/probe/report";
 import {
-  CELEBRITY_PAGE_QUERY,
-  FETCHED_AT,
-  JSON_TYPE,
   browserDeps,
+  CELEBRITY_PAGE_QUERY,
   capturedResponse,
   documentHttp,
   expectBrowserReport,
+  FETCHED_AT,
   failedLoad,
+  JSON_TYPE,
   pageLoad,
 } from "./browser-page";
 import maintenancePage from "./fixtures/celebrity/constructed-under-maintenance.html?raw";
@@ -67,7 +67,7 @@ function obj(value: Json | undefined): JsonObject {
 
 function arr(value: Json | undefined): Json[] {
   if (!Array.isArray(value)) {
-    throw new Error("Not an array");
+    throw new TypeError("Not an array");
   }
   return value;
 }
@@ -82,6 +82,7 @@ function itineraryAt(root: JsonObject, index: number): JsonObject {
 
 /** The recorded response with `edit` applied, as the JSON text a response would carry. */
 function constructed(edit: (root: JsonObject) => void): string {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The recorded response is JSON text.
   const root = obj(JSON.parse(recordedBody) as Json);
   edit(root);
   return JSON.stringify(root);
@@ -205,9 +206,9 @@ describe("A read of the page's own cruiseSearch response", () => {
 
   it("Says in a note that the browser was not disguised", () => {
     const report = read(celebrityLoad({ captured: [graphCapture()] }));
-    const note = report.notes.find((n) => /disguis/i.test(n));
-    expect(note).toMatch(/User-Agent/i);
-    expect(note).toMatch(/webdriver|automation/i);
+    const note = report.notes.find((n) => /disguis/iu.test(n));
+    expect(note).toMatch(/User-Agent/iu);
+    expect(note).toMatch(/webdriver|automation/iu);
   });
 
   it("Skips captures that are not the cruiseSearch POST and reads the one that is", () => {
@@ -269,13 +270,26 @@ describe("The same rules as the plain probe, on the captured response", () => {
     [
       "a GraphQL errors entry",
       "unexpected_shape",
-      () => constructed((root) => (root.errors = [{ message: "Boom" }])),
+      () =>
+        constructed((root) => {
+          root.errors = [{ message: "Boom" }];
+        }),
     ],
-    ["no cruises list", "unexpected_shape", () => constructed((root) => (root.data = {}))],
+    [
+      "no cruises list",
+      "unexpected_shape",
+      () =>
+        constructed((root) => {
+          root.data = {};
+        }),
+    ],
     [
       "a ship code that is not Celebrity's",
       "unexpected_shape",
-      () => constructed((root) => (obj(itineraryAt(root, 0).ship).code = "XX")),
+      () =>
+        constructed((root) => {
+          obj(itineraryAt(root, 0).ship).code = "XX";
+        }),
     ],
     [
       "a sailing outside the search's dates",
@@ -289,12 +303,18 @@ describe("The same rules as the plain probe, on the captured response", () => {
     [
       "a total above the cruises held",
       "incomplete",
-      () => constructed((root) => (resultsOf(root).total = 30)),
+      () =>
+        constructed((root) => {
+          resultsOf(root).total = 30;
+        }),
     ],
     [
       "a total below the cruises held",
       "unexpected_shape",
-      () => constructed((root) => (resultsOf(root).total = 2)),
+      () =>
+        constructed((root) => {
+          resultsOf(root).total = 2;
+        }),
     ],
     [
       "no cruises and a total of 0",
@@ -419,7 +439,9 @@ describe("The same rules as the plain probe, on the captured response", () => {
 
   it("Does not name the query's fields on a failure other than unexpected_shape", () => {
     const query = PAGE_QUERY.replace("sailingNights", "");
-    const body = constructed((root) => (resultsOf(root).total = 30));
+    const body = constructed((root) => {
+      resultsOf(root).total = 30;
+    });
     const report = read(
       celebrityLoad({
         captured: [graphCapture(body, { requestBody: graphRequestBody(FILTERS, query) })],
@@ -514,9 +536,9 @@ describe("The checks before the response is read, in order", () => {
       const report = read(load);
       expectFailed(report, "maintenance_page");
       expect(report.http.status).toBe(200);
-      expect(report.detail).toMatch(/Akamai/);
-      expect(report.detail).toMatch(/headless/i);
-      expect(report.detail).toMatch(/webdriver/);
+      expect(report.detail).toMatch(/Akamai/u);
+      expect(report.detail).toMatch(/headless/iu);
+      expect(report.detail).toMatch(/webdriver/u);
       expect(report.detail).toContain(String(webdriver));
     },
   );
@@ -537,7 +559,7 @@ describe("A page that made no cruiseSearch request", () => {
   it("Fails as unexpected_shape, saying the page made no cruiseSearch request", () => {
     const report = read(celebrityLoad());
     expectFailed(report, "unexpected_shape");
-    expect(report.detail).toMatch(/cruiseSearch/);
+    expect(report.detail).toMatch(/cruiseSearch/u);
     expect(report.requestUrl).toBe(CELEBRITY_SEARCH_URL);
     expect(report.http).toEqual(documentHttp());
   });

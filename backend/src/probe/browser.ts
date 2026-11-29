@@ -19,9 +19,8 @@
  *   the plan does not watch. A redirect's body cannot be read, so a captured 3xx has a null body.
  */
 
+import type { Browser, BrowserWorker, HTTPResponse, Page } from "@cloudflare/puppeteer";
 import puppeteer from "@cloudflare/puppeteer";
-import type { Browser, HTTPResponse, Page } from "@cloudflare/puppeteer";
-import type { BrowserWorker } from "@cloudflare/puppeteer";
 import type { HttpFacts } from "./report";
 import { NO_RESPONSE } from "./report";
 
@@ -146,7 +145,7 @@ interface PendingCapture {
 
 function errorMessage(error: unknown): string {
   const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-  const oneLine = message.replace(/\s+/g, " ").trim();
+  const oneLine = message.replaceAll(/\s+/gu, " ").trim();
   return oneLine.length > MAX_MESSAGE_CHARS ? `${oneLine.slice(0, MAX_MESSAGE_CHARS)}…` : oneLine;
 }
 
@@ -174,7 +173,9 @@ function keptHeaders(response: HTTPResponse): Record<string, string> {
 }
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 /** `step`, rejected when it has not settled within `ms`. */
@@ -270,7 +271,7 @@ class ResponseWatcher {
   /** The captures in arrival order, as they stand now. */
   captured(): CapturedResponse[] {
     return [...this.pending]
-      .sort((a, b) => a.order - b.order)
+      .toSorted((a, b) => a.order - b.order)
       .map(({ url, method, requestBody, http, headers, body }) => ({
         url,
         method,
@@ -296,12 +297,13 @@ async function waitForWatched(watcher: ResponseWatcher, startedAt: number): Prom
 async function loadOnce(binding: BrowserWorker, plan: PagePlan): Promise<PageLoad> {
   let browser: Browser;
   let page: Page;
+  // oxlint-disable-next-line import/no-named-as-default-member -- The default export is the documented entry; the named `launch` is the same method taken off its instance.
   const launching = puppeteer.launch(binding);
   try {
     browser = await within(LAUNCH_TIMEOUT_MS, "Launching the browser", launching);
   } catch (error) {
     // A browser that launches after the time is up MUST still be closed.
-    void launching.then((late) => orNull(() => late.close())).catch(() => undefined);
+    void launching.then((late) => orNull(() => late.close())).catch(() => {});
     return launchFailure(plan, error);
   }
 

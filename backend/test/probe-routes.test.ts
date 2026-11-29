@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { handle } from "../src/index";
 import type { PageLoad, PagePlan } from "../src/probe/browser";
-import { CELEBRITY_GRAPH_URL, CELEBRITY_SEARCH_URL } from "../src/probe/celebrity";
-import { celebrityFilterString } from "../src/probe/celebrity";
+import {
+  CELEBRITY_GRAPH_URL,
+  CELEBRITY_SEARCH_URL,
+  celebrityFilterString,
+} from "../src/probe/celebrity";
 import { NORWEGIAN_SEARCH_URL } from "../src/probe/norwegian";
 import type { ProbeDeps, ProbeReport } from "../src/probe/report";
 import { CELEBRITY_PAGE_QUERY, capturedResponse, pageLoad, testEnv } from "./browser-page";

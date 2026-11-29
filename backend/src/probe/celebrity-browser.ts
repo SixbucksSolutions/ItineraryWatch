@@ -85,7 +85,7 @@ function missingFields(requestBody: string): string[] {
     const parsed: unknown = JSON.parse(requestBody);
     query =
       typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-        ? (parsed as Record<string, unknown>).query
+        ? (Reflect.get(parsed, "query") as unknown)
         : undefined;
   } catch {
     return [];
@@ -94,7 +94,7 @@ function missingFields(requestBody: string): string[] {
     // A persisted query carries no text to check; its response is judged as it stands.
     return [];
   }
-  return NEEDED_FIELDS.filter((field) => !new RegExp(`\\b${field}\\b`).test(query));
+  return NEEDED_FIELDS.filter((field) => !new RegExp(`\\b${field}\\b`, "u").test(query));
 }
 
 function failure(reason: FailureReason, detail: string): CelebrityJudgement {
@@ -139,7 +139,7 @@ export function readCelebrityPage(load: PageLoad, fetchedAt: Date): ProbeReport 
   }
 
   // Rule 4: the maintenance page, whatever its status.
-  if (load.title !== null && /under maintenance/i.test(load.title)) {
+  if (load.title !== null && /under maintenance/iu.test(load.title)) {
     return report(
       load,
       fetchedAt,

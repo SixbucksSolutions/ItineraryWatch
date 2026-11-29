@@ -1,0 +1,62 @@
+// RFC 2119 keywords; the capitals are load-bearing.
+//
+// Oxlint's rule set (D29, D30). It MUST start from the correctness, suspicious, perf and pedantic
+// categories, all at "error", with type-aware rules from oxlint-tsgolint. `npm run lint:oxlint`
+// passes --deny-warnings, so every finding fails.
+//
+// Each rule turned off MUST be listed here with a one-line reason (D30). A rule MUST NOT be turned
+// off only because existing code breaks it, when fixing the code is cheap. A rule MAY be silenced
+// in one place only with an inline comment that names the rule and gives the reason.
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "vitest"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error",
+    "pedantic": "error"
+  },
+  "options": {
+    // Rules that need type information, run by oxlint-tsgolint against the tsconfig nearest each file.
+    "typeAware": true
+  },
+  "ignorePatterns": [
+    "**/node_modules/",
+    "**/.wrangler/",
+    "**/dist/",
+    "**/coverage/",
+    "backend/worker-configuration.d.ts"
+  ],
+  "rules": {
+    // Off: a size cap on a file is arbitrary; the probe readers and their tests are long on purpose.
+    "eslint/max-lines": "off",
+    // Off: a size cap on a function is arbitrary; the readers are linear and splitting them hides the order.
+    "eslint/max-lines-per-function": "off",
+    // Off: typescript/prefer-promise-reject-errors reports the same finding with type information, so each one would appear twice.
+    "eslint/prefer-promise-reject-errors": "off",
+    // Off: eslint's require-await flags an async function that only returns a promise; typescript/require-await, on below, knows that is fine.
+    "eslint/require-await": "off",
+    "typescript/require-await": "error",
+    // Off: wants every object, array and class parameter wrapped in Readonly<>, which costs far more than it finds.
+    "typescript/prefer-readonly-parameter-types": "off",
+    // Off: a limit on how many modules one file imports; the test files import many fixtures and helpers.
+    "import/max-dependencies": "off",
+    // Off: flags every ?? and ?: in a test, which tests use to narrow types and build data, not to branch on the outcome.
+    "vitest/no-conditional-in-test": "off",
+    // Off: the same cause as no-conditional-in-test; a switch over expected cases is how one test table is written.
+    "vitest/no-conditional-expect": "off",
+    // Not off: Vitest takes a failure message as expect's second argument, which the rule's default forbids.
+    "vitest/valid-expect": ["error", { "maxArgs": 2 }],
+    // Not off: the tests' own expect... helpers (expectFailed and the like) are assertions.
+    "vitest/expect-expect": ["error", { "assertFunctionNames": ["expect", "expect*"] }]
+  },
+  "overrides": [
+    {
+      "files": ["backend/test/**/*.ts"],
+      "rules": {
+        // Off in tests: a test awaits each case in turn so a failure names the case that failed.
+        "eslint/no-await-in-loop": "off"
+      }
+    }
+  ]
+}

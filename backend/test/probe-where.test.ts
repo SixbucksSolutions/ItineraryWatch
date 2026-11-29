@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { handle } from "../src/index";
 import type { ProbeDeps } from "../src/probe/report";
+import type { WhereReport } from "../src/probe/where";
 import {
   AKAMAI_URL,
   HTTPBIN_URL,
-  TRACE_URL,
   incomingPlace,
   parseAkamai,
   parseHttpbin,
   parseTrace,
   probeWhere,
+  TRACE_URL,
 } from "../src/probe/where";
-import type { WhereReport } from "../src/probe/where";
 import { noLoadPage, testEnv } from "./browser-page";
 
 // RFC 2119 keywords; the capitals are load-bearing. No test here reaches the network: the trace is
@@ -214,14 +214,14 @@ describe("GET /probe/where, the report", () => {
     expect(report.httpbinError).toBeNull();
     expect(isStringOrNull(report.incoming.colo)).toBe(true);
     expect(isStringOrNull(report.incoming.country)).toBe(true);
-    expect(report.notes.every((note) => /^[A-Z]/.test(note))).toBe(true);
+    expect(report.notes.every((note) => /^[A-Z]/u.test(note))).toBe(true);
   });
 
   it("Makes exactly four fetches, one to the trace, two to Akamai and one to httpbin, each no-store, with a timeout and no retry, and none to a cruise line", async () => {
     const deps = fakeDeps();
     await handle(authorized(), testEnv(KEY), deps);
-    expect(deps.calls.map((call) => call.url).sort()).toEqual(
-      [TRACE_URL, AKAMAI_URL, AKAMAI_URL, HTTPBIN_URL].sort(),
+    expect(deps.calls.map((call) => call.url).toSorted()).toEqual(
+      [TRACE_URL, AKAMAI_URL, AKAMAI_URL, HTTPBIN_URL].toSorted(),
     );
     expect(TRACE_URL).toBe("https://www.cloudflare.com/cdn-cgi/trace");
     expect(AKAMAI_URL).toBe("https://whatismyip.akamai.com/advanced?debug");
@@ -231,7 +231,7 @@ describe("GET /probe/where, the report", () => {
       expect(call.init?.method, call.url).toBe("GET");
       expect(call.init?.signal, call.url).toBeInstanceOf(AbortSignal);
     }
-    expect(deps.calls.some((made) => /ncl\.com|celebritycruises\.com/.test(made.url))).toBe(false);
+    expect(deps.calls.some((made) => /ncl\.com|celebritycruises\.com/u.test(made.url))).toBe(false);
   });
 
   it("Builds every outgoing request from scratch: none carries the key or any incoming header", async () => {
@@ -404,7 +404,7 @@ describe("parseTrace", () => {
   });
 
   it("Keeps only those four keys", () => {
-    expect(Object.keys(parseTrace(TRACE_BODY)).sort()).toEqual(["colo", "ip", "loc", "warp"]);
+    expect(Object.keys(parseTrace(TRACE_BODY)).toSorted()).toEqual(["colo", "ip", "loc", "warp"]);
   });
 
   it("Gives null for a key the trace lacks", () => {
@@ -531,15 +531,18 @@ describe("parseHttpbin", () => {
 
 describe("incomingPlace", () => {
   it("Is null for both when the request carries no cf", () => {
+    // oxlint-disable-next-line unicorn/no-useless-undefined -- The parameter is required, and a request without cf carries undefined.
     expect(incomingPlace(undefined)).toEqual({ colo: null, country: null });
   });
 
   it("Reads the colo and the country of an incoming request's cf", () => {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A fake cf with only the fields the reader reads.
     const cf = { colo: "IAD", country: "US" } as unknown as IncomingRequestCfProperties;
     expect(incomingPlace(cf)).toEqual({ colo: "IAD", country: "US" });
   });
 
   it("Is null for a country the cf lacks", () => {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A fake cf with only the fields the reader reads.
     const cf = { colo: "IAD" } as unknown as IncomingRequestCfProperties;
     expect(incomingPlace(cf)).toEqual({ colo: "IAD", country: null });
   });

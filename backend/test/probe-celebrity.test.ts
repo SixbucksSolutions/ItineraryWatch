@@ -55,7 +55,7 @@ function obj(value: Json | undefined): JsonObject {
 
 function arr(value: Json | undefined): Json[] {
   if (!Array.isArray(value)) {
-    throw new Error("Not an array");
+    throw new TypeError("Not an array");
   }
   return value;
 }
@@ -86,6 +86,7 @@ function moveSailing(root: JsonObject, index: number, start: string, end: string
 
 /** The recorded response with `edit` applied, as the JSON text a response would carry. */
 function constructed(edit: (root: JsonObject) => void): string {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The recorded response is JSON text.
   const root = obj(JSON.parse(recordedBody) as Json);
   edit(root);
   return JSON.stringify(root);
@@ -141,8 +142,8 @@ describe("The search", () => {
 
   it("Sends the headers a browser would, and Brand C, with no cookie or key", () => {
     const headers = new Headers(CELEBRITY_REQUEST_HEADERS);
-    expect(headers.get("user-agent")).toMatch(/^Mozilla\/5\.0 .*Chrome\//);
-    expect(headers.get("user-agent")).not.toMatch(/curl|HeadlessChrome|workers/i);
+    expect(headers.get("user-agent")).toMatch(/^Mozilla\/5\.0 .*Chrome\//u);
+    expect(headers.get("user-agent")).not.toMatch(/curl|HeadlessChrome|workers/iu);
     expect(headers.get("brand")).toBe("C");
     expect(headers.get("content-type")).toBe("application/json");
     expect(headers.get("accept")).not.toBeNull();
@@ -172,7 +173,7 @@ describe("Reading the recorded response", () => {
 
   it("Counts 3 on Celebrity Eclipse and 3 on Celebrity Ascent, named", async () => {
     const report = await readCelebrityResponse(respond(recordedBody), FETCHED_AT);
-    const perShip = [...(report.perShip ?? [])].sort((a, b) => a.ship.localeCompare(b.ship));
+    const perShip = [...(report.perShip ?? [])].toSorted((a, b) => a.ship.localeCompare(b.ship));
     expect(perShip).toEqual([
       { ship: "Celebrity Ascent", shipCode: "AT", count: 3 },
       { ship: "Celebrity Eclipse", shipCode: "EC", count: 3 },
@@ -181,7 +182,7 @@ describe("Reading the recorded response", () => {
 
   it("Lists the 6 sailings by ship, departure date, code and name", async () => {
     const report = await readCelebrityResponse(respond(recordedBody), FETCHED_AT);
-    const results = [...(report.results ?? [])].sort((a, b) =>
+    const results = [...(report.results ?? [])].toSorted((a, b) =>
       (a.itineraryCode ?? "").localeCompare(b.itineraryCode ?? ""),
     );
     expect(results).toEqual([
@@ -624,7 +625,7 @@ describe("probeCelebrity", () => {
     new Headers(CELEBRITY_REQUEST_HEADERS).forEach((value, name) => {
       expect(sent.get(name), name).toBe(value);
     });
-    expect(sent.get("user-agent")).toMatch(/^Mozilla\/5\.0 .*Chrome\//);
+    expect(sent.get("user-agent")).toMatch(/^Mozilla\/5\.0 .*Chrome\//u);
     expect(sent.get("brand")).toBe("C");
     expect(sent.get("content-type")).toBe("application/json");
     expect(sent.has("cookie")).toBe(false);
@@ -641,8 +642,9 @@ describe("probeCelebrity", () => {
 
     const body = deps.calls[0]?.init?.body;
     if (typeof body !== "string") {
-      throw new Error("The body is not a string");
+      throw new TypeError("The body is not a string");
     }
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The body the probe sent is the JSON of celebritySearchBody.
     const sent = JSON.parse(body) as ReturnType<typeof celebritySearchBody>;
     expect(sent.variables.filters).toBe(FILTERS);
     expect(sent.query).toContain("cruiseSearch");
@@ -713,7 +715,7 @@ describe("probeCelebrity", () => {
 
   it("Answers unreachable when the fetch rejects with something that is not an error", async () => {
     const report = await probeCelebrity({
-      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- The test is about a rejection that is not an Error.
       fetch: () => Promise.reject("Timed out"),
       loadPage: noLoadPage,
       now: () => FETCHED_AT,
@@ -723,12 +725,12 @@ describe("probeCelebrity", () => {
   });
 });
 
+function request(headers: Record<string, string>): Request {
+  return new Request("https://itinerarywatch.example/probe/celebrity", { headers });
+}
+
 describe("GET /probe/celebrity", () => {
   const KEY = "a-test-key-that-is-not-a-real-one";
-
-  function request(headers: Record<string, string>): Request {
-    return new Request("https://itinerarywatch.example/probe/celebrity", { headers });
-  }
 
   it("Answers 200 with the read report, from deps alone", async () => {
     const deps = recording(() => respond(recordedBody));
@@ -743,7 +745,7 @@ describe("GET /probe/celebrity", () => {
     expect(report.fetchedAt).toBe("2026-11-29T17:45:00.000Z");
     expect(report.count).toEqual({ value: 6, unit: "itineraries" });
     const perShip = report.perShip?.map((ship) => `${ship.shipCode ?? ""}:${String(ship.count)}`);
-    expect(perShip?.sort()).toEqual(["AT:3", "EC:3"]);
+    expect(perShip?.toSorted()).toEqual(["AT:3", "EC:3"]);
     expect(report.results).toHaveLength(6);
     expect(JSON.stringify(report)).not.toContain(KEY);
     expect(deps.calls).toHaveLength(1);
@@ -772,15 +774,15 @@ describe("GET /probe/celebrity", () => {
   });
 });
 
-describe("A redirect from Celebrity's API", () => {
-  function redirect(status: number, location: string | null): Response {
-    const headers = new Headers({ server: "AkamaiGHost" });
-    if (location !== null) {
-      headers.set("location", location);
-    }
-    return new Response(null, { status, headers });
+function redirect(status: number, location: string | null): Response {
+  const headers = new Headers({ server: "AkamaiGHost" });
+  if (location !== null) {
+    headers.set("location", location);
   }
+  return new Response(null, { status, headers });
+}
 
+describe("A redirect from Celebrity's API", () => {
   it("Names where its Location points, by scheme, host and path only, never its query", async () => {
     const report = await readCelebrityResponse(
       redirect(301, "https://www.celebritycruises.com/maintenance/index.html?auth=SECRET#x"),

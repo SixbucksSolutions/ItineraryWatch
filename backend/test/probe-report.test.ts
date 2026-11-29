@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_RESPONSE, httpFacts } from "../src/probe/report";
+import { httpFacts, NO_RESPONSE } from "../src/probe/report";
 
 describe("httpFacts", () => {
   it("Records the status, server, content-type, cf-cache-status and age of a response", () => {

@@ -104,6 +104,7 @@ export function noLoadPage(): Promise<PageLoad> {
  * fails when used, since every browser test gives the probe a fake `loadPage` instead.
  */
 export function testEnv(probeKey?: string): Env {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A fake binding that has only `fetch`, which fails when used.
   const browser = {
     fetch: () => Promise.reject(new Error("A test MUST NOT use the Browser Rendering binding")),
   } as unknown as BrowserRun;
@@ -156,10 +157,10 @@ export function expectBrowserReport(
   });
   expect(report.subrequests).toEqual([]);
   expect(
-    report.notes.some((note) => /disguis/i.test(note) && /user-agent/i.test(note)),
+    report.notes.some((note) => /disguis/iu.test(note) && /user-agent/iu.test(note)),
     "A note says the browser was not disguised",
   ).toBe(true);
-  expect(report.detail).toMatch(/^[A-Z0-9]/);
+  expect(report.detail).toMatch(/^[A-Z0-9]/u);
   if (report.outcome === "read") {
     expect(report.reason).toBeNull();
   } else {

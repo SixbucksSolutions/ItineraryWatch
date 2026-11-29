@@ -55,7 +55,7 @@ import type {
   ShipCount,
   Subrequest,
 } from "./report";
-import { NO_RESPONSE, httpFacts, redirectSentence } from "./report";
+import { httpFacts, NO_RESPONSE, redirectSentence } from "./report";
 
 /** The Norwegian search for the same trip as Terry's Celebrity example (docs/research/norwegian-search.md). */
 export const NORWEGIAN_SEARCH_URL =
@@ -92,7 +92,7 @@ const SAILINGS_LIMIT = 3;
 /** How long one request MAY take before it counts as unreachable. */
 const REQUEST_TIMEOUT_MS = 15_000;
 
-const DATE_PREFIX = /^(\d{4}-\d{2}-\d{2})/;
+const DATE_PREFIX = /^(\d{4}-\d{2}-\d{2})/u;
 
 /** One itinerary as the search API lists it, with only the fields the probe reads. */
 export interface NorwegianItinerary {
@@ -130,13 +130,13 @@ function rawQuery(searchUrl: string): string {
   if (url.hostname !== "www.ncl.com" || url.pathname !== "/vacations") {
     throw new Error("The Norwegian search URL is not a https://www.ncl.com/vacations URL.");
   }
-  return url.search.replace(/^\?/, "");
+  return url.search.replace(/^\?/u, "");
 }
 
 function decodedKey(pair: string): string {
   const key = pair.split("=", 1)[0] ?? "";
   try {
-    return decodeURIComponent(key.replace(/\+/g, " "));
+    return decodeURIComponent(key.replaceAll("+", " "));
   } catch {
     return key;
   }
@@ -144,7 +144,7 @@ function decodedKey(pair: string): string {
 
 /** Encodes a query value, leaving commas as the site writes them. */
 function encodeValue(value: string): string {
-  return encodeURIComponent(value).replace(/%2C/gi, ",");
+  return encodeURIComponent(value).replaceAll(/%2C/giu, ",");
 }
 
 /**
@@ -187,7 +187,7 @@ function nonEmptyString(value: unknown): string | null {
 }
 
 function isJsonContentType(contentType: string | null): boolean {
-  return contentType !== null && /\bjson\b/i.test(contentType);
+  return contentType !== null && /\bjson\b/iu.test(contentType);
 }
 
 /** The failure for a response that is not a 200, or null when it is one. */
@@ -469,7 +469,7 @@ export function readNorwegianSailings(
 
   const sailings = [...bySailId]
     .map(([sailId, departureDate]) => ({ sailId, departureDate }))
-    .sort((a, b) => a.departureDate.localeCompare(b.departureDate));
+    .toSorted((a, b) => a.departureDate.localeCompare(b.departureDate));
   return { outcome: "read", sailings };
 }
 
@@ -677,6 +677,7 @@ export async function probeNorwegian(deps: ProbeDeps): Promise<ProbeReport> {
     );
     // The sailings requests MUST run one at a time, so the loop awaits each before the next.
     for (const itinerary of first) {
+      // oxlint-disable-next-line no-await-in-loop -- The sailings requests MUST run one at a time.
       const outcome = await probeSailings(deps, itinerary, dates);
       subrequests.push(outcome.subrequest);
       results.push(...outcome.results);

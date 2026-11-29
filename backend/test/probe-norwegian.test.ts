@@ -9,9 +9,9 @@ import {
 } from "../src/probe/norwegian";
 import type { ProbeDeps, ProbeReport } from "../src/probe/report";
 import { noLoadPage, testEnv } from "./browser-page";
-import akamai403 from "./fixtures/norwegian/constructed-akamai-403.html?raw";
 import status200Html from "./fixtures/norwegian/constructed-200-html.html?raw";
 import status500Html from "./fixtures/norwegian/constructed-500.html?raw";
+import akamai403 from "./fixtures/norwegian/constructed-akamai-403.html?raw";
 import dawnSailings from "./fixtures/norwegian/constructed-sailings-DAWN12JAXNPIFPOPOPSAMTOVANUPHISJUJAX.json";
 import pearl2Sailings from "./fixtures/norwegian/constructed-sailings-PEARL12PHLPHIBGISLUANUSJUPOPPHL.json";
 import echoMismatch from "./fixtures/norwegian/constructed-search-echo-mismatch.json";
@@ -91,11 +91,11 @@ function fakeDeps(routes: Routes, now: () => Date = () => NOW): FakeDeps {
         if (make === undefined) {
           return new Response("No route for this URL in the test", { status: 599 });
         }
-        const reply = make();
-        if (reply instanceof Error) {
-          throw reply;
+        const made = make();
+        if (made instanceof Error) {
+          throw made;
         }
-        return reply;
+        return made;
       } finally {
         inFlight -= 1;
       }
@@ -161,7 +161,7 @@ function requestHeaders(call: Call | undefined): Headers {
 function expectBrowserLikeHeaders(calls: readonly Call[]): void {
   for (const call of calls) {
     const headers = requestHeaders(call);
-    expect(headers.get("user-agent"), call.url).toMatch(/^Mozilla\/5\.0 .*Chrome\/\d+/);
+    expect(headers.get("user-agent"), call.url).toMatch(/^Mozilla\/5\.0 .*Chrome\/\d+/u);
     expect(headers.get("accept"), call.url).toBe("application/json, text/plain, */*");
     expect(headers.get("cookie"), call.url).toBe("ak_country=USA");
     // Following a redirect would be another request to the site, so none is followed.
@@ -214,14 +214,14 @@ describe("The Norwegian search URL and its helpers", () => {
 
   it("Sends a browser-like User-Agent and asks for JSON", () => {
     const headers = new Headers(NORWEGIAN_REQUEST_HEADERS);
-    expect(headers.get("user-agent")).toMatch(/^Mozilla\/5\.0 .*Chrome\/\d+/);
+    expect(headers.get("user-agent")).toMatch(/^Mozilla\/5\.0 .*Chrome\/\d+/u);
     expect(headers.get("accept")).toBe("application/json, text/plain, */*");
   });
 
   it("Sends only the one cookie that asks for the US market", () => {
     const headers = new Headers(NORWEGIAN_REQUEST_HEADERS);
     expect(headers.get("cookie")).toBe("ak_country=USA");
-    expect(headers.get("cookie")).not.toMatch(/Ncl_region/i);
+    expect(headers.get("cookie")).not.toMatch(/Ncl_region/iu);
   });
 });
 
@@ -248,11 +248,11 @@ describe("A read of the recorded search", () => {
       count: { value: 13, unit: "itineraries" },
       market: { country: "us", currency: "USD" },
     });
-    expect(report.detail).toMatch(/^[A-Z0-9]/);
+    expect(report.detail).toMatch(/^[A-Z0-9]/u);
     expect(
       report.perShip
         ?.map((entry) => [entry.ship, entry.count] as const)
-        .sort(([a], [b]) => a.localeCompare(b)),
+        .toSorted(([a], [b]) => a.localeCompare(b)),
     ).toEqual(PER_SHIP);
     expect(report.perShip?.reduce((sum, entry) => sum + entry.count, 0)).toBe(13);
   });
@@ -284,7 +284,7 @@ describe("A read of the recorded search", () => {
     await probeNorwegian(deps);
     expect(deps.calls).toHaveLength(4);
     for (const call of deps.calls) {
-      expect(call.url).toMatch(/^https:\/\/www\.ncl\.com\/api\//);
+      expect(call.url).toMatch(/^https:\/\/www\.ncl\.com\/api\//u);
     }
   });
 
@@ -514,7 +514,7 @@ describe("The sailings of a read", () => {
   it("Keeps the date part of sailStartDate and nothing of the time", async () => {
     const report = await probeNorwegian(fakeDeps(recordedRoutes()));
     for (const result of report.results ?? []) {
-      expect(result.departureDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(result.departureDate).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
     }
   });
 });
@@ -653,23 +653,23 @@ describe("A failed sailings call", () => {
   });
 });
 
-describe("A failed search", () => {
-  /** Runs the probe and checks the fetch count: a failed search MUST make no sailings calls. */
-  async function failedRun(search: () => Reply): Promise<{ report: ProbeReport; deps: FakeDeps }> {
-    const deps = fakeDeps(searchOnly(search));
-    const report = await probeNorwegian(deps);
-    expect(deps.calls.map((call) => call.url)).toEqual([SEARCH_API_URL]);
-    expectBrowserLikeHeaders(deps.calls);
-    expect(report.outcome).toBe("failed");
-    expect(report.subrequests).toEqual([]);
-    expect(report.count).toBeNull();
-    expect(report.results ?? []).toEqual([]);
-    expect(report.detail).toMatch(/^[A-Z0-9]/);
-    expect(report.searchUrl).toBe(NORWEGIAN_SEARCH_URL);
-    expect(report.requestUrl).toBe(SEARCH_API_URL);
-    return { report, deps };
-  }
+/** Runs the probe and checks the fetch count: a failed search MUST make no sailings calls. */
+async function failedRun(search: () => Reply): Promise<{ report: ProbeReport; deps: FakeDeps }> {
+  const deps = fakeDeps(searchOnly(search));
+  const report = await probeNorwegian(deps);
+  expect(deps.calls.map((call) => call.url)).toEqual([SEARCH_API_URL]);
+  expectBrowserLikeHeaders(deps.calls);
+  expect(report.outcome).toBe("failed");
+  expect(report.subrequests).toEqual([]);
+  expect(report.count).toBeNull();
+  expect(report.results ?? []).toEqual([]);
+  expect(report.detail).toMatch(/^[A-Z0-9]/u);
+  expect(report.searchUrl).toBe(NORWEGIAN_SEARCH_URL);
+  expect(report.requestUrl).toBe(SEARCH_API_URL);
+  return { report, deps };
+}
 
+describe("A failed search", () => {
   it("Reports unreachable, with no HTTP facts, when the fetch throws", async () => {
     const { report } = await failedRun(() => new TypeError("Network connection lost"));
     expect(report.reason).toBe("unreachable");
@@ -734,7 +734,7 @@ describe("A failed search", () => {
     expect(report.detail).toContain(
       "Location header points to https://www.ncl.com:8443/api/v2/vacations/search/, its query left out.",
     );
-    expect(JSON.stringify(report)).not.toMatch(/SECRET|frag|user|pass@/);
+    expect(JSON.stringify(report)).not.toMatch(/SECRET|frag|user|pass@/u);
   });
 
   it("Resolves a relative Location against the request, and cuts a long one", async () => {
@@ -743,7 +743,7 @@ describe("A failed search", () => {
       "Location header points to https://www.ncl.com/vacations/search, its query left out.",
     );
     const long = await failedRun(reply(302, "", { location: `/${"a".repeat(500)}` }));
-    const target = /points to (\S+?)\.$/.exec(long.report.detail)?.[1] ?? "";
+    const target = /points to (\S+?)\.$/u.exec(long.report.detail)?.[1] ?? "";
     expect(target.length).toBeLessThanOrEqual(201);
     expect(target.endsWith("…")).toBe(true);
   });
@@ -922,11 +922,11 @@ describe("The number of fetches", () => {
   });
 });
 
-describe("GET /probe/norwegian", () => {
-  async function get(deps: ProbeDeps, headers: Record<string, string>): Promise<Response> {
-    return handle(new Request(`${BASE}/probe/norwegian`, { headers }), testEnv(KEY), deps);
-  }
+function get(deps: ProbeDeps, headers: Record<string, string>): Promise<Response> {
+  return handle(new Request(`${BASE}/probe/norwegian`, { headers }), testEnv(KEY), deps);
+}
 
+describe("GET /probe/norwegian", () => {
   it("Answers 200 with the report of the recorded search when the key is right", async () => {
     const deps = fakeDeps(recordedRoutes());
     const response = await get(deps, { authorization: `Bearer ${KEY}` });

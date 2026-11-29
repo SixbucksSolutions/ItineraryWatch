@@ -33,7 +33,7 @@ import type {
   ResultSummary,
   ShipCount,
 } from "./report";
-import { NO_RESPONSE, httpFacts, redirectSentence } from "./report";
+import { httpFacts, NO_RESPONSE, redirectSentence } from "./report";
 
 /** Terry's example Celebrity search (README.md, D2). */
 export const CELEBRITY_SEARCH_URL =
@@ -193,7 +193,7 @@ function plainReport(fetchedAt: Date, http: HttpFacts, judgement: CelebrityJudge
 
 /** Shortens a message to quote in a `detail`, on one line. */
 function quote(message: string): string {
-  const oneLine = message.replace(/\s+/g, " ").trim();
+  const oneLine = message.replaceAll(/\s+/gu, " ").trim();
   return oneLine.length > MAX_QUOTED ? `${oneLine.slice(0, MAX_QUOTED)}…` : oneLine;
 }
 
@@ -203,7 +203,7 @@ function errorMessage(error: unknown): string {
 
 /** The page's `<title>`, or null when it has none. */
 function htmlTitle(body: string): string | null {
-  const match = /<title[^>]*>([^<]*)<\/title>/i.exec(body);
+  const match = /<title[^>]*>([^<]*)<\/title>/iu.exec(body);
   return match?.[1]?.trim() ?? null;
 }
 
@@ -236,7 +236,7 @@ interface SearchResults {
   readonly total: number;
 }
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/u;
 
 /** Reads one cruise, or answers a sentence saying why it cannot. */
 function readCruise(value: unknown, index: number): Cruise | string {
@@ -324,8 +324,8 @@ type FilterCheck = (cruise: Cruise) => string | null;
 function parseNights(value: string): ((nights: number) => boolean) | null {
   const terms: ((nights: number) => boolean)[] = [];
   for (const term of value.split(",")) {
-    const range = /^(\d+)~(\d+)$/.exec(term);
-    const bound = /^(gte|lte)(\d+)$/.exec(term);
+    const range = /^(\d+)~(\d+)$/u.exec(term);
+    const bound = /^(gte|lte)(\d+)$/u.exec(term);
     if (range !== null) {
       const low = Number(range[1]);
       const high = Number(range[2]);
@@ -333,7 +333,7 @@ function parseNights(value: string): ((nights: number) => boolean) | null {
     } else if (bound !== null) {
       const limit = Number(bound[2]);
       terms.push(bound[1] === "gte" ? (nights) => nights >= limit : (nights) => nights <= limit);
-    } else if (/^\d+$/.test(term)) {
+    } else if (/^\d+$/u.test(term)) {
       const exact = Number(term);
       terms.push((nights) => nights === exact);
     } else {
@@ -350,7 +350,7 @@ function parseNights(value: string): ((nights: number) => boolean) | null {
 function parseStartDate(value: string): ((date: string) => boolean) | null {
   const ranges: (readonly [string, string])[] = [];
   for (const term of value.split(",")) {
-    const match = /^(\d{4}-\d{2}-\d{2})~(\d{4}-\d{2}-\d{2})$/.exec(term);
+    const match = /^(\d{4}-\d{2}-\d{2})~(\d{4}-\d{2}-\d{2})$/u.exec(term);
     if (match?.[1] === undefined || match[2] === undefined) {
       return null;
     }
@@ -473,8 +473,8 @@ export function judgeCelebrityResponse(
   if (status === 401 || status === 403 || status === 429) {
     const title = htmlTitle(text);
     const akamai = [
-      title !== null && /access denied/i.test(title) ? `Akamai's "Access Denied" page` : null,
-      /^AkamaiGHost$/i.test(http.server ?? "") ? "server AkamaiGHost" : null,
+      title !== null && /access denied/iu.test(title) ? `Akamai's "Access Denied" page` : null,
+      /^AkamaiGHost$/iu.test(http.server ?? "") ? "server AkamaiGHost" : null,
     ].filter((part) => part !== null);
     return failure("refused", {
       detail:
@@ -495,7 +495,7 @@ export function judgeCelebrityResponse(
     body = JSON.parse(text);
   } catch {
     const title = htmlTitle(text);
-    if (title !== null && /under maintenance/i.test(title)) {
+    if (title !== null && /under maintenance/iu.test(title)) {
       return failure("maintenance_page", {
         detail: `Celebrity answered with a 200 "Under Maintenance" page ${server}, not with results.`,
       });

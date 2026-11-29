@@ -19,11 +19,11 @@ import {
 import type { FailureReason, ProbeReport } from "../src/probe/report";
 import { NO_RESPONSE } from "../src/probe/report";
 import {
-  FETCHED_AT,
   browserDeps,
   capturedResponse,
   documentHttp,
   expectBrowserReport,
+  FETCHED_AT,
   failedLoad,
   pageLoad,
 } from "./browser-page";
@@ -122,7 +122,7 @@ function expectFailed(report: ProbeReport, reason: FailureReason): void {
 function shipCounts(report: ProbeReport): (readonly [string, number])[] {
   return (report.perShip ?? [])
     .map((entry) => [entry.ship, entry.count] as const)
-    .sort(([a], [b]) => a.localeCompare(b));
+    .toSorted(([a], [b]) => a.localeCompare(b));
 }
 
 describe("The page plan", () => {
@@ -178,7 +178,7 @@ describe("A read of the page's own filtered search response", () => {
     expect(report.results?.length).toBeGreaterThan(0);
     for (const result of report.results ?? []) {
       expect(result.departureDate).toBeNull();
-      expect(result.ship).toMatch(/^Norwegian /);
+      expect(result.ship).toMatch(/^Norwegian /u);
       expect(ALL_CODES).toContain(result.itineraryCode);
     }
   });
@@ -206,8 +206,8 @@ describe("A read of the page's own filtered search response", () => {
 
   it("Says in a note that the page loads 12 at a time and the probe pressed nothing", () => {
     const report = read(norwegianLoad({ captured: [searchCapture(twelveOfThirteen())] }));
-    expect(report.notes.some((note) => /12\b.*at a time/.test(note))).toBe(true);
-    expect(report.notes.some((note) => /press/i.test(note))).toBe(true);
+    expect(report.notes.some((note) => /12\b.*at a time/u.test(note))).toBe(true);
+    expect(report.notes.some((note) => /press/iu.test(note))).toBe(true);
   });
 
   it("Reads a total above the itineraries held, such as 30 over 13, as a read of 30", () => {
@@ -257,9 +257,9 @@ describe("A read of the page's own filtered search response", () => {
 
   it("Says in a note that the browser was not disguised", () => {
     const report = read(norwegianLoad({ captured: [searchCapture()] }));
-    const note = report.notes.find((n) => /disguis/i.test(n));
-    expect(note).toMatch(/User-Agent/i);
-    expect(note).toMatch(/webdriver|automation/i);
+    const note = report.notes.find((n) => /disguis/iu.test(n));
+    expect(note).toMatch(/User-Agent/iu);
+    expect(note).toMatch(/webdriver|automation/iu);
   });
 
   it("Judges the first filtered response, not a later one", () => {
@@ -487,7 +487,7 @@ describe("A page with no filtered search response", () => {
   it("Fails as unexpected_shape, with the reason, when nothing was captured and the text says nothing", () => {
     const report = read(norwegianLoad());
     expectFailed(report, "unexpected_shape");
-    expect(report.detail).toMatch(/search/i);
+    expect(report.detail).toMatch(/search/iu);
     expect(report.requestUrl).toBe(NORWEGIAN_SEARCH_URL);
     expect(report.http).toEqual(documentHttp());
   });

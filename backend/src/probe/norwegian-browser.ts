@@ -45,10 +45,10 @@ import type {
  * The search API the page calls: un-prefixed, as the page called it in browser runs 1 and 2, and
  * under the `/us/en/` market prefix, which the page MAY call.
  */
-const SEARCH_APIS: readonly string[] = [
+const SEARCH_APIS: ReadonlySet<string> = new Set([
   "https://www.ncl.com/api/v2/vacations/search",
   "https://www.ncl.com/us/en/api/v2/vacations/search",
-];
+]);
 
 /** The search URL's parameters a captured call MUST carry, with the same values, to be read. */
 const FILTER_PARAMS = ["destinations", "dates", "durations"] as const;
@@ -68,7 +68,7 @@ const DATES_NOTE =
 function isSearchApi(url: string): boolean {
   try {
     const parsed = new URL(url);
-    return SEARCH_APIS.includes(`${parsed.origin}${parsed.pathname}`);
+    return SEARCH_APIS.has(`${parsed.origin}${parsed.pathname}`);
   } catch {
     return false;
   }
@@ -227,7 +227,7 @@ export function readNorwegianPage(load: PageLoad, fetchedAt: Date): ProbeReport 
       ),
     );
   }
-  if (/featured itineraries|\b0 matches\b/i.test(load.text)) {
+  if (/featured itineraries|\b0 matches\b/iu.test(load.text)) {
     return report(
       load,
       fetchedAt,

@@ -21,7 +21,7 @@ const MAX_QUOTED = 200;
 
 /** Shortens a message to quote in a `detail`, on one line. */
 export function quote(message: string): string {
-  const oneLine = message.replace(/\s+/g, " ").trim();
+  const oneLine = message.replaceAll(/\s+/gu, " ").trim();
   return oneLine.length > MAX_QUOTED ? `${oneLine.slice(0, MAX_QUOTED)}…` : oneLine;
 }
 
@@ -73,7 +73,7 @@ export function loadFailure(load: PageLoad, lineName: string): LoadFailure | nul
     };
   }
   // Rule 3: the page refused the browser.
-  const deniedTitle = load.title !== null && /access denied/i.test(load.title) ? load.title : null;
+  const deniedTitle = load.title !== null && /access denied/iu.test(load.title) ? load.title : null;
   if (
     document.status === 401 ||
     document.status === 403 ||
@@ -90,7 +90,7 @@ export function loadFailure(load: PageLoad, lineName: string): LoadFailure | nul
 
 /** Words that mark a bot challenge or block page rather than the search. */
 const CHALLENGE =
-  /access denied|pardon our interruption|captcha|are you a (?:human|robot)|verify (?:that )?you are (?:a )?human|press (?:&|and) hold/i;
+  /access denied|pardon our interruption|captcha|are you a (?:human|robot)|verify (?:that )?you are (?:a )?human|press (?:&|and) hold/iu;
 
 /** True when the page's title or text looks like a bot challenge. */
 export function looksLikeChallenge(load: PageLoad): boolean {

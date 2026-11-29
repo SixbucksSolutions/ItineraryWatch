@@ -189,11 +189,11 @@ function failed(result: { readonly body: string } | Failure): result is Failure 
 
 /** A line's key, lowercased with spaces and underscores as hyphens, and its trimmed value. */
 function keyValue(line: string): readonly [string, string] | null {
-  const match = /^\s*([^:=]+?)\s*[:=]\s*(.*?)\s*$/.exec(line);
+  const match = /^\s*([^:=]+?)\s*[:=]\s*(.*?)\s*$/u.exec(line);
   if (match === null) {
     return null;
   }
-  const key = (match[1] ?? "").toLowerCase().replace(/[\s_]+/g, "-");
+  const key = (match[1] ?? "").toLowerCase().replaceAll(/[\s_]+/gu, "-");
   return [key, match[2] ?? ""];
 }
 
@@ -205,7 +205,7 @@ function keyValue(line: string): readonly [string, string] | null {
  */
 export function parseAkamai(body: string): AkamaiFacts {
   const found = new Map<string, string>();
-  for (const line of body.split(/<br\s*\/?>|\r?\n/i)) {
+  for (const line of body.split(/<br\s*\/?>|\r?\n/iu)) {
     const pair = keyValue(line);
     if (pair !== null && pair[1] !== "" && !found.has(pair[0])) {
       found.set(pair[0], pair[1]);
@@ -243,11 +243,12 @@ export function parseHttpbin(body: string): HttpbinFacts | null {
     const found = byLowerName.get(name.toLowerCase());
     return typeof found === "string" ? found : null;
   };
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- fromEntries over HTTPBIN_VALUE_HEADERS has exactly the keys of `values`, which its index signature cannot say.
   const values = Object.fromEntries(
     HTTPBIN_VALUE_HEADERS.map((name) => [name, value(name)] as const),
   ) as HttpbinFacts["values"];
   const origin = typeof json.origin === "string" ? json.origin : null;
-  return { headerNames: Object.keys(received).sort(), origin, values };
+  return { headerNames: Object.keys(received).toSorted(), origin, values };
 }
 
 /** The report of one run of the where probe. */

@@ -1,0 +1,29 @@
+// RFC 2119 keywords; the capitals are load-bearing.
+//
+// Biome's linter (D30). It MUST run with its recommended rules and MUST NOT format: Prettier formats.
+// `npm run lint:biome` passes --error-on-warnings, so every finding fails.
+//
+// Each rule turned off MUST be listed here with a one-line reason (D30). A rule MUST NOT be turned
+// off only because existing code breaks it, when fixing the code is cheap. A rule MAY be silenced
+// in one place only with an inline comment that names the rule and gives the reason.
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!**/.wrangler",
+      "!**/dist",
+      "!**/coverage",
+      "!backend/worker-configuration.d.ts",
+      "!backend/test/fixtures",
+    ],
+  },
+  "formatter": { "enabled": false },
+  "assist": { "enabled": true },
+  "linter": {
+    "enabled": true,
+    "rules": { "preset": "recommended" },
+  },
+}

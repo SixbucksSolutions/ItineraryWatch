@@ -24,7 +24,7 @@ function presentedKey(request: Request): string | null {
   if (header === null) {
     return null;
   }
-  const match = /^Bearer (.+)$/.exec(header);
+  const match = /^Bearer (.+)$/u.exec(header);
   return match?.[1] ?? null;
 }
 
