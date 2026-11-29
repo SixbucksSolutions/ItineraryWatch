@@ -523,7 +523,8 @@ the keeper relayed it: the reports go to Terry's phone through swimcoach's CLI, 
   (D27).
 - **A milestone is stopped only on Terry's word**, as swimcoach's rules say. agentspace stops a turn's
   milestone when its dev lead is archived; whether ItineraryWatch does the same is Terry's call,
-  which the keeper has put to him.
+  which the keeper has put to him. **`v0.1-T01` was stopped on Terry's word** ("Yes, stop T01",
+  2026-11-29); the general rule is not yet decided.
 
 ## D32: A plain request is preferred; Browser Rendering is the last resort
 
