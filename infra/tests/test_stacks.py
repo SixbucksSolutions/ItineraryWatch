@@ -6,9 +6,15 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from aws_cdk import App, Stack
+from aws_cdk import aws_apigateway as apigateway
+from aws_cdk import aws_apigatewayv2 as apigatewayv2
+from aws_cdk import aws_certificatemanager as acm
+from aws_cdk import aws_iam as iam
+from aws_cdk import aws_ses as ses
 from aws_cdk.assertions import Match, Template
 
 from app import build
+from itinerarywatch_infra.config import environment
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -19,8 +25,10 @@ APP = "itinerarywatch-app"
 DEPLOY_ROLE = "itinerarywatch-deploy-role"
 SUBJECT = "repo:SixbucksSolutions/ItineraryWatch:ref:refs/heads/main"
 OIDC_HOST = "token.actions.githubusercontent.com"
-BOOTSTRAP_ROLE_KINDS = ("deploy", "file-publishing", "image-publishing", "lookup")
+BOOTSTRAP_ROLE_KINDS = ("deploy", "file-publishing", "image-publishing")
 ONE_HOUR_IN_SECONDS = 3600
+BOUNDARY = "itinerarywatch-boundary"
+BOUNDARY_ARN = f"arn:aws:iam::{ACCOUNT}:policy/{BOUNDARY}"
 
 
 @pytest.fixture(autouse=True)
@@ -38,6 +46,22 @@ def _template(name: str, context: Mapping[str, object] | None = None) -> Templat
     return Template.from_stack(_stack(build(context), name))
 
 
+def _stacks(app: App) -> list[Stack]:
+    return [child for child in app.node.children if isinstance(child, Stack)]
+
+
+def _resolved(value: object) -> str:
+    # The synthesizer writes the boundary as a join of the partition and account pseudo
+    # parameters; this renders it as the ARN CloudFormation resolves it to.
+    if isinstance(value, str):
+        return value
+    assert isinstance(value, dict)
+    if "Ref" in value:
+        return {"AWS::Partition": "aws", "AWS::AccountId": ACCOUNT}[value["Ref"]]
+    separator, parts = value["Fn::Join"]
+    return str(separator).join(_resolved(part) for part in parts)
+
+
 def _role_properties(template: Template) -> dict[str, Any]:
     roles = template.find_resources("AWS::IAM::Role")
     assert len(roles) == 1
@@ -52,8 +76,7 @@ def test_app_stack_has_no_resources() -> None:
 
 def test_app_has_exactly_the_two_stacks() -> None:
     """No other stack exists."""
-    stacks = [child.node.id for child in build().node.children if isinstance(child, Stack)]
-    assert sorted(stacks) == [APP, DEPLOY_ROLE]
+    assert sorted(stack.node.id for stack in _stacks(build())) == [APP, DEPLOY_ROLE]
 
 
 @pytest.mark.parametrize("name", [APP, DEPLOY_ROLE])
@@ -160,8 +183,8 @@ def test_session_lasts_one_hour() -> None:
     assert properties["MaxSessionDuration"] == ONE_HOUR_IN_SECONDS
 
 
-def test_only_permission_is_assuming_the_four_bootstrap_roles() -> None:
-    """The role's one policy lets it assume the bootstrap's four roles, listed one by one."""
+def test_only_permission_is_assuming_the_three_bootstrap_roles() -> None:
+    """The role's one policy lets it assume the bootstrap's three roles, listed one by one."""
     policies = _role_properties(_template(DEPLOY_ROLE))["Policies"]
     assert len(policies) == 1
     statements = policies[0]["PolicyDocument"]["Statement"]
@@ -248,3 +271,104 @@ def test_bad_context_is_refused(key: str, value: str) -> None:
     """A value that is not a plain name stops synthesis."""
     with pytest.raises(ValueError, match="is not valid"):
         build({key: value})
+
+
+@pytest.mark.parametrize("exists", [False, True])
+def test_every_role_in_every_stack_carries_the_boundary(exists: object) -> None:
+    """Each IAM role the app makes carries the `itinerarywatch-boundary` policy (D47)."""
+    roles = 0
+    for stack in _stacks(build({"githubOidcProviderExists": exists})):
+        for role in Template.from_stack(stack).find_resources("AWS::IAM::Role").values():
+            roles += 1
+            boundary = _resolved(role["Properties"]["PermissionsBoundary"])
+            assert boundary == BOUNDARY_ARN
+    # The deploy role is there in both cases, so the loop above has checked something.
+    assert roles == 1
+
+
+def test_a_role_a_later_story_adds_carries_the_boundary_too() -> None:
+    """The boundary reaches a role added to any stack, whether a CDK role or a raw CfnRole."""
+    app = build()
+    stack = _stack(app, APP)
+    principal = iam.ServicePrincipal("lambda.amazonaws.com")
+    iam.Role(stack, "LaterRole", assumed_by=principal)
+    iam.CfnRole(
+        stack,
+        "LaterRawRole",
+        assume_role_policy_document=iam.PolicyDocument(
+            statements=[iam.PolicyStatement(actions=["sts:AssumeRole"], principals=[principal])],
+        ),
+    )
+    roles = Template.from_stack(stack).find_resources("AWS::IAM::Role")
+    assert len(roles) == 2  # noqa: PLR2004 - The two roles made just above.
+    for role in roles.values():
+        assert _resolved(role["Properties"]["PermissionsBoundary"]) == BOUNDARY_ARN
+
+
+def test_the_boundary_needs_no_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With no account set, the boundary's ARN uses CloudFormation's account pseudo parameter."""
+    monkeypatch.delenv("CDK_DEFAULT_ACCOUNT")
+    boundary = _role_properties(_template(DEPLOY_ROLE))["PermissionsBoundary"]
+    assert {"Ref": "AWS::AccountId"} in boundary["Fn::Join"][1]
+    assert _resolved(boundary) == BOUNDARY_ARN
+
+
+def test_every_stack_name_has_the_project_prefix() -> None:
+    """Each stack's name starts with `itinerarywatch`, so CDK's generated names do too (D47)."""
+    stacks = _stacks(build())
+    assert stacks
+    for stack in stacks:
+        assert stack.stack_name.startswith("itinerarywatch-")
+        assert stack.node.id == stack.stack_name
+
+
+def test_the_deploy_role_cannot_assume_the_lookup_role() -> None:
+    """The lookup role holds ReadOnlyAccess across the shared account, so it is left out (D46)."""
+    text = json.dumps(_role_properties(_template(DEPLOY_ROLE))["Policies"])
+    assert f"cdk-{QUALIFIER}-deploy-role-" in text
+    assert "lookup" not in text
+
+
+def _project_tagged(properties: dict[str, Any]) -> bool:
+    # CloudFormation writes tags as a list of Key and Value for most types, and as a map for
+    # API Gateway V2's.
+    tags = properties.get("Tags")
+    if isinstance(tags, dict):
+        return tags.get("project") == "itinerarywatch"
+    return {"Key": "project", "Value": "itinerarywatch"} in (tags or [])
+
+
+def test_apis_and_email_resources_carry_the_project_tag() -> None:
+    """The app's tag reaches the resources whose create and change the policy ties to it (D47)."""
+    app = build()
+    stack = Stack(app, "itinerarywatch-tag-probe", env=environment())
+    rest = apigateway.RestApi(stack, "Rest")
+    rest.root.add_method("GET")
+    apigatewayv2.HttpApi(stack, "Http")
+    certificate = acm.Certificate.from_certificate_arn(
+        stack,
+        "Certificate",
+        f"arn:aws:acm:us-east-2:{ACCOUNT}:certificate/example",
+    )
+    apigateway.DomainName(
+        stack,
+        "Domain",
+        domain_name="api.example.com",
+        certificate=certificate,
+    )
+    ses.EmailIdentity(stack, "Identity", identity=ses.Identity.domain("example.com"))
+    ses.ConfigurationSet(stack, "Mail", configuration_set_name="itinerarywatch-mail")
+    template = Template.from_stack(stack)
+    for kind in (
+        "AWS::ApiGateway::RestApi",
+        "AWS::ApiGateway::Stage",
+        "AWS::ApiGateway::DomainName",
+        "AWS::ApiGatewayV2::Api",
+        "AWS::ApiGatewayV2::Stage",
+        "AWS::SES::EmailIdentity",
+        "AWS::SES::ConfigurationSet",
+    ):
+        resources = template.find_resources(kind)
+        assert resources, kind
+        for resource in resources.values():
+            assert _project_tagged(resource["Properties"]), kind

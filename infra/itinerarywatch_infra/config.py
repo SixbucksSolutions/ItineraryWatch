@@ -22,6 +22,14 @@ PROJECT_TAG_KEY = "project"
 PROJECT_TAG_VALUE = "itinerarywatch"
 NAME_PREFIX = "itinerarywatch"
 
+# The two customer-managed policies Terry creates before `cdk bootstrap` (D47), whose documents are
+# in `policies/`. Every role the app makes carries the boundary; the bootstrap's CloudFormation
+# execution role holds the execution policy, and MAY create a role only with the boundary on it.
+PERMISSIONS_BOUNDARY_NAME = f"{NAME_PREFIX}-boundary"
+CFN_EXEC_POLICY_NAME = f"{NAME_PREFIX}-cfn-exec"
+# The execution policy's second half: IAM refuses a managed policy over 6,144 characters.
+CFN_EXEC_2_POLICY_NAME = f"{NAME_PREFIX}-cfn-exec-2"
+
 # Terry's own instance; a self-hoster changes these through context (`-c key=value`).
 DEFAULT_GITHUB_REPOSITORY = "SixbucksSolutions/ItineraryWatch"
 DEFAULT_GITHUB_BRANCH = "main"
@@ -30,6 +38,8 @@ CONTEXT_GITHUB_REPOSITORY = "githubRepository"
 CONTEXT_GITHUB_BRANCH = "githubBranch"
 # CDK's own key: the stack synthesizer and `cdk bootstrap` both read it.
 CONTEXT_BOOTSTRAP_QUALIFIER = "@aws-cdk/core:bootstrapQualifier"
+# CDK's own key too: each stack applies the boundary it names to every IAM role in it.
+CONTEXT_PERMISSIONS_BOUNDARY = "@aws-cdk/core:permissionsBoundary"
 CONTEXT_OIDC_PROVIDER_EXISTS = "githubOidcProviderExists"
 
 _REPOSITORY_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")

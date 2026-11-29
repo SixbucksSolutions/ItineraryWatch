@@ -1,0 +1,543 @@
+"""Tests of the IAM policy documents in `policies/` (D47)."""
+
+import json
+import re
+from fnmatch import fnmatchcase
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from itinerarywatch_infra.config import (
+    CFN_EXEC_2_POLICY_NAME,
+    CFN_EXEC_POLICY_NAME,
+    NAME_PREFIX,
+    PERMISSIONS_BOUNDARY_NAME,
+    REGION,
+)
+
+POLICIES = Path(__file__).parent.parent / "policies"
+# The execution policy is split in two files, attached together to the execution role.
+EXECUTION = (CFN_EXEC_POLICY_NAME, CFN_EXEC_2_POLICY_NAME)
+NAMES = (*EXECUTION, PERMISSIONS_BOUNDARY_NAME)
+ACCOUNT_VARIABLE = "${aws:PrincipalAccount}"
+# The account a request is made in, which the policy variable stands for in these tests.
+ACCOUNT = "123456789012"
+OTHER_ACCOUNT = "999999999999"
+BOUNDARY_ARN = f"arn:aws:iam::{ACCOUNT_VARIABLE}:policy/{PERMISSIONS_BOUNDARY_NAME}"
+# IAM's limit on a customer-managed policy, which does not count white space.
+MANAGED_POLICY_LIMIT = 6144
+# The IAM actions that put permissions on a role, which the execution policy MUST allow only with
+# the boundary attached.
+ROLE_PERMISSION_ACTIONS = {
+    "iam:createrole",
+    "iam:putrolepolicy",
+    "iam:attachrolepolicy",
+    "iam:putrolepermissionsboundary",
+    "iam:deleterolepolicy",
+    "iam:detachrolepolicy",
+}
+ROLE_PATTERN = f"arn:aws:iam::*:role/{NAME_PREFIX}-*"
+
+
+def _text(name: str) -> str:
+    return (POLICIES / f"{name}.json").read_text()
+
+
+def _policy(name: str) -> dict[str, Any]:
+    document: dict[str, Any] = json.loads(_text(name))
+    return document
+
+
+def _statements(names: str | tuple[str, ...], effect: str | None = None) -> list[dict[str, Any]]:
+    statements: list[dict[str, Any]] = [
+        statement
+        for name in ((names,) if isinstance(names, str) else names)
+        for statement in _policy(name)["Statement"]
+    ]
+    return [s for s in statements if effect is None or s["Effect"] == effect]
+
+
+def _listed(value: str | list[str]) -> list[str]:
+    return [value] if isinstance(value, str) else value
+
+
+def _matches(pattern: str, value: str) -> bool:
+    # IAM's wildcards are `*` and `?`, and its action names ignore case.
+    return fnmatchcase(value.lower(), pattern.lower())
+
+
+def _allows(names: str | tuple[str, ...], action: str, resource: str) -> list[dict[str, Any]]:
+    """Return the Allow statements of `names` that cover `action` on `resource` in ACCOUNT."""
+    return [
+        statement
+        for statement in _statements(names, "Allow")
+        if any(_matches(pattern, action) for pattern in _listed(statement["Action"]))
+        and any(
+            _matches(pattern.replace(ACCOUNT_VARIABLE, ACCOUNT), resource)
+            for pattern in _listed(statement["Resource"])
+        )
+    ]
+
+
+def test_the_policy_files_are_named_as_in_config() -> None:
+    """The files are exactly the policies the README creates, by their names in config.py."""
+    assert sorted(path.stem for path in POLICIES.glob("*.json")) == sorted(NAMES)
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_policy_parses_with_the_current_version(name: str) -> None:
+    """Each document is JSON, with the version that policy variables need."""
+    assert _policy(name)["Version"] == "2012-10-17"
+    assert _statements(name)
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_policy_is_within_the_managed_policy_limit(name: str) -> None:
+    """IAM refuses a managed policy over 6,144 characters, white space aside."""
+    assert len(re.sub(r"\s", "", _text(name))) <= MANAGED_POLICY_LIMIT
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_policy_names_no_account_and_no_other_region(name: str) -> None:
+    """No account id is committed (D3), and nothing names us-east-1 (D39)."""
+    text = _text(name)
+    assert re.search(r"\d{12}", text) is None
+    assert "us-east-1" not in text
+
+
+def _variable_before_the_resource(arn: str) -> bool:
+    # IAM substitutes a policy variable in an ARN only after its fifth colon, in the resource
+    # part; one in the account field, or anywhere before it, is not substituted.
+    return "${" in ":".join(arn.split(":")[:5])
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_no_policy_variable_is_in_an_arns_account_field(name: str) -> None:
+    """A variable MAY appear only in an ARN's resource part, after its fifth colon."""
+    for statement in _statements(name):
+        for resource in _listed(statement["Resource"]):
+            assert not _variable_before_the_resource(resource), resource
+
+
+def test_the_variable_check_can_find_one_in_the_account_field() -> None:
+    """The check above finds a variable in the account field, so its silence means something."""
+    assert _variable_before_the_resource(f"arn:aws:iam::{ACCOUNT_VARIABLE}:role/x")
+    assert not _variable_before_the_resource(f"arn:aws:s3:::bucket-{ACCOUNT_VARIABLE}")
+
+
+def test_the_account_check_can_find_an_account_id() -> None:
+    """The account check above finds an id when one is there, so its silence means something."""
+    assert re.search(r"\d{12}", "arn:aws:iam::123456789012:role/x") is not None
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_statements_have_unique_sids(name: str) -> None:
+    """Each statement has its own Sid, which the README uses to name it."""
+    sids = [statement["Sid"] for statement in _statements(name)]
+    assert len(sids) == len(set(sids))
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_no_statement_allows_every_action_of_a_service(name: str) -> None:
+    """No Allow statement grants `*`, `iam:*` or any whole service, nor uses NotAction."""
+    for statement in _statements(name):
+        assert "NotAction" not in statement
+        assert "NotResource" not in statement
+    for statement in _statements(name, "Allow"):
+        for action in _listed(statement["Action"]):
+            assert action != "*"
+            assert not action.endswith(":*"), action
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_every_arn_is_in_us_east_2_or_global(name: str) -> None:
+    """Every ARN's region is us-east-2, or empty for a global service such as IAM or S3."""
+    for statement in _statements(name):
+        for resource in _listed(statement["Resource"]):
+            if resource == "*":
+                continue
+            assert resource.split(":")[3] in {"", REGION}, resource
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_an_allow_on_every_resource_is_held_to_us_east_2(name: str) -> None:
+    """An action that takes no resource ARN is allowed only in us-east-2."""
+    for statement in _statements(name, "Allow"):
+        if "*" in _listed(statement["Resource"]):
+            assert statement["Condition"] == {"StringEquals": {"aws:RequestedRegion": REGION}}
+
+
+def test_role_permissions_need_the_boundary() -> None:
+    """Every Allow that puts permissions on a role carries the boundary condition (D47)."""
+    found = 0
+    for statement in _statements(EXECUTION, "Allow"):
+        actions = {action.lower() for action in _listed(statement["Action"])}
+        if actions & ROLE_PERMISSION_ACTIONS:
+            found += 1
+            assert statement["Condition"] == {
+                "StringEquals": {"iam:PermissionsBoundary": BOUNDARY_ARN},
+            }
+            assert statement["Resource"] == ROLE_PATTERN
+    assert found == 1
+    for action in ROLE_PERMISSION_ACTIONS:
+        assert not any(
+            _matches(pattern, action)
+            for statement in _statements(EXECUTION, "Allow")
+            if "Condition" not in statement
+            for pattern in _listed(statement["Action"])
+        ), action
+
+
+def test_iam_is_allowed_only_on_project_roles_and_githubs_provider() -> None:
+    """Every IAM Allow is on `itinerarywatch-*` roles or GitHub's OIDC provider, by ARN."""
+    provider = "arn:aws:iam::*:oidc-provider/token.actions.githubusercontent.com"
+    for statement in _statements(EXECUTION, "Allow"):
+        if any(action.startswith("iam:") for action in _listed(statement["Action"])):
+            assert all(action.startswith("iam:") for action in _listed(statement["Action"]))
+            assert statement["Resource"] in {ROLE_PATTERN, provider}
+
+
+def test_pass_role_names_the_services() -> None:
+    """A role MAY be passed only to the services that run as one."""
+    passing = _allows(EXECUTION, "iam:PassRole", f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-x")
+    assert len(passing) == 1
+    services = passing[0]["Condition"]["StringEquals"]["iam:PassedToService"]
+    assert sorted(services) == [
+        "apigateway.amazonaws.com",
+        "lambda.amazonaws.com",
+        "scheduler.amazonaws.com",
+    ]
+
+
+def test_another_boundary_and_removing_one_are_denied() -> None:
+    """A role MUST NOT be created with another boundary or none, nor have its boundary removed."""
+    denies = {statement["Sid"]: statement for statement in _statements(EXECUTION, "Deny")}
+    other = denies["DenyOtherBoundary"]
+    assert set(_listed(other["Action"])) == {"iam:CreateRole", "iam:PutRolePermissionsBoundary"}
+    assert other["Resource"] == "*"
+    assert other["Condition"] == {"StringNotEquals": {"iam:PermissionsBoundary": BOUNDARY_ARN}}
+    removal = denies["DenyBoundaryRemoval"]
+    assert removal["Action"] == "iam:DeleteRolePermissionsBoundary"
+    assert removal["Resource"] == "*"
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "iam:CreatePolicyVersion",
+        "iam:DeletePolicy",
+        "iam:DeletePolicyVersion",
+        "iam:SetDefaultPolicyVersion",
+    ],
+)
+@pytest.mark.parametrize("name", NAMES)
+def test_changing_any_of_the_policies_is_denied(action: str, name: str) -> None:
+    """The execution policy MUST NOT let a template change any of the policies, its own included."""
+    arn = f"arn:aws:iam::{ACCOUNT}:policy/{name}"
+    denied = [
+        statement
+        for statement in _statements(CFN_EXEC_POLICY_NAME, "Deny")
+        if any(_matches(pattern, action) for pattern in _listed(statement["Action"]))
+        and any(_matches(pattern, arn) for pattern in _listed(statement["Resource"]))
+    ]
+    assert denied
+    assert not _allows(EXECUTION, action, arn)
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        ("iam:CreateRole", f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-github-deploy"),
+        ("iam:PutRolePolicy", f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-app-FnServiceRole-ABC"),
+        ("iam:PassRole", f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-app-FnServiceRole-ABC"),
+        (
+            "iam:CreateOpenIDConnectProvider",
+            f"arn:aws:iam::{ACCOUNT}:oidc-provider/token.actions.githubusercontent.com",
+        ),
+        (
+            "lambda:CreateFunction",
+            f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:itinerarywatch-app-Fn-1",
+        ),
+        (
+            "dynamodb:CreateTable",
+            f"arn:aws:dynamodb:us-east-2:{ACCOUNT}:table/itinerarywatch-app-T-1",
+        ),
+        (
+            "logs:CreateLogGroup",
+            f"arn:aws:logs:us-east-2:{ACCOUNT}:log-group:itinerarywatch-app-L-1",
+        ),
+        (
+            "iam:ListOpenIDConnectProviderTags",
+            f"arn:aws:iam::{ACCOUNT}:oidc-provider/token.actions.githubusercontent.com",
+        ),
+        (
+            "logs:GetDataProtectionPolicy",
+            f"arn:aws:logs:us-east-2:{ACCOUNT}:log-group:/aws/lambda/itinerarywatch-app-Fn-1",
+        ),
+        ("s3:GetObject", f"arn:aws:s3:::cdk-itinwatch-assets-{ACCOUNT}-us-east-2/a.zip"),
+        (
+            "ssm:GetParameters",
+            f"arn:aws:ssm:us-east-2:{ACCOUNT}:parameter/cdk-bootstrap/itinwatch/version",
+        ),
+    ],
+)
+def test_the_execution_policy_allows_what_the_stacks_create(action: str, resource: str) -> None:
+    """The names CloudFormation and CDK give ItineraryWatch's resources are covered."""
+    assert _allows(EXECUTION, action, resource)
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        ("iam:CreateRole", f"arn:aws:iam::{ACCOUNT}:role/agentspace-host"),
+        (
+            "iam:PassRole",
+            f"arn:aws:iam::{ACCOUNT}:role/cdk-itinwatch-cfn-exec-role-{ACCOUNT}-us-east-2",
+        ),
+        ("lambda:CreateFunction", f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:agentspace-fn"),
+        (
+            "lambda:InvokeFunction",
+            f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:itinerarywatch-app-Fn",
+        ),
+        (
+            "lambda:CreateFunction",
+            f"arn:aws:lambda:us-west-2:{ACCOUNT}:function:itinerarywatch-app-Fn",
+        ),
+        ("dynamodb:GetItem", f"arn:aws:dynamodb:us-east-2:{ACCOUNT}:table/itinerarywatch-app-T-1"),
+        ("s3:GetObject", f"arn:aws:s3:::cdk-hnb659fds-assets-{ACCOUNT}-us-east-2/a.zip"),
+        (
+            "secretsmanager:GetSecretValue",
+            f"arn:aws:secretsmanager:us-east-2:{ACCOUNT}:secret:itinerarywatch-x",
+        ),
+        ("ec2:RunInstances", "*"),
+    ],
+)
+def test_the_execution_policy_allows_nothing_else(action: str, resource: str) -> None:
+    """Another project's resources, other regions and data-plane actions are not allowed."""
+    assert not _allows(EXECUTION, action, resource)
+
+
+def test_the_boundary_holds_no_iam_writes() -> None:
+    """The boundary's only IAM action is passing a project role to the scheduler."""
+    for statement in _statements(PERMISSIONS_BOUNDARY_NAME, "Allow"):
+        for action in _listed(statement["Action"]):
+            if action.startswith("iam:"):
+                assert action == "iam:PassRole"
+                assert statement["Resource"] == f"arn:aws:iam::*:role/{NAME_PREFIX}-*"
+                assert statement["Condition"] == {
+                    "StringEquals": {"iam:PassedToService": "scheduler.amazonaws.com"},
+                }
+
+
+def test_the_boundary_lets_a_role_assume_only_the_bootstrap_roles() -> None:
+    """The boundary's sts:AssumeRole is on the `itinwatch` bootstrap's roles only."""
+    assuming = [
+        statement
+        for statement in _statements(PERMISSIONS_BOUNDARY_NAME, "Allow")
+        if "sts:AssumeRole" in _listed(statement["Action"])
+    ]
+    assert len(assuming) == 1
+    assert assuming[0]["Resource"] == [
+        f"arn:aws:iam::*:role/cdk-itinwatch-{kind}-role-{ACCOUNT_VARIABLE}-us-east-2"
+        for kind in ("deploy", "file-publishing", "image-publishing")
+    ]
+
+
+@pytest.mark.parametrize("name", [*EXECUTION, PERMISSIONS_BOUNDARY_NAME])
+def test_nothing_can_assume_the_lookup_role(name: str) -> None:
+    """The bootstrap's lookup role holds ReadOnlyAccess across the shared account (D46)."""
+    lookup = f"arn:aws:iam::{ACCOUNT}:role/cdk-itinwatch-lookup-role-{ACCOUNT}-us-east-2"
+    assert not _allows(name, "sts:AssumeRole", lookup)
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        (
+            "sts:AssumeRole",
+            f"arn:aws:iam::{ACCOUNT}:role/cdk-itinwatch-deploy-role-{ACCOUNT}-us-east-2",
+        ),
+        (
+            "lambda:InvokeFunction",
+            f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:itinerarywatch-a-F",
+        ),
+        (
+            "dynamodb:Query",
+            f"arn:aws:dynamodb:us-east-2:{ACCOUNT}:table/itinerarywatch-a-T/index/i",
+        ),
+        (
+            "logs:PutLogEvents",
+            f"arn:aws:logs:us-east-2:{ACCOUNT}:log-group:/aws/lambda/itinerarywatch-a:log-stream:s",
+        ),
+        ("ses:SendEmail", f"arn:aws:ses:us-east-2:{ACCOUNT}:identity/itinerarywatch.com"),
+        (
+            "secretsmanager:GetSecretValue",
+            f"arn:aws:secretsmanager:us-east-2:{ACCOUNT}:secret:itinerarywatch-c-1",
+        ),
+    ],
+)
+def test_the_boundary_allows_what_the_app_needs(action: str, resource: str) -> None:
+    """A role under the boundary reaches the project's own resources."""
+    assert _allows(PERMISSIONS_BOUNDARY_NAME, action, resource)
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        ("lambda:InvokeFunction", f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:agentspace-fn"),
+        (
+            "sts:AssumeRole",
+            f"arn:aws:iam::{OTHER_ACCOUNT}:role/cdk-itinwatch-deploy-role-{OTHER_ACCOUNT}-us-east-2",
+        ),
+        ("dynamodb:GetItem", f"arn:aws:dynamodb:us-east-2:{ACCOUNT}:table/agentspace-table"),
+        (
+            "secretsmanager:GetSecretValue",
+            f"arn:aws:secretsmanager:us-east-2:{ACCOUNT}:secret:other",
+        ),
+        (
+            "sts:AssumeRole",
+            f"arn:aws:iam::{ACCOUNT}:role/cdk-hnb659fds-deploy-role-{ACCOUNT}-us-east-2",
+        ),
+        ("iam:CreateRole", f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-x"),
+        ("ssm:GetParameter", f"arn:aws:ssm:us-east-2:{ACCOUNT}:parameter/anything"),
+    ],
+)
+def test_the_boundary_allows_nothing_outside_the_project(action: str, resource: str) -> None:
+    """A role under the boundary reaches nothing of another project's."""
+    assert not _allows(PERMISSIONS_BOUNDARY_NAME, action, resource)
+
+
+REQUEST_TAG = {"StringEquals": {"aws:RequestTag/project": "itinerarywatch"}}
+RESOURCE_TAG = {"StringEquals": {"aws:ResourceTag/project": "itinerarywatch"}}
+API = "arn:aws:apigateway:us-east-2::"
+IDENTITY = f"arn:aws:ses:us-east-2:{ACCOUNT}:identity/itinerarywatch.com"
+CONFIGURATION_SET = f"arn:aws:ses:us-east-2:{ACCOUNT}:configuration-set/itinerarywatch-mail"
+
+
+def _conditions(names: str | tuple[str, ...], action: str, resource: str) -> list[object]:
+    """Return the condition of each Allow that covers the request, None for an unconditioned one."""
+    return [statement.get("Condition") for statement in _allows(names, action, resource)]
+
+
+@pytest.mark.parametrize("collection", ["/restapis", "/apis", "/domainnames"])
+def test_creating_an_api_or_domain_needs_the_project_tag_in_the_request(collection: str) -> None:
+    """A REST API, HTTP API or domain name MAY be created only tagged `project: itinerarywatch`."""
+    assert _conditions(EXECUTION, "apigateway:POST", f"{API}{collection}") == [REQUEST_TAG]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        # A REST API and its children, which inherit its tags for access control.
+        "/restapis/a1b2c3d4e5",
+        "/restapis/a1b2c3d4e5/stages/prod",
+        "/restapis/a1b2c3d4e5/deployments",
+        "/restapis/a1b2c3d4e5/resources/r1/methods/GET",
+        # A domain name and its mappings, which inherit its tags.
+        "/domainnames/api.itinerarywatch.com",
+        "/domainnames/api.itinerarywatch.com/basepathmappings",
+        "/domainnames/api.itinerarywatch.com/apimappings/m1",
+        # An HTTP API itself.
+        "/apis/a1b2c3d4e5",
+    ],
+)
+@pytest.mark.parametrize(
+    "action",
+    ["apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE"],
+)
+def test_changing_an_api_needs_its_project_tag(path: str, action: str) -> None:
+    """Every change to an existing API, domain name or REST API child needs the resource tag."""
+    assert _conditions(EXECUTION, action, f"{API}{path}") == [RESOURCE_TAG]
+
+
+def test_changing_a_rest_api_policy_needs_its_project_tag() -> None:
+    """A REST API's resource policy is changed only on a tagged API."""
+    conditions = _conditions(EXECUTION, "apigateway:UpdateRestApiPolicy", f"{API}/restapis/a1")
+    assert conditions == [RESOURCE_TAG]
+
+
+@pytest.mark.parametrize(
+    "path", ["/restapis/a1", "/apis/a1/routes/r1", "/domainnames/x", "/tags/x"]
+)
+def test_reading_an_api_is_unconditioned(path: str) -> None:
+    """GET is allowed on every API Gateway resource in us-east-2, tagged or not."""
+    assert None in _conditions(EXECUTION, "apigateway:GET", f"{API}{path}")
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/apis/a1/routes", "/apis/a1/integrations/i1", "/apis/a1/stages/prod", "/apis/a1/deployments"],
+)
+def test_an_http_apis_children_stay_unconditioned(path: str) -> None:
+    """A known gap: AWS documents tag inheritance for REST APIs only, not for HTTP API children.
+
+    The README states it. A tag condition here could refuse T03's deploy, so the children of an
+    HTTP API in us-east-2 MAY be changed without one; the API itself MAY not.
+    """
+    for action in ("apigateway:POST", "apigateway:PATCH", "apigateway:DELETE"):
+        allowing = _allows(EXECUTION, action, f"{API}{path}")
+        assert [statement["Sid"] for statement in allowing if "Condition" not in statement] == [
+            "HttpApiChildren",
+        ]
+
+
+def test_api_tags_are_changed_without_a_condition() -> None:
+    """A known gap: an API Gateway tags resource takes no tag condition key, so tagging is open."""
+    for action in ("apigateway:PUT", "apigateway:DELETE"):
+        assert _conditions(EXECUTION, action, f"{API}/tags/arn%3Aaws%3Aapigateway") == [None]
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        ("ses:CreateEmailIdentity", IDENTITY),
+        ("ses:CreateConfigurationSet", CONFIGURATION_SET),
+        ("ses:TagResource", IDENTITY),
+    ],
+)
+def test_creating_email_resources_needs_the_project_tag_in_the_request(
+    action: str,
+    resource: str,
+) -> None:
+    """An SES identity or configuration set MAY be created or tagged only with the project tag."""
+    assert _conditions(EXECUTION, action, resource) == [REQUEST_TAG]
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        ("ses:DeleteEmailIdentity", IDENTITY),
+        ("ses:PutEmailIdentityDkimAttributes", IDENTITY),
+        ("ses:PutEmailIdentityMailFromAttributes", IDENTITY),
+        ("ses:PutEmailIdentityConfigurationSetAttributes", IDENTITY),
+        ("ses:UntagResource", IDENTITY),
+        ("ses:DeleteConfigurationSet", CONFIGURATION_SET),
+        ("ses:PutConfigurationSetSendingOptions", CONFIGURATION_SET),
+        ("ses:CreateConfigurationSetEventDestination", CONFIGURATION_SET),
+        ("ses:UpdateConfigurationSetEventDestination", CONFIGURATION_SET),
+    ],
+)
+def test_changing_email_resources_needs_their_project_tag(action: str, resource: str) -> None:
+    """Every change to an existing SES identity or configuration set needs the resource tag."""
+    assert _conditions(EXECUTION, action, resource) == [RESOURCE_TAG]
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        ("ses:GetEmailIdentity", IDENTITY),
+        ("ses:GetConfigurationSet", CONFIGURATION_SET),
+        ("ses:ListTagsForResource", IDENTITY),
+    ],
+)
+def test_reading_email_resources_is_unconditioned(action: str, resource: str) -> None:
+    """CloudFormation MAY read any SES identity, and project configuration sets, in us-east-2."""
+    assert _conditions(EXECUTION, action, resource) == [None]
+
+
+@pytest.mark.parametrize("action", ["ses:SendEmail", "ses:SendRawEmail"])
+def test_the_boundary_sends_only_from_tagged_identities(action: str) -> None:
+    """A role under the boundary sends only through identities tagged `project: itinerarywatch`."""
+    assert _conditions(PERMISSIONS_BOUNDARY_NAME, action, IDENTITY) == [RESOURCE_TAG]
+    assert _conditions(PERMISSIONS_BOUNDARY_NAME, action, CONFIGURATION_SET) == [RESOURCE_TAG]

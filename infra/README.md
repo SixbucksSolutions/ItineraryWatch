@@ -19,11 +19,18 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
   wildcard is used.
 - **So the deploy job MUST NOT name a GitHub environment** (`environment:`): a job that does gets
   the `sub` `repo:<owner>/<name>:environment:<name>`, which the trust policy refuses.
-- **The role's one permission** is `sts:AssumeRole` on the four roles `cdk bootstrap` creates for
-  the `itinwatch` qualifier in this account and region:
-  `cdk-itinwatch-{deploy,file-publishing,image-publishing,lookup}-role-<account>-us-east-2`. The
+- **The role's one permission** is `sts:AssumeRole` on three of the roles `cdk bootstrap` creates
+  for the `itinwatch` qualifier in this account and region:
+  `cdk-itinwatch-{deploy,file-publishing,image-publishing}-role-<account>-us-east-2`. The
   bootstrap's own roles hold the permissions to change resources, so this role holds none.
+- **The bootstrap's lookup role, `cdk-itinwatch-lookup-role-...`, MUST NOT be assumable**, by this
+  role or under the boundary: it holds `ReadOnlyAccess` across the account, which would let a deploy
+  read agentspace's resources (D46). ItineraryWatch makes no context lookup (no VPC, and DNS is on
+  Cloudflare). **An app that adds one, such as a `from_lookup`, needs the role back, and MUST NOT
+  add it without Terry's word.**
 - **Its sessions last one hour** at most.
+- **It carries the `itinerarywatch-boundary` permissions boundary**, like every role the app makes
+  (D47), and the boundary allows the same `sts:AssumeRole`.
 - **The bootstrap is ItineraryWatch's own (D46)**: the qualifier `itinwatch` and the toolkit stack
   `CDKToolkit-itinwatch`, so that its roles and assets bucket never mix with agentspace's or
   anything else in the account. `cdk.json` sets both, so `cdk deploy` and `cdk synth` need no flag
@@ -36,12 +43,163 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
   read across the account (D45, D46). A secret ItineraryWatch needs later MUST be kept in AWS
   Secrets Manager.
 
+## The execution policy and the boundary (D47)
+
+**Three customer-managed IAM policies, kept in `policies/`, hold ItineraryWatch to its own services
+and its own resources** in the account it shares with agentspace (D46). Terry creates all three
+with the AWS CLI before the bootstrap (step 4 below).
+
+| Policy | Attached to | Holds |
+|---|---|---|
+| `itinerarywatch-cfn-exec` | The bootstrap's CloudFormation execution role, `cdk-itinwatch-cfn-exec-role-<account>-us-east-2`, through `cdk bootstrap --cloudformation-execution-policies`, in place of `AdministratorAccess` | What CloudFormation needs for the bootstrap's assets, IAM, Lambda, DynamoDB and CloudWatch Logs, and the deny statements |
+| `itinerarywatch-cfn-exec-2` | The same role, through the same flag, beside the first | What CloudFormation needs for API Gateway, SES, EventBridge Scheduler, Secrets Manager and ACM |
+| `itinerarywatch-boundary` | Every IAM role the CDK app creates, as its permissions boundary | The most any of those roles MAY ever do |
+
+- **The CDK app puts the boundary on every role.** `build()` in `app.py` sets CDK's own context
+  key `@aws-cdk/core:permissionsBoundary` to `{"name": "itinerarywatch-boundary"}`, and each stack
+  then adds the boundary to every `AWS::IAM::Role` in it: the roles CDK constructs make, raw
+  `CfnRole`s, and the roles of custom-resource providers. It is set in code, not in `cdk.json`, so
+  that it also holds in the tests and no `-c` flag can turn it off. `tests/test_stacks.py` checks
+  every role in both stacks, with `githubOidcProviderExists` true and false, and a role added later.
+- **The policies' names are in `itinerarywatch_infra/config.py`**, beside the other names, and the
+  tests check the files against them.
+- **The policies name the `itinwatch` qualifier and `us-east-2`**, as the bootstrap does. A changed
+  qualifier MUST be changed in their files too (see "For a self-hoster").
+- **No account id is in either file (D3).** Every ARN's account field is `*`. **A policy variable
+  MUST NOT be put in an ARN's account field**: IAM substitutes a variable in a `Resource` only in
+  the resource part, after the ARN's fifth colon, and a test checks it. The policy variable
+  `${aws:PrincipalAccount}`, which IAM replaces with the caller's account, is used where the
+  account appears in a resource's name or in a condition: the assets bucket's name, the bootstrap
+  roles' names in the boundary's `sts:AssumeRole`, and the boundary's ARN, which a `StringEquals`
+  condition compares exactly.
+- **A `*` account field reaches another account's resource only where that account's own resource
+  policy grants it to one of these roles**, which no account does unless its owner chooses to. The
+  identity policies CDK writes name this account's resources exactly, and the boundary only caps
+  them.
+
+### What the execution policy allows
+
+**The execution policy is split across two documents only because IAM refuses a managed policy
+over 6,144 characters**; the role holds both, and they act as one. `itinerarywatch-cfn-exec` holds
+the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion` to the denies, and
+`itinerarywatch-cfn-exec-2` holds the API, email, schedule, secret and certificate statements.
+
+| Statement | Allows | On |
+|---|---|---|
+| `BootstrapAssets` | Reading objects and listing the bucket, for the templates and the Lambda code | `cdk-itinwatch-assets-<account>-us-east-2` |
+| `BootstrapVersion` | Reading the parameter each template's `CheckBootstrapVersion` rule reads | `/cdk-bootstrap/itinwatch/version` |
+| `Functions` | Lambda's create, read, update, delete, version, alias, permission and tag actions; not invoking | Functions `itinerarywatch-*` |
+| `Tables` | DynamoDB's table actions, including describing, tagging, backups, time to live and resource policies; not reading or writing items | Tables `itinerarywatch-*`, with their indexes and streams |
+| `ApiRead` | API Gateway's `GET` | Every REST API, HTTP API, domain name and tags resource in `us-east-2` |
+| `ApiCreate` | `POST` on the `/restapis`, `/apis` and `/domainnames` collections, creating an API or a domain name | Only with `project: itinerarywatch` in the request's tags |
+| `ApiOwned` | `POST`, `PUT`, `PATCH` and `DELETE` on an existing REST API or HTTP API, a domain name, and a REST API's or domain name's children, and REST API policies | Only when the resource, or the REST API or domain name it belongs to, is tagged `project: itinerarywatch` |
+| `HttpApiChildren` | `POST`, `PUT`, `PATCH` and `DELETE` on an HTTP API's children: its routes, integrations, stages, deployments and authorizers | Every HTTP API in `us-east-2`, with no tag condition (a known gap, below) |
+| `ApiTags` | `PUT` and `DELETE` on API Gateway's tags resource, tagging and untagging | `/tags/*` in `us-east-2`, which takes no tag condition |
+| `Schedules` | EventBridge Scheduler's schedule and schedule-group actions and tags | Schedules named `itinerarywatch-*` in any group, every schedule in a group named `itinerarywatch-*`, and groups named `itinerarywatch-*` |
+| `LogGroups` | Creating, deleting and tagging log groups, setting their retention, and reading their data protection policy | Log groups `itinerarywatch-*` and `/aws/lambda/itinerarywatch-*` |
+| `EmailRead` | Reading an SES identity, a configuration set and their tags | Every identity in `us-east-2`, and configuration sets `itinerarywatch-*` |
+| `EmailCreate` | Creating an identity or a configuration set, and tagging either | The same, only with `project: itinerarywatch` in the request's tags |
+| `EmailOwned` | Deleting or changing an identity's attributes, deleting or changing a configuration set and its event destinations, and untagging; not sending | The same, only when the identity or configuration set is tagged `project: itinerarywatch` |
+| `Secrets` | Creating, describing, updating, deleting and tagging secrets and their resource policies; not reading a secret's value | Secrets `itinerarywatch-*` |
+| `Certificates` | Describing, listing the tags of, and tagging ACM certificates | Every certificate in `us-east-2` |
+| `OwnCertificates` | Deleting a certificate, removing its tags, or changing its options | Certificates in `us-east-2` tagged `project: itinerarywatch` |
+| `UnscopedInRegion` | `acm:RequestCertificate`, `logs:DescribeLogGroups`, `logs:DescribeIndexPolicies`, `logs:DescribeResourcePolicies` and `secretsmanager:GetRandomPassword`, which take no resource ARN | `*`, in `us-east-2` only |
+| `RolesWithBoundary` | Creating a role, putting, attaching, detaching or deleting its policies, and setting its boundary | Roles `itinerarywatch-*`, only when the role's boundary is `itinerarywatch-boundary` |
+| `Roles` | Reading, tagging and updating a role, its trust policy and its description, and deleting it | Roles `itinerarywatch-*` |
+| `PassRoles` | Passing a role to Lambda, EventBridge Scheduler or API Gateway, and no other service | Roles `itinerarywatch-*` |
+| `OidcProvider` | Creating and reading GitHub's OIDC provider, and listing its tags | `oidc-provider/token.actions.githubusercontent.com` |
+| `TagOidcProvider` | Tagging it, only with `project: itinerarywatch` | The same provider |
+| `OwnOidcProvider` | Deleting it, removing its tags, or changing its thumbprints or client IDs | The same provider, only when it is tagged `project: itinerarywatch` |
+| `DenyOtherBoundary` | **Denies** creating a role, or setting a role's boundary, with any boundary but `itinerarywatch-boundary`, or with none | Every role |
+| `DenyBoundaryRemoval` | **Denies** removing any role's boundary | Every role |
+| `DenyPolicyChanges` | **Denies** creating, deleting, versioning or tagging any of the three policies | `itinerarywatch-boundary` and `itinerarywatch-cfn-exec*`, which covers `itinerarywatch-cfn-exec-2` |
+
+- **Nothing else is allowed**: no other service, no other region, no `iam:*`, no whole-service
+  wildcard, and no IAM user, group or managed policy. A resource of a kind not listed, such as a
+  queue, a bucket, a nested stack or a service-linked role, fails to deploy until the policy is
+  widened (D47).
+- **The deny statements hold even if another policy is ever attached to the execution role.**
+  The boundary condition on `RolesWithBoundary` already stops a role being created without it; the
+  denies make that, and the three policies, safe from a wider grant.
+- **The resources CDK and CloudFormation name get the prefix from the stack.** A resource with no
+  name set is named `<stack name>-<logical id>-<suffix>` by CloudFormation, so a role, a function, a
+  table or a log group in `itinerarywatch-app` is named `itinerarywatch-app-...`. **A story that
+  adds a secret, a schedule, a schedule group or an SES configuration set MUST give it an explicit
+  name starting with `itinerarywatch-`**, because CloudFormation's generated names for those do not
+  reliably start with the stack's name.
+- **Three services' ARNs cannot carry an ItineraryWatch name, so they are held to `us-east-2` and
+  to the `project: itinerarywatch` tag instead.** An API Gateway ARN holds the API's generated id,
+  not its name; an ACM certificate's ARN holds a generated id; and an SES identity's ARN holds the
+  instance's own domain or an address, which differs for each self-hosted instance (D3).
+  - **AWS's Service Authorization Reference lists the keys used.** API Gateway's `POST`, `PUT`,
+    `PATCH` and `DELETE` take `aws:RequestTag`, and every REST API, HTTP API, domain name and child
+    resource type takes `aws:ResourceTag`. SES's `CreateEmailIdentity`, `CreateConfigurationSet` and
+    `TagResource` take `aws:RequestTag`, and its identity and configuration-set resources take
+    `aws:ResourceTag`. ACM's certificates take `aws:ResourceTag`.
+  - **CloudFormation tags these resources as it creates them.** The registry schemas of
+    `AWS::ApiGateway::RestApi`, `AWS::ApiGateway::DomainName`, `AWS::ApiGatewayV2::Api`,
+    `AWS::ApiGatewayV2::DomainName`, `AWS::SES::EmailIdentity` and `AWS::SES::ConfigurationSet` all
+    declare `tagOnCreate`, so the create request carries `project: itinerarywatch`, which the app's
+    tag puts on each of them; `tests/test_stacks.py` checks that it does.
+  - **A REST API's children inherit its tags for access control**, as AWS's API Gateway guide says
+    ("API Gateway resources that can be tagged"): its stages, deployments, resources, methods,
+    integrations, authorizers and models. **So do a domain name's base path and API mappings.** That
+    is why `ApiOwned` can hold them to the tag without tagging each one.
+- **Known gap: an HTTP API's children are not held to the tag.** AWS documents tag inheritance for
+  the V1 (REST) API only, and an HTTP API's routes, integrations, deployments and authorizers cannot
+  be tagged, so a tag condition on them could refuse T03's first deploy. `HttpApiChildren` therefore
+  lets CloudFormation change the children of any HTTP API in `us-east-2`, though not the API itself,
+  which `ApiOwned` holds to the tag. A test records the gap. It SHOULD be closed once a deploy shows
+  whether those children inherit their API's tags.
+- **Known gap: API Gateway's tags resource takes no tag condition**, so `ApiTags` is open in
+  `us-east-2`.
+- **A tag condition stops a mistake, not a determined template.** A template that first tags
+  another project's certificate, OIDC provider, API or SES identity `project: itinerarywatch` could
+  then change or delete it. What stops that is that only this repository's `main` branch MAY deploy
+  (D43).
+- **No KMS permission is needed**: the bootstrap encrypts its assets bucket with the AWS-managed
+  `aws/s3` key, whose key policy lets any principal in the account decrypt through S3. The
+  bootstrap MUST NOT be given `--bootstrap-customer-key`, which would need one.
+- **Each policy MUST stay within IAM's 6,144 characters** (white space is not counted), which a
+  test checks for every file in `policies/`. `itinerarywatch-cfn-exec` is about 4,100 and
+  `itinerarywatch-cfn-exec-2` about 3,400. A widening that fits neither SHOULD go into a third,
+  `itinerarywatch-cfn-exec-3`, which `DenyPolicyChanges` already covers, given to the bootstrap
+  beside the others; the bootstrap MUST then be run again with all of them.
+
+### What the boundary allows
+
+| Statement | Allows | On |
+|---|---|---|
+| `AssumeCdkBootstrapRoles` | `sts:AssumeRole`, for the GitHub deploy role | The bootstrap's deploy, file-publishing and image-publishing roles, named one by one; not its lookup role |
+| `InvokeFunctions` | `lambda:InvokeFunction` | Functions `itinerarywatch-*` |
+| `TableData` | Reading and writing items, querying, scanning, describing the table and reading its stream | Tables `itinerarywatch-*`, with their indexes and streams |
+| `WriteLogs` | Creating log groups and streams and writing log events | Log groups `itinerarywatch-*` and `/aws/lambda/itinerarywatch-*` |
+| `SendEmail` | `ses:SendEmail` and `ses:SendRawEmail` | Identities in `us-east-2` and configuration sets `itinerarywatch-*`, only when tagged `project: itinerarywatch` |
+| `ReadSecrets` | Reading a secret's value and description | Secrets `itinerarywatch-*` |
+| `ManageSchedules` | Creating, updating, deleting and reading schedules | Schedules named `itinerarywatch-*`, or in a group named `itinerarywatch-*` |
+| `PassRolesToTheScheduler` | `iam:PassRole`, to EventBridge Scheduler only, so that a function MAY create a schedule | Roles `itinerarywatch-*` |
+
+- **A role's permissions are what its own policies allow and the boundary also allows.** A CDK
+  grant that is wider, such as the logs actions on `*` in `AWSLambdaBasicExecutionRole`, is cut down
+  to the boundary.
+- **A role sends email only from an identity tagged `project: itinerarywatch`.** SES's identity and
+  configuration-set resources take `aws:ResourceTag`, though `SendEmail`'s own entry in the Service
+  Authorization Reference does not name it. **An identity Terry verifies by hand, outside
+  CloudFormation, MUST be given that tag**, and a configuration set a send names MUST carry it too,
+  or the send is refused.
+- **The boundary holds no IAM write and no control-plane action.** Its one IAM action is passing an
+  `itinerarywatch-*` role, which carries the boundary itself, to the scheduler.
+- **The bootstrap's own roles do not carry it: `--custom-permissions-boundary` is not
+  passed.** CDK's bootstrap puts that boundary on its CloudFormation execution role (and, with
+  `--apply-permissions-boundary-to-all-roles`, on its other four), and this boundary holds none of
+  the control-plane or IAM actions that role needs, so CloudFormation could then create nothing. The
+  execution role is held in by its own policy and its deny statements instead.
+
 ## Pinned versions
 
 **Every dependency MUST be pinned to an exact version.** The Python ones are in `pyproject.toml` and
-`uv.lock`. The CDK CLI is an npm package, run through `npx` and kept out of the repository's
-`package.json`, so its version is written here and in `.github/workflows/infra.yml`; **the two MUST
-agree.**
+`uv.lock`. The CDK CLI is an npm package run through `npx`, not installed in the repository,
+so its version is written here and in `.github/workflows/infra.yml`; **the two MUST agree.**
 
 | Tool | Version | Where it is pinned |
 |---|---|---|
@@ -107,8 +265,8 @@ in that one window**, because later steps use the variables earlier ones set.
 **Needs, on the laptop:**
 
 - **The AWS CLI**, configured for the Sixbucks Solutions account (D46) with permission to create
-  IAM roles, an OIDC provider, an S3 bucket, an ECR repository, an SSM parameter and CloudFormation
-  stacks.
+  IAM policies, IAM roles, an OIDC provider, an S3 bucket, an ECR repository, an SSM parameter and
+  CloudFormation stacks.
 - **Node.js** at the version in the repository's `.nvmrc`, for `npx` and the CDK CLI.
 - **`uv`**, which installs Python 3.14 and the pinned packages for the CDK app.
 - **The `gh` CLI**, signed in to GitHub as a user who can change the repository's settings.
@@ -150,7 +308,7 @@ aws iam list-open-id-connect-providers --query "OpenIDConnectProviderList[].Arn"
 - **If one is listed**, the stack MUST use it instead of creating a second, or its deploy fails.
   Check that its client IDs include `sts.amazonaws.com` (the command below prints them), then set
   `"githubOidcProviderExists": true` in the `context` block of `infra/cdk.json` and merge that to
-  `main` before step 5, so that every later deploy, Terry's and CI's, sees it.
+  `main` before step 6, so that every later deploy, Terry's and CI's, sees it.
 
 PowerShell:
 
@@ -182,7 +340,46 @@ cd infra
 uv sync --locked
 ```
 
-### 4. Bootstrap the account and region
+### 4. Create the three policies
+
+**This creates `itinerarywatch-boundary`, `itinerarywatch-cfn-exec` and
+`itinerarywatch-cfn-exec-2` from the files in `policies/`** (D47), each tagged
+`project: itinerarywatch`, and keeps their ARNs for step 5. All three MUST exist before the
+bootstrap: the execution role is created with the two execution policies, and every role the
+stacks create needs the boundary.
+
+PowerShell:
+
+```powershell
+$BoundaryArn = aws iam create-policy --policy-name itinerarywatch-boundary --policy-document file://policies/itinerarywatch-boundary.json --tags "Key=project,Value=itinerarywatch" --query Policy.Arn --output text
+$CfnExecArn = aws iam create-policy --policy-name itinerarywatch-cfn-exec --policy-document file://policies/itinerarywatch-cfn-exec.json --tags "Key=project,Value=itinerarywatch" --query Policy.Arn --output text
+$CfnExec2Arn = aws iam create-policy --policy-name itinerarywatch-cfn-exec-2 --policy-document file://policies/itinerarywatch-cfn-exec-2.json --tags "Key=project,Value=itinerarywatch" --query Policy.Arn --output text
+$BoundaryArn
+$CfnExecArn
+$CfnExec2Arn
+```
+
+bash:
+
+```bash
+BOUNDARY_ARN=$(aws iam create-policy --policy-name itinerarywatch-boundary --policy-document file://policies/itinerarywatch-boundary.json --tags Key=project,Value=itinerarywatch --query Policy.Arn --output text)
+CFN_EXEC_ARN=$(aws iam create-policy --policy-name itinerarywatch-cfn-exec --policy-document file://policies/itinerarywatch-cfn-exec.json --tags Key=project,Value=itinerarywatch --query Policy.Arn --output text)
+CFN_EXEC_2_ARN=$(aws iam create-policy --policy-name itinerarywatch-cfn-exec-2 --policy-document file://policies/itinerarywatch-cfn-exec-2.json --tags Key=project,Value=itinerarywatch --query Policy.Arn --output text)
+echo "$BOUNDARY_ARN"
+echo "$CFN_EXEC_ARN"
+echo "$CFN_EXEC_2_ARN"
+```
+
+- **The last three lines print the three ARNs**, `arn:aws:iam::<account>:policy/<name>`. An empty
+  line means that `create-policy` failed, and the bootstrap MUST NOT go on until all three are
+  printed.
+- **If a policy already exists** (`EntityAlreadyExists`), as on a second run, its ARN is fixed by
+  its name, and the variable MUST be set to it by hand: in PowerShell,
+  `$CfnExecArn = "arn:aws:iam::${AccountId}:policy/itinerarywatch-cfn-exec"`, and in bash,
+  `CFN_EXEC_ARN="arn:aws:iam::${ACCOUNT_ID}:policy/itinerarywatch-cfn-exec"`. If its document
+  differs from the file, it MUST be updated as "Changing a policy later" says.
+
+### 5. Bootstrap the account and region
 
 **This creates the `CDKToolkit-itinwatch` stack in `us-east-2`**, with ItineraryWatch's own
 qualifier `itinwatch` (D46): an S3 bucket for assets (`cdk-itinwatch-assets-<account>-us-east-2`),
@@ -192,33 +389,41 @@ bootstrap's version, and five IAM roles (`cdk-itinwatch-deploy-role-...`,
 `cdk-itinwatch-lookup-role-...` and `cdk-itinwatch-cfn-exec-role-...`), each tagged
 `project: itinerarywatch`.
 
-- **With no `--cloudformation-execution-policies`, the bootstrap gives its CloudFormation execution
-  role (`cdk-itinwatch-cfn-exec-role-...`) `AdministratorAccess`**, and the CDK CLI warns that it
-  is using that default. CloudFormation uses that role to create the stacks' resources, and only
-  the bootstrap's deploy role can pass it.
+- **`--cloudformation-execution-policies` MUST be given both execution policies' ARNs from step
+  4**, once each (the CDK CLI takes the flag repeated, and passes the list on comma-separated), so
+  that the CloudFormation execution role (`cdk-itinwatch-cfn-exec-role-...`) holds
+  `itinerarywatch-cfn-exec` and `itinerarywatch-cfn-exec-2` and not `AdministratorAccess` (D47).
+  The CDK CLI prints `Execution policies:` and the two ARNs; if it instead warns that it is using
+  the default execution policy `AdministratorAccess`, or prints only one, an ARN was empty, and the
+  bootstrap MUST be run again with both. CloudFormation uses that role to create the
+  stacks' resources, and only the bootstrap's deploy role can pass it.
+- **`--custom-permissions-boundary` MUST NOT be given**: the bootstrap would put the boundary on its
+  execution role, which could then create nothing (see "What the boundary allows").
 - **The bootstrap's roles trust the whole account**, as `cdk bootstrap` makes them, so any IAM
   principal in the shared account that is allowed `sts:AssumeRole` on them can use them. From
-  GitHub, only the role from step 5 can.
+  GitHub, only the role from step 6 can.
 - **The qualifier and the toolkit stack name MUST be given exactly as below.** `cdk.json` sets the
   same two, and the stacks look for the bootstrap under them.
 
 PowerShell:
 
 ```powershell
-npx --yes aws-cdk@2.1149.0 bootstrap "aws://$AccountId/us-east-2" --qualifier itinwatch --toolkit-stack-name CDKToolkit-itinwatch --tags project=itinerarywatch
+npx --yes aws-cdk@2.1149.0 bootstrap "aws://$AccountId/us-east-2" --qualifier itinwatch --toolkit-stack-name CDKToolkit-itinwatch --cloudformation-execution-policies $CfnExecArn --cloudformation-execution-policies $CfnExec2Arn --tags project=itinerarywatch
 ```
 
 bash:
 
 ```bash
-npx --yes aws-cdk@2.1149.0 bootstrap "aws://${ACCOUNT_ID}/us-east-2" --qualifier itinwatch --toolkit-stack-name CDKToolkit-itinwatch --tags project=itinerarywatch
+npx --yes aws-cdk@2.1149.0 bootstrap "aws://${ACCOUNT_ID}/us-east-2" --qualifier itinwatch --toolkit-stack-name CDKToolkit-itinwatch --cloudformation-execution-policies "$CFN_EXEC_ARN" --cloudformation-execution-policies "$CFN_EXEC_2_ARN" --tags project=itinerarywatch
 ```
 
-### 5. Deploy the deploy-role stack
+### 6. Deploy the deploy-role stack
 
-**This creates GitHub's OIDC provider (unless step 2 found one) and the role.** The CDK CLI shows
-the IAM changes and asks for approval; Terry reads them, then answers `y`. The stack's output
-`DeployRoleArn` is the role's ARN.
+**This creates GitHub's OIDC provider (unless step 2 found one) and the role**, with the
+`itinerarywatch-boundary` boundary, through the execution role and its scoped policy. The CDK CLI
+shows the IAM changes and asks for approval; Terry reads them, then answers `y`. The stack's output
+`DeployRoleArn` is the role's ARN. **An `AccessDenied` here names the action and resource the
+execution policy lacks**, and the policy is then widened as "Changing a policy later" says.
 
 PowerShell and bash:
 
@@ -226,7 +431,7 @@ PowerShell and bash:
 npx --yes aws-cdk@2.1149.0 deploy itinerarywatch-deploy-role
 ```
 
-### 6. Read the role ARN
+### 7. Read the role ARN
 
 PowerShell:
 
@@ -242,10 +447,10 @@ ROLE_ARN=$(aws cloudformation describe-stacks --stack-name itinerarywatch-deploy
 echo "$ROLE_ARN"
 ```
 
-### 7. Set the two repository variables
+### 8. Set the two repository variables
 
 **They MUST be GitHub Actions variables, not secrets**: neither is a secret, and a variable stays
-readable in the workflow logs that need it. The deploy workflow (E0.2-T02-S01) reads
+readable in the workflow logs that need it. The deploy workflow (E0.2-T03-S03) reads
 `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN`.
 
 PowerShell:
@@ -264,6 +469,41 @@ gh variable set AWS_DEPLOY_ROLE_ARN --repo SixbucksSolutions/ItineraryWatch --bo
 
 **In the web interface instead:** the repository, then Settings, then Secrets and variables, then
 Actions, then the Variables tab, then New repository variable. Add each name and its value there.
+
+## Changing a policy later
+
+**A later epic that adds a service MUST widen the execution policy and the boundary in the same
+change (D47)**, in `policies/`, with its tests. **Terry applies the new version himself, from his
+laptop**, as in the bootstrap: no agent MAY (D43, D45). The ARNs do not change, so the bootstrap
+does not need running again.
+
+PowerShell, from `infra/`, with `$AccountId` set as in step 1:
+
+```powershell
+aws iam list-policy-versions --policy-arn "arn:aws:iam::${AccountId}:policy/itinerarywatch-cfn-exec" --query "Versions[].[VersionId,IsDefaultVersion]" --output text
+aws iam create-policy-version --policy-arn "arn:aws:iam::${AccountId}:policy/itinerarywatch-cfn-exec" --policy-document file://policies/itinerarywatch-cfn-exec.json --set-as-default
+```
+
+bash, from `infra/`, with `ACCOUNT_ID` set as in step 1:
+
+```bash
+aws iam list-policy-versions --policy-arn "arn:aws:iam::${ACCOUNT_ID}:policy/itinerarywatch-cfn-exec" --query "Versions[].[VersionId,IsDefaultVersion]" --output text
+aws iam create-policy-version --policy-arn "arn:aws:iam::${ACCOUNT_ID}:policy/itinerarywatch-cfn-exec" --policy-document file://policies/itinerarywatch-cfn-exec.json --set-as-default
+```
+
+- **The second execution policy and the boundary are updated the same way**, with
+  `itinerarywatch-cfn-exec-2` or `itinerarywatch-boundary` in place of `itinerarywatch-cfn-exec` in
+  both the ARN and the file name. **Each policy that changed MUST be updated**; one that did not
+  MUST be left alone, so that its versions are not spent.
+- **A boundary that is widened MUST be applied before the deploy that needs it**, and one that is
+  narrowed only after the deploy that stops needing it, so that no running role loses a permission
+  it still uses.
+- **IAM keeps at most five versions of a policy.** When `list-policy-versions` shows five, the
+  oldest version that is not the default MUST be deleted first, with
+  `aws iam delete-policy-version --policy-arn <the same ARN> --version-id <its id, such as v1>`.
+- **The new version takes effect at once**, for every role that holds the policy. An earlier one
+  MAY be restored with `aws iam set-default-policy-version --policy-arn <the same ARN> --version-id
+  <its id>`.
 
 ## For a self-hoster
 
@@ -284,5 +524,7 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
   turning it on would delete the provider the stack created, and turning it off would try to create
   a second one.
 - **A changed qualifier MUST be set in `cdk.json`**, beside `"toolkitStackName"`, so that every
-  deploy sees it; `cdk bootstrap` MUST then be given the same one.
+  deploy sees it; `cdk bootstrap` MUST then be given the same one, and **every `itinwatch` in every
+  file in `policies/` MUST be changed to it** before step 4, since the policies name the
+  bootstrap's bucket, parameter and roles.
 - **The region is not a setting**: it is `us-east-2` (D39).
