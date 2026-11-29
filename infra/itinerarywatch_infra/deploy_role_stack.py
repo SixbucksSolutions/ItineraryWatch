@@ -6,6 +6,8 @@ from aws_cdk import CfnOutput, Duration, Environment, IStackSynthesizer, Stack
 from aws_cdk import aws_iam as iam
 
 from itinerarywatch_infra.config import (
+    GITHUB_OIDC_AUDIENCE,
+    GITHUB_OIDC_HOST,
     NAME_PREFIX,
     PROJECT_TAG_KEY,
     PROJECT_TAG_VALUE,
@@ -16,8 +18,8 @@ from itinerarywatch_infra.config import (
 if TYPE_CHECKING:
     from constructs import Construct
 
-_OIDC_HOST = "token.actions.githubusercontent.com"
-_OIDC_AUDIENCE = "sts.amazonaws.com"
+_OIDC_HOST = GITHUB_OIDC_HOST
+_OIDC_AUDIENCE = GITHUB_OIDC_AUDIENCE
 
 # The roles `cdk bootstrap` creates, which `cdk deploy` assumes. The deploy role gets these three
 # and nothing else: the bootstrap's own deploy role holds the permissions to change resources.

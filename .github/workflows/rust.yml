@@ -19,7 +19,8 @@ permissions:
 
 env:
   # The cargo-lambda release, installed from PyPI. Its wheel needs ziglang, which links the arm64
-  # build from this x86_64 runner, so ziglang is pinned too. Bumping either MUST be its own change.
+  # build from this x86_64 runner, so ziglang is pinned too. Bumping either MUST be its own change,
+  # and MUST bump them in infra.yml and deploy.yml too, which build the probe with the same pair.
   CARGO_LAMBDA_VERSION: 1.9.2
   ZIGLANG_VERSION: 0.17.1
 

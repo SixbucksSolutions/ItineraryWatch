@@ -41,18 +41,22 @@ def build(context: Mapping[str, object] | None = None) -> cdk.App:
     # assets bucket and version parameter are ItineraryWatch's own (D46), even where cdk.json's
     # context is absent, as in the tests.
     qualifier = bootstrap_qualifier(app)
+    config = deploy_role_config(app)
+    # The probe role trusts the same repository and branch as the deploy role, by the same
+    # immutable subject (D50, D51).
     AppStack(
         app,
         APP_STACK_NAME,
         env=env,
         synthesizer=cdk.DefaultStackSynthesizer(qualifier=qualifier),
+        github_subject=config.github_subject,
     )
     DeployRoleStack(
         app,
         DEPLOY_ROLE_STACK_NAME,
         env=env,
         synthesizer=cdk.DefaultStackSynthesizer(qualifier=qualifier),
-        config=deploy_role_config(app),
+        config=config,
     )
     # Every resource that takes tags carries the project's tag (D46); each stack sets it on itself.
     cdk.Tags.of(app).add(PROJECT_TAG_KEY, PROJECT_TAG_VALUE)

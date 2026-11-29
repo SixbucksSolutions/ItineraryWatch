@@ -1,0 +1,248 @@
+"""Tests of the probe in the application stack (E0.2-T04-S01, D51), over its template."""
+
+import json
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from aws_cdk import Stack
+from aws_cdk.assertions import Template
+
+from app import build
+from itinerarywatch_infra.app_stack import PROBE_MANIFEST
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+ACCOUNT = "123456789012"
+APP = "itinerarywatch-app"
+OIDC_HOST = "token.actions.githubusercontent.com"
+SUBJECT = "repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main"
+BOUNDARY_ARN = f"arn:aws:iam::{ACCOUNT}:policy/itinerarywatch-boundary"
+FUNCTION = "itinerarywatch-probe"
+EXECUTION_ROLE = "itinerarywatch-probe-execution"
+INVOKER_ROLE = "itinerarywatch-github-probe"
+LOG_GROUP = f"/aws/lambda/{FUNCTION}"
+TIMEOUT_SECONDS = 90
+MEMORY_MIB = 256
+RETENTION_DAYS = 30
+ONE_HOUR_IN_SECONDS = 3600
+PROJECT_TAG = {"Key": "project", "Value": "itinerarywatch"}
+
+
+@pytest.fixture(autouse=True)
+def _placeholder_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CDK_DEFAULT_ACCOUNT", ACCOUNT)
+
+
+def _template(context: Mapping[str, object] | None = None) -> Template:
+    # No asset is bundled, so that the tests build no Rust; `cdk synth` in CI builds it.
+    app = build({"aws:cdk:bundling-stacks": [], **(context or {})})
+    stack = app.node.find_child(APP)
+    assert isinstance(stack, Stack)
+    return Template.from_stack(stack)
+
+
+def _only(template: Template, kind: str) -> tuple[str, dict[str, Any]]:
+    resources = template.find_resources(kind)
+    assert len(resources) == 1, kind
+    logical_id, resource = next(iter(resources.items()))
+    properties: dict[str, Any] = resource["Properties"]
+    return logical_id, properties
+
+
+def _role(template: Template, name: str) -> tuple[str, dict[str, Any]]:
+    roles = [
+        (logical_id, resource["Properties"])
+        for logical_id, resource in template.find_resources("AWS::IAM::Role").items()
+        if resource["Properties"]["RoleName"] == name
+    ]
+    assert len(roles) == 1, name
+    return roles[0]
+
+
+def _resolved(value: object) -> str:
+    # The boundary's ARN is a join of the partition pseudo parameter and the account; this renders
+    # it as CloudFormation resolves it.
+    if isinstance(value, str):
+        return value
+    assert isinstance(value, dict)
+    if "Ref" in value:
+        return {"AWS::Partition": "aws", "AWS::AccountId": ACCOUNT}[value["Ref"]]
+    separator, parts = value["Fn::Join"]
+    return str(separator).join(_resolved(part) for part in parts)
+
+
+def test_the_stack_holds_the_probe_and_nothing_else() -> None:
+    """The function, its log group, its role and the invoker role, and no OIDC provider (D51)."""
+    resources = _template().to_json()["Resources"].values()
+    assert sorted(resource["Type"] for resource in resources) == [
+        "AWS::IAM::Role",
+        "AWS::IAM::Role",
+        "AWS::Lambda::Function",
+        "AWS::Logs::LogGroup",
+    ]
+
+
+def test_the_probe_crate_is_where_the_stack_builds_it_from() -> None:
+    """The manifest the function is built from is the workspace's probe crate."""
+    assert PROBE_MANIFEST.is_file()
+    assert PROBE_MANIFEST.parent.name == "probe"
+    assert PROBE_MANIFEST.parent.parent.name == "crates"
+
+
+def test_the_function_is_a_rust_function_on_arm64() -> None:
+    """The probe runs on `provided.al2023` on arm64, by its fixed name (D35, D46)."""
+    _, function = _only(_template(), "AWS::Lambda::Function")
+    assert function["FunctionName"] == FUNCTION
+    assert function["Runtime"] == "provided.al2023"
+    assert function["Architectures"] == ["arm64"]
+    assert function["Handler"] == "bootstrap"
+    assert function["Timeout"] == TIMEOUT_SECONDS
+    assert function["MemorySize"] == MEMORY_MIB
+    assert PROJECT_TAG in function["Tags"]
+    # No environment: the searches are fixed in the code, and nothing else is configured.
+    assert "Environment" not in function
+
+
+def test_the_function_runs_as_its_own_role_and_logs_to_its_own_group() -> None:
+    """The function's role is the execution role, and its log group the one made beside it."""
+    template = _template()
+    _, function = _only(template, "AWS::Lambda::Function")
+    role_id, _ = _role(template, EXECUTION_ROLE)
+    log_group_id, _ = _only(template, "AWS::Logs::LogGroup")
+    assert function["Role"] == {"Fn::GetAtt": [role_id, "Arn"]}
+    assert function["LoggingConfig"] == {"LogGroup": {"Ref": log_group_id}}
+
+
+def test_the_log_group_is_named_for_the_function_and_has_a_retention() -> None:
+    """The log group carries the prefix, a retention and the project's tag (D46)."""
+    _, log_group = _only(_template(), "AWS::Logs::LogGroup")
+    assert log_group["LogGroupName"] == LOG_GROUP
+    assert log_group["RetentionInDays"] == RETENTION_DAYS
+    assert PROJECT_TAG in log_group["Tags"]
+
+
+def test_the_execution_role_may_only_write_its_own_logs() -> None:
+    """The function's role is Lambda's alone, with one inline policy on its log group."""
+    template = _template()
+    _, role = _role(template, EXECUTION_ROLE)
+    log_group_id, _ = _only(template, "AWS::Logs::LogGroup")
+    assert role["AssumeRolePolicyDocument"]["Statement"] == [
+        {
+            "Action": "sts:AssumeRole",
+            "Effect": "Allow",
+            "Principal": {"Service": "lambda.amazonaws.com"},
+        },
+    ]
+    assert "ManagedPolicyArns" not in role
+    assert [policy["PolicyName"] for policy in role["Policies"]] == ["WriteOwnLogs"]
+    assert role["Policies"][0]["PolicyDocument"]["Statement"] == [
+        {
+            "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+            "Effect": "Allow",
+            "Resource": {"Fn::GetAtt": [log_group_id, "Arn"]},
+        },
+    ]
+    template.resource_count_is("AWS::IAM::Policy", 0)
+
+
+@pytest.mark.parametrize("name", [EXECUTION_ROLE, INVOKER_ROLE])
+def test_both_roles_carry_the_boundary_and_the_tag(name: str) -> None:
+    """Each role the probe adds carries `itinerarywatch-boundary` (D47) and the tag (D46)."""
+    _, role = _role(_template(), name)
+    assert _resolved(role["PermissionsBoundary"]) == BOUNDARY_ARN
+    assert PROJECT_TAG in role["Tags"]
+
+
+def test_the_invoker_trusts_only_main_by_the_immutable_subject() -> None:
+    """The invoker role trusts GitHub's OIDC for `main` only, by exact StringEquals (D50, D51)."""
+    _, role = _role(_template(), INVOKER_ROLE)
+    trust = role["AssumeRolePolicyDocument"]
+    assert trust["Statement"] == [
+        {
+            "Action": "sts:AssumeRoleWithWebIdentity",
+            "Condition": {
+                "StringEquals": {
+                    f"{OIDC_HOST}:aud": "sts.amazonaws.com",
+                    f"{OIDC_HOST}:sub": SUBJECT,
+                },
+            },
+            "Effect": "Allow",
+            "Principal": {
+                "Federated": f"arn:aws:iam::{ACCOUNT}:oidc-provider/{OIDC_HOST}",
+            },
+        },
+    ]
+    text = json.dumps(trust)
+    assert "*" not in text
+    assert "StringLike" not in text
+    assert "repo:SixbucksSolutions/ItineraryWatch:" not in text
+    assert role["MaxSessionDuration"] == ONE_HOUR_IN_SECONDS
+
+
+def test_the_invoker_references_the_provider_and_creates_none() -> None:
+    """The OIDC provider is the deploy-role stack's; the application stack MUST NOT create one."""
+    template = _template()
+    template.resource_count_is("AWS::IAM::OIDCProvider", 0)
+    assert "Custom::AWSCDKOpenIdConnectProvider" not in json.dumps(template.to_json())
+
+
+def test_the_invoker_may_only_invoke_the_probe() -> None:
+    """The invoker's one permission is `lambda:InvokeFunction` on the probe function alone (D51)."""
+    template = _template()
+    _, role = _role(template, INVOKER_ROLE)
+    function_id, _ = _only(template, "AWS::Lambda::Function")
+    assert "ManagedPolicyArns" not in role
+    assert [policy["PolicyName"] for policy in role["Policies"]] == ["InvokeProbe"]
+    assert role["Policies"][0]["PolicyDocument"]["Statement"] == [
+        {
+            "Action": "lambda:InvokeFunction",
+            "Effect": "Allow",
+            "Resource": {"Fn::GetAtt": [function_id, "Arn"]},
+        },
+    ]
+
+
+def test_every_name_the_probe_sets_has_the_project_prefix() -> None:
+    """The function, the log group and both roles are named with `itinerarywatch` (D46, D47)."""
+    template = _template()
+    _, function = _only(template, "AWS::Lambda::Function")
+    _, log_group = _only(template, "AWS::Logs::LogGroup")
+    roles = template.find_resources("AWS::IAM::Role").values()
+    names = [
+        function["FunctionName"],
+        log_group["LogGroupName"].removeprefix("/aws/lambda/"),
+        *(role["Properties"]["RoleName"] for role in roles),
+    ]
+    assert sorted(names) == sorted([FUNCTION, FUNCTION, EXECUTION_ROLE, INVOKER_ROLE])
+    assert all(name.startswith("itinerarywatch-") for name in names)
+
+
+def test_without_an_account_the_provider_arn_uses_the_pseudo_parameter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CI synthesizes with no account; the provider's ARN then names CloudFormation's account."""
+    monkeypatch.delenv("CDK_DEFAULT_ACCOUNT")
+    _, role = _role(_template(), INVOKER_ROLE)
+    federated = role["AssumeRolePolicyDocument"]["Statement"][0]["Principal"]["Federated"]
+    assert _resolved(federated) == f"arn:aws:iam::{ACCOUNT}:oidc-provider/{OIDC_HOST}"
+    assert {"Ref": "AWS::AccountId"} in federated["Fn::Join"][1]
+
+
+def test_the_invoker_follows_the_configured_repository() -> None:
+    """A self-hoster's repository and branch reach the invoker's trust, as the deploy role's do."""
+    _, role = _role(
+        _template(
+            {
+                "githubRepository": "example/their-fork",
+                "githubOwnerId": "1234",
+                "githubRepositoryId": "56789",
+                "githubBranch": "release/1",
+            },
+        ),
+        INVOKER_ROLE,
+    )
+    condition = role["AssumeRolePolicyDocument"]["Statement"][0]["Condition"]["StringEquals"]
+    assert condition[f"{OIDC_HOST}:sub"] == (
+        "repo:example@1234/their-fork@56789:ref:refs/heads/release/1"
+    )

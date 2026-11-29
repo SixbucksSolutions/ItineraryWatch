@@ -113,6 +113,22 @@ wheels = [
 ]
 
 [[package]]
+name = "cargo-lambda-cdk"
+version = "0.0.36"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "aws-cdk-lib" },
+    { name = "constructs" },
+    { name = "jsii" },
+    { name = "publication" },
+    { name = "typeguard" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/2b/a8/4a3abf64f5f2777440557ac34488eb4f0ad5e8c9acb1a64a33db21e49cd7/cargo_lambda_cdk-0.0.36.tar.gz", hash = "sha256:166af965a2d5b492c417d8d3cb749ac2f77dbc5b533be7ccff259c08f8fdb003", size = 1227830, upload-time = "2025-12-08T22:16:34.823Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c6/f7/536f01b1d24f7bf49c5c0bdc81b2cf270ff893ab26a4a3352b6dbb15b688/cargo_lambda_cdk-0.0.36-py3-none-any.whl", hash = "sha256:3b73cc3df6555e0d3515dfbfb06998a6de2cecf0e9b897068c7b4146c386e40e", size = 1226335, upload-time = "2025-12-08T22:16:33.503Z" },
+]
+
+[[package]]
 name = "cattrs"
 version = "26.2.1"
 source = { registry = "https://pypi.org/simple" }
@@ -162,6 +178,7 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "aws-cdk-lib" },
+    { name = "cargo-lambda-cdk" },
     { name = "constructs" },
 ]
 
@@ -175,6 +192,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aws-cdk-lib", specifier = "==2.278.0" },
+    { name = "cargo-lambda-cdk", specifier = "==0.0.36" },
     { name = "constructs", specifier = "==10.8.1" },
 ]
 

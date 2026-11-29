@@ -9,7 +9,8 @@
 #   assumes are Terry's, and so is the bootstrap (D43, D48): CI never changes its own role. The stack
 #   is therefore named, with --exclusively, and --all is never used.
 # - Name a GitHub environment (`environment:`). A job that does gets another OIDC `sub`, and the
-#   role's trust policy accepts only `repo:SixbucksSolutions/ItineraryWatch:ref:refs/heads/main`.
+#   role's trust policy accepts only GitHub's immutable subject for main (D50):
+#   `repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main`.
 # - Cancel a running deploy: the concurrency group queues a later push behind it.
 # - Run on a pull request: only main's `sub` is trusted, and a deploy is for reviewed code only.
 #
@@ -18,19 +19,13 @@
 # An AccessDenied in this job's log means the execution policy lacks an action: see "Deploys" in
 # infra/README.md (D47).
 #
-# Rust functions: there are none yet, so this workflow builds no Rust. The story that adds the first
-# `RustFunction` (cargo-lambda-cdk, D35, D38) MUST add its steps here, before the deploy step, with
-# the toolchain and cargo-lambda installed as .github/workflows/rust.yml installs them:
-#   - name: Install the pinned Rust toolchain
-#     working-directory: crates
-#     run: rustup toolchain install || rustup show
-#   - name: Install cargo-lambda
-#     run: |
-#       python3 -m venv "$RUNNER_TEMP/cargo-lambda-venv"
-#       "$RUNNER_TEMP/cargo-lambda-venv/bin/pip" install --disable-pip-version-check \
-#         --only-binary=:all: "cargo-lambda==$CARGO_LAMBDA_VERSION" "ziglang==$ZIGLANG_VERSION"
-#       echo "$RUNNER_TEMP/cargo-lambda-venv/bin" >> "$GITHUB_PATH"
-# and `CARGO_LAMBDA_VERSION` and `ZIGLANG_VERSION` in `env`, equal to rust.yml's.
+# Rust functions: the application stack's `RustFunction`s (cargo-lambda-cdk, D35, D38), the probe
+# first (E0.2-T04-S01), are built while the CDK CLI runs the app, so the job installs the pinned
+# toolchain from crates/rust-toolchain.toml and cargo-lambda with ziglang before the deploy step,
+# as .github/workflows/rust.yml installs them. `CARGO_LAMBDA_VERSION` and `ZIGLANG_VERSION` below
+# MUST stay equal to rust.yml's and infra.yml's. Without cargo-lambda on the PATH, cargo-lambda-cdk
+# would fall back to building in an unpinned Docker image, so the install step MUST fail the job
+# when `cargo lambda --version` does.
 name: Deploy
 
 on:
@@ -53,6 +48,9 @@ env:
   CDK_CLI_VERSION: 2.1149.0
   # The Region is not a setting (D39).
   AWS_REGION: us-east-2
+  # The cargo-lambda release and the ziglang it links the arm64 build with, as rust.yml pins them.
+  CARGO_LAMBDA_VERSION: 1.9.2
+  ZIGLANG_VERSION: 0.17.1
 
 jobs:
   deploy:
@@ -106,9 +104,29 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
+      # The exact toolchain crates/rust-toolchain.toml pins, with the arm64 target, as rust.yml
+      # installs it. The versions are printed so that the log shows the compiler the deploy used.
+      - name: Install the pinned Rust toolchain
+        working-directory: crates
+        run: |
+          rustup --version
+          rustup toolchain install || rustup show
+          rustc --version
+          cargo --version
+
+      # A virtual environment keeps the install clear of the runner's system Python.
+      - name: Install cargo-lambda
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cargo-lambda-venv"
+          "$RUNNER_TEMP/cargo-lambda-venv/bin/pip" install --disable-pip-version-check \
+            --only-binary=:all: "cargo-lambda==$CARGO_LAMBDA_VERSION" "ziglang==$ZIGLANG_VERSION"
+          echo "$RUNNER_TEMP/cargo-lambda-venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/cargo-lambda-venv/bin/cargo-lambda" lambda --version
+
       # The application stack only. --exclusively keeps its dependencies out, and `--all` MUST NOT be
       # used: it would deploy itinerarywatch-deploy-role, which is Terry's. The CDK CLI runs the app,
-      # which reads the account from the credentials above, and needs no context lookup.
+      # which reads the account from the credentials above, needs no context lookup, and builds the
+      # Rust functions with `cargo lambda build --release --arm64 --locked`.
       - name: Deploy the application stack
         env:
           CDK_DISABLE_VERSION_CHECK: "1"

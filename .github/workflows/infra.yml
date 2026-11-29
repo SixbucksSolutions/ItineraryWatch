@@ -2,6 +2,9 @@
 # tests, and a `cdk synth` of the CDK app in infra/ (D30, D38).
 # This workflow only runs the checks: it uses no secrets, makes no AWS call and deploys nothing.
 # Deploys get their own workflow.
+# The synth builds the application stack's Rust functions with cargo-lambda, as the deploy does, so
+# the job installs the toolchain and cargo-lambda as rust.yml does. The tests bundle no asset and
+# build no Rust.
 name: Infra
 
 on:
@@ -22,6 +25,10 @@ env:
   # No step needs AWS (D45): with the metadata service switched off and no credential set, the CDK
   # app, its tests and the CDK CLI cannot find a credential, so they fail closed.
   AWS_EC2_METADATA_DISABLED: "true"
+  # The cargo-lambda release and the ziglang it links the arm64 build with. They MUST stay equal to
+  # rust.yml's and deploy.yml's.
+  CARGO_LAMBDA_VERSION: 1.9.2
+  ZIGLANG_VERSION: 0.17.1
 
 jobs:
   checks:
@@ -62,8 +69,35 @@ jobs:
       - name: Test
         run: uv run --locked pytest
 
+      # The exact toolchain crates/rust-toolchain.toml pins, with the arm64 target, as rust.yml
+      # installs it, for the synth's build of the Rust functions.
+      - name: Install the pinned Rust toolchain
+        working-directory: crates
+        run: |
+          rustup --version
+          rustup toolchain install || rustup show
+          rustc --version
+          cargo --version
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates
+
+      # A virtual environment keeps the install clear of the runner's system Python. Without
+      # cargo-lambda on the PATH, cargo-lambda-cdk would build in an unpinned Docker image instead,
+      # so the step fails when `cargo lambda --version` does.
+      - name: Install cargo-lambda
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cargo-lambda-venv"
+          "$RUNNER_TEMP/cargo-lambda-venv/bin/pip" install --disable-pip-version-check \
+            --only-binary=:all: "cargo-lambda==$CARGO_LAMBDA_VERSION" "ziglang==$ZIGLANG_VERSION"
+          echo "$RUNNER_TEMP/cargo-lambda-venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/cargo-lambda-venv/bin/cargo-lambda" lambda --version
+
       # Synthesis needs no credential and no account: with none, the templates use CloudFormation's
-      # own account pseudo parameter.
+      # own account pseudo parameter. It builds the probe with `cargo lambda build --release --arm64
+      # --locked`.
       - name: Synthesize the stacks
         env:
           CDK_DISABLE_VERSION_CHECK: "1"
