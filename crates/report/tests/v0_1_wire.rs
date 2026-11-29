@@ -89,6 +89,7 @@ fn every_failure_reason_has_v0_1_s_name() {
         (FailureReason::UnexpectedShape, "unexpected_shape"),
         (FailureReason::FiltersNotEchoed, "filters_not_echoed"),
         (FailureReason::Incomplete, "incomplete"),
+        (FailureReason::OtherMarket, "other_market"),
         (FailureReason::EmptyUnconfirmed, "empty_unconfirmed"),
         (FailureReason::NotImplemented, "not_implemented"),
         (FailureReason::BrowserError, "browser_error"),
