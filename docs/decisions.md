@@ -847,3 +847,18 @@ execution role `AdministratorAccess`, which in the account ItineraryWatch shares
   entry requirement from Terry is met.
 - **Terry's identity was an IAM user with administrator rights in the Sixbucks account**, not the
   root user, which the architect checked by the account's being able to see the agentspace host.
+
+## D49: v0.2's T04 runs on an `l` host
+
+**Terry, 2026-11-29**, through the keeper: "Resize to l", and, asked whether now or later, "After
+T03, for T04". agentspace's figures showed T01 and T02 CPU-bound on `m` (a peak of 4.00 of 4 vCPUs);
+the architect had advised staying on `m`. This overrides D1's and D25's rule that a turn's lease is
+sized from its plan, for T04 only.
+
+- **T03 finishes on `m`. T04's lease MUST be made with `--size l`**, on Terry's word, in place of
+  the `s` its plan gives.
+- **The switch ends the architect's session**: the keeper releases T03's lease, then the architect's
+  `m` lease (which ends its SSH environment), makes T04's `l` lease, and makes a new architect lease
+  on the resized host. Terry adds an SSH environment for it, and a new architect session takes over
+  from [docs/handoff-architect.md](handoff-architect.md).
+- **The architect's lease is still held through every later turn and released last** (D25).
