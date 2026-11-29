@@ -737,3 +737,15 @@ to get you whatever creds you need".
   deploy-role stack E0.2-T01-S02 writes), and every deploy after it goes through GitHub's OIDC to
   that role, which only this repository's `main` branch MAY assume. A self-hosted instance is set up
   the same way (D3).
+
+## D44: Epic v0.2 is approved and starts
+
+**Terry, 2026-11-29**: "Yes lay out stories and staffing plan and kick the dev lead IDs off. Yeah
+we can store creds as gh secrets if desired". This approves [docs/epics/v0.2.md](epics/v0.2.md) and
+its plan block, and starts its T01.
+
+- **v0.2's epic card MUST be in In Progress, and its eight stories in Ready For Work**, made by the
+  keeper as Bot, with the `v0.2` and `v0.2-T01` milestones (D31).
+- **Deploys still use GitHub's OIDC, not stored AWS keys** (D43). Terry allows AWS credentials as
+  repository secrets; the architect keeps OIDC, which leaves no long-lived key to leak or rotate. A
+  repository secret MAY be used for a credential OIDC cannot replace.
