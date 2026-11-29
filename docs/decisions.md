@@ -198,7 +198,7 @@ It names what each part needs, not who provides it.
   sailing removed and another added, not one sailing changed. This SHOULD be revisited once the
   adapters show how the cruise lines behave.
 
-## D12: Terry's instance prefers Cloudflare Workers, with AWS Lambda as its fallback
+## D12: Terry's instance prefers Cloudflare Workers, with AWS Lambda as its fallback (replaced by D34)
 
 **Terry, 2026-11-29.** D11 settled the architecture, so D4 now allows a hosting provider to be
 chosen.
@@ -236,7 +236,7 @@ chosen.
   built, tested or deployed for alongside Workers.
 - **Whether the design fits Workers is the architect's to assess, and Terry's to decide.**
 
-## D15: The backend runs on Workers in TypeScript, over one D1 database
+## D15: The backend runs on Workers in TypeScript, over one D1 database (hosting and database replaced by D34)
 
 **Terry, 2026-11-29.** This applies D14: the architect assessed the design as fitting Workers, with
 one part unproven, and Terry agreed.
@@ -568,3 +568,30 @@ MAY overrule it.
   hide automation; that stays Terry's open decision.
 - **Results from another market than the search's MUST count as a failed read in the checker**
   (D9). In v0.1's probes they are noted.
+
+## D34: ItineraryWatch moves to AWS
+
+**Terry, 2026-11-29**: "Taking a step back, this is a lot of complexity gymnastics that only apply
+if we take cloudflare workers as a given. Is it better to use the rendered browsing or just rehost
+over to AWS? We know the basic lambda HTTP gets work from AWS. Cloudflare seems to be adding more
+headache than value the more I think", and, on the architect's recommendation to move, "At my
+scale, AWS costs will be effectively nil". This applies D14's alternative, and replaces D12's
+preference for Workers and D15's hosting and database.
+
+- **Why (v0.1's verdict, `docs/reach.md`, and `docs/research/norwegian-301.md`):** the checker's
+  job is plain requests to cruise lines' APIs from an ordinary US address. From AWS that worked for
+  both lines in every attempt on 2026-11-29. From a Worker, Cloudflare adds a London-registered
+  `X-Forwarded-For` placeholder that Akamai trusts, so Norwegian answers with its UK market, and a
+  Worker cannot remove it. Browser Rendering is no general way round it, since Celebrity refuses
+  headless browsers.
+- **The backend MUST run on AWS, in TypeScript** (D15's language stands): the REST API (D13), the
+  checker, the sailing history and the notifier (D11), on AWS's serverless services, with
+  Lambda for the code and a scheduler for the daily checks.
+- **The checker MUST read every line with plain requests** (D32); no headless browser is planned.
+- **Still open:** the database, which replaces D1; the static frontend's hosting (D13); the email
+  service; the region; and the infrastructure-as-code tool. Each is decided as its own call.
+- **Unchanged:** sign-in through Clerk (D17), the architecture (D11), and self-hosting (D3). **A
+  self-hosted instance then needs an AWS account**, and its setup documentation MUST say so.
+- **v0.1 finishes on Workers as planned.** Its probes, deploy workflow and Worker are proof work;
+  its verdict is the evidence for this decision; its TypeScript 7 and linter work carries over.
+  Card #14, a US relay for a Worker, is overtaken by this decision.
