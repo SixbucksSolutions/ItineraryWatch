@@ -654,3 +654,18 @@ trivial scale for MVP I legit don't care". He delegated the choice; this replace
 - **DynamoDB needs no VPC, authenticates by IAM, costs effectively nothing at this scale, and is
   created by the same infrastructure code as the rest**, so a self-hosted instance gets it with no
   extra step (D3).
+
+## D38: The infrastructure is CDK in Python, and languages follow Terry's order
+
+**Terry, 2026-11-29**: "IaC CDK yes, prefer python to TS, but if TS has better support in CDK, I
+don't mind. I hate TS with a passion, but use it where necessary (front end and workers). I am Rust
+> Go >> Python >> TS usually."
+
+- **ItineraryWatch's AWS infrastructure MUST be defined with the AWS CDK, in Python.** CDK's Python
+  support covers every construct the design needs: `aws-cdk-lib` is on PyPI (2.278.0 on
+  2026-11-29), and so is `cargo-lambda-cdk`, which builds the Rust functions (D35). TypeScript's
+  edge in CDK, being its native language, is not enough to choose it against Terry's preference.
+- **A language MUST be chosen in Terry's order: Rust, then Go, then Python, then TypeScript**,
+  taking the next only where the earlier ones do not fit. **TypeScript MUST be used only where it is
+  necessary**: the Svelte frontend (D13), and v0.1's Worker code while it remains.
+- **D37 stands**: Terry confirmed DynamoDB ("Dynamo is fine").
