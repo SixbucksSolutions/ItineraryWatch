@@ -671,6 +671,10 @@ don't mind. I hate TS with a passion, but use it where necessary (front end and 
   taking the next only where the earlier ones do not fit. **TypeScript MUST be used only where it is
   necessary**: the Svelte frontend (D13), and v0.1's Worker code while it remains.
 - **D37 stands**: Terry confirmed DynamoDB ("Dynamo is fine").
+- **The CDK app SHOULD run on the latest Python 3.x that `aws-cdk-lib` and jsii support** (Terry,
+  2026-11-29: "I'd rather use python 3.15.x but I'm cool with whatever for now"). E0.2-T01-S02
+  pinned 3.14; a later story that touches `infra/` MUST check whether 3.15 is supported and move to
+  it if so.
 
 ## D39: us-east-2, Cloudflare DNS, a CloudFront and R2 frontend, and SES (frontend replaced by D40)
 
