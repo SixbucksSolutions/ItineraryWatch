@@ -9,3 +9,6 @@ package-lock.json
 *.md
 **/*.md
 docs/
+
+# Recorded and constructed fixtures are kept as they came.
+backend/test/fixtures/
