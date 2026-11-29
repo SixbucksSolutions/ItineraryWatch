@@ -824,3 +824,20 @@ execution role `AdministratorAccess`, which in the account ItineraryWatch shares
   all three**; `infra/README.md` states them and tests pin them.
 - **The work is a new story, E0.2-T02-S04**, which Terry's bootstrap waits on; the deploy story moves
   to T03 as E0.2-T03-S03 (docs/epics/v0.2.md).
+
+## D48: The Sixbucks account is bootstrapped for ItineraryWatch
+
+**Terry, 2026-11-29, from his laptop**, following `infra/README.md` step by step with the architect.
+
+- **The three policies exist**: `itinerarywatch-boundary`, `itinerarywatch-cfn-exec` and
+  `itinerarywatch-cfn-exec-2` (D47), tagged `project: itinerarywatch`.
+- **`CDKToolkit-itinwatch` is bootstrapped in `us-east-2`** with the `itinwatch` qualifier (D46),
+  and its CloudFormation execution role holds the two `itinerarywatch-cfn-exec` policies and not
+  `AdministratorAccess`: Terry checked its attached policies.
+- **The `itinerarywatch-deploy-role` stack is deployed**: GitHub's OIDC provider, which the account
+  did not have, and the `itinerarywatch-github-deploy` role (D43), created through the scoped
+  execution role, which was IAM's first live check of D47's policy.
+- **The repository variables `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` are set.** E0.2-T03-S03's
+  entry requirement from Terry is met.
+- **Terry's identity was an IAM user with administrator rights in the Sixbucks account**, not the
+  root user, which the architect checked by the account's being able to see the agentspace host.
