@@ -1,3 +1,16 @@
 {
-  "milestones": []
+  "milestones": [
+    {
+      "name": "v0.2",
+      "start": "2026-11-29T20:43:50Z",
+      "cap_hours": 10.5,
+      "tickets": [16, 17, 18, 19, 20, 21, 22, 23]
+    },
+    {
+      "name": "v0.2-T01",
+      "start": "2026-11-29T20:43:50Z",
+      "cap_hours": 2.5,
+      "tickets": [16, 17]
+    }
+  ]
 }
