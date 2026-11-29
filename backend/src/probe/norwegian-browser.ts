@@ -43,7 +43,7 @@ import type {
 
 /**
  * The search API the page calls: un-prefixed, as the page called it in browser runs 1 and 2, and
- * under the `/us/en/` market prefix the plain probe asks for, which the page MAY call.
+ * under the `/us/en/` market prefix, which the page MAY call.
  */
 const SEARCH_APIS: readonly string[] = [
   "https://www.ncl.com/api/v2/vacations/search",

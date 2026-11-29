@@ -8,11 +8,18 @@
  * itineraries carry ships and no departure dates; the dates come from each itinerary's sailings
  * API.
  *
- * Both APIs are asked for under the `/us/en/` path prefix. From the deployed Worker, Norwegian
- * answered the un-prefixed search request with a 301 in proof runs 1 and 2 (12:46pm and 1:24pm EST
- * on 2026-11-29), and run 2 recorded its `Location`: the same path under `/uk/en/`. Inferred, not
- * proven: the prefix names the market, so the probe asks for the US market, which the search is
- * for. Neither API has been seen answering under `/us/en/`; proof run 3 tests it.
+ * From the deployed Worker, Norwegian answered the search request with a 301 in proof runs 1 and 2
+ * (12:46pm and 1:24pm EST on 2026-11-29): run 2 recorded its `Location`, the same path under
+ * `/uk/en/`. Asking for the US market by path did not help: in proof run 3 (1:33pm EST, GitHub run
+ * 46295943070) the `/us/en/api/...` request was redirected to `/uk/en/us/en/api/...`, the whole
+ * requested path under `/uk/en/`. So the APIs are asked for at their un-prefixed paths again.
+ *
+ * Every request carries the header `Cookie: ak_country=USA`, and no other cookie. Observed: a plain
+ * request from this project's AWS host (us-east-2) at 1:34pm EST got 200 with `x-nclh-country: us`,
+ * and Norwegian's Akamai edge set `ak_country=USA` and `Ncl_region=OH` on it. Inferred: the cookie
+ * is the edge's geolocation, so sending it asks for the US market, which the search is for.
+ * `Ncl_region` is not sent, since it is a state-level location. Not proven: the edge sets the
+ * cookie itself, so it may well ignore the one it is sent. Proof run 4 tests it.
  *
  * - The probe MUST fetch the search API once, with no loops or retries. A request MUST NOT follow
  *   a redirect, since following one is another request; a redirect is reported by its status and by
@@ -43,15 +50,19 @@ import { NO_RESPONSE, httpFacts, redirectSentence } from "./report";
 export const NORWEGIAN_SEARCH_URL =
   "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc";
 
-/** The headers every request to Norwegian carries: a desktop Chrome 142 and the app's own `Accept`. */
+/**
+ * The headers every request to Norwegian carries: a desktop Chrome 142, the app's own `Accept`, and
+ * the one cookie that asks for the US market. A request MUST NOT carry any other cookie.
+ */
 export const NORWEGIAN_REQUEST_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   "User-Agent":
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
   Accept: "application/json, text/plain, */*",
+  Cookie: "ak_country=USA",
 });
 
-const SEARCH_API = "https://www.ncl.com/us/en/api/v2/vacations/search";
-const SAILINGS_API = "https://www.ncl.com/us/en/api/vacations/sailings/";
+const SEARCH_API = "https://www.ncl.com/api/v2/vacations/search";
+const SAILINGS_API = "https://www.ncl.com/api/vacations/sailings/";
 
 /** The query parameters the probe sets on the search API itself, whatever the search URL says. */
 const API_PARAMS: readonly (readonly [string, string])[] = [
