@@ -1,0 +1,206 @@
+# Norwegian probe fixtures
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+The responses `backend/test/probe-norwegian.test.ts` feeds to `probeNorwegian`. No test MAY reach
+ncl.com or any other cruise line: each response here is served by a fake `fetch`.
+
+## Recorded
+
+**Recorded by the E0.1-T02 dev lead on 2026-11-29 at 10:54am EST (15:54Z), from an agentspace host
+on AWS us-east-2**, with a plain GET and no cookies. The raw bodies were then trimmed by
+`trim-norwegian-fixtures.py` (kept outside the repository, in the session's scratchpad; its text is
+reproduced at the end of this file) so that every file here is a subset of what the site sent.
+
+| File | From | What it holds |
+|---|---|---|
+| `recorded-search.json` | `https://www.ncl.com/api/v2/vacations/search?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc&filterConfig=search-filters-configuration&limit=24&offset=0`, 200 | All 13 itineraries, `total` 13, `offset` 0, `limit` 24 |
+| `recorded-search.meta.json` | The same response | Its status and 3 headers |
+| `recorded-sailings-PEARL12PHLPHISLUBGIANUSJUPOPPHL.json` | `https://www.ncl.com/api/vacations/sailings/PEARL12PHLPHISLUBGIANUSJUPOPPHL?dates=Jan-2028`, 200 | 6 rows, all `sailId` 61908 (2028-01-15 to 2028-01-27) |
+| `recorded-sailings.meta.json` | The same response | Its status and 3 headers |
+
+**What was cut from the search:**
+
+- Each itinerary keeps `objectId`, `bundleType`, `code`, `packageId`, `title`, `startingLocation`,
+  `destinations`, `embarkationPort`, `disembarkationPort`, `ship`, `duration` and `currencyCode`. It
+  loses `image`, `captionTitles`, `portsOfCall`, `taxesAndFees`, the prices, `weight` and `deals`.
+- `filters` keeps `destinations`, `dates`, `durations` and `sort`, each with `code`, `title` and
+  all its `options` (`code`, `title`, `count` where the site sent one, `isSelected`,
+  `isAvailable`). It loses the other 13 filters and each kept filter's `config`.
+- `total`, `offset`, `limit`, `filterConfig` and `extraParams` are kept; `queryId` is cut.
+
+**What was cut from the sailings:** each row keeps `sailId`, `sailStartDate`, `sailEndDate`,
+`stateroomType` and `status`; the top level keeps `itineraryCode`. `itineraryDetails` and every
+other row field, prices and offers included, are cut.
+
+**The `.meta.json` files** hold only the status and the headers `content-type`, `server` and
+`x-nclh-country`. A script that makes a fixture MUST copy headers from an allow list, and MUST
+NOT cut them from a deny list. The recorded headers also carry cookies and a monitoring key, and
+**a fixture MUST NOT hold a cookie, token or key value.** The check before a commit is
+`grep -rniE 'key|token|cookie|secret' backend/test/fixtures --include='*.json' --include='*.html'`,
+which MUST find nothing (this README names the words, so it is left out).
+
+## Constructed
+
+**These are made up, not recorded**: the site was not asked for any of them. Each is a recorded
+file with a change, or a body the research or the site's behaviour describes.
+
+| File | Made from | The change |
+|---|---|---|
+| `constructed-search-empty.json` | `recorded-search.json` | `itineraries: []` and `total: 0`, with the filters still echoed, as docs/research/norwegian-search.md observed for an empty search |
+| `constructed-search-echo-mismatch.json` | `recorded-search.json` | The selected destination is `ALASKA`, not `CARIBBEAN` |
+| `constructed-search-incomplete.json` | `recorded-search.json` | `total` 30, with the 13 itineraries |
+| `constructed-search-no-total.json` | `recorded-search.json` | No `total` |
+| `constructed-sailings-PEARL12PHLPHIBGISLUANUSJUPOPPHL.json` | The recorded sailings | The second itinerary's code; one sailing, `sailId` 61910, 2028-01-27 to 2028-02-08 |
+| `constructed-sailings-DAWN12JAXNPIFPOPOPSAMTOVANUPHISJUJAX.json` | The recorded sailings | The third itinerary's code; two sailings, `sailId` 62001 (2028-01-04 to 2028-01-16) and 62002 (2028-01-16 to 2028-01-28) |
+| `constructed-akamai-403.html` | Akamai's "Access Denied" page, from memory of its shape | A block page, served with a 403 |
+| `constructed-200-html.html` | None | An HTML page shell with no results, served with a 200 |
+| `constructed-500.html` | None | A server error page, served with a 500 |
+
+**The `sailId` values and dates in the constructed sailings are invented**; their itinerary codes
+are those the search names.
+
+## Regenerating
+
+**A regenerated fixture MUST come from the script and not from an edit by hand**, so that the
+trimming stays reproducible: `python3 -I trim-norwegian-fixtures.py <capture-dir> <fixtures-dir>`
+and then `npx prettier --write backend/test/fixtures`.
+
+### The script
+
+```python
+"""Trims the recorded Norwegian responses into backend/test/fixtures/norwegian/ and writes the
+constructed ones.
+
+Usage: python3 -I trim-norwegian-fixtures.py <capture-dir> <fixtures-dir>
+
+The capture dir holds ncl.json, ncl.headers, ncl-sail.json and ncl-sail.headers, as recorded on
+2026-11-29 at 10:54am EST (15:54Z). Only the headers on the allow list below are copied, so no
+cookie, token or key value reaches a fixture.
+"""
+import copy
+import json
+import sys
+from pathlib import Path
+
+cap, out = Path(sys.argv[1]), Path(sys.argv[2])
+out.mkdir(parents=True, exist_ok=True)
+
+ALLOWED_HEADERS = ["server", "content-type", "x-nclh-country"]
+ITINERARY_FIELDS = [
+    "objectId", "bundleType", "code", "packageId", "title", "startingLocation", "destinations",
+    "embarkationPort", "disembarkationPort", "ship", "duration", "currencyCode",
+]
+FILTERS = ["destinations", "dates", "durations", "sort"]
+OPTION_FIELDS = ["code", "title", "count", "isSelected", "isAvailable"]
+ROW_FIELDS = ["sailId", "sailStartDate", "sailEndDate", "stateroomType", "status"]
+
+
+def write(name, value):
+    (out / name).write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
+
+
+def meta(headers_file):
+    lines = Path(headers_file).read_text().splitlines()
+    status = int(lines[0].split()[1])
+    headers = {}
+    for line in lines[1:]:
+        name, _, value = line.partition(":")
+        if name.strip().lower() in ALLOWED_HEADERS:
+            headers[name.strip().lower()] = value.strip()
+    return {"status": status, "headers": headers}
+
+
+# The recorded search.
+search = json.loads((cap / "ncl.json").read_text())
+trimmed = {
+    "itineraries": [{k: i[k] for k in ITINERARY_FIELDS} for i in search["itineraries"]],
+    "filters": {
+        f: {
+            "code": search["filters"][f]["code"],
+            "title": search["filters"][f]["title"],
+            "options": [{k: o[k] for k in OPTION_FIELDS if k in o} for o in search["filters"][f]["options"]],
+        }
+        for f in FILTERS
+    },
+    "extraParams": search["extraParams"],
+    "filterConfig": search["filterConfig"],
+    "total": search["total"],
+    "offset": search["offset"],
+    "limit": search["limit"],
+}
+write("recorded-search.json", trimmed)
+write("recorded-search.meta.json", meta(cap / "ncl.headers"))
+
+# The recorded sailings.
+sail = json.loads((cap / "ncl-sail.json").read_text())
+code = sail["itineraryCode"]
+rows = [{k: r[k] for k in ROW_FIELDS} for r in sail["pricingStateRooms"]]
+write(f"recorded-sailings-{code}.json", {"itineraryCode": code, "pricingStateRooms": rows})
+write("recorded-sailings.meta.json", meta(cap / "ncl-sail.headers"))
+
+# Constructed: the empty search, as the research observed it (200, total 0, itineraries [], the
+# requested filters marked selected).
+empty = copy.deepcopy(trimmed)
+empty["itineraries"] = []
+empty["total"] = 0
+write("constructed-search-empty.json", empty)
+
+# Constructed: the echo does not match; the destination selected is Alaska, not the Caribbean.
+mismatch = copy.deepcopy(trimmed)
+for o in mismatch["filters"]["destinations"]["options"]:
+    o["isSelected"] = o["code"] == "ALASKA"
+write("constructed-search-echo-mismatch.json", mismatch)
+
+# Constructed: the site says 30 itineraries and holds 13.
+incomplete = copy.deepcopy(trimmed)
+incomplete["total"] = 30
+write("constructed-search-incomplete.json", incomplete)
+
+# Constructed: no `total`.
+no_total = copy.deepcopy(trimmed)
+del no_total["total"]
+write("constructed-search-no-total.json", no_total)
+
+
+# Constructed: sailings for the second and third itineraries, made from the recorded rows with
+# other sailIds and dates. The third has two sailings.
+def sailings(itinerary_code, sailings_made):
+    made = []
+    for sail_id, start, end in sailings_made:
+        for r in rows:
+            row = dict(r)
+            row["sailId"], row["sailStartDate"], row["sailEndDate"] = sail_id, start, end
+            made.append(row)
+    return {"itineraryCode": itinerary_code, "pricingStateRooms": made}
+
+
+second = trimmed["itineraries"][1]["code"]
+third = trimmed["itineraries"][2]["code"]
+write(
+    f"constructed-sailings-{second}.json",
+    sailings(second, [("61910", "2028-01-27T00:00", "2028-02-08T00:00")]),
+)
+write(
+    f"constructed-sailings-{third}.json",
+    sailings(
+        third,
+        [("62001", "2028-01-04T00:00", "2028-01-16T00:00"), ("62002", "2028-01-16T00:00", "2028-01-28T00:00")],
+    ),
+)
+
+# Constructed: HTML bodies.
+(out / "constructed-akamai-403.html").write_text(
+    "<HTML><HEAD>\n<TITLE>Access Denied</TITLE>\n</HEAD><BODY>\n<H1>Access Denied</H1>\n\n"
+    "You don't have permission to access this resource on this server.\n<P>\n"
+    "Reference&#32;&#35;18&#46;0&#46;constructed&#46;fixture\n</BODY>\n</HTML>\n"
+)
+(out / "constructed-200-html.html").write_text(
+    "<!doctype html>\n<html><head><title>NCL</title></head>\n"
+    "<body><div id=\"app\">A page shell with no search results.</div></body></html>\n"
+)
+(out / "constructed-500.html").write_text(
+    "<!doctype html>\n<html><head><title>Server Error</title></head>\n"
+    "<body><h1>Server Error</h1><p>Try again later.</p></body></html>\n"
+)
+```

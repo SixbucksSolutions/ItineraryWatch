@@ -1,0 +1,798 @@
+{
+  "itineraries": [
+    {
+      "objectId": "25389799_CRUISE_INSIDE_2",
+      "bundleType": "cruise",
+      "code": "PEARL12PHLPHISLUBGIANUSJUPOPPHL",
+      "packageId": "25389799",
+      "title": "12-Day Caribbean Round-trip Philadelphia: San Juan & Dominican Republic",
+      "startingLocation": "Philadelphia, Pennsylvania",
+      "destinations": [
+        {
+          "code": "CARIBBEAN",
+          "title": "Caribbean"
+        }
+      ],
+      "embarkationPort": {
+        "code": "PHL",
+        "title": "Philadelphia, Pennsylvania"
+      },
+      "disembarkationPort": {
+        "code": "PHL",
+        "title": "Philadelphia, Pennsylvania"
+      },
+      "ship": {
+        "code": "PEARL",
+        "title": "Norwegian Pearl"
+      },
+      "duration": {
+        "days": 12,
+        "text": "12-day Cruise"
+      },
+      "currencyCode": "USD"
+    },
+    {
+      "objectId": "25389798_CRUISE_INSIDE_2",
+      "bundleType": "cruise",
+      "code": "PEARL12PHLPHIBGISLUANUSJUPOPPHL",
+      "packageId": "25389798",
+      "title": "12-Day Caribbean Round-trip Philadelphia: Barbados & Dominican Republic",
+      "startingLocation": "Philadelphia, Pennsylvania",
+      "destinations": [
+        {
+          "code": "CARIBBEAN",
+          "title": "Caribbean"
+        }
+      ],
+      "embarkationPort": {
+        "code": "PHL",
+        "title": "Philadelphia, Pennsylvania"
+      },
+      "disembarkationPort": {
+        "code": "PHL",
+        "title": "Philadelphia, Pennsylvania"
+      },
+      "ship": {
+        "code": "PEARL",
+        "title": "Norwegian Pearl"
+      },
+      "duration": {
+        "days": 12,
+        "text": "12-day Cruise"
+      },
+      "currencyCode": "USD"
+    },
+    {
+      "objectId": "25855830_CRUISE_INSIDE_2",
+      "bundleType": "cruise",
+      "code": "DAWN12JAXNPIFPOPOPSAMTOVANUPHISJUJAX",
+      "packageId": "25855830",
+      "title": "12-Day Caribbean Round-trip Jacksonville: San Juan & Dominican Republic",
+      "startingLocation": "Jacksonville, Florida",
+      "destinations": [
+        {
+          "code": "CARIBBEAN",
+          "title": "Caribbean"
+        }
+      ],
+      "embarkationPort": {
+        "code": "JAX",
+        "title": "Jacksonville, Florida"
+      },
+      "disembarkationPort": {
+        "code": "JAX",
+        "title": "Jacksonville, Florida"
+      },
+      "ship": {
+        "code": "DAWN",
+        "title": "Norwegian Dawn"
+      },
+      "duration": {
+        "days": 12,
+        "text": "12-day Cruise"
+      },
+      "currencyCode": "USD"
+    },
+    {
+      "objectId": "25367215_CRUISE_INSIDE_2",
+      "bundleType": "cruise",
+      "code": "BLISS12NYCPOPSJUPHIBASTOVSTTNYC",
+      "packageId": "25367215",
+      "title": "12-Day Caribbean Round-trip New York: Dominican Republic & St. Thomas",
+      "startingLocation": "New York, New York",
+      "destinations": [
+        {
+          "code": "CARIBBEAN",
+          "title": "Caribbean"
+        }
+      ],
+      "embarkationPort": {
+        "code": "NYC",
+        "title": "New York, New York"
+      },
+      "disembarkationPort": {
+        "code": "NYC",
+        "title": "New York, New York"
+      },
+      "ship": {
+        "code": "BLISS",
+        "title": "Norwegian Bliss"
+      },
+      "duration": {
+        "days": 12,
+        "text": "12-day Cruise"
+      },
+      "currencyCode": "USD"
+    },
+    {
+      "objectId": "25367208_CRUISE_INSIDE_2",
+      "bundleType": "cruise",
+      "code": "BLISS12NYCPOPSJUTOVSTTBASPHINYC",
+      "packageId": "25367208",
+      "title": "12-Day Caribbean Round-trip New York: Dominican Republic & St. Thomas",
+      "startingLocation": "New York, New York",
+      "destinations": [
+        {
+          "code": "CARIBBEAN",
+          "title": "Caribbean"
+        }
+      ],
+      "embarkationPort": {
+        "code": "NYC",
+        "title": "New York, New York"
+      },
+      "disembarkationPort": {
+        "code": "NYC",
+        "title": "New York, New York"
+      },
+      "ship": {
+        "code": "BLISS",
+        "title": "Norwegian Bliss"
+      },
+      "duration": {
+        "days": 12,
+        "text": "12-day Cruise"
+      },
+      "currencyCode": "USD"
+    },
+    {
+      "objectId": "25389801_CRUISE_INSIDE_2",
+      "bundleType": "cruise",
+      "code": "PEARL11PHLANUSLUPHISJUPOPPHL",
+      "packageId": "25389801",
+      "title": "11-Day Caribbean Round-trip Philadelphia: Puerto Rico & Dominican Republic",
+      "startingLocation": "Philadelphia, Pennsylvania",
+      "destinations": [
+        {
+          "code": "CARIBBEAN",
+          "title": "Caribbean"
+        }
+      ],
+      "embarkationPort": {
+        "code": "PHL",
+        "title": "Philadelphia, Pennsylvania"
+      },
+      "disembarkationPort": {
+        "code": "PHL",
+        "title": "Philadelphia, Pennsylvania"
+      },
+      "ship": {
+        "code": "PEARL",
+        "title": "Norwegian Pearl"
+      },
+      "duration": {
+        "days": 11,
+        "text": "11-day Cruise"
+      },
+      "currencyCode": "USD"
+    },
+    {
+      "objectId": "25367210_CRUISE_INSIDE_2",
+      "bundleType": "cruise",
+      "code": "BLISS11NYCPOPSJUBASTOVSTTNYC",
+      "packageId": "25367210",
+      "title": "11-Day Caribbean Round-trip New York: Dominican Republic & St. Thomas",
+      "startingLocation": "New York, New York",
+      "destinations": [
+        {
+          "code": "CARIBBEAN",
+          "title": "Caribbean"
+        }
+      ],
+      "embarkationPort": {
+        "code": "NYC",
+        "title": "New York, New York"
+      },
+      "disembarkationPort": {
+        "code": "NYC",
+        "title": "New York, New York"
+      },
+      "ship": {
+        "code": "BLISS",
+        "title": "Norwegian Bliss"
+      },
+      "duration": {
+        "days": 11,
+        "text": "11-day Cruise"
+      },
+      "currencyCode": "USD"
+    },
+    {
+      "objectId": "25855828_CRUISE_INSIDE_2",
+      "bundleType": "cruise",
+      "code": "DAWN10JAXFPONPISAMPOPTOVSJUJAX",
+      "packageId": "25855828",
+      "title": "10-Day Caribbean Round-Trip Jacksonville: San Juan & Dominican Republic",
+      "startingLocation": "Jacksonville, Florida",
+      "destinations": [
+        {
+          "code": "CARIBBEAN",
+          "title": "Caribbean"
+        }
+      ],
+      "embarkationPort": {
+        "code": "JAX",
+        "title": "Jacksonville, Florida"
+      },
+      "disembarkationPort": {
+        "code": "JAX",
+        "title": "Jacksonville, Florida"
+      },
+      "ship": {
+        "code": "DAWN",
+        "title": "Norwegian Dawn"
+      },
+      "duration": {
+        "days": 10,
+        "text": "10-day Cruise"
+      },
+      "currencyCode": "USD"
+    },
+    {
+      "objectId": "25855827_CRUISE_INSIDE_2",
+      "bundleType": "cruise",
+      "code": "DAWN10JAXFPOPOPSAMSTTTOVSJUJAX",
+      "packageId": "25855827",
+      "title": "10-Day Caribbean Round-trip Jacksonville: San Juan & Dominican Republic",
+      "startingLocation": "Jacksonville, Florida",
+      "destinations": [
+        {
+          "code": "CARIBBEAN",
+          "title": "Caribbean"
+        }
+      ],
+      "embarkationPort": {
+        "code": "JAX",
+        "title": "Jacksonville, Florida"
+      },
+      "disembarkationPort": {
+        "code": "JAX",
+        "title": "Jacksonville, Florida"
+      },
+      "ship": {
+        "code": "DAWN",
+        "title": "Norwegian Dawn"
+      },
+      "duration": {
+        "days": 10,
+        "text": "10-day Cruise"
+      },
+      "currencyCode": "USD"
+    },
+    {
+      "objectId": "27216629_CRUISE_INSIDE_2",
+      "bundleType": "cruise",
+      "code": "JOY10MIAORJWILCBRFMHGECMIA",
+      "packageId": "27216629",
+      "title": "10-Day Caribbean Round-Trip Miami: Grand Cayman & Jamaica",
+      "startingLocation": "Miami, Florida",
+      "destinations": [
+        {
+          "code": "CARIBBEAN",
+          "title": "Caribbean"
+        }
+      ],
+      "embarkationPort": {
+        "code": "MIA",
+        "title": "Miami, Florida"
+      },
+      "disembarkationPort": {
+        "code": "MIA",
+        "title": "Miami, Florida"
+      },
+      "ship": {
+        "code": "JOY",
+        "title": "Norwegian Joy"
+      },
+      "duration": {
+        "days": 10,
+        "text": "10-day Cruise"
+      },
+      "currencyCode": "USD"
+    },
+    {
+      "objectId": "25386147_CRUISE_INSIDE_2",
+      "bundleType": "cruise",
+      "code": "JEWEL10MIANPICBRORJWILFMHGECMIA",
+      "packageId": "25386147",
+      "title": "10-Day Caribbean Round-Trip Miami: Curacao, Aruba & Dominican Republic",
+      "startingLocation": "Miami, Florida",
+      "destinations": [
+        {
+          "code": "CARIBBEAN",
+          "title": "Caribbean"
+        }
+      ],
+      "embarkationPort": {
+        "code": "MIA",
+        "title": "Miami, Florida"
+      },
+      "disembarkationPort": {
+        "code": "MIA",
+        "title": "Miami, Florida"
+      },
+      "ship": {
+        "code": "JEWEL",
+        "title": "Norwegian Jewel"
+      },
+      "duration": {
+        "days": 10,
+        "text": "10-day Cruise"
+      },
+      "currencyCode": "USD"
+    },
+    {
+      "objectId": "26161723_CRUISE_INSIDE_2",
+      "bundleType": "cruise",
+      "code": "GEM9MIANPICBRORJWILFMHMIA",
+      "packageId": "26161723",
+      "title": "9-Day Caribbean Round-Trip Miami: Aruba, Jamaica & Dominican Republic",
+      "startingLocation": "Miami, Florida",
+      "destinations": [
+        {
+          "code": "CARIBBEAN",
+          "title": "Caribbean"
+        }
+      ],
+      "embarkationPort": {
+        "code": "MIA",
+        "title": "Miami, Florida"
+      },
+      "disembarkationPort": {
+        "code": "MIA",
+        "title": "Miami, Florida"
+      },
+      "ship": {
+        "code": "GEM",
+        "title": "Norwegian Gem"
+      },
+      "duration": {
+        "days": 9,
+        "text": "9-day Cruise"
+      },
+      "currencyCode": "USD"
+    },
+    {
+      "objectId": "27216624_CRUISE_INSIDE_2",
+      "bundleType": "cruise",
+      "code": "JOY9MIANASCBRORJWILFMHMIA",
+      "packageId": "27216624",
+      "title": "9-Day Caribbean Round-Trip Miami: Aruba, Jamaica & Domincan Republic",
+      "startingLocation": "Miami, Florida",
+      "destinations": [
+        {
+          "code": "CARIBBEAN",
+          "title": "Caribbean"
+        }
+      ],
+      "embarkationPort": {
+        "code": "MIA",
+        "title": "Miami, Florida"
+      },
+      "disembarkationPort": {
+        "code": "MIA",
+        "title": "Miami, Florida"
+      },
+      "ship": {
+        "code": "JOY",
+        "title": "Norwegian Joy"
+      },
+      "duration": {
+        "days": 9,
+        "text": "9-day Cruise"
+      },
+      "currencyCode": "USD"
+    }
+  ],
+  "filters": {
+    "destinations": {
+      "code": "destinations",
+      "title": "Destination",
+      "options": [
+        {
+          "code": "AFRICA",
+          "title": "Africa",
+          "count": 4,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "ALASKA",
+          "title": "Alaska",
+          "count": 78,
+          "isSelected": true,
+          "isAvailable": false
+        },
+        {
+          "code": "ASIA",
+          "title": "Asia",
+          "count": 40,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "AUSTRALIA",
+          "title": "Australia & New Zealand",
+          "count": 27,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "BAHAMAS",
+          "title": "Bahamas",
+          "count": 62,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "BERMUDA",
+          "title": "Bermuda",
+          "count": 13,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "CANADA_NEW_ENGL",
+          "title": "Canada & New England",
+          "count": 30,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "CARIBBEAN",
+          "title": "Caribbean",
+          "count": 160,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "EXTRAORDINARY_JOURNEYS",
+          "title": "Extraordinary Journeys",
+          "count": 45,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "GREEK_ISLES",
+          "title": "Greek Isles",
+          "count": 35,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "HAWAII",
+          "title": "Hawaii",
+          "count": 27,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "MEDITERRANEAN",
+          "title": "Mediterranean",
+          "count": 111,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "MEXICAN_RIVIERA",
+          "title": "Mexican Riviera",
+          "count": 11,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "NORTHERN_EUROPE",
+          "title": "Northern Europe",
+          "count": 131,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "PACIFIC_COASTAL",
+          "title": "Pacific Coastal",
+          "count": 14,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "PANAMA_CANAL",
+          "title": "Panama Canal",
+          "count": 25,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "SOUTH_AMERICA",
+          "title": "South America",
+          "count": 7,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "SOUTH_PACIFIC",
+          "title": "South Pacific",
+          "count": 33,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "TRANSATLANTIC",
+          "title": "Transatlantic",
+          "count": 29,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "WEEKEND",
+          "title": "Weekend",
+          "count": 7,
+          "isSelected": false,
+          "isAvailable": false
+        }
+      ]
+    },
+    "dates": {
+      "code": "dates",
+      "title": "Dates",
+      "options": [
+        {
+          "code": "Nov-2026",
+          "title": "November",
+          "count": 47,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "Dec-2026",
+          "title": "December",
+          "count": 1000,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "Jan-2027",
+          "title": "January",
+          "count": 1935,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "Feb-2027",
+          "title": "February",
+          "count": 2155,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "Mar-2027",
+          "title": "March",
+          "count": 2788,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "Apr-2027",
+          "title": "April",
+          "count": 1967,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "May-2027",
+          "title": "May",
+          "count": 4022,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "Jun-2027",
+          "title": "June",
+          "count": 4290,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "Jul-2027",
+          "title": "July",
+          "count": 4451,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "Aug-2027",
+          "title": "August",
+          "count": 4779,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "Sep-2027",
+          "title": "September",
+          "count": 3232,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "Oct-2027",
+          "title": "October",
+          "count": 2878,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "Nov-2027",
+          "title": "November",
+          "count": 2832,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "Dec-2027",
+          "title": "December",
+          "count": 2646,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "Jan-2028",
+          "title": "January",
+          "count": 2635,
+          "isSelected": true,
+          "isAvailable": true
+        },
+        {
+          "code": "Feb-2028",
+          "title": "February",
+          "count": 2508,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "Mar-2028",
+          "title": "March",
+          "count": 2699,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "Apr-2028",
+          "title": "April",
+          "count": 2627,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "May-2028",
+          "title": "May",
+          "count": 3617,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "Jun-2028",
+          "title": "June",
+          "count": 3933,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "Jul-2028",
+          "title": "July",
+          "count": 4317,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "Aug-2028",
+          "title": "August",
+          "count": 4277,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "Sep-2028",
+          "title": "September",
+          "count": 3425,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "Oct-2028",
+          "title": "October",
+          "count": 1519,
+          "isSelected": false,
+          "isAvailable": false
+        }
+      ]
+    },
+    "durations": {
+      "code": "durations",
+      "title": "Duration",
+      "options": [
+        {
+          "code": "5-8",
+          "title": "5-8 Days",
+          "count": 211,
+          "isSelected": false,
+          "isAvailable": true
+        },
+        {
+          "code": "15",
+          "title": "15+ Days",
+          "count": 80,
+          "isSelected": true,
+          "isAvailable": false
+        },
+        {
+          "code": "1-4",
+          "title": "1-4 Days",
+          "count": 41,
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "9-14",
+          "title": "9-14 Days",
+          "count": 445,
+          "isSelected": true,
+          "isAvailable": true
+        }
+      ]
+    },
+    "sort": {
+      "code": "sort",
+      "title": "Sort by",
+      "options": [
+        {
+          "code": "weight_desc",
+          "title": "Featured",
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "price_asc",
+          "title": "Price Low to High",
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "duration_asc",
+          "title": "Duration Shortest to Longest",
+          "isSelected": false,
+          "isAvailable": false
+        },
+        {
+          "code": "duration_desc",
+          "title": "Duration Longest to Shortest",
+          "isSelected": true,
+          "isAvailable": false
+        }
+      ]
+    }
+  },
+  "extraParams": {},
+  "filterConfig": "search-filters-configuration",
+  "total": 13,
+  "offset": 0,
+  "limit": 24
+}
