@@ -10,6 +10,21 @@ else.
 ItineraryWatch is a new project, started on 2026-11-28 as a clean-room start. Nothing it holds
 comes from an earlier version of the project.
 
+**ItineraryWatch is a web-based system that watches cruise lines' itinerary searches and emails
+its users when the results change** (Terry, 2026-11-29). A user's watch has a title and at most
+one search URL per supported cruise line; Celebrity and Norwegian come first, and more follow. A
+user is emailed when an itinerary appears in a search's results, when one that was listed is
+removed, and when a listed itinerary changes, such as its ports or its time in a port.
+[README.md](README.md) says it in full, and [docs/decisions.md](docs/decisions.md) holds the
+design calls (D2).
+
+- **The design decisions:** [docs/decisions.md](docs/decisions.md). **Each design call MUST be
+  recorded there**, before or with the change that makes it.
+- **Where agents run** (D1, D8): **the architect, its dev leads and their subagents MUST run on
+  ItineraryWatch's agentspace host**, in `/home/ubuntu/ItineraryWatch`. **One keeper session stays
+  on the laptop** for the lease, the mailboxes to agentspace's architect and the board's Bot
+  writes, and makes no design calls. An agent on the host that needs one of those asks the keeper,
+  through Terry or `SendMessage`.
 - **Where it stands:** [docs/handoff-start.md](docs/handoff-start.md), the handoff to its first
   architect from agentspace's. **The first architect MUST read it before anything else but this
   file**, and work through its "Start here" in order.

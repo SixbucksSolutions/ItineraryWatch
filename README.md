@@ -1,8 +1,38 @@
 # ItineraryWatch
 
-ItineraryWatch was started on 2026-11-28 as a clean-room project: everything in this repository is
-written fresh, from nothing earlier.
+ItineraryWatch is a web-based system that monitors the results of itinerary searches on cruise
+lines' websites, and emails its users when those results change. It starts with Celebrity Cruises
+and Norwegian Cruise Line, and more cruise lines will be added.
 
-There is no code yet. [AGENTS.md](AGENTS.md) holds the rules every agent working here follows.
+## What it does
+
+- **A user registers a watch**: a title of their choosing, and the search URL they would use on
+  each cruise line's own site. A watch holds at most one search URL per supported cruise line.
+- **ItineraryWatch keeps checking each search's results**, and emails the user when they change:
+  - **A new itinerary appears** in the search results.
+  - **An itinerary that used to be listed is removed.**
+  - **An itinerary that matches the search is changed**, for example its ports, or its time in a
+    port.
+
+For example, a user might register this Celebrity search, for 9 to 11 nights or 12 and more,
+starting in January 2028, visiting the Caribbean, under a watch titled "Jan 2028 (Caribbean)":
+
+```
+https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD
+```
+
+The same watch could also hold a Norwegian search for the same trip.
+
+## Who it is for
+
+ItineraryWatch is open source, under the MIT License, and meant to be self-hosted: each instance is
+run by its owner for the people they give accounts to. The first instance is Terry's, for him and
+his family.
+
+## Where it stands
+
+ItineraryWatch was started on 2026-11-28 as a clean-room project: everything in this repository is
+written fresh, from nothing earlier. There is no code yet. [AGENTS.md](AGENTS.md) holds the rules
+every agent working here follows, and [docs/decisions.md](docs/decisions.md) its design calls.
 
 Licensed under the MIT License; see [LICENSE](LICENSE).

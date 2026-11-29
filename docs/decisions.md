@@ -1,0 +1,142 @@
+# Decisions
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+ItineraryWatch's design calls, numbered from D1. **Each decision MUST be recorded before or with the
+change that makes it.** A changed decision MUST NOT be deleted: it says what replaced it, and the
+replacement says what it replaces.
+
+## D1: Agents run on an agentspace lease; only the architect stays on the laptop (changed by D8)
+
+**Terry, 2026-11-29.**
+
+- **Every dev lead and subagent MUST run on ItineraryWatch's agentspace host**, a `linux/arm64`
+  lease for the project `itinerarywatch`, in `/home/ubuntu/ItineraryWatch`, started in the Claude
+  desktop app's SSH environment for that host. **None MAY run on the laptop.** Only the architect
+  runs on the laptop.
+- **The architect creates, renews and releases the lease** with the installed CLI,
+  `%USERPROFILE%\.agentspace\bin\agentspace.exe`, by its full path.
+  - Before the first epic carries its `agentspace-plan` block, a lease takes the default size, `m`.
+    After it does, each turn's lease MUST be sized from the plan, with `--board`, `--epic` and
+    `--turn`, never by hand.
+  - **A lease MUST be renewed before its `expires_at` while work runs, and MUST be released as soon
+    as its turn's work is merged.** A lease MUST NOT be held with nothing running; agentspace's
+    guard stops the host once no lease holds it.
+- **A lease's id and its SSH host alias MUST NOT be written into a message, a card or a committed
+  file.**
+- **Before a turn's agents start on the host, the architect MUST tell agentspace's architect on
+  `iw_to_as`**, so it can measure that turn's footprint.
+- **Terry signs in Claude Code and `gh` on the host himself**, and adds the SSH environment in the
+  desktop app. The architect asks for each step in its own message and waits for his "done".
+
+## D2: What ItineraryWatch is
+
+**Terry, 2026-11-29.**
+
+- **ItineraryWatch is a web-based system** that monitors the results of itinerary searches on
+  cruise lines' own websites, for many users.
+- **A watch** has a title the user chooses, such as "Jan 2028 (Caribbean)", and **at most one
+  search URL per supported cruise line**. The search URL is the one the user would use on that
+  cruise line's site, for example
+  `https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD`.
+- **The first cruise lines are Celebrity Cruises and Norwegian Cruise Line.** The design MUST let
+  more be added.
+- **A user MUST be emailed when a watched search's results change**, in each of three ways:
+  - **An itinerary appears** in the results that was not in them before.
+  - **An itinerary that was listed is removed** from the results.
+  - **An itinerary still in the results is changed**, for example its ports or its time in a port.
+
+## D3: Who uses it, and who hosts it
+
+**Terry, 2026-11-29.**
+
+- **The first instance is Terry's own, for Terry and his family.** Its users are people he gives
+  accounts to; it has no open registration.
+- **Open registration MAY come later.** The design SHOULD NOT rule it out, and MUST NOT be built
+  around it now.
+- **ItineraryWatch is open source, under the MIT License, and anyone else is expected to host
+  their own instance.** So the design MUST be self-hostable: nothing in it MAY depend on Terry's
+  own accounts, hosts or credentials, and everything an instance needs MUST be configuration.
+  Whether and when this repository is made public stays Terry's call (docs/handoff-start.md).
+
+## D4: The architecture comes before a hosting provider
+
+**Terry, 2026-11-29.**
+
+- **The high-level architecture MUST be settled before any hosting provider is chosen**, for
+  Terry's instance or as a default for others.
+- **Until then, no design or code MAY depend on one provider's services.** Where a part needs a
+  service such as scheduling, a database or sending email, the design names what it needs, and
+  the provider is chosen later.
+
+## D5: An itinerary and its sailings
+
+**Terry, 2026-11-29, in the cruise lines' own terms.** These two words MUST be used with these
+meanings throughout ItineraryWatch's documents, code and emails.
+
+- **An itinerary is a fixed set of ports in a given order**, as a cruise line publishes it. Terry's
+  example is Celebrity's 12-night Ultimate Southern Caribbean from Fort Lauderdale, package code
+  `EC12D059`: Fort Lauderdale, two days at sea, Oranjestad (Aruba), Willemstad (Curaçao),
+  Kralendijk (Bonaire), a day at sea, Philipsburg (St. Maarten), Castries (St. Lucia), St. John's
+  (Antigua), two days at sea, Fort Lauderdale. Its page was
+  `https://www.celebritycruises.com/itinerary/12-night-ultimate-southern-caribbean-from-fort-lauderdale-on-eclipse-EC12D059?sailDate=2028-01-17&packageCode=EC12D059&groupId=EC12FLL-2827040659&country=USA&search=startDate:2028-01-01~2028-01-31`.
+- **A sailing is one departure on an itinerary**: a cruise line, a ship and a departure date. The
+  example's sailing is Celebrity, Celebrity Eclipse, departing Fort Lauderdale on 2028-01-17 at
+  4:00pm and arriving back on 2028-01-29 at 7:00am.
+- **An itinerary has one or more sailings**, and each sailing is on exactly one itinerary.
+- **Each day of a sailing** has a port, or is a day at sea, and a port day has its arrival and
+  departure times as the cruise line lists them (on the example, "Docked from 8:00 am - 11:00 pm"
+  in Oranjestad).
+
+## D6: Changes are tracked per sailing, and reported in a daily summary per watch
+
+**Terry, 2026-11-29.** This refines D2's three changes in D5's terms.
+
+- **Changes MUST be tracked at the sailing level.** For each search URL, ItineraryWatch reports:
+  - **A new sailing**: one in the search's results that was not in them before.
+  - **A changed sailing**: one still in the results whose days differ from before, such as a port
+    removed or its time in a port changed.
+  - **A removed sailing**: one that was in the results and no longer is.
+- **The changes MUST be rolled up into a daily summary for each of a user's watches**, with a
+  section per cruise line. Terry's sketch of one, "a very summarized concept" in his words:
+
+  ```
+  Changes to 2028-01 (Caribbean):
+
+  Celebrity:
+  * Added new sailing [link]
+  * Sailing X removed port Y
+
+  Norwegian:
+  * Sailing M was removed
+  ```
+
+## D7: No email on a quiet day
+
+**Terry, 2026-11-29.**
+
+- **A watch with no changes on a day MUST NOT send its user an email.**
+- **Open:** how a failed search is reported, so that a search ItineraryWatch can no longer read is
+  not mistaken for one that has not changed. Not yet decided.
+
+## D8: The architect runs on the host; a keeper stays on the laptop
+
+**Terry, 2026-11-29.** This replaces D1's rule that only the architect runs on the laptop, and moves
+D1's lease, mailbox and sign-in duties from the architect to the keeper; the rest of D1 stands.
+
+- **ItineraryWatch's architect MUST run on the host**, in `/home/ubuntu/ItineraryWatch`, in the
+  Claude desktop app's SSH environment for it, like its dev leads and subagents. It owns the
+  design, the decisions, the epic and the stories, starts the dev leads, and reviews and merges
+  their pull requests.
+- **One keeper session MUST stay on the laptop**, for the jobs that only work there:
+  - **The lease:** it creates, renews and releases ItineraryWatch's agentspace lease, since the
+    agentspace CLI and its credentials are on the laptop only. A session on the host cannot renew
+    the lease its own host runs under.
+  - **The mailboxes:** it reads `as_to_iw` and sends on `iw_to_as`, since the mailbox ids and the
+    client are on the laptop only. It carries messages between the architect and agentspace's
+    architect.
+  - **The board:** it watches Terry's board changes and makes Bot's card writes, since the Bot
+    credential is on the laptop only. The host reaches the board at `127.0.0.1:8811` through the
+    lease's port forward.
+- **The keeper MUST NOT make design calls.** A design question that reaches it goes to the
+  architect or to Terry.
