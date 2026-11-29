@@ -1,0 +1,112 @@
+# RFC 2119 keywords; the capitals are load-bearing.
+#
+# Deploys the application stack on each push to main (D43, D44, D48): it assumes the GitHub deploy
+# role through OIDC and runs `cdk deploy itinerarywatch-app` in us-east-2. No secret is used and no
+# AWS key is stored: the role's short-lived credentials come from GitHub's OIDC token.
+#
+# What it MUST NOT do:
+# - Deploy `itinerarywatch-deploy-role`. That stack, GitHub's OIDC provider and the role this job
+#   assumes are Terry's, and so is the bootstrap (D43, D48): CI never changes its own role. The stack
+#   is therefore named, with --exclusively, and --all is never used.
+# - Name a GitHub environment (`environment:`). A job that does gets another OIDC `sub`, and the
+#   role's trust policy accepts only `repo:SixbucksSolutions/ItineraryWatch:ref:refs/heads/main`.
+# - Cancel a running deploy: the concurrency group queues a later push behind it.
+# - Run on a pull request: only main's `sub` is trusted, and a deploy is for reviewed code only.
+#
+# The role is read from the repository variable AWS_DEPLOY_ROLE_ARN, which Terry set. The account is
+# not set here: the CDK CLI reads it from the role's credentials (CDK_DEFAULT_ACCOUNT).
+# An AccessDenied in this job's log means the execution policy lacks an action: see "Deploys" in
+# infra/README.md (D47).
+#
+# Rust functions: there are none yet, so this workflow builds no Rust. The story that adds the first
+# `RustFunction` (cargo-lambda-cdk, D35, D38) MUST add its steps here, before the deploy step, with
+# the toolchain and cargo-lambda installed as .github/workflows/rust.yml installs them:
+#   - name: Install the pinned Rust toolchain
+#     working-directory: crates
+#     run: rustup toolchain install || rustup show
+#   - name: Install cargo-lambda
+#     run: |
+#       python3 -m venv "$RUNNER_TEMP/cargo-lambda-venv"
+#       "$RUNNER_TEMP/cargo-lambda-venv/bin/pip" install --disable-pip-version-check \
+#         --only-binary=:all: "cargo-lambda==$CARGO_LAMBDA_VERSION" "ziglang==$ZIGLANG_VERSION"
+#       echo "$RUNNER_TEMP/cargo-lambda-venv/bin" >> "$GITHUB_PATH"
+# and `CARGO_LAMBDA_VERSION` and `ZIGLANG_VERSION` in `env`, equal to rust.yml's.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+# One deploy at a time, and a running one is never cancelled: stopping CloudFormation halfway can
+# leave a stack in a failed state. GitHub keeps at most one waiting run, which is the newest main.
+concurrency:
+  group: deploy-${{ github.workflow }}
+  cancel-in-progress: false
+
+# id-token is what lets the job ask GitHub for its OIDC token; nothing else is written.
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  # The CDK CLI's version, pinned. Keep it equal to infra.yml's and the one in infra/README.md.
+  CDK_CLI_VERSION: 2.1149.0
+  # The Region is not a setting (D39).
+  AWS_REGION: us-east-2
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Fails before any AWS step, with the cause, when the variable is missing: the credentials
+      # step would otherwise fail with a message that does not say what to set. It runs after the
+      # checkout because the job's default working directory, infra/, exists only after it.
+      - name: Check that the deploy role is configured
+        env:
+          AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          if [ -z "$AWS_DEPLOY_ROLE_ARN" ]; then
+            echo "::error::The repository variable AWS_DEPLOY_ROLE_ARN is empty or not set. Terry sets it in step 8 of the bootstrap in infra/README.md."
+            exit 1
+          fi
+
+      # OIDC only: no access key is passed. The session name shows the run in CloudTrail.
+      - name: Assume the deploy role
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: itinerarywatch-deploy-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: 0.13.10
+          enable-cache: true
+          cache-dependency-glob: infra/uv.lock
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Installs the Python in infra/.python-version and the exact versions in infra/uv.lock.
+      - name: Install dependencies
+        run: uv sync --locked
+
+      # The application stack only. --exclusively keeps its dependencies out, and `--all` MUST NOT be
+      # used: it would deploy itinerarywatch-deploy-role, which is Terry's. The CDK CLI runs the app,
+      # which reads the account from the credentials above, and needs no context lookup.
+      - name: Deploy the application stack
+        env:
+          CDK_DISABLE_VERSION_CHECK: "1"
+        run: npx --yes "aws-cdk@${CDK_CLI_VERSION}" deploy itinerarywatch-app --exclusively --require-approval never --no-notices
