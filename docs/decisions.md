@@ -411,3 +411,17 @@ This narrows the clean room in AGENTS.md, which otherwise stands.
   refuses a non-browser `User-Agent` with a 403; and it takes a filter string, a sort and a
   pagination of a count and a skip, and returns each cruise's itinerary (its days, ports and their
   times, its ship) with its sailings and their dates, and a total.
+
+## D25: The architect's lease is held through every turn and released last
+
+**The architect, 2026-11-29, adopting agentspace's answer (agentspace D116).** This adds to D1 and D8.
+
+- **The architect's session runs on the host for the whole epic** (D8), so each turn has one more
+  agent than its plan counts: T02 ran 7 against its plan's 6.
+- **The architect's own lease, size `m`, MUST be held and renewed through every turn, and MUST be
+  released last**, after the last turn's lease. agentspace places a smaller lease on a larger host
+  at once, and resizes a host only when no ready lease holds it (agentspace D66), so a turn whose
+  plan comes out at `s` runs on the `m` host with room for the architect.
+- **Each turn's lease MUST still be sized from its plan**, never by hand (D1). The architect MUST
+  NOT be added to a plan.
+- **The keeper holds and renews both leases** (D8).
