@@ -2,9 +2,32 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-The backend is one Cloudflare Worker, written in TypeScript (D15). For now it answers one route:
-`GET /health` answers 200 with `{"status":"ok"}`. Every other path answers 404, and any method on
-`/health` other than GET or HEAD answers 405 with an `Allow` header.
+The backend is one Cloudflare Worker, written in TypeScript (D15). Its routes:
+
+- **`GET /health`** answers 200 with `{"status":"ok"}`. Any method on it other than GET or HEAD
+  answers 405 with an `Allow` header.
+- **`GET /probe/celebrity` and `GET /probe/norwegian`** each run one plain-fetch probe of that
+  line's search (the v0.1 epic, [docs/epics/v0.1.md](../docs/epics/v0.1.md)) and answer 200 with
+  its report, whether the read succeeded or failed. The report's shape is
+  [`src/probe/report.ts`](src/probe/report.ts); its `outcome` is `read` only when the probe
+  positively recognised the search's results, and `failed`, with a `reason`, otherwise (D9).
+- **Every other path answers 404.**
+
+## The probe key
+
+**The probe routes MUST NOT be open to the public**, so that no one else can use the Worker to call
+the cruise lines. A request MUST carry `Authorization: Bearer <key>`, where the key is the Worker's
+secret `PROBE_KEY`:
+
+- **No key, or a wrong one:** 401. The key is compared in constant time
+  ([`src/probe/key.ts`](src/probe/key.ts)).
+- **While `PROBE_KEY` is unset or empty:** every request answers 503 `{"error":"probe_disabled"}`.
+- **A method other than GET, with the right key:** 405.
+
+**Terry sets `PROBE_KEY` himself, in the Cloudflare dashboard. No agent or workflow MAY set, read or
+print it**, and it MUST NOT be committed. To run a probe locally, put a key of your own in
+`backend/.dev.vars` (which git ignores) as `PROBE_KEY=...`; `wrangler types` then sees it, so
+`npm run typecheck` fails locally until that file is moved aside.
 
 ## Install
 
