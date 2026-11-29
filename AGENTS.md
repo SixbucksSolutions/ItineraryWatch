@@ -25,9 +25,11 @@ design calls (D2).
   on the laptop** for the lease, the mailboxes to agentspace's architect and the board's Bot
   writes, and makes no design calls. An agent on the host that needs one of those asks the keeper,
   through Terry or `SendMessage`; the architect also has its own mailboxes with the keeper (D22).
-- **Where it stands:** [docs/handoff-start.md](docs/handoff-start.md), the handoff to its first
-  architect from agentspace's. **The first architect MUST read it before anything else but this
-  file**, and work through its "Start here" in order.
+- **Where it stands:** [docs/handoff-architect.md](docs/handoff-architect.md), the handoff from one
+  architect session to the next; [docs/handoff-start.md](docs/handoff-start.md) is the first
+  architect's, from agentspace's, kept as history. **A new architect session MUST read
+  `docs/handoff-architect.md` before anything else but this file**, and work through its "Start
+  here" in order.
 - **The board:** localswim board `ItineraryWatch`, `0f5ee483-43ae-4600-ab80-bc54f28f87ed`.
 
 ## The clean room

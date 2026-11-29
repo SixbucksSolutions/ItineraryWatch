@@ -855,10 +855,12 @@ T03, for T04". agentspace's figures showed T01 and T02 CPU-bound on `m` (a peak 
 the architect had advised staying on `m`. This overrides D1's and D25's rule that a turn's lease is
 sized from its plan, for T04 only.
 
-- **T03 finishes on `m`. T04's lease MUST be made with `--size l`**, on Terry's word, in place of
-  the `s` its plan gives.
-- **The switch ends the architect's session**: the keeper releases T03's lease, then the architect's
-  `m` lease (which ends its SSH environment), makes T04's `l` lease, and makes a new architect lease
-  on the resized host. Terry adds an SSH environment for it, and a new architect session takes over
-  from [docs/handoff-architect.md](handoff-architect.md).
+- **T03 finishes on `m`. T04 then runs on an `l` host.** A plan lease cannot take `--size`
+  (agentspace D117), so **the architect's own lease is made at `l`**, with no `--epic`, and T04's
+  plan lease is made as usual and lands on the `l` host (agentspace D66).
+- **The switch ends the architect's session**: the keeper releases T03's lease and the architect's
+  `m` lease, which ends its SSH environment; makes the architect's new `l` lease, for which
+  agentspace resizes the host; then makes T04's plan lease. Terry adds an SSH environment for the
+  new lease's alias, and a new architect session takes over there from
+  [docs/handoff-architect.md](handoff-architect.md).
 - **The architect's lease is still held through every later turn and released last** (D25).
