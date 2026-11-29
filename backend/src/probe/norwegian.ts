@@ -19,7 +19,13 @@
  * and Norwegian's Akamai edge set `ak_country=USA` and `Ncl_region=OH` on it. Inferred: the cookie
  * is the edge's geolocation, so sending it asks for the US market, which the search is for.
  * `Ncl_region` is not sent, since it is a state-level location. Not proven: the edge sets the
- * cookie itself, so it may well ignore the one it is sent. Proof run 4 tests it.
+ * cookie itself, so it may well ignore the one it is sent. Proof run 4 (1:41pm EST) tested it, and
+ * Norwegian still answered 301 to `/uk/en/`.
+ *
+ * The search asks for `limit=12` and `offset=0`, as the page's own call does and as the facts Terry
+ * gave under D24 say. It is one variable at a time against the 301, with the page's own call as the
+ * model: until now the probe asked for 24. The search has 13 itineraries, so a read of 12 is
+ * `incomplete`; that is expected, since proof run 5 tests whether the 301 goes away.
  *
  * - The probe MUST fetch the search API once, with no loops or retries. A request MUST NOT follow
  *   a redirect, since following one is another request; a redirect is reported by its status and by
@@ -67,7 +73,7 @@ const SAILINGS_API = "https://www.ncl.com/api/vacations/sailings/";
 /** The query parameters the probe sets on the search API itself, whatever the search URL says. */
 const API_PARAMS: readonly (readonly [string, string])[] = [
   ["filterConfig", "search-filters-configuration"],
-  ["limit", "24"],
+  ["limit", "12"],
   ["offset", "0"],
 ];
 
@@ -137,7 +143,7 @@ function encodeValue(value: string): string {
 
 /**
  * The search API URL for a /vacations search URL: its query parameters, plus
- * filterConfig=search-filters-configuration, limit=24, offset=0.
+ * filterConfig=search-filters-configuration, limit=12, offset=0.
  */
 export function norwegianSearchApiUrl(searchUrl: string): string {
   const own = new Set(API_PARAMS.map(([key]) => key));
