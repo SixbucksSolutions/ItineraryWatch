@@ -26,7 +26,14 @@ export const JSON_TYPE = "application/json; charset=utf-8";
 
 /** The HTTP facts of a top-level document that answered 200. */
 export function documentHttp(overrides: Partial<HttpFacts> = {}): HttpFacts {
-  return { status: 200, server: "AkamaiNetStorage", contentType: HTML_TYPE, ...overrides };
+  return {
+    status: 200,
+    server: "AkamaiNetStorage",
+    contentType: HTML_TYPE,
+    cacheStatus: null,
+    age: null,
+    ...overrides,
+  };
 }
 
 /** A constructed page load of `url`: a 200 document, nothing captured, no error. */
@@ -74,7 +81,13 @@ export function capturedResponse(
     url,
     method: "GET",
     requestBody: null,
-    http: { status: 200, server: "istio-envoy", contentType: JSON_TYPE },
+    http: {
+      status: 200,
+      server: "istio-envoy",
+      contentType: JSON_TYPE,
+      cacheStatus: null,
+      age: null,
+    },
     headers: {},
     body,
     ...overrides,

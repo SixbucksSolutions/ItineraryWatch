@@ -29,7 +29,13 @@ function loadFor(plan: PagePlan): PageLoad {
             query: CELEBRITY_PAGE_QUERY,
             variables: { filters: celebrityFilterString(CELEBRITY_SEARCH_URL) },
           }),
-          http: { status: 200, server: "istio-envoy", contentType: "application/json" },
+          http: {
+            status: 200,
+            server: "istio-envoy",
+            contentType: "application/json",
+            cacheStatus: null,
+            age: null,
+          },
         }),
       ],
     });
@@ -37,7 +43,13 @@ function loadFor(plan: PagePlan): PageLoad {
   return pageLoad(plan.url, {
     captured: [
       capturedResponse(NORWEGIAN_FILTERED_URL, norwegianBody, {
-        http: { status: 200, server: "istio-envoy", contentType: "application/json" },
+        http: {
+          status: 200,
+          server: "istio-envoy",
+          contentType: "application/json",
+          cacheStatus: null,
+          age: null,
+        },
       }),
     ],
   });
@@ -202,7 +214,13 @@ describe.each(BROWSER_ROUTES)("%s, a Browser Rendering route", (route) => {
         Promise.resolve(
           pageLoad(plan.url, {
             finalUrl: null,
-            document: { status: null, server: null, contentType: null },
+            document: {
+              status: null,
+              server: null,
+              contentType: null,
+              cacheStatus: null,
+              age: null,
+            },
             error: { stage: "launch", message: "No browser" },
           }),
         ),
