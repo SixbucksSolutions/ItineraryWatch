@@ -864,3 +864,37 @@ sized from its plan, for T04 only.
   new lease's alias, and a new architect session takes over there from
   [docs/handoff-architect.md](handoff-architect.md).
 - **The architect's lease is still held through every later turn and released last** (D25).
+
+## D50: What v0.2's readers settled
+
+**The architect, 2026-11-29**, from E0.2-T03's stories (PRs #24 to #27) and their dev lead's report.
+
+- **Both readers make one request a call, with no redirect followed and no retry**, and check the
+  market on every read (D33). Each read live once on 2026-11-29 from the host and got the US
+  market: Celebrity 6 of 6 cruises in USD, Norwegian 13 of 13 itineraries with `x-nclh-country: us`,
+  USD and its filters echoed, plus 3 sailings calls.
+- **Celebrity's market is checked, and stated as far as is known.** Each sailing's
+  `stateroomClassPricing.price.currency.code` MUST be `USD`, or the read fails `other_market`; a
+  sailing with no pricing fails it too. The request sends `"currency": "USD"` in its variables
+  (D24), which the query does not declare and so is probably inert. Celebrity's own scripts state
+  the market in request headers built from brand, country code, currency code and language, whose
+  names are not yet known (`docs/research/celebrity-market.md`). **A later epic SHOULD find them and
+  state the market in them.**
+- **Norwegian asks for `limit=24`, not the 12 in D24's recipe**, so one request reads a search of up
+  to 24 itineraries; a search with more is read as `incomplete` (D9). A sailings call answered for
+  another market fails only that subrequest, which T04's runs MUST watch.
+- **A search URL's parameters:** Norwegian ignores known tracking parameters (`utm_*`, `gclid`,
+  `fbclid` and the like) and refuses any other unknown one, since on Norwegian it may be a filter;
+  Celebrity reads `search`, `sort`, `country` and `currency` and ignores the rest. A URL naming a
+  market other than the US one is a failure the user sees.
+- **The readers are blocking code behind a `Fetch` trait** using the `http` crate's types; the
+  probe Lambda (E0.2-T04-S01) SHOULD run them inside `spawn_blocking`.
+- **D38's "supported" for Python 3.15 means allowed and tested, not declared**: `aws-cdk-lib`
+  2.278.0, jsii 1.143.0 and constructs 10.8.1 accept it (`requires-python >= 3.10`), jsii's CI has
+  run 3.15 since 2026-11-16, and every `infra/` check and synth passes on it. `infra/` is on 3.15.2.
+- **The deploy role trusts GitHub's immutable OIDC subject**, which this repository has switched on:
+  `repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main` (PR #26). A
+  repository deleted and recreated under the same name gets a new id and cannot match it.
+- **"Only reviewed merges to `main` deploy" (D47) rests on practice, not enforcement**: branch
+  protection is not available on this repository's GitHub plan. **No agent MAY push to `main`
+  except the architect**, merging reviewed PRs and committing documents.

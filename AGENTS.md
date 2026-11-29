@@ -71,6 +71,8 @@ design calls (D2).
 - **A dev lead MUST clear its stories' build output and scratch once their PRs are merged**: the
   host's disk is shared by every turn.
 - **No document MAY hold the host's public address**; write "the host's address" instead.
+- **No agent MAY push to `main` except the architect** (D50): every push to `main` deploys, and the
+  repository's plan offers no branch protection to stop it.
 
 ## Writing
 
