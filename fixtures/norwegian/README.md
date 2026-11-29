@@ -1,16 +1,23 @@
-# Norwegian probe fixtures
+# Norwegian fixtures
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-The responses `backend/test/probe-norwegian.test.ts` feeds to `probeNorwegian`. No test MAY reach
-ncl.com or any other cruise line: each response here is served by a fake `fetch`.
+These are the responses v0.1 recorded or constructed for its Norwegian probe, kept for the
+`norwegian` crate (E0.2-T03-S02) to read in its tests. v0.1's TypeScript tests that used them were
+removed with its Worker (E0.2-T02-S03). No test MAY reach ncl.com or any other cruise line: the
+crate's tests MUST serve each response from a fake HTTP client.
+
+**A fixture's bytes MUST NOT change.** Each file is kept byte for byte as it was recorded (and
+trimmed) or constructed, and no formatter MAY be run over this folder. v0.1 formatted these files
+with Prettier once, when it made them, and that formatting is part of the bytes now.
 
 ## Recorded
 
 **Recorded by the E0.1-T02 dev lead on 2026-11-29 at 10:54am EST (15:54Z), from an agentspace host
 on AWS us-east-2**, with a plain GET and no cookies. The raw bodies were then trimmed by
 `trim-norwegian-fixtures.py` (kept outside the repository, in the session's scratchpad; its text is
-reproduced at the end of this file) so that every file here is a subset of what the site sent.
+reproduced at the end of this file) so that every file here is a subset of what the site sent. The
+raw bodies were not kept.
 
 | File | From | What it holds |
 |---|---|---|
@@ -37,7 +44,7 @@ other row field, prices and offers included, are cut.
 `x-nclh-country`. A script that makes a fixture MUST copy headers from an allow list, and MUST
 NOT cut them from a deny list. The recorded headers also carry cookies and a monitoring key, and
 **a fixture MUST NOT hold a cookie, token or key value.** The check before a commit is
-`grep -rniE 'key|token|cookie|secret' backend/test/fixtures --include='*.json' --include='*.html'`,
+`grep -rniE 'key|token|cookie|secret' fixtures/norwegian --include='*.json' --include='*.html'`,
 which MUST find nothing (this README names the words, so it is left out).
 
 ## Constructed
@@ -60,22 +67,23 @@ file with a change, or a body the research or the site's behaviour describes.
 **The `sailId` values and dates in the constructed sailings are invented**; their itinerary codes
 are those the search names.
 
-**`backend/test/probe-norwegian-browser.test.ts` uses these files as the bodies of responses a
-browser captured, and builds two more bodies in the test itself, with no file** (both are
-constructed, not recorded, and hold no cookie, token or key): the recorded search cut to its first 12
-itineraries with `total` still 13, as the page's `limit=12` call answers, and the recorded search
-with every filter option unselected and `total` 2635, as the "Featured Itineraries" call answers.
+**v0.1's browser test used these files as the bodies of responses a browser captured, and built two
+more bodies in the test itself, with no file** (both were constructed, not recorded, and hold no
+cookie, token or key): the recorded search cut to its first 12 itineraries with `total` still 13, as
+the page's `limit=12` call answers, and the recorded search with every filter option unselected and
+`total` 2635, as the "Featured Itineraries" call answers. The Rust readers use no browser (D32); the
+`norwegian` crate MAY build such variants in its own tests, and MUST NOT save one into this folder
+without saying here that it is constructed.
 
-## Regenerating
+## The script
 
-**A regenerated fixture MUST come from the script and not from an edit by hand**, so that the
-trimming stays reproducible: `python3 -I trim-norwegian-fixtures.py <capture-dir> <fixtures-dir>`
-and then `npx prettier --write backend/test/fixtures`.
-
-### The script
+**The files here are the reference, and the script is kept as the record of how they were cut.**
+Its output was formatted with Prettier afterwards, so a rerun does not reproduce these bytes. A
+rerun's output MUST NOT replace a file here. A new recording MUST be new files, with its own date
+and its own entry in this file.
 
 ```python
-"""Trims the recorded Norwegian responses into backend/test/fixtures/norwegian/ and writes the
+"""Trims the recorded Norwegian responses into fixtures/norwegian/ and writes the
 constructed ones.
 
 Usage: python3 -I trim-norwegian-fixtures.py <capture-dir> <fixtures-dir>

@@ -1,10 +1,15 @@
-# Celebrity probe fixtures
+# Celebrity fixtures
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-These are the responses `backend/test/probe-celebrity.test.ts` feeds the Celebrity probe, so that no
-test reaches the network. **A fixture MUST NOT hold a cookie, token or key value**, and
-`.prettierignore` leaves this folder alone because the bytes are the point.
+These are the responses v0.1 recorded or constructed for its Celebrity probe, kept for the
+`celebrity` crate (E0.2-T03-S01) to read in its tests, so that no test reaches the network. v0.1's
+TypeScript tests that used them were removed with its Worker (E0.2-T02-S03).
+
+- **A fixture MUST NOT hold a cookie, token or key value.**
+- **A fixture's bytes MUST NOT change**: each file is kept byte for byte as it was recorded or
+  constructed, and no formatter MAY be run over this folder. An edit would make a recorded file
+  stop being a recording.
 
 ## Recorded
 
@@ -24,19 +29,23 @@ test reaches the network. **A fixture MUST NOT hold a cookie, token or key value
   3, each with its itinerary name, code, `sailingNights`, ship code and one sailing's `sailDate`,
   `startDate` and `endDate`. Its Celebrity Eclipse `EC12D059` sailing starts on 2028-01-17, D5's
   example.
-- **The query has changed since:** the probe's query no longer asks for `id`, `sailDate` or
-  `endDate`, which it does not report. The recorded response still holds them, so it is a superset
-  of what the probe's query gets, and the probe MUST ignore fields it does not ask for.
-- **Trimming:** none. The file is the response body byte for byte (checked with `cmp`), and holds no
-  secret: a search of it for `key`, `token`, `cookie`, `secret`, `auth` and `bearer` finds nothing.
-- **Ship names:** the response carries ship codes only. The tests expect "Celebrity Eclipse" for
+- **The query changed after the recording:** v0.1's probe query no longer asked for `id`, `sailDate`
+  or `endDate`, which it did not report. The recorded response still holds them, so it is a superset
+  of what a query for the report's fields gets, and the `celebrity` crate MUST ignore fields it does
+  not read.
+- **Trimming:** none. The file is the response body byte for byte (checked with `cmp` when it was
+  recorded), and holds no secret: a search of it for `key`, `token`, `cookie`, `secret`, `auth` and
+  `bearer` found nothing. The check before a commit that touches this folder is
+  `grep -rniE 'key|token|cookie|secret|auth|bearer' fixtures/celebrity --include='*.json' --include='*.html'`,
+  which MUST find nothing (this README names the words, so it is left out).
+- **Ship names:** the response carries ship codes only. v0.1's tests expected "Celebrity Eclipse" for
   `EC` and "Celebrity Ascent" for `AT`, the labels the Celebrity search page gave those codes in
   `docs/research/celebrity-search.md`.
 
 ## Constructed
 
 **Constructed from the research's description** (`docs/research/celebrity-search.md`), not
-recorded. Their status and headers are set in the test.
+recorded. Each holds a body only: a test sets the status and the headers.
 
 | File | Stands for |
 |---|---|
@@ -44,8 +53,10 @@ recorded. Their status and headers are set in the test.
 | `constructed-under-maintenance.html` | The 200 "Under Maintenance" page (`server: AkamaiNetStorage`) |
 | `constructed-server-error.html` | A 500 page |
 
-`backend/test/probe-celebrity-browser.test.ts` uses the recorded response, and the maintenance page
-for its title, as the body of a response a browser captured. Every other variant the tests use (a
-sailing outside the filter, a Royal Caribbean looking response, a short page, an empty result, an
-`errors` array and so on) is built in the test from the recorded response by changing one thing, and
-is named `constructed` there.
+v0.1's browser test used the recorded response, and the maintenance page for its title, as the body of a
+response a browser captured; the Rust readers use no browser (D32). Every other variant v0.1's tests
+used (a sailing outside the filter, a Royal Caribbean looking response, a short page, an empty
+result, an `errors` array and so on) was built in the test from the recorded response by changing one
+thing, and was named `constructed` there. The `celebrity` crate MAY build the same variants in its
+own tests the same way, and MUST NOT save one into this folder without saying here that it is
+constructed.
