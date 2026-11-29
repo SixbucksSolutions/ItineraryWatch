@@ -211,3 +211,15 @@ chosen.
   instance needs MUST be configuration.
 - **Open:** what the fallback means for the design, for example whether the code MUST run on both
   hosts from the start. Not yet decided.
+
+## D13: The frontend is a static Svelte app over a REST API
+
+**Terry, 2026-11-29.** This refines D11's web app, which becomes two pieces.
+
+- **The frontend MUST be written in Svelte, in TypeScript**, and MUST be built as static files in
+  the JAMstack style: it is served as files, with no server rendering its pages.
+- **The frontend MUST talk to the backend only through a REST API.** Everything D11 gives the web app
+  (accounts, watches, the owner's settings and each sailing's history) MUST be reachable through that
+  API.
+- **The checker, the sailing history and the notifier (D11) are backend parts**, behind the same
+  API where a user or the owner needs to see them.
