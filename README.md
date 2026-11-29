@@ -34,6 +34,7 @@ his family.
 ItineraryWatch was started on 2026-11-28 as a clean-room project: everything in this repository is
 written fresh, from nothing earlier. [AGENTS.md](AGENTS.md) holds the rules every agent working here
 follows, and [docs/decisions.md](docs/decisions.md) its design calls. The backend Worker's skeleton
-is in [backend/](backend/README.md).
+is in [backend/](backend/README.md). Whether a Worker can read each cruise line's search, and
+what follows for where the checker runs, is in [docs/reach.md](docs/reach.md).
 
 Licensed under the MIT License; see [LICENSE](LICENSE).

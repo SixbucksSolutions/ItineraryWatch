@@ -10,10 +10,15 @@
  *
  * - `GET /probe/where` answers which data centre and country the Worker runs in and where its
  *   outgoing requests leave from (backend/src/probe/where.ts). It calls no cruise line.
+ * - `GET /demo` runs each of the five probes above once and answers one HTML page of what they read
+ *   (backend/src/demo/route.ts), for Terry to open in a browser.
  *
- * Each probe route needs the probe key (backend/src/probe/key.ts).
+ * Each probe route needs the probe key as a Bearer token (backend/src/probe/key.ts). `/demo` needs
+ * it as the password of HTTP Basic, with any user name (backend/src/demo/auth.ts), so that a
+ * browser can prompt for it.
  */
 
+import { demo } from "./demo/route";
 import { browserPageLoader } from "./probe/browser";
 import { probeCelebrity } from "./probe/celebrity";
 import { probeCelebrityBrowser } from "./probe/celebrity-browser";
@@ -106,6 +111,10 @@ export async function handle(
 
   if (pathname === "/probe/where") {
     return probe(request, env, () => probeWhere(request, deps));
+  }
+
+  if (pathname === "/demo") {
+    return demo(request, env, deps);
   }
 
   return json({ error: "not_found" }, 404);

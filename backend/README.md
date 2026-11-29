@@ -26,6 +26,18 @@ The backend is one Cloudflare Worker, written in TypeScript (D15). Its routes:
   Rendering probe of that line's search (below) and answer 200 with a report of the same shape, its
   `method` `browser_rendering` and its `browser` facts filled in. A plain-fetch report's `browser` is
   null.
+- **`GET /demo`** answers one HTML page for Terry to open in a browser
+  ([`src/demo/`](src/demo/)): both lines side by side, each by plain fetch and by Browser
+  Rendering, and `/probe/where`'s findings below them. **Each load runs the five probes above
+  exactly once each, at the same time**, through the same deps as their routes, so a load takes
+  about as long as the slower browser probe, 35 seconds at most. It MUST NOT retry, refresh itself
+  or make any request of its own: each probe keeps its own limits (D23), and loading the page again
+  runs every probe again. A probe that throws shows as an error in its own panel and never hides
+  the others. Every value from a report is HTML-escaped, and times show as `h:mmam` in the viewer's
+  zone, by one small script the page's CSP allows by a per-request nonce. The answer is
+  `no-store`, `noindex` and `no-referrer`, and its CSP allows nothing else to load. It needs the
+  probe key as an HTTP Basic password (below). Any method other than GET, HEAD included, answers
+  405 with `Allow: GET`, since a HEAD would call the cruise lines for a page no one sees.
 - **Every other path answers 404.**
 
 ## Browser Rendering
@@ -65,6 +77,19 @@ secret `PROBE_KEY`:
   ([`src/probe/key.ts`](src/probe/key.ts)).
 - **While `PROBE_KEY` is unset or empty:** every request answers 503 `{"error":"probe_disabled"}`.
 - **A method other than GET, with the right key:** 405.
+
+**`/demo` takes the same key as the password of HTTP Basic**, so that a browser prompts for it:
+the user name is ignored, whatever it is, and the password is compared in constant time through
+the same check as the Bearer key ([`src/demo/auth.ts`](src/demo/auth.ts)). The probe routes MUST
+NOT accept Basic; they stay Bearer only.
+
+- **No `Authorization`, a malformed one (another scheme, base64 that does not decode, no colon) or
+  a wrong password:** 401 with `WWW-Authenticate: Basic realm="ItineraryWatch demo",
+  charset="UTF-8"`, and no probe runs.
+- **While `PROBE_KEY` is unset or empty:** 503, with no prompt, and no probe runs.
+- **Neither the key nor the `Authorization` header MAY appear in a response, a log line or an
+  outgoing request.** No probe copies a header of the incoming request; `/probe/where` reads only
+  its `cf`.
 
 **Terry sets `PROBE_KEY` himself, in the Cloudflare dashboard and as the repository's Actions secret
 `PROBE_KEY`. No agent MAY set, read or print it**, and it MUST NOT be committed. One workflow,
