@@ -6,7 +6,9 @@
 # RFC 2119 keywords; the capitals are load-bearing.
 #
 #   pwsh -NoProfile -File scripts\mailbox.ps1 -Action Send  -Box keeper_to_arch -Text '<message>'
-#   pwsh -NoProfile -File scripts\mailbox.ps1 -Action Watch -Box arch_to_keeper      (under the Monitor tool)
+#   pwsh -NoProfile -File 'C:/Projects/ItineraryWatch/scripts/mailbox.ps1' -Action Watch -Box arch_to_keeper 2>&1
+#     (under the Monitor tool, which runs bash: the path MUST use forward slashes, or bash drops the
+#     backslashes)
 #
 # - arch_to_keeper: the architect sends, the keeper reads. keeper_to_arch: the other way.
 # - The mailbox ids live only in C:\Projects\shared-message-queue\mailboxes\itinerarywatch-keeper.json,
