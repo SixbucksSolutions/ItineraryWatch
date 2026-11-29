@@ -191,10 +191,15 @@ function keyValue(line: string): readonly [string, string] | null {
   return [key, match[2] ?? ""];
 }
 
-/** Akamai's `Client-IP`, `Location`, `Network` and `X-Forwarded-For` lines, loosely, by key. */
+/**
+ * Akamai's `Client-IP`, `Location`, `Network` and `X-Forwarded-For` lines, loosely, by key. The page
+ * is HTML whose lines are separated by `<br>` (seen from the host at 2:26pm EST on 2026-11-29), so a
+ * line ends at a `<br>` or a newline. The client's `Location` comes before the Akamai server's, so
+ * the first occurrence of a key is kept.
+ */
 export function parseAkamai(body: string): AkamaiFacts {
   const found = new Map<string, string>();
-  for (const line of body.split("\n")) {
+  for (const line of body.split(/<br\s*\/?>|\r?\n/i)) {
     const pair = keyValue(line);
     if (pair !== null && pair[1] !== "" && !found.has(pair[0])) {
       found.set(pair[0], pair[1]);
