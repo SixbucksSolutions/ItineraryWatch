@@ -474,6 +474,6 @@ and _add_ eslint". This replaces D28's plan to keep TypeScript 6.0 for `typescri
   `oxlint-tsgolint`, which is built on TypeScript 7's own compiler (`typescript-go`; version
   7.0.2009 on 2026-11-29). Prettier stays as the formatter.
 - **ESLint and `typescript-eslint` MUST be removed** from the repository by E0.1-T04-S02.
-- **A blocked card MUST track upgrading to TypeScript 7.1 and adding ESLint back**, alongside
+- **A blocked card, #12, MUST track upgrading to TypeScript 7.1 and adding ESLint back**, alongside
   `oxlint` ("_add_", not replace). It is blocked until TypeScript 7.1 is released and
   `typescript-eslint` supports it.
