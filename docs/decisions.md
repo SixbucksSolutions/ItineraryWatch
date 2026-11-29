@@ -257,3 +257,20 @@ one part unproven, and Terry agreed.
   Workers API, so the rest stays on Workers.
 - **If the checker needs Cloudflare's Browser Rendering, a self-hosted instance needs a Workers
   Paid plan, and the setup documentation MUST say so** (D3).
+
+## D16: Users sign in through Cloudflare Access
+
+**Terry, 2026-11-29.** "I'd like to use Cloudflare Access since we're on CF anyway."
+
+- **Sign-in MUST go through Cloudflare Access**, in front of both the frontend and the REST API
+  (D13). ItineraryWatch MUST NOT store passwords of its own.
+- **Google login MUST be one of its login methods.** Terry sets up the Google Cloud OAuth client
+  when it is needed.
+- **The backend MUST check the identity Cloudflare Access gives each request** before it acts on it,
+  and MUST match the signed-in email address to an account the owner has made (D3). Signing in
+  through Access alone MUST NOT give anyone an account.
+- **A self-hosted instance needs Cloudflare Zero Trust for Access**, which Cloudflare's free plan
+  offers for up to 50 users, and the setup documentation MUST say so (D3).
+- **Open:** Terry asked for email and password as the second login method, and Access has no
+  built-in email-and-password login. Its own email-based method is a one-time PIN sent to the
+  address. Which method stands in is not yet decided.
