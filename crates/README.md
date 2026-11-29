@@ -7,6 +7,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 | Crate | What it holds |
 |---|---|
+| `http-check` | A binary of one-request checks of the Rust HTTP client (D35, E0.2-T02-S02): a TLS fingerprint echo, Akamai's echo, and one search per cruise line, each on a chosen TLS backend |
 | `report` | The report every probe returns, ported from v0.1's `backend/src/probe/report.ts` with its JSON wire format unchanged |
 
 ## The toolchain
@@ -33,6 +34,35 @@ cargo lambda build --release --arm64 --locked
   allowed only in `[workspace.lints]` in `Cargo.toml` with a one-line comment giving its reason, or
   in one place with an `#[expect]` whose comment names the lint and the reason** (D30).
 - **Every crate MUST take the workspace's lints**, with `[lints] workspace = true`.
-- **`cargo lambda build` has no binary to package yet.** The workspace holds only the `report`
-  library, so the command compiles it for arm64 Lambda, warns that it found no binaries, and exits
-  0. The first Lambda function's crate gives it one.
+- **`cargo lambda build` packages `http-check`**, the workspace's only binary, as
+  `target/lambda/http-check/bootstrap`. It is a check run by hand, not a Lambda function: it has no
+  Lambda handler, and MUST NOT be deployed.
+
+## `http-check`
+
+**Each command makes exactly one request**, with no retry and no redirect followed, and prints its
+status, the headers worth reading and a summary. **It MUST NOT be run in a loop**, and a request to
+a cruise line MUST stay as gentle as the epic's rules say. Cookies are printed by name only, and a
+header's value only when it is on the allowlist in `http-check/src/output.rs`.
+
+```sh
+cargo run --release -p http-check -- tls-echo      # GET https://tls.peet.ws/api/all
+cargo run --release -p http-check -- akamai-echo   # GET https://whatismyip.akamai.com/advanced?debug
+cargo run --release -p http-check -- celebrity     # Celebrity's cruiseSearch POST, Brand: C
+cargo run --release -p http-check -- norwegian     # Norwegian's search GET, Cookie: ak_country=USA
+```
+
+- **`--body-out <path>` also writes the decompressed body to a file.** A body MUST NOT be committed
+  unless it is checked for personal data and secrets first.
+- **The TLS backend is a cargo feature.** `rustls` is the default: reqwest's rustls with its
+  aws-lc-rs crypto provider, which cross-compiles for Lambda. `native-tls` links the system's
+  OpenSSL, needs its headers (`libssl-dev` and `pkg-config` on Ubuntu), and MUST stay
+  non-default, since OpenSSL does not cross-compile in CI's Lambda build. CI checks only the
+  default build.
+
+```sh
+cargo run --release -p http-check --no-default-features --features native-tls -- tls-echo
+```
+
+- **With both features built in, `--tls rustls` or `--tls native-tls` picks one**; `backends`
+  lists those built in and makes no request.
