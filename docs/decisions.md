@@ -810,5 +810,13 @@ execution role `AdministratorAccess`, which in the account ItineraryWatch shares
   generates for their resources carry it too.
 - **A later epic that adds a service MUST widen the policy and the boundary in the same change**, and
   Terry applies the new policy version.
+- **As built (E0.2-T02-S04, PR #23):** the policy is split in two, `itinerarywatch-cfn-exec` and
+  `itinerarywatch-cfn-exec-2`, for IAM's size limit. API Gateway and SES, whose names carry no
+  prefix, are held to the `project: itinerarywatch` tag instead, and the bootstrap's `lookup` role,
+  which can read the whole account, is not used. **Three gaps remain where AWS offers no condition,
+  accepted by the architect for the MVP**: an HTTP API's routes, integrations and stages; API
+  Gateway's and SES's tagging calls, so a template could tag another project's resource as
+  ItineraryWatch's and then change it. **Only reviewed merges to `main` deploy, which is the guard on
+  all three**; `infra/README.md` states them and tests pin them.
 - **The work is a new story, E0.2-T02-S04**, which Terry's bootstrap waits on; the deploy story moves
   to T03 as E0.2-T03-S03 (docs/epics/v0.2.md).
