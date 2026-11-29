@@ -11,6 +11,9 @@ level only; **an epic's stories MUST NOT be laid out until Terry says so** (docs
 - **Each epic MUST end with a demo Terry can watch**, and the epic is done when he has seen it. The
   demo line below says what he sees.
 - **Each epic builds on the ones before it**, in the order given. Changing the order is Terry's call.
+- **The number of epics before v1.0 is not fixed** (D18). They are numbered v0.01, v0.02 and on, as
+  many as the work needs, and v1.0 follows the last; v0.10 would follow v0.09. This proposal has
+  nine before v1.0.
 - **v0.01 is a proof, and its result can change what follows.** If a Worker cannot read the cruise
   lines' searches, the checker moves to AWS (D15) from v0.02 on, and the later epics stay as they are.
 

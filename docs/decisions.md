@@ -299,6 +299,9 @@ plan as the alternative if Access did not offer what was needed.
 
 - **ItineraryWatch's work MUST be laid out as epics from v0.01 through v1.0**, held in
   [docs/roadmap.md](roadmap.md).
+- **The number of epics before v1.0 is not fixed**: they are numbered v0.01, v0.02 and on, as many
+  as the work needs, and v1.0 follows the last. Terry's example: "v0.01 - v0.14 followed by v1.0".
+  **v0.10 follows v0.09**, and MUST NOT be read as v0.1.
 - **Each epic MUST end with a demo**, which Terry watches.
 - **The roadmap MUST stay at epic level.** An epic's stories MUST NOT be laid out until Terry says
   so.
