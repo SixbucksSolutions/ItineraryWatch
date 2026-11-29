@@ -32,7 +32,7 @@ const KEY = "a-test-key-that-is-not-a-real-one";
 const NOW = new Date("2026-11-29T15:54:13.000Z");
 
 const SEARCH_API_URL =
-  "https://www.ncl.com/us/en/api/v2/vacations/search?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc&filterConfig=search-filters-configuration&limit=24&offset=0";
+  "https://www.ncl.com/api/v2/vacations/search?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc&filterConfig=search-filters-configuration&limit=24&offset=0";
 
 const [PEARL1, PEARL2, DAWN1] = recordedSearch.itineraries;
 if (PEARL1 === undefined || PEARL2 === undefined || DAWN1 === undefined) {
@@ -41,7 +41,7 @@ if (PEARL1 === undefined || PEARL2 === undefined || DAWN1 === undefined) {
 const FIRST_THREE = [PEARL1, PEARL2, DAWN1];
 
 function sailingsUrl(code: string): string {
-  return `https://www.ncl.com/us/en/api/vacations/sailings/${code}?dates=Jan-2028`;
+  return `https://www.ncl.com/api/vacations/sailings/${code}?dates=Jan-2028`;
 }
 
 const SAILINGS_URLS = FIRST_THREE.map((itinerary) => sailingsUrl(itinerary.code));
@@ -163,6 +163,7 @@ function expectBrowserLikeHeaders(calls: readonly Call[]): void {
     const headers = requestHeaders(call);
     expect(headers.get("user-agent"), call.url).toMatch(/^Mozilla\/5\.0 .*Chrome\/\d+/);
     expect(headers.get("accept"), call.url).toBe("application/json, text/plain, */*");
+    expect(headers.get("cookie"), call.url).toBe("ak_country=USA");
     // Following a redirect would be another request to the site, so none is followed.
     expect(call.init?.redirect, call.url).toBe("manual");
   }
@@ -187,7 +188,7 @@ describe("The Norwegian search URL and its helpers", () => {
         "https://www.ncl.com/vacations?destinations=ALASKA&dates=Jul-2028&durations=5-8&sort=price_asc",
       ),
     );
-    expect(url.origin + url.pathname).toBe("https://www.ncl.com/us/en/api/v2/vacations/search");
+    expect(url.origin + url.pathname).toBe("https://www.ncl.com/api/v2/vacations/search");
     expect(Object.fromEntries(url.searchParams)).toEqual({
       destinations: "ALASKA",
       dates: "Jul-2028",
@@ -201,13 +202,13 @@ describe("The Norwegian search URL and its helpers", () => {
 
   it("Builds the sailings URL with the month the search asked for", () => {
     expect(norwegianSailingsUrl("GEM9MIANPICBRORJWILFMHMIA", "Jan-2028")).toBe(
-      "https://www.ncl.com/us/en/api/vacations/sailings/GEM9MIANPICBRORJWILFMHMIA?dates=Jan-2028",
+      "https://www.ncl.com/api/vacations/sailings/GEM9MIANPICBRORJWILFMHMIA?dates=Jan-2028",
     );
   });
 
   it("Builds the sailings URL with no dates parameter when the search has no dates", () => {
     expect(norwegianSailingsUrl("GEM9MIANPICBRORJWILFMHMIA", null)).toBe(
-      "https://www.ncl.com/us/en/api/vacations/sailings/GEM9MIANPICBRORJWILFMHMIA",
+      "https://www.ncl.com/api/vacations/sailings/GEM9MIANPICBRORJWILFMHMIA",
     );
   });
 
@@ -215,6 +216,12 @@ describe("The Norwegian search URL and its helpers", () => {
     const headers = new Headers(NORWEGIAN_REQUEST_HEADERS);
     expect(headers.get("user-agent")).toMatch(/^Mozilla\/5\.0 .*Chrome\/\d+/);
     expect(headers.get("accept")).toBe("application/json, text/plain, */*");
+  });
+
+  it("Sends only the one cookie that asks for the US market", () => {
+    const headers = new Headers(NORWEGIAN_REQUEST_HEADERS);
+    expect(headers.get("cookie")).toBe("ak_country=USA");
+    expect(headers.get("cookie")).not.toMatch(/Ncl_region/i);
   });
 });
 
@@ -266,13 +273,23 @@ describe("A read of the recorded search", () => {
     expect(withoutCountry.market).toEqual({ country: null, currency: "USD" });
   });
 
-  it("Asks for the US market by path on every request", async () => {
+  it("Asks for the APIs at their un-prefixed paths, since a /us/en/ path was redirected under /uk/en/ (run 3)", async () => {
     const deps = fakeDeps(recordedRoutes());
     await probeNorwegian(deps);
     expect(deps.calls).toHaveLength(4);
     for (const call of deps.calls) {
-      expect(call.url).toMatch(/^https:\/\/www\.ncl\.com\/us\/en\/api\//);
+      expect(call.url).toMatch(/^https:\/\/www\.ncl\.com\/api\//);
     }
+  });
+
+  it("Sends exactly the cookie ak_country=USA on every request, and no other cookie", async () => {
+    const deps = fakeDeps(recordedRoutes());
+    await probeNorwegian(deps);
+    expect(deps.calls).toHaveLength(4);
+    for (const call of deps.calls) {
+      expect(requestHeaders(call).get("cookie"), call.url).toBe("ak_country=USA");
+    }
+    expect(NORWEGIAN_REQUEST_HEADERS.Cookie).toBe("ak_country=USA");
   });
 
   it("Adds no market note for the US market and USD", async () => {
@@ -368,9 +385,9 @@ describe("The requests of a read", () => {
 
     expect(deps.calls.map((call) => call.url)).toEqual([SEARCH_API_URL, ...SAILINGS_URLS]);
     expect(SAILINGS_URLS).toEqual([
-      "https://www.ncl.com/us/en/api/vacations/sailings/PEARL12PHLPHISLUBGIANUSJUPOPPHL?dates=Jan-2028",
-      "https://www.ncl.com/us/en/api/vacations/sailings/PEARL12PHLPHIBGISLUANUSJUPOPPHL?dates=Jan-2028",
-      "https://www.ncl.com/us/en/api/vacations/sailings/DAWN12JAXNPIFPOPOPSAMTOVANUPHISJUJAX?dates=Jan-2028",
+      "https://www.ncl.com/api/vacations/sailings/PEARL12PHLPHISLUBGIANUSJUPOPPHL?dates=Jan-2028",
+      "https://www.ncl.com/api/vacations/sailings/PEARL12PHLPHIBGISLUANUSJUPOPPHL?dates=Jan-2028",
+      "https://www.ncl.com/api/vacations/sailings/DAWN12JAXNPIFPOPOPSAMTOVANUPHISJUJAX?dates=Jan-2028",
     ]);
   });
 
