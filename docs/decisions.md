@@ -714,3 +714,13 @@ platform calls D34, D35 and D37 to D40.
   number and is not reused.
 - **It is the architect's proposal until Terry approves it**, and his approval is recorded here when
   he gives it. Until then no epic MAY start (D36).
+
+## D42: The replanned roadmap is approved
+
+**Terry, 2026-11-29**: "Go for launch". This approves the roadmap D41 proposed in
+[docs/roadmap.md](roadmap.md): v0.2 Reach on AWS to v0.9 Owner and self-hosting, then v1.0 Family
+launch.
+
+- **The epics MUST be built in that order**, each ending with its demo (D18).
+- **v0.2's stories MUST NOT be laid out until Terry says so** (D18), and its first turn MUST NOT
+  start until Terry has provided its AWS account and deploy role (docs/roadmap.md).
