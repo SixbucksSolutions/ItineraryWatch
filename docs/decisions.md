@@ -410,7 +410,11 @@ This narrows the clean room in AGENTS.md, which otherwise stands.
   `Brand: C` header, without which the shared endpoint answers with Royal Caribbean's results; it
   refuses a non-browser `User-Agent` with a 403; and it takes a filter string, a sort and a
   pagination of a count and a skip, and returns each cruise's itinerary (its days, ports and their
-  times, its ship) with its sailings and their dates, and a total.
+  times, its ship) with its sailings and their dates, and a total. **Two more, relayed on
+  2026-11-29 for the market (D33):** Terry's working request carried `"currency": "USD"` among its
+  GraphQL variables, and each sailing offers
+  `stateroomClassPricing { price { currency { code } } stateroomClass { id } }`, whose currency code
+  a reader can check.
 - **Norwegian's facts taken under this exception** (Terry, 2026-11-29): its search is a GET to
   `https://www.ncl.com/api/v2/vacations/search`, built from a `/vacations` search URL on `ncl.com`
   by taking its `dates`, `destinations` and `durations` parameters, with `durations` a
