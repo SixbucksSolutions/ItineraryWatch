@@ -425,3 +425,17 @@ This narrows the clean room in AGENTS.md, which otherwise stands.
 - **Each turn's lease MUST still be sized from its plan**, never by hand (D1). The architect MUST
   NOT be added to a plan.
 - **The keeper holds and renews both leases** (D8).
+
+## D26: The proof run calls the probe routes from a run-only workflow with the key as a secret
+
+**Terry, 2026-11-29**: "Approve, secret added". This amends the probe-key rule in
+[docs/epics/v0.1.md](epics/v0.1.md), which barred every agent and workflow from using `PROBE_KEY`
+and so blocked E0.1-T03-S02's proof run.
+
+- **Terry keeps `PROBE_KEY` in two places only**: the Worker's secret, set in the Cloudflare
+  dashboard, and the repository's Actions secret `PROBE_KEY`.
+- **One workflow, `.github/workflows/probe-run.yml`, MAY pass the repository secret to its requests
+  to the probe routes.** It MUST run only by `workflow_dispatch` on `main`, MUST NOT print or log the
+  key, and writes only the probes' reports, which hold no secret.
+- **No agent MAY set, read or print the key.** An agent runs the workflow with `gh workflow run` and
+  reads its reports.
