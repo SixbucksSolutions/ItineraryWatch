@@ -70,7 +70,8 @@ All on 2026-11-29; local is the host's time zone.
 | 8 | 14:54:15Z | 9:54am EST | Headless load 3 | Chrome 142 on Linux | An empty-result search | Page 200, "Your Search returned 0 matches" |
 
 **It stayed gentle:** no retries, no loops, no itinerary page opened and nothing clicked. Each
-headless load also made the page's own sub-requests to `www.ncl.com` (about 8 before load 1 crashed, 16
+headless load also made the page's own sub-requests to `www.ncl.com` (about 8 before load 1 crashed,
+16
 in load 2, 17 in load 3), plus static scripts and images, as any visitor's browser does.
 
 **robots.txt (observed, request 1).** One group, `User-agent: *`. It disallows, among others,
@@ -151,7 +152,8 @@ Jewel (10). The 13th, `JOY9MIANASCBRORJWILFMHMIA`, was in request 6 and not on l
 ## The sailings API
 
 In the app's code, the "View Dates" grid calls `GET /api/vacations/sailings/{itineraryCode}` with the
-search's `PRICING_GRID` filters as query parameters (of the 17, only `dates` and `guests`). Request 7
+search's `PRICING_GRID` filters as query parameters (of the 17, only `dates` and `guests`). Request
+7
 made the call once:
 
 `GET https://www.ncl.com/api/vacations/sailings/GEM9MIANPICBRORJWILFMHMIA?dates=Jan-2028`

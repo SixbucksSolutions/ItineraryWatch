@@ -5,9 +5,9 @@
 // here can disagree with it.
 {
   "config": {
-    // Turned off. Docs are wrapped by hand near 100 columns and hold wide tables, long URLs and
-    // inline code, so a line limit is style that costs rewrapping and adds no correctness.
-    "MD013": false,
+    // Loosened to 100 columns, the width the docs are wrapped to by hand. Tables, code blocks and
+    // headings are exempt: a table row, a command or a heading cannot be wrapped without breaking it.
+    "MD013": { "line_length": 100, "tables": false, "code_blocks": false, "headings": false },
     // Loosened. Sub-headings such as "Observed" repeat under different sections, and only
     // identical headings under one parent are ambiguous.
     "MD024": { "siblings_only": true },

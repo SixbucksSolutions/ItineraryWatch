@@ -18,7 +18,8 @@ The backend is one Cloudflare Worker, written in TypeScript (D15). Its routes:
   `X-Forwarded-For` of `https://whatismyip.akamai.com/advanced?debug`); `akamaiWithoutXff` (the same
   with `X-Forwarded-For` deleted from the request's own fresh headers, plus `xffArrived`); and
   `httpbin` (every header name `https://httpbin.org/anything?show_env=1` received, its `origin`,
-  the forwarded address chain, and the values of seven address-related headers). Each has its own `...Error` and is null when it could not be read, and one
+  the forwarded address chain, and the values of seven address-related headers). Each has its own
+  `...Error` and is null when it could not be read, and one
   failing never hides the others. It calls no cruise line, makes four requests with no retries, builds
   each from scratch (none carries the probe key or any incoming header) and MUST NOT set an address
   header (D33).
@@ -69,7 +70,8 @@ secret `PROBE_KEY`:
 **Terry sets `PROBE_KEY` himself, in the Cloudflare dashboard and as the repository's Actions secret
 `PROBE_KEY`. No agent MAY set, read or print it**, and it MUST NOT be committed. One workflow,
 [`probe-run.yml`](../.github/workflows/probe-run.yml), MAY pass the repository secret to its
-requests to the probe routes, never printing it (D26, [docs/runs/README.md](../docs/runs/README.md)). To run a probe locally, put a key of your own in
+requests to the probe routes, never printing it (D26,
+[docs/runs/README.md](../docs/runs/README.md)). To run a probe locally, put a key of your own in
 `backend/.dev.vars` (which git ignores) as `PROBE_KEY=...`; `wrangler types` then sees it, so
 `npm run typecheck` fails locally until that file is moved aside.
 

@@ -126,9 +126,12 @@ agentspace D114). `as_to_iw` is yours to read, and `iw_to_as` is yours to send t
 script `C:\Projects\agentspace\scripts\mailbox.ps1` does both; running it reads nothing of the
 earlier project, so the clean room allows it.
 
+<!-- Two commands below are one code span each and cannot wrap without breaking a copied command. -->
+<!-- markdownlint-disable MD013 -->
 - **Watch your inbox from the start of your session**, under the Monitor tool, re-armed at each
   expiry: `pwsh -NoProfile -File 'C:/Projects/agentspace/scripts/mailbox.ps1' -Action Watch -Box as_to_iw 2>&1`.
 - **Send with** `pwsh -NoProfile -File C:\Projects\agentspace\scripts\mailbox.ps1 -Action Send -Box iw_to_as -Text '<message>'`.
+<!-- markdownlint-enable MD013 -->
 - **The mailbox ids MUST NOT be printed, logged, committed or pasted.** They live only in
   `C:\Projects\shared-message-queue\mailboxes\agentspace-itinerarywatch.json`, and the script never
   prints one.

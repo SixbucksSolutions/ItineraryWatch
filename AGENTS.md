@@ -67,6 +67,9 @@ architect MUST tell the keeper on `arch_to_keeper` when a turn's dev lead starts
 archived**, so that it adds or ends that turn's milestone. The section below is swimcoach's, pasted
 as it asks.
 
+<!-- Swimcoach's section is pasted verbatim, as it asks, so it keeps its own line widths. -->
+<!-- markdownlint-disable MD013 -->
+
 RFC 2119 keywords; the capitals are load-bearing. Paste this section into the project's `AGENTS.md`
 (Codex) or `CLAUDE.md` (Claude). Terry watches your milestone on his phone through swimcoach, and you
 feed it.
@@ -164,3 +167,5 @@ Success prints one line on stdout. Errors print to stderr. The CLI makes one att
   pair, then report again with the correct names.
 - You MUST NOT run `stop` because your own work is finished. Finished work sits in Ready For Review and
   Completed until Terry says it is done.
+
+<!-- markdownlint-enable MD013 -->

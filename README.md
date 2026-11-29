@@ -29,6 +29,15 @@ ItineraryWatch is open source, under the MIT License, and meant to be self-hoste
 run by its owner for the people they give accounts to. The first instance is Terry's, for him and
 his family.
 
+## Where it stands
+
+ItineraryWatch was started on 2026-11-28 as a clean-room project: everything in this repository is
+written fresh, from nothing earlier. [AGENTS.md](AGENTS.md) holds the rules every agent working here
+follows, and [docs/decisions.md](docs/decisions.md) its design calls. The backend Worker's skeleton
+is in [backend/](backend/README.md).
+
+Licensed under the MIT License; see [LICENSE](LICENSE).
+
 ## Linters for workflows, scripts and Markdown
 
 RFC 2119 keywords; the capitals are load-bearing. D30 in [docs/decisions.md](docs/decisions.md)
@@ -39,7 +48,7 @@ request and each push to `main`, and **a finding MUST fail it**.
 | --- | --- | --- |
 | `actionlint` 1.7.12, which also runs `shellcheck` on each `run:` step | `.github/workflows/` | `actionlint` |
 | `shellcheck` 0.11.0, with its default rules | `scripts/*.sh` | `shellcheck scripts/*.sh` |
-| `markdownlint-cli2`, with markdownlint's default rules less those in `.markdownlint-cli2.jsonc` | Every `*.md` file | `npm run lint:md` |
+| `markdownlint-cli2`, with markdownlint's default rules less those in `.markdownlint-cli2.jsonc` | Every `*.md` file but those `.markdownlint-cli2.jsonc` ignores | `npm run lint:md` |
 
 - **`actionlint` and `shellcheck` are not npm packages.** CI downloads a pinned release of each and
   checks its SHA-256, recorded in `.github/workflows/ci.yml`, before it runs. A new release MUST be
@@ -48,16 +57,7 @@ request and each push to `main`, and **a finding MUST fail it**.
   on your `PATH`, `actionlint` runs it on the workflows' shell.
 - **`scripts/*.ps1` is PowerShell, which `shellcheck` cannot read, so it has no linter.**
 - **Each `markdownlint` rule turned off or loosened MUST be listed in `.markdownlint-cli2.jsonc`
-  with a one-line reason** (D30). Run it with `npm run lint:md`. Prettier does not
-  format Markdown here (`.prettierignore`), so the two never disagree.
+  with a one-line reason** (D30). Prettier does not format Markdown here (`.prettierignore`), so the
+  two never disagree.
 - **The deploy workflow does not run them.** They check nothing the Worker ships, and CI runs them
   on the pull request that merges.
-
-## Where it stands
-
-ItineraryWatch was started on 2026-11-28 as a clean-room project: everything in this repository is
-written fresh, from nothing earlier. [AGENTS.md](AGENTS.md) holds the rules every agent working here
-follows, and [docs/decisions.md](docs/decisions.md) its design calls. The backend Worker's skeleton
-is in [backend/](backend/README.md).
-
-Licensed under the MIT License; see [LICENSE](LICENSE).
