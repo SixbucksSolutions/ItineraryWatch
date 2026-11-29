@@ -1,0 +1,265 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "BootstrapAssets",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:GetObjectVersion", "s3:GetBucketLocation", "s3:ListBucket"],
+      "Resource": [
+        "arn:aws:s3:::cdk-itinwatch-assets-${aws:PrincipalAccount}-us-east-2",
+        "arn:aws:s3:::cdk-itinwatch-assets-${aws:PrincipalAccount}-us-east-2/*"
+      ]
+    },
+    {
+      "Sid": "BootstrapVersion",
+      "Effect": "Allow",
+      "Action": ["ssm:GetParameter", "ssm:GetParameters"],
+      "Resource": "arn:aws:ssm:us-east-2:*:parameter/cdk-bootstrap/itinwatch/version"
+    },
+    {
+      "Sid": "Functions",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:Create*",
+        "lambda:Delete*",
+        "lambda:Get*",
+        "lambda:List*",
+        "lambda:Put*",
+        "lambda:Update*",
+        "lambda:AddPermission",
+        "lambda:RemovePermission",
+        "lambda:PublishVersion",
+        "lambda:TagResource",
+        "lambda:UntagResource"
+      ],
+      "Resource": "arn:aws:lambda:us-east-2:*:function:itinerarywatch-*"
+    },
+    {
+      "Sid": "Tables",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:*Table*",
+        "dynamodb:Describe*",
+        "dynamodb:UpdateTimeToLive",
+        "dynamodb:UpdateContinuousBackups",
+        "dynamodb:UpdateContributorInsights",
+        "dynamodb:*ResourcePolicy",
+        "dynamodb:TagResource",
+        "dynamodb:UntagResource",
+        "dynamodb:ListTagsOfResource"
+      ],
+      "Resource": "arn:aws:dynamodb:us-east-2:*:table/itinerarywatch-*"
+    },
+    {
+      "Sid": "Apis",
+      "Effect": "Allow",
+      "Action": [
+        "apigateway:GET",
+        "apigateway:POST",
+        "apigateway:PUT",
+        "apigateway:PATCH",
+        "apigateway:DELETE",
+        "apigateway:UpdateRestApiPolicy"
+      ],
+      "Resource": [
+        "arn:aws:apigateway:us-east-2::/restapis*",
+        "arn:aws:apigateway:us-east-2::/apis*",
+        "arn:aws:apigateway:us-east-2::/domainnames*",
+        "arn:aws:apigateway:us-east-2::/tags/*"
+      ]
+    },
+    {
+      "Sid": "Schedules",
+      "Effect": "Allow",
+      "Action": [
+        "scheduler:*Schedule",
+        "scheduler:*ScheduleGroup",
+        "scheduler:TagResource",
+        "scheduler:UntagResource",
+        "scheduler:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:scheduler:us-east-2:*:schedule/*/itinerarywatch-*",
+        "arn:aws:scheduler:us-east-2:*:schedule/itinerarywatch-*",
+        "arn:aws:scheduler:us-east-2:*:schedule-group/itinerarywatch-*"
+      ]
+    },
+    {
+      "Sid": "LogGroups",
+      "Effect": "Allow",
+      "Action": [
+        "logs:*LogGroup",
+        "logs:*RetentionPolicy",
+        "logs:TagResource",
+        "logs:UntagResource",
+        "logs:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:logs:us-east-2:*:log-group:itinerarywatch-*",
+        "arn:aws:logs:us-east-2:*:log-group:/aws/lambda/itinerarywatch-*"
+      ]
+    },
+    {
+      "Sid": "Email",
+      "Effect": "Allow",
+      "Action": [
+        "ses:CreateEmailIdentity",
+        "ses:DeleteEmailIdentity",
+        "ses:GetEmailIdentity",
+        "ses:PutEmailIdentity*",
+        "ses:*ConfigurationSet*",
+        "ses:TagResource",
+        "ses:UntagResource",
+        "ses:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:ses:us-east-2:*:identity/*",
+        "arn:aws:ses:us-east-2:*:configuration-set/itinerarywatch-*"
+      ]
+    },
+    {
+      "Sid": "Secrets",
+      "Effect": "Allow",
+      "Action": [
+        "secretsmanager:CreateSecret",
+        "secretsmanager:DeleteSecret",
+        "secretsmanager:DescribeSecret",
+        "secretsmanager:UpdateSecret",
+        "secretsmanager:PutSecretValue",
+        "secretsmanager:*ResourcePolicy",
+        "secretsmanager:TagResource",
+        "secretsmanager:UntagResource"
+      ],
+      "Resource": "arn:aws:secretsmanager:us-east-2:*:secret:itinerarywatch-*"
+    },
+    {
+      "Sid": "Certificates",
+      "Effect": "Allow",
+      "Action": ["acm:DescribeCertificate", "acm:ListTagsForCertificate", "acm:AddTagsToCertificate"],
+      "Resource": "arn:aws:acm:us-east-2:*:certificate/*"
+    },
+    {
+      "Sid": "OwnCertificates",
+      "Effect": "Allow",
+      "Action": [
+        "acm:DeleteCertificate",
+        "acm:RemoveTagsFromCertificate",
+        "acm:UpdateCertificateOptions"
+      ],
+      "Resource": "arn:aws:acm:us-east-2:*:certificate/*",
+      "Condition": {"StringEquals": {"aws:ResourceTag/project": "itinerarywatch"}}
+    },
+    {
+      "Sid": "UnscopedInRegion",
+      "Effect": "Allow",
+      "Action": ["acm:RequestCertificate", "logs:DescribeLogGroups", "secretsmanager:GetRandomPassword"],
+      "Resource": "*",
+      "Condition": {"StringEquals": {"aws:RequestedRegion": "us-east-2"}}
+    },
+    {
+      "Sid": "RolesWithBoundary",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:PutRolePermissionsBoundary",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy"
+      ],
+      "Resource": "arn:aws:iam::*:role/itinerarywatch-*",
+      "Condition": {
+        "StringEquals": {
+          "iam:PermissionsBoundary": "arn:aws:iam::${aws:PrincipalAccount}:policy/itinerarywatch-boundary"
+        }
+      }
+    },
+    {
+      "Sid": "Roles",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetRole*",
+        "iam:List*Role*",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:UpdateRole*",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:DeleteRole"
+      ],
+      "Resource": "arn:aws:iam::*:role/itinerarywatch-*"
+    },
+    {
+      "Sid": "PassRoles",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::*:role/itinerarywatch-*",
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": [
+            "lambda.amazonaws.com",
+            "scheduler.amazonaws.com",
+            "apigateway.amazonaws.com"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "OidcProvider",
+      "Effect": "Allow",
+      "Action": ["iam:CreateOpenIDConnectProvider", "iam:GetOpenIDConnectProvider"],
+      "Resource": "arn:aws:iam::*:oidc-provider/token.actions.githubusercontent.com"
+    },
+    {
+      "Sid": "TagOidcProvider",
+      "Effect": "Allow",
+      "Action": "iam:TagOpenIDConnectProvider",
+      "Resource": "arn:aws:iam::*:oidc-provider/token.actions.githubusercontent.com",
+      "Condition": {"StringEquals": {"aws:RequestTag/project": "itinerarywatch"}}
+    },
+    {
+      "Sid": "OwnOidcProvider",
+      "Effect": "Allow",
+      "Action": [
+        "iam:DeleteOpenIDConnectProvider",
+        "iam:UntagOpenIDConnectProvider",
+        "iam:UpdateOpenIDConnectProviderThumbprint",
+        "iam:AddClientIDToOpenIDConnectProvider",
+        "iam:RemoveClientIDFromOpenIDConnectProvider"
+      ],
+      "Resource": "arn:aws:iam::*:oidc-provider/token.actions.githubusercontent.com",
+      "Condition": {"StringEquals": {"aws:ResourceTag/project": "itinerarywatch"}}
+    },
+    {
+      "Sid": "DenyOtherBoundary",
+      "Effect": "Deny",
+      "Action": ["iam:CreateRole", "iam:PutRolePermissionsBoundary"],
+      "Resource": "*",
+      "Condition": {
+        "StringNotEquals": {
+          "iam:PermissionsBoundary": "arn:aws:iam::${aws:PrincipalAccount}:policy/itinerarywatch-boundary"
+        }
+      }
+    },
+    {
+      "Sid": "DenyBoundaryRemoval",
+      "Effect": "Deny",
+      "Action": "iam:DeleteRolePermissionsBoundary",
+      "Resource": "*"
+    },
+    {
+      "Sid": "DenyPolicyChanges",
+      "Effect": "Deny",
+      "Action": [
+        "iam:CreatePolicy*",
+        "iam:DeletePolicy*",
+        "iam:SetDefaultPolicyVersion",
+        "iam:TagPolicy",
+        "iam:UntagPolicy"
+      ],
+      "Resource": [
+        "arn:aws:iam::*:policy/itinerarywatch-boundary",
+        "arn:aws:iam::*:policy/itinerarywatch-cfn-exec"
+      ]
+    }
+  ]
+}
