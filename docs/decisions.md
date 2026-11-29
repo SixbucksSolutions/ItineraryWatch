@@ -786,3 +786,27 @@ they both are in the sixbucks AWS account. We can make IAM users where needed."
   name prefix**, so that it is told apart from agentspace's.
 - **No IAM user is needed while deploys use GitHub's OIDC** (D43, D44). One MAY be made later where
   OIDC cannot serve, with Terry's word.
+
+## D47: ItineraryWatch's CloudFormation role is scoped to ItineraryWatch
+
+**Terry, 2026-11-29**: "Scope it first". By default `cdk bootstrap` gives its CloudFormation
+execution role `AdministratorAccess`, which in the account ItineraryWatch shares with agentspace
+(D46) would let any merge to `main` change any resource in the account.
+
+- **Before Terry bootstraps, a customer-managed policy, `itinerarywatch-cfn-exec`, MUST exist**,
+  and the bootstrap MUST be given it with `--cloudformation-execution-policies`, in place of
+  `AdministratorAccess`.
+- **It MUST allow only the services ItineraryWatch uses** (Lambda, DynamoDB, API Gateway, the
+  scheduler, CloudWatch Logs, SES, Secrets Manager, ACM in `us-east-2`, and reading CDK's own
+  bootstrap assets and version), **on resources named with the `itinerarywatch` prefix wherever the
+  service's ARNs allow it.**
+- **Every IAM role ItineraryWatch creates MUST carry a permissions boundary,
+  `itinerarywatch-boundary`**, and the execution policy MUST allow creating or changing a role only
+  with that boundary attached, so that a role it creates can never hold more than ItineraryWatch
+  may. The CDK app MUST apply the boundary to every role it makes, and its tests MUST check it.
+- **ItineraryWatch's stacks MUST be named with the `itinerarywatch` prefix**, so that the names CDK
+  generates for their resources carry it too.
+- **A later epic that adds a service MUST widen the policy and the boundary in the same change**, and
+  Terry applies the new policy version.
+- **The work is a new story, E0.2-T02-S04**, which Terry's bootstrap waits on; the deploy story moves
+  to T03 as E0.2-T03-S03 (docs/epics/v0.2.md).
