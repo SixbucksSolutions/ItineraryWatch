@@ -703,3 +703,14 @@ CloudFront and R2 frontend.
   open question is settled.
 - **The REST API stays on AWS in `us-east-2`**, on API Gateway's regional custom domain with an ACM
   certificate in `us-east-2`, and the frontend calls it there (D13, D34).
+
+## D41: The replanned roadmap, v0.2 to v1.0 on AWS, proposed
+
+**The architect, 2026-11-29**, after Terry's "abort this epic and replan as needed" (D36) and the
+platform calls D34, D35 and D37 to D40.
+
+- **`docs/roadmap.md` now holds the replanned roadmap**: eight epics, v0.2 Reach on AWS to v0.9
+  Owner and self-hosting, then v1.0 Family launch, each ending with a demo (D18). v0.1 keeps its
+  number and is not reused.
+- **It is the architect's proposal until Terry approves it**, and his approval is recorded here when
+  he gives it. Until then no epic MAY start (D36).
