@@ -1,0 +1,60 @@
+{
+  "line": "norwegian",
+  "method": "plain_fetch",
+  "searchUrl": "https://www.ncl.com/vacations?destinations=a_ALASKA&durations=5-8",
+  "requestUrl": "https://www.ncl.com/api/v2/vacations/search?destinations=a_ALASKA&durations=5-8&filterConfig=search-filters-configuration&limit=12&offset=0",
+  "fetchedAt": "2026-11-29T15:04:05.678Z",
+  "outcome": "read",
+  "http": {
+    "status": 200,
+    "server": "AkamaiGHost",
+    "contentType": "application/json",
+    "cacheStatus": null,
+    "age": "0"
+  },
+  "reason": null,
+  "detail": "Read 2 itineraries from the search API.",
+  "count": { "value": 2, "unit": "itineraries" },
+  "perShip": [
+    { "ship": "Norwegian Bliss", "shipCode": "BLISS", "count": 1 },
+    { "ship": "Norwegian Joy", "shipCode": null, "count": 1 }
+  ],
+  "results": [
+    {
+      "ship": "Norwegian Bliss",
+      "departureDate": "2027-06-05",
+      "itineraryCode": "BLISS7SEAKTNSITJNUGLBSEA",
+      "title": "7-Day Alaska Round-trip from Seattle"
+    },
+    { "ship": "Norwegian Joy", "departureDate": null, "itineraryCode": null, "title": null }
+  ],
+  "market": { "country": "USA", "currency": "USD" },
+  "subrequests": [
+    {
+      "url": "https://www.ncl.com/api/v2/vacations/sailings?code=BLISS7SEAKTNSITJNUGLBSEA",
+      "outcome": "read",
+      "http": {
+        "status": 200,
+        "server": "AkamaiGHost",
+        "contentType": "application/json",
+        "cacheStatus": null,
+        "age": null
+      },
+      "reason": null
+    },
+    {
+      "url": "https://www.ncl.com/api/v2/vacations/sailings?code=JOY7SEA",
+      "outcome": "failed",
+      "http": {
+        "status": 404,
+        "server": "AkamaiGHost",
+        "contentType": "text/html",
+        "cacheStatus": null,
+        "age": null
+      },
+      "reason": "http_status"
+    }
+  ],
+  "notes": ["The second result's sailings request answered 404, so its departure date is null."],
+  "browser": null
+}
