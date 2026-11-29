@@ -357,3 +357,7 @@ problem. That agent had not seen runs 7 and 8.
   8; deleting `X-Forwarded-For` was tried and Cloudflare added it back; setting it is untested and
   bounded by D33; changing Norwegian's Akamai configuration is not open to ItineraryWatch; and
   `wrangler dev --remote` could not run on the host and adds a `cf-workers-preview-token` header.
+
+**Follow-up card, 2026-11-29:** Terry asked for the first-ranked fix, a US relay, to be carried
+forward; it is card #14 in Backlog, "A US relay so Akamai sees a US source for Norwegian", for v0.4
+to weigh against the other fixes here.
