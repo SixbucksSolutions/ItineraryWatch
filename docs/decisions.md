@@ -258,7 +258,7 @@ one part unproven, and Terry agreed.
 - **If the checker needs Cloudflare's Browser Rendering, a self-hosted instance needs a Workers
   Paid plan, and the setup documentation MUST say so** (D3).
 
-## D16: Users sign in through Cloudflare Access
+## D16: Users sign in through Cloudflare Access (replaced by D17)
 
 **Terry, 2026-11-29.** "I'd like to use Cloudflare Access since we're on CF anyway."
 
@@ -271,6 +271,24 @@ one part unproven, and Terry agreed.
   through Access alone MUST NOT give anyone an account.
 - **A self-hosted instance needs Cloudflare Zero Trust for Access**, which Cloudflare's free plan
   offers for up to 50 users, and the setup documentation MUST say so (D3).
-- **Open:** Terry asked for email and password as the second login method, and Access has no
-  built-in email-and-password login. Its own email-based method is a one-time PIN sent to the
-  address. Which method stands in is not yet decided.
+- **Terry asked for email and password as the second login method, and Access has no built-in
+  email-and-password login**; its own email-based method is a one-time PIN sent to the address.
+  Because a password login matters to Terry, D17 replaces this decision with Clerk.
+
+## D17: Users sign in through Clerk
+
+**Terry, 2026-11-29.** This replaces D16. Cloudflare Access has no password login, and one matters
+to Terry: "dad is old school and username + password would matter for him." Terry named Clerk's free
+plan as the alternative if Access did not offer what was needed.
+
+- **Sign-in MUST go through Clerk.** Cloudflare Access MUST NOT be used for sign-in, and Clerk MUST
+  NOT be put behind Access or alongside it.
+- **A user MUST be able to sign in with a password**, using their email address or a username, **and
+  with Google.** Terry sets up the Google Cloud OAuth client when it is needed.
+- **ItineraryWatch MUST NOT store passwords of its own**; Clerk holds them.
+- **Accounts MUST be by invitation only**: the owner invites each user, and no one MAY sign up
+  without an invitation (D3). Open registration MAY be enabled later, as D3 allows.
+- **The REST API MUST verify Clerk's session token on every request** that needs a signed-in user,
+  and MUST match it to an ItineraryWatch account.
+- **A self-hosted instance needs a Clerk account**, which Clerk's free plan provides, as well as its
+  Cloudflare account, and the setup documentation MUST say so (D3).
