@@ -35,8 +35,8 @@ ItineraryWatch was started on 2026-11-28 as a clean-room project: everything in 
 written fresh, from nothing earlier. [AGENTS.md](AGENTS.md) holds the rules every agent working here
 follows, and [docs/decisions.md](docs/decisions.md) its design calls.
 
-ItineraryWatch moved to AWS (D34), and v0.1's Cloudflare Worker, written in TypeScript, was taken
-down in E0.2-T02-S03. What is here now:
+ItineraryWatch moved to AWS (D34), and v0.1's Cloudflare Worker, written in TypeScript, was removed
+from this repository in E0.2-T02-S03. What is here now:
 
 - **The backend is Rust**, in [crates/](crates/README.md) (D35).
 - **The infrastructure is the AWS CDK in Python**, in [infra/](infra/README.md) (D38).

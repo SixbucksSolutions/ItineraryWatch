@@ -24,7 +24,7 @@ TypeScript tests that used them were removed with its Worker (E0.2-T02-S03).
   "variables": {"filters": "nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI",
   "pagination": {"count": 24, "skip": 0}}}`, Terry's example search (README.md, D2).
 - **The response:** HTTP 200, `content-type: application/json; charset=utf-8`, `server:
-  istio-envoy`. Those three are the only headers the tests use.
+  istio-envoy`. Those three are the only headers v0.1's tests used.
 - **What it holds:** 6 cruises and `total` 6, Celebrity Eclipse (`EC`) 3 and Celebrity Ascent (`AT`)
   3, each with its itinerary name, code, `sailingNights`, ship code and one sailing's `sailDate`,
   `startDate` and `endDate`. Its Celebrity Eclipse `EC12D059` sailing starts on 2028-01-17, D5's
@@ -38,8 +38,8 @@ TypeScript tests that used them were removed with its Worker (E0.2-T02-S03).
   `bearer` found nothing. The check before a commit that touches this folder is
   `grep -rniE 'key|token|cookie|secret|auth|bearer' fixtures/celebrity --include='*.json' --include='*.html'`,
   which MUST find nothing (this README names the words, so it is left out).
-- **Ship names:** the response carries ship codes only. v0.1's tests expected "Celebrity Eclipse" for
-  `EC` and "Celebrity Ascent" for `AT`, the labels the Celebrity search page gave those codes in
+- **Ship names:** the response carries ship codes only. v0.1's tests expected "Celebrity Eclipse"
+  for `EC` and "Celebrity Ascent" for `AT`, the labels the Celebrity search page gave those codes in
   `docs/research/celebrity-search.md`.
 
 ## Constructed
@@ -53,10 +53,10 @@ recorded. Each holds a body only: a test sets the status and the headers.
 | `constructed-under-maintenance.html` | The 200 "Under Maintenance" page (`server: AkamaiNetStorage`) |
 | `constructed-server-error.html` | A 500 page |
 
-v0.1's browser test used the recorded response, and the maintenance page for its title, as the body of a
-response a browser captured; the Rust readers use no browser (D32). Every other variant v0.1's tests
-used (a sailing outside the filter, a Royal Caribbean looking response, a short page, an empty
-result, an `errors` array and so on) was built in the test from the recorded response by changing one
-thing, and was named `constructed` there. The `celebrity` crate MAY build the same variants in its
-own tests the same way, and MUST NOT save one into this folder without saying here that it is
-constructed.
+v0.1's browser test used the recorded response, and the maintenance page for its title, as the
+body of a response a browser captured; the Rust readers use no browser (D32). Every other variant
+v0.1's tests used (a sailing outside the filter, a Royal Caribbean looking response, a short page,
+an empty result, an `errors` array and so on) was built in the test from the recorded response by
+changing one thing, and was named `constructed` there. The `celebrity` crate MAY build the same
+variants in its own tests the same way, and MUST NOT save one into this folder without saying here
+that it is constructed.
