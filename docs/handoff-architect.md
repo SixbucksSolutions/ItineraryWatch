@@ -74,6 +74,7 @@ switch; if a line here is stale, `docs/decisions.md` and `git log` are right.
 | AWS | The Sixbucks account (D46) bootstrapped by Terry (D48): the scoped policies (D47), `CDKToolkit-itinwatch`, the OIDC role `itinerarywatch-github-deploy`, and the repository variables `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` |
 | The domain | `itinerarywatch.com` on Cloudflare Registrar and DNS, transfer-locked (D39) |
 | The host | T04 runs on `l` (D49); the architect's lease is held through every turn and released last (D25) |
+| SSH aliases | Each architect lease has had its own alias, which Terry adds as a desktop SSH environment. agentspace is building a stable alias per project's host (its card #0281, decision D118), on Terry's word of 2026-11-29; once it lands, Terry adds it once, and it is his last for ItineraryWatch. T04's `l` lease uses one more per-lease alias meanwhile |
 
 ## T04, the next turn
 
