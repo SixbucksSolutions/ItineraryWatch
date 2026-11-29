@@ -21,8 +21,9 @@ RFC 2119 keywords; the capitals are load-bearing.
   a host sized from that epic's plan. Terry chose ItineraryWatch for it. **So the first epic you
   write is also agentspace's proof**, and a few things about it MUST hold for agentspace to lease
   for it ([What agentspace needs from your epic](#what-agentspace-needs-from-your-epic)).
-- **No host exists yet, and none can be made until agentspace's v1.0 moves every host to
-  us-east-2.** Until then you design and write cards; nothing runs on a host.
+- **No host exists yet, and its first lease MAY be asked now**: agentspace moved every host to
+  us-east-2 on 2026-11-29, and ItineraryWatch is in Terry's project list. You lease the host
+  yourself and run your agents on it (Terry, 2026-11-29).
 
 ## Start here
 
@@ -110,8 +111,8 @@ the clean room and MAY be read).
 | Who | Does |
 |---|---|
 | Terry | Says what ItineraryWatch is, approves its design and epic, says when stories are laid out, moves cards out of Backlog and into Completed, writes its entry in his agentspace project list, and signs in on its host |
-| ItineraryWatch's architect (you) | Owns ItineraryWatch's design, decisions, epic and stories on this board; starts its dev leads; reviews and merges its pull requests |
-| agentspace's architect | Leases ItineraryWatch's host for each turn from the epic's plan block, sizes it, measures the first turn, stops the host after each turn, and fixes anything agentspace gets wrong |
+| ItineraryWatch's architect (you) | Owns ItineraryWatch's design, decisions, epic and stories on this board; starts its dev leads; reviews and merges its pull requests. **Creates, renews and releases ItineraryWatch's own agentspace lease, and runs its agents on that host** (Terry, 2026-11-29; agentspace D110's change) |
+| agentspace's architect | Keeps agentspace working for ItineraryWatch: its install, its region, its hosts' health, measuring the first turn's footprint, and fixing anything agentspace gets wrong |
 
 **A question for agentspace goes to agentspace's architect, not into agentspace's repository**: you
 MUST NOT edit `C:\Projects\agentspace`. Two sessions on this laptop MAY message each other with
@@ -127,9 +128,9 @@ MUST NOT edit `C:\Projects\agentspace`. Two sessions on this laptop MAY message 
 | The earlier project | Renamed `SixbucksSolutions/ItineraryWatch-legacy` on 2026-11-28; MUST NOT be read |
 | The board | Made, with no cards |
 | The design and the epic | Not started |
-| agentspace's v1.0 | Not laid out; Terry has not yet said to. Its first turn moves every host to us-east-2 and hardens agentspace's sampler before ItineraryWatch's first lease (agentspace D108) |
-| ItineraryWatch's host | Does not exist. **No lease MAY be asked for it until agentspace's move to us-east-2 has landed**, since a lease today would make a host in the old region |
-| Terry's project list | Has no `itinerarywatch` entry yet; agentspace's architect prepares it as a script for him to run |
+| agentspace's v1.0 | Its T00, the move to us-east-2, is merged and installed (agentspace D111, 2026-11-29). Its later turns are laid out on Terry's word |
+| ItineraryWatch's host | Does not exist yet. **Its first lease MAY be asked now**, and makes `agentspace-host-itinerarywatch` in us-east-2 (agentspace D113) |
+| Terry's project list | Holds `itinerarywatch`, approved 2026-11-28 for `linux/arm64` (agentspace D113) |
 
 ## Calls that are Terry's
 
