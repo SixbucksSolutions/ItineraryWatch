@@ -670,7 +670,7 @@ don't mind. I hate TS with a passion, but use it where necessary (front end and 
   necessary**: the Svelte frontend (D13), and v0.1's Worker code while it remains.
 - **D37 stands**: Terry confirmed DynamoDB ("Dynamo is fine").
 
-## D39: us-east-2, Cloudflare DNS, a CloudFront and R2 frontend, and SES
+## D39: us-east-2, Cloudflare DNS, a CloudFront and R2 frontend, and SES (frontend replaced by D40)
 
 **Terry, 2026-11-29**: "Region: because I worked at AWS I refuse to use us-east-1 because I saw how
 the sausage is made. Us-east-2 only please. DNS: Cloudflare. I'll move the itinerarywatch.com domain
@@ -687,3 +687,19 @@ over to CF. Frontend: CloudFront CDN backed by R2 please. Email: SES."
 - **Open:** CloudFront accepts a TLS certificate for a custom domain only from ACM in `us-east-1`.
   Whether that one certificate MAY live there, or the frontend is served some other way, is Terry's
   call.
+
+## D40: The frontend is built and served by Cloudflare
+
+**Terry, 2026-11-29**: "Can also do CF sites as we need to build", on the conflict D39 left open:
+CloudFront takes a custom-domain certificate only from ACM in `us-east-1`. This replaces D39's
+CloudFront and R2 frontend.
+
+- **The static Svelte frontend (D13) MUST be built and served by Cloudflare**, from this
+  repository, on `itinerarywatch.com` in Cloudflare's DNS (D39), with Cloudflare's certificate. **The
+  architect chose Workers static assets**, Cloudflare's current recommendation for a new static site
+  and the successor to Pages: a Worker with assets and no code of its own, so it makes no outbound
+  request and D34's problem does not arise.
+- **CloudFront and R2 are not used**, so nothing of Terry's instance is in `us-east-1`, and D39's
+  open question is settled.
+- **The REST API stays on AWS in `us-east-2`**, on API Gateway's regional custom domain with an ACM
+  certificate in `us-east-2`, and the frontend calls it there (D13, D34).
