@@ -528,7 +528,11 @@ the keeper relayed it: the reports go to Terry's phone through swimcoach's CLI, 
 - **A turn's milestone and its dev lead MUST have the same lifespan** (Terry, 2026-11-29:
   "milestones and dev agents have identical lifespans"): the milestone starts when the dev lead
   starts, and the keeper stops it when the architect archives the dev lead (D27), with no further
-  word from Terry. **A release's milestone, such as `v0.1`, still ends only on Terry's word.**
+  word from Terry.
+- **A release's milestone, such as `v0.1`, MUST have the lifespan of its epic card in In Progress**
+  (Terry, 2026-11-29: "0.1 epic lifespan is lifespan of its ticket being in the In Progress lane. it
+  leaves when epic goes RFR"): it starts when the epic card enters In Progress, and the keeper stops
+  it when the epic card moves to Ready For Review.
 
 ## D32: A plain request is preferred; Browser Rendering is the last resort
 
