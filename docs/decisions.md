@@ -584,7 +584,7 @@ preference for Workers and D15's hosting and database.
   `X-Forwarded-For` placeholder that Akamai trusts, so Norwegian answers with its UK market, and a
   Worker cannot remove it. Browser Rendering is no general way round it, since Celebrity refuses
   headless browsers.
-- **The backend MUST run on AWS, in TypeScript** (D15's language stands): the REST API (D13), the
+- **The backend MUST run on AWS** (its language is Rust, D35): the REST API (D13), the
   checker, the sailing history and the notifier (D11), on AWS's serverless services, with
   Lambda for the code and a scheduler for the daily checks.
 - **The checker MUST read every line with plain requests** (D32); no headless browser is planned.
@@ -595,3 +595,25 @@ preference for Workers and D15's hosting and database.
 - **v0.1 finishes on Workers as planned.** Its probes, deploy workflow and Worker are proof work;
   its verdict is the evidence for this decision; its TypeScript 7 and linter work carries over.
   Card #14, a US relay for a Worker, is overtaken by this decision.
+
+## D35: The backend is written in Rust
+
+**Terry, 2026-11-29**: "Let's cut to AWS with the backend over to either first choice rust, second
+choice go, that call is delegated to you, whatever you choose is fine". This replaces D15's and
+D34's TypeScript for the backend; the frontend stays Svelte in TypeScript (D13).
+
+- **The architect chose Rust**, Terry's first choice, with no reason strong enough to overrule it:
+  - **On Lambda:** it runs on the `provided.al2023` runtime on arm64, built with `cargo-lambda`, with
+    cold starts and memory both small.
+  - **For the checker:** `serde` reads each line's JSON or GraphQL into typed sailing records, and
+    the comparison of versions (D10, D11) is plain, strongly typed code.
+  - **For AWS:** the official AWS SDK for Rust covers every service the design names.
+- **The checker's HTTP client MUST present an ordinary TLS fingerprint.** Akamai's bot defence on
+  Celebrity refused a non-browser client in the research. The first story that reads a cruise line
+  from Rust MUST check, against Akamai's own echo and then one gentle request per line, that its
+  client is not refused, before anything is built on it.
+- **The backend MUST pass `cargo fmt --check` and `cargo clippy` with its `pedantic` group as
+  errors** in CI, strict but sane (D30): each lint allowed MUST be listed with a one-line reason.
+- **The TypeScript rules (D28 to D30) apply to the frontend**, and to v0.1's Worker code while it
+  remains.
+- **Go stays the fallback** if Rust meets a problem on Lambda or with a cruise line that Go does not.
