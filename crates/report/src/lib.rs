@@ -91,6 +91,9 @@ pub enum FailureReason {
     FiltersNotEchoed,
     /// The response said there are more results than it held, so the read is partial.
     Incomplete,
+    /// The site answered for another market than the search's, or did not say which market it
+    /// answered for where the line's reader checks it (D9, D33).
+    OtherMarket,
     /// No results, and nothing in the response said the site itself found none (D9).
     EmptyUnconfirmed,
     /// The probe for this line is not written yet.
@@ -114,6 +117,7 @@ impl FailureReason {
             Self::UnexpectedShape => "unexpected_shape",
             Self::FiltersNotEchoed => "filters_not_echoed",
             Self::Incomplete => "incomplete",
+            Self::OtherMarket => "other_market",
             Self::EmptyUnconfirmed => "empty_unconfirmed",
             Self::NotImplemented => "not_implemented",
             Self::BrowserError => "browser_error",
@@ -255,7 +259,8 @@ pub struct HttpFacts {
     pub server: Option<String>,
     /// The response's `content-type` header.
     pub content_type: Option<String>,
-    /// The response's `cf-cache-status`, such as `HIT` or `DYNAMIC`.
+    /// The cache's status for the response, such as `HIT`: Cloudflare's `cf-cache-status` in v0.1's
+    /// records, and the `desc` of Akamai's `server-timing: cdn-cache` entry on AWS.
     pub cache_status: Option<String>,
     /// The response's `age` in seconds, as sent: how long a cache has held it.
     pub age: Option<String>,

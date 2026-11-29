@@ -1,0 +1,20 @@
+[package]
+name = "norwegian"
+description = "Norwegian Cruise Line's reader: one search read into a probe report (E0.2-T03-S02, D23, D24, D33)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+http.workspace = true
+report = { path = "../report" }
+# Rustls with aws-lc-rs, which cross-compiles to arm64 Lambda (docs/research/rust-http-client.md).
+reqwest = { workspace = true, features = ["rustls"] }
+serde_json.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true
