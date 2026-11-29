@@ -762,5 +762,10 @@ outside the repository. The dev lead deleted the cache; nothing reached a commit
 - **Every command on the host that could reach AWS, such as the CDK CLI, the AWS CLI or an AWS SDK,
   MUST run with `AWS_EC2_METADATA_DISABLED=true`**, and with no other AWS credential in its
   environment, so that it fails closed and makes no call.
-- **Whether the role should exist, or IMDS be closed to processes on the host, is agentspace's
-  call**; the keeper has asked its architect.
+- **agentspace answered (its card #0283, 2026-11-29):** the role is for the host's SSM agent,
+  which every connection to the host needs, and is not meant for project agents. It holds
+  `AmazonSSMManagedInstanceCore`: the SSM agent's own calls, plus reading Parameter Store across
+  agentspace's account; it cannot change infrastructure. IMDS cannot be closed without breaking the
+  host. agentspace narrows the role under #0283.
+- **It is agentspace's account, not Terry's ItineraryWatch account**, so nothing of
+  ItineraryWatch's MAY be kept in that account's SSM Parameter Store.
