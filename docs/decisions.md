@@ -688,7 +688,9 @@ over to CF. Frontend: CloudFront CDN backed by R2 please. Email: SES."
 
 - **Every AWS resource of Terry's instance MUST be in `us-east-2`**, and `us-east-1` MUST NOT be
   used, with the one question below still open.
-- **DNS MUST be on Cloudflare**, for `itinerarywatch.com`, which Terry moves there.
+- **DNS MUST be on Cloudflare**, for `itinerarywatch.com`, which Terry moves there. **Done on
+  2026-11-29:** the domain is registered with Cloudflare Registrar, renewing on 2036-05-31, and its
+  nameservers are Cloudflare's (checked by the architect).
 - **The static frontend (D13) MUST be served by CloudFront from an R2 bucket.**
 - **Email MUST be sent with SES**, in `us-east-2`. Until the account leaves SES's sandbox, it can
   send only to verified addresses, which is enough for Terry and his family at first.
