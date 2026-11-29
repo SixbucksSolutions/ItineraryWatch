@@ -448,7 +448,7 @@ and so blocked E0.1-T03-S02's proof run.
   lead session**, without asking again. A dev lead MUST NOT be archived while its turn has a PR
   open or work running.
 
-## D28: The backend uses the latest TypeScript 7.x
+## D28: The backend uses the latest TypeScript 7.x (its linter plan changed by D29)
 
 **Terry, 2026-11-29**: "If I didn't specify, the backend should use latest TS 7.x."
 
@@ -459,6 +459,21 @@ and so blocked E0.1-T03-S02's proof run.
   `typescript-eslint`, whose latest release (8.74.0) supports TypeScript only below 6.1.
 - **So, until `typescript-eslint` supports 7.x, TypeScript 6.0 MAY stay installed for the linter
   alone**, and TypeScript 7.x MUST be the compiler that `npm run typecheck` runs. Once
-  `typescript-eslint` supports 7.x, TypeScript 6.0 MUST be removed.
+  `typescript-eslint` supports 7.x, TypeScript 6.0 MUST be removed. **D29 replaces this bullet**:
+  the linter changes instead, and TypeScript 6.0 is not kept.
 - **The change MUST NOT land while v0.1's T03 has a PR open**, since both touch the lockfile. Terry
   folded it into T04 as E0.1-T04-S02 ("Fold into T04").
+
+## D29: The backend is linted with tools that support TypeScript 7; ESLint comes back later
+
+**Terry, 2026-11-29**: "Use linters that support TS7 and add a blocked ticket to do TS 7.1 upgrade
+and _add_ eslint". This replaces D28's plan to keep TypeScript 6.0 for `typescript-eslint`.
+
+- **The backend MUST be linted only with tools that support TypeScript 7.x**, so that TypeScript 6.0
+  is not installed at all. **The architect chose `oxlint`**, with its type-aware rules from
+  `oxlint-tsgolint`, which is built on TypeScript 7's own compiler (`typescript-go`; version
+  7.0.2009 on 2026-11-29). Prettier stays as the formatter.
+- **ESLint and `typescript-eslint` MUST be removed** from the repository by E0.1-T04-S02.
+- **A blocked card MUST track upgrading to TypeScript 7.1 and adding ESLint back**, alongside
+  `oxlint` ("_add_", not replace). It is blocked until TypeScript 7.1 is released and
+  `typescript-eslint` supports it.
