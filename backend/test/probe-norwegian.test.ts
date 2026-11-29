@@ -32,7 +32,7 @@ const KEY = "a-test-key-that-is-not-a-real-one";
 const NOW = new Date("2026-11-29T15:54:13.000Z");
 
 const SEARCH_API_URL =
-  "https://www.ncl.com/api/v2/vacations/search?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc&filterConfig=search-filters-configuration&limit=24&offset=0";
+  "https://www.ncl.com/us/en/api/v2/vacations/search?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc&filterConfig=search-filters-configuration&limit=24&offset=0";
 
 const [PEARL1, PEARL2, DAWN1] = recordedSearch.itineraries;
 if (PEARL1 === undefined || PEARL2 === undefined || DAWN1 === undefined) {
@@ -41,7 +41,7 @@ if (PEARL1 === undefined || PEARL2 === undefined || DAWN1 === undefined) {
 const FIRST_THREE = [PEARL1, PEARL2, DAWN1];
 
 function sailingsUrl(code: string): string {
-  return `https://www.ncl.com/api/vacations/sailings/${code}?dates=Jan-2028`;
+  return `https://www.ncl.com/us/en/api/vacations/sailings/${code}?dates=Jan-2028`;
 }
 
 const SAILINGS_URLS = FIRST_THREE.map((itinerary) => sailingsUrl(itinerary.code));
@@ -187,7 +187,7 @@ describe("The Norwegian search URL and its helpers", () => {
         "https://www.ncl.com/vacations?destinations=ALASKA&dates=Jul-2028&durations=5-8&sort=price_asc",
       ),
     );
-    expect(url.origin + url.pathname).toBe("https://www.ncl.com/api/v2/vacations/search");
+    expect(url.origin + url.pathname).toBe("https://www.ncl.com/us/en/api/v2/vacations/search");
     expect(Object.fromEntries(url.searchParams)).toEqual({
       destinations: "ALASKA",
       dates: "Jul-2028",
@@ -201,13 +201,13 @@ describe("The Norwegian search URL and its helpers", () => {
 
   it("Builds the sailings URL with the month the search asked for", () => {
     expect(norwegianSailingsUrl("GEM9MIANPICBRORJWILFMHMIA", "Jan-2028")).toBe(
-      "https://www.ncl.com/api/vacations/sailings/GEM9MIANPICBRORJWILFMHMIA?dates=Jan-2028",
+      "https://www.ncl.com/us/en/api/vacations/sailings/GEM9MIANPICBRORJWILFMHMIA?dates=Jan-2028",
     );
   });
 
   it("Builds the sailings URL with no dates parameter when the search has no dates", () => {
     expect(norwegianSailingsUrl("GEM9MIANPICBRORJWILFMHMIA", null)).toBe(
-      "https://www.ncl.com/api/vacations/sailings/GEM9MIANPICBRORJWILFMHMIA",
+      "https://www.ncl.com/us/en/api/vacations/sailings/GEM9MIANPICBRORJWILFMHMIA",
     );
   });
 
@@ -266,6 +266,83 @@ describe("A read of the recorded search", () => {
     expect(withoutCountry.market).toEqual({ country: null, currency: "USD" });
   });
 
+  it("Asks for the US market by path on every request", async () => {
+    const deps = fakeDeps(recordedRoutes());
+    await probeNorwegian(deps);
+    expect(deps.calls).toHaveLength(4);
+    for (const call of deps.calls) {
+      expect(call.url).toMatch(/^https:\/\/www\.ncl\.com\/us\/en\/api\//);
+    }
+  });
+
+  it("Adds no market note for the US market and USD", async () => {
+    const report = await probeNorwegian(
+      fakeDeps(
+        recordedRoutes({
+          [SEARCH_API_URL]: reply(200, recordedSearch, { ...JSON_HEADERS, "x-nclh-country": "US" }),
+        }),
+      ),
+    );
+    expect(report.outcome).toBe("read");
+    expect(report.notes.filter((note) => note.includes("not the US market"))).toEqual([]);
+  });
+
+  it("Adds no market note when the response names no country", async () => {
+    const report = await probeNorwegian(fakeDeps(recordedRoutes()));
+    expect(report.notes.filter((note) => note.includes("not the US market"))).toEqual([]);
+  });
+
+  it("Notes, without failing, a read whose x-nclh-country is not us", async () => {
+    const report = await probeNorwegian(
+      fakeDeps(
+        recordedRoutes({
+          [SEARCH_API_URL]: reply(200, recordedSearch, { ...JSON_HEADERS, "x-nclh-country": "gb" }),
+        }),
+      ),
+    );
+    expect(report.outcome).toBe("read");
+    expect(report.reason).toBeNull();
+    expect(report.notes).toContain(
+      "The response names x-nclh-country gb, not the US market (us, USD) the search is for, so the results may be another market's.",
+    );
+  });
+
+  it("Notes, without failing, a read whose currency is not USD", async () => {
+    const body = structuredClone(recordedSearch);
+    for (const itinerary of body.itineraries) {
+      (itinerary as { currencyCode: string }).currencyCode = "GBP";
+    }
+    const report = await probeNorwegian(
+      fakeDeps(
+        recordedRoutes({
+          [SEARCH_API_URL]: reply(200, body, { ...JSON_HEADERS, "x-nclh-country": "us" }),
+        }),
+      ),
+    );
+    expect(report.outcome).toBe("read");
+    expect(report.market).toEqual({ country: "us", currency: "GBP" });
+    expect(report.notes).toContain(
+      "The response names currency GBP, not the US market (us, USD) the search is for, so the results may be another market's.",
+    );
+  });
+
+  it("Names both in one note when the country and the currency are not the US market's", async () => {
+    const body = structuredClone(recordedSearch);
+    for (const itinerary of body.itineraries) {
+      (itinerary as { currencyCode: string }).currencyCode = "GBP";
+    }
+    const report = await probeNorwegian(
+      fakeDeps(
+        recordedRoutes({
+          [SEARCH_API_URL]: reply(200, body, { ...JSON_HEADERS, "x-nclh-country": "gb" }),
+        }),
+      ),
+    );
+    expect(report.notes).toContain(
+      "The response names x-nclh-country gb and currency GBP, not the US market (us, USD) the search is for, so the results may be another market's.",
+    );
+  });
+
   it("Is not fooled by the order of a filter's options", async () => {
     const body = structuredClone(recordedSearch);
     for (const filter of Object.values(body.filters)) {
@@ -291,9 +368,9 @@ describe("The requests of a read", () => {
 
     expect(deps.calls.map((call) => call.url)).toEqual([SEARCH_API_URL, ...SAILINGS_URLS]);
     expect(SAILINGS_URLS).toEqual([
-      "https://www.ncl.com/api/vacations/sailings/PEARL12PHLPHISLUBGIANUSJUPOPPHL?dates=Jan-2028",
-      "https://www.ncl.com/api/vacations/sailings/PEARL12PHLPHIBGISLUANUSJUPOPPHL?dates=Jan-2028",
-      "https://www.ncl.com/api/vacations/sailings/DAWN12JAXNPIFPOPOPSAMTOVANUPHISJUJAX?dates=Jan-2028",
+      "https://www.ncl.com/us/en/api/vacations/sailings/PEARL12PHLPHISLUBGIANUSJUPOPPHL?dates=Jan-2028",
+      "https://www.ncl.com/us/en/api/vacations/sailings/PEARL12PHLPHIBGISLUANUSJUPOPPHL?dates=Jan-2028",
+      "https://www.ncl.com/us/en/api/vacations/sailings/DAWN12JAXNPIFPOPOPSAMTOVANUPHISJUJAX?dates=Jan-2028",
     ]);
   });
 
@@ -568,6 +645,18 @@ describe("A failed search", () => {
   it("Reports refused for Akamai's 403 block page", async () => {
     const { report } = await failedRun(reply(403, akamai403, HTML_HEADERS));
     expect(report.reason).toBe("refused");
+  });
+
+  it("Reports a 301 to the UK market by where its Location points", async () => {
+    const { report } = await failedRun(
+      reply(301, "", {
+        location: "https://www.ncl.com/uk/en/api/v2/vacations/search?destinations=X",
+      }),
+    );
+    expect(report.reason).toBe("http_status");
+    expect(report.detail).toContain(
+      "Location header points to https://www.ncl.com/uk/en/api/v2/vacations/search, its query left out.",
+    );
   });
 
   it.each([400, 404, 500, 502, 503])("Reports http_status for an HTTP %i", async (status) => {

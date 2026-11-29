@@ -132,6 +132,17 @@ describe("The page plan", () => {
     expect(NORWEGIAN_PAGE_PLAN.watch(FILTERED_URL, "GET", null)).toBe(true);
   });
 
+  it("Watches the search call under the /us/en/ market prefix too", () => {
+    const prefixed = FILTERED_URL.replace("/api/v2/", "/us/en/api/v2/");
+    expect(prefixed).not.toBe(FILTERED_URL);
+    expect(NORWEGIAN_PAGE_PLAN.watch(prefixed, "GET", null)).toBe(true);
+  });
+
+  it("Does not watch the search call under another market's prefix", () => {
+    const uk = FILTERED_URL.replace("/api/v2/", "/uk/en/api/v2/");
+    expect(NORWEGIAN_PAGE_PLAN.watch(uk, "GET", null)).toBe(false);
+  });
+
   it.each([
     ["a script", "https://www.ncl.com/etc.clientlibs/ncl/app.js", "GET", null],
     ["an image", "https://www.ncl.com/images/ship.jpg", "GET", null],

@@ -41,8 +41,14 @@ import type {
   ShipCount,
 } from "./report";
 
-/** The search API the page calls. */
-const SEARCH_API = "https://www.ncl.com/api/v2/vacations/search";
+/**
+ * The search API the page calls: un-prefixed, as the page called it in browser runs 1 and 2, and
+ * under the `/us/en/` market prefix the plain probe asks for, which the page MAY call.
+ */
+const SEARCH_APIS: readonly string[] = [
+  "https://www.ncl.com/api/v2/vacations/search",
+  "https://www.ncl.com/us/en/api/v2/vacations/search",
+];
 
 /** The search URL's parameters a captured call MUST carry, with the same values, to be read. */
 const FILTER_PARAMS = ["destinations", "dates", "durations"] as const;
@@ -62,7 +68,7 @@ const DATES_NOTE =
 function isSearchApi(url: string): boolean {
   try {
     const parsed = new URL(url);
-    return `${parsed.origin}${parsed.pathname}` === SEARCH_API;
+    return SEARCH_APIS.includes(`${parsed.origin}${parsed.pathname}`);
   } catch {
     return false;
   }
