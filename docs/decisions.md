@@ -197,3 +197,17 @@ It names what each part needs, not who provides it.
 - **Known limit:** if a cruise line moves a departure to another ship, ItineraryWatch reports one
   sailing removed and another added, not one sailing changed. This SHOULD be revisited once the
   adapters show how the cruise lines behave.
+
+## D12: Terry's instance prefers Cloudflare Workers, with AWS Lambda as its fallback
+
+**Terry, 2026-11-29.** D11 settled the architecture, so D4 now allows a hosting provider to be
+chosen.
+
+- **Terry's instance SHOULD be hosted on Cloudflare Workers.** AWS Lambda is its fallback, in Terry's
+  words "AWS Lambda Web Function as fallback/backup".
+- **The language and framework MUST be chosen to suit this choice of host**, since the host limits
+  what can run (Terry: "language choice is influenced by backend hosting choice").
+- **D3 still holds**: an instance MUST NOT depend on Terry's own accounts, and everything an
+  instance needs MUST be configuration.
+- **Open:** what the fallback means for the design, for example whether the code MUST run on both
+  hosts from the start. Not yet decided.
