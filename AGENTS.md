@@ -10,6 +10,11 @@ else.
 ItineraryWatch is a new project, started on 2026-11-28 as a clean-room start. Nothing it holds
 comes from an earlier version of the project.
 
+- **Where it stands:** [docs/handoff-start.md](docs/handoff-start.md), the handoff to its first
+  architect from agentspace's. **The first architect MUST read it before anything else but this
+  file**, and work through its "Start here" in order.
+- **The board:** localswim board `ItineraryWatch`, `0f5ee483-43ae-4600-ab80-bc54f28f87ed`.
+
 ## The clean room
 
 **Terry, 2026-11-28: ItineraryWatch is a deliberate clean-room start.**
