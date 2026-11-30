@@ -55,6 +55,13 @@ impl Adapter for CelebrityAdapter {
         let sort = search::sort_variable(search.sort.as_deref()).map_err(not_a_search)?;
         read_pages(&search, &sort, fetch).map_err(ReadError::Failed)
     }
+
+    fn canonical_search(&self, search_url: &str) -> Result<String, ReadError> {
+        let not_a_search = |error: crate::SearchUrlError| ReadError::NotASearch(error.to_string());
+        let search = search::parse(search_url).map_err(not_a_search)?;
+        search::sort_variable(search.sort.as_deref()).map_err(not_a_search)?;
+        Ok(search::canonical(&search))
+    }
 }
 
 /// The adapter's `cruiseSearch` query: each cruise's id, itinerary name, code, nights and ship,

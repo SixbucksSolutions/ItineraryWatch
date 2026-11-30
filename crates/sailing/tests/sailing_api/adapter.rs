@@ -105,6 +105,13 @@ impl Adapter for TestAdapter {
         }
         Ok(sailings)
     }
+
+    fn canonical_search(&self, search_url: &str) -> Result<String, ReadError> {
+        if !search_url.starts_with(SEARCH_PREFIX) {
+            return Err(ReadError::NotASearch(search_url.to_owned()));
+        }
+        Ok(format!("test:{search_url}"))
+    }
 }
 
 /// Proves `Fetch` is object-safe and a fake serves a request through `&dyn Fetch`.

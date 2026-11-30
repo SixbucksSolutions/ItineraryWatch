@@ -89,4 +89,15 @@ pub trait Adapter {
     /// anything is fetched, and [`ReadError::Failed`] with its D9 reason when the read fails or
     /// would be partial.
     fn read(&self, search_url: &str, fetch: &dyn Fetch) -> Result<Vec<Sailing>, ReadError>;
+
+    /// The search's canonical form: text that two URLs share exactly when the adapter reads them
+    /// as the same search, such as one with tracking parameters and one without. Its hash is the
+    /// search's id (E0.4-T02-S02), so its text for a given search MUST NOT change once ids are
+    /// stored.
+    ///
+    /// # Errors
+    ///
+    /// [`ReadError::NotASearch`] exactly when [`Adapter::read`] would refuse the URL, and never
+    /// [`ReadError::Failed`]. Nothing is fetched.
+    fn canonical_search(&self, search_url: &str) -> Result<String, ReadError>;
 }

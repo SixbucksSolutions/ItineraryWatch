@@ -142,6 +142,16 @@ pub(crate) fn parse(search_url: &str) -> Result<Search, SearchUrlError> {
     Ok(search)
 }
 
+/// The search's canonical form, as [`CelebrityAdapter`](crate::CelebrityAdapter) describes it:
+/// `celebrity:country=USA&currency=USD&search=` and the filters as sent. The filters come last, so
+/// that whatever they hold, two searches never share a form.
+pub(crate) fn canonical(search: &Search) -> String {
+    format!(
+        "celebrity:country={COUNTRY}&currency={CURRENCY}&search={}",
+        search.filters
+    )
+}
+
 /// Reads the `search=` value: filters separated by `|`, each `key:value`.
 fn read_filters(filters: String) -> Result<Search, SearchUrlError> {
     let mut nights = None;
