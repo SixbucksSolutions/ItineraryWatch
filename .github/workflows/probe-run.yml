@@ -21,10 +21,11 @@
 #   than the function's 165 (E0.4-T01-S02, infra/README.md, "The probe"), so that a slow run is
 #   never sent again and a run the probe finishes is never cut off. A failed run MAY be re-run by
 #   hand, which is a new read.
-# - It MUST NOT print the account id, the role's ARN or a credential. The account id is masked in
-#   the log from the first step on; GitHub masks nothing for a variable by itself, so nothing echoes
-#   it. The job summary and the log's one `Probe response:` line hold only the probe's reports,
-#   which hold no secret.
+# - It MUST NOT print the account id, the role's ARN or a credential itself. The first step's `env:`
+#   header, which GitHub prints before the step runs, shows the account id in clear, because a
+#   repository variable is never masked; the step's `::add-mask::` masks it in the rest of the log,
+#   and nothing else echoes it. D53 accepts this while the repository is private. The job summary
+#   and the log's one `Probe response:` line hold only the probe's reports, which hold no secret.
 # - Two runs never overlap, and one in progress is never cancelled.
 #
 # A failed read is a report, not a failure of the job: Celebrity's `failed` outcome and Norwegian's
