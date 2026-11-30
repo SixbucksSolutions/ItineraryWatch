@@ -1379,3 +1379,25 @@ needs to archive what she creates". This adds to D60, whose timing stands.
   refusal, and the keeper takes it to Terry as an app problem, not as a task for him.
 - **The keeper still stops the turn's milestone when the architect says the dev lead is archived**
   (D31).
+
+## D80: The architect's lease is size s between turns, and a turn's boundary restarts the host
+
+**Terry, through agentspace's D127** ("Yes, all three", about 10:25am EST on 2026-11-30), as the
+keeper relayed it. It changes the size D63 keeps the architect's lease at; D63's rule that the lease
+is held across turns and epics stands. The keeper is raising with Terry how it fits D64's full-day
+architect session.
+
+- **Between turns the architect's lease MUST be size `s`**, not `m`; a turn's plan lease still
+  sizes the host for that turn. The keeper MUST NOT change the architect's lease during a turn.
+- **At a turn's boundary the host is resized**, which stops and starts it and ends every session on
+  it, the architect's included. After a turn, the keeper releases the turn's lease, then remakes the
+  architect's lease at `s`. Before the next turn, it releases the architect's lease, makes the
+  turn's plan lease, then remakes the architect's at `s`. When one turn follows straight on from
+  another, only the "before" order applies.
+- **The keeper MUST tell the architect before it releases the architect's lease**, and **the
+  architect MUST bring [docs/handoff-architect.md](handoff-architect.md) up to date and push it
+  first**, with the turn's state and what it is holding, since its session may not survive.
+- **So a turn's dev lead MUST be archived, and its work merged and cleaned up, before the boundary**
+  (D60, D79): nothing on the host is kept running across it.
+- **Whether the architect's session resumes on its own over the stable alias, or needs Terry to
+  reopen it, is not yet known**; v0.4's T02 close is the first test.
