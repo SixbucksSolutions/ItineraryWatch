@@ -143,12 +143,12 @@ already checked.
 | `firstRead` | `N` | When a check first read this record |
 | `lastRead` | `N` | When a check last read this record |
 
-**A version is put on the condition `attribute_not_exists(pk) OR sailing = :sailing`**, `:sailing`
-being the version's own `sailing` string, so that a number is never reused for another record: a
-repeated write of the same version passes, and moves its `lastRead`. A failed condition is an
-error. The condition compares the JSON text, so **a change to how the `sailing` crate writes a
-record MUST come with a plan for the versions already stored**, or the next write of their latest
-version fails its condition.
+**A version is put on the condition `attribute_not_exists(pk) OR #sailing = :sailing`**,
+`#sailing` naming the attribute `sailing` and `:sailing` being the version's own `sailing` string,
+so that a number is never reused for another record: a repeated write of the same version passes,
+and moves its `lastRead`. A failed condition is an error. The condition compares the JSON text, so
+**a change to how the `sailing` crate writes a record MUST come with a plan for the versions
+already stored**, or the next write of their latest version fails its condition.
 
 ## How a check is written
 

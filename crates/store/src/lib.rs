@@ -1167,6 +1167,110 @@ mod tests {
         assert_eq!(store.table, "table");
     }
 
+    /// A store whose client points at a local port that nothing listens on, with no retry: any
+    /// call it made would fail as [`StoreError::Dynamo`], so a refusal of another kind, or
+    /// `Ok(None)`, shows that no call was made.
+    fn store_that_cannot_call() -> (super::DynamoStore, tokio::runtime::Runtime) {
+        use aws_sdk_dynamodb::config::retry::RetryConfig;
+        use aws_sdk_dynamodb::config::{BehaviorVersion, Credentials, Region};
+
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("A runtime");
+        let config = aws_sdk_dynamodb::Config::builder()
+            .behavior_version(BehaviorVersion::latest())
+            .region(Region::new("us-east-2"))
+            .credentials_provider(Credentials::new(
+                "dummy",
+                "dummy",
+                None,
+                None,
+                "no-endpoint",
+            ))
+            .endpoint_url("http://127.0.0.1:1")
+            .retry_config(RetryConfig::disabled())
+            .build();
+        let client = aws_sdk_dynamodb::Client::from_conf(config);
+        let store = super::DynamoStore::new(client, "table", runtime.handle().clone());
+        (store, runtime)
+    }
+
+    #[test]
+    fn a_call_that_cannot_reach_dynamodb_fails_as_dynamo() {
+        use history::{SearchId, Store};
+
+        let (store, _runtime) = store_that_cannot_call();
+        let search = SearchId::new("abc").expect("A real id");
+        let error = store
+            .check(&search, date("2026-12-01"))
+            .expect_err("Nothing listens on the port");
+        assert!(matches!(error, StoreError::Dynamo(_)), "{error}");
+    }
+
+    #[test]
+    fn a_version_past_999999_or_a_bad_key_is_refused_before_any_call() {
+        use history::{SearchId, Store, Write};
+
+        let (mut store, _runtime) = store_that_cannot_call();
+        let eclipse = key(CruiseLine::Celebrity, "Celebrity Eclipse", "2028-01-17");
+        assert!(matches!(store.version(&eclipse, 1_000_000), Ok(None)));
+        assert!(matches!(store.version(&eclipse, u32::MAX), Ok(None)));
+
+        let search = SearchId::new("abc").expect("A real id");
+        let too_high = Version {
+            number: 1_000_000,
+            sailing: sailing("Celebrity Eclipse", "A"),
+            first_read: UtcSeconds(1),
+            last_read: UtcSeconds(2),
+        };
+        assert!(matches!(
+            store.put(&search, &Write::Version(too_high)),
+            Err(StoreError::VersionTooHigh { .. })
+        ));
+
+        let long = key(CruiseLine::Celebrity, &"x".repeat(900), "2028-01-17");
+        let empty = key(CruiseLine::Celebrity, "", "2028-01-17");
+        for (bad, empty_ship) in [(&long, false), (&empty, true)] {
+            let refused = [
+                store.version(bad, 1).map(drop),
+                store.versions(bad).map(drop),
+                store.latest_versions(std::slice::from_ref(bad)).map(drop),
+                store.put(&search, &Write::RetractListing(bad.clone())),
+                store.put(
+                    &search,
+                    &Write::RetractChange {
+                        day: date("2026-12-01"),
+                        key: bad.clone(),
+                    },
+                ),
+            ];
+            for outcome in refused {
+                let error = outcome.expect_err("The key is refused");
+                assert!(
+                    matches!(
+                        (&error, empty_ship),
+                        (StoreError::KeyTooLong { .. }, false)
+                            | (StoreError::EmptyShip { .. }, true)
+                    ),
+                    "{error}"
+                );
+            }
+        }
+
+        let check = CheckRecord {
+            day: date("2026-12-01"),
+            read_at: UtcSeconds(1),
+            requests: 1,
+            result: CheckResult::Read { sailings: 0 },
+        };
+        assert!(matches!(
+            store.put(&search, &Write::Check(check)),
+            Err(StoreError::CheckThroughPut)
+        ));
+    }
+
     #[test]
     fn an_account_id_in_an_error_is_hidden() {
         let text = "User: arn:aws:sts::123456789012:assumed-role/x is not authorized on \
