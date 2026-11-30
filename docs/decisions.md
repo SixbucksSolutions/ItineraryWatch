@@ -1090,3 +1090,22 @@ Terry approved (D58).
   no `sort` is sorted `RECOMMENDED`, as the site does.
 - **Not yet compared:** a sailing's own itinerary code with its cruise's, and the nights with the
   number of days. A later epic MAY add them.
+
+## D62: v0.3's demo is done
+
+**Terry, 2026-11-30**: "yes. Great work!", asked whether day 7 of the Panama Canal sailing showed
+both its stops and whether he accepts v0.3's demo as done, after walking through it step by step.
+
+- **Terry ran `probe-run.yml` himself from GitHub's web page** (run 17,
+  [46432955594](https://github.com/SixbucksSolutions/ItineraryWatch/actions/runs/46432955594)), and
+  saw it finish green, with Celebrity `read`, 6 sailings and 1 request, read through the adapter.
+- **He compared the Celebrity Eclipse sailing of 2028-01-17 (`EC12D059`) with its page on
+  Celebrity's site** and found all 13 days matching, ports and times (D5).
+- **He saw the Celebrity Ascent sailing of 2028-01-03 (`AT11C026`) hold, on day 7, scenic cruising
+  through the Panama Canal and then Colón** (D59).
+- **Epic v0.3 is done.** The keeper moves epic card #25 to Ready For Review and stops the `v0.3`
+  milestone as it leaves In Progress (D31). Completing #25 and #36 stays Terry's.
+- **The keeper then releases the architect's lease last** (D25), and holds any new lease for 25
+  minutes so that agentspace can watch its guard stop the host.
+- **v0.4 (History) is next in [docs/roadmap.md](roadmap.md).** Its stories MUST NOT be laid out
+  until Terry says so (D18, D42).
