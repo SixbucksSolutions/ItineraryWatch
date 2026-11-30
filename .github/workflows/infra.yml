@@ -71,6 +71,14 @@ jobs:
       - name: Test
         run: uv run --locked pytest
 
+      # rehearsal-run.yml and history-show.yml run the renderer with the runner's own Python, which
+      # is older than infra/'s, so the checks above, all on infra/'s, cannot show that it runs there.
+      # This renders the pinned step-4 answer with that Python, and MUST fail when it cannot.
+      - name: Render a job summary with the runner's Python
+        run: |
+          python3 --version
+          python3 -I ../scripts/history_summary.py rehearsal tests/data/rehearsal-step-4.json > /dev/null
+
       # The exact toolchain crates/rust-toolchain.toml pins, with the arm64 target, as rust.yml
       # installs it, for the synth's build of the Rust functions.
       - name: Install the pinned Rust toolchain
@@ -104,8 +112,8 @@ jobs:
           "$RUNNER_TEMP/cargo-lambda-venv/bin/zig" version
 
       # Synthesis needs no credential and no account: with none, the templates use CloudFormation's
-      # own account pseudo parameter. It builds the probe and the checker, each with `cargo lambda
-      # build --release --arm64 --bin <name> --locked`.
+      # own account pseudo parameter. It builds the probe, the checker, the rehearsal and the history
+      # function, each with `cargo lambda build --release --arm64 --bin <name> --locked`.
       - name: Synthesize the stacks
         env:
           CDK_DISABLE_VERSION_CHECK: "1"
