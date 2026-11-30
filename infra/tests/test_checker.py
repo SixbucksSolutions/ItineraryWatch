@@ -402,6 +402,13 @@ def test_four_searches_are_the_most_and_fit() -> None:
     assert function["Timeout"] == 870  # noqa: PLR2004 - 4 x 210 s + 30 s.
 
 
+# Terry's Norwegian search for the same trip (docs/epics/v0.5.md).
+NORWEGIAN_TERRY = (
+    "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028"
+    "&durations=15,9-14&sort=duration_desc"
+)
+
+
 @pytest.mark.parametrize(
     ("context", "words"),
     [
@@ -413,6 +420,15 @@ def test_four_searches_are_the_most_and_fit() -> None:
         (
             {"checkerSearches": ["https://www.ncl.com/vacations?destinations=CARIBBEAN"]},
             "has no `dates`",
+        ),
+        (
+            {
+                "checkerSearches": [
+                    TERRY,
+                    NORWEGIAN_TERRY,
+                ]
+            },
+            "search 2 is Norwegian's, and the checker reads Norwegian only from E0.5-T03-S01",
         ),
         (
             {"checkerSearches": [TERRY, "https://www.royalcaribbean.com/cruises?search=nights:7"]},

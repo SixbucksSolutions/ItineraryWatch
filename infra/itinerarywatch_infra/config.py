@@ -8,7 +8,11 @@ from typing import TYPE_CHECKING
 
 from aws_cdk import Environment
 
-from itinerarywatch_infra.searches import SearchUrlError, canonical_search
+from itinerarywatch_infra.searches import (
+    NORWEGIAN_CANONICAL_PREFIX,
+    SearchUrlError,
+    canonical_search,
+)
 
 if TYPE_CHECKING:
     from constructs import Construct
@@ -269,6 +273,11 @@ def checker_config(scope: Construct) -> CheckerConfig:
     Synthesis stops on an empty list, a URL of no line with URL rules (Celebrity's and
     Norwegian's), a URL its line's rules would refuse, two URLs of one search, or a time that is not
     `HH:MM`. The stack refuses too many searches for Lambda's longest timeout.
+
+    **A Norwegian search MUST be refused here until the checker reads Norwegian (E0.5-T03-S01)**,
+    though `canonical_search` accepts it: the deployed checker has only the Celebrity adapter,
+    refuses its whole configuration as it starts if one is listed, and its timeout is sized for
+    Celebrity's requests only.
     """
     urls = _context_searches(scope)
     if not urls:
@@ -279,6 +288,12 @@ def checker_config(scope: Construct) -> CheckerConfig:
             canonical = canonical_search(url)
         except SearchUrlError as error:
             raise _invalid(CONTEXT_CHECKER_SEARCHES, f"search {number}: {error}") from None
+        if canonical.startswith(NORWEGIAN_CANONICAL_PREFIX):
+            why = (
+                f"search {number} is Norwegian's, and the checker reads Norwegian only from"
+                " E0.5-T03-S01."
+            )
+            raise _invalid(CONTEXT_CHECKER_SEARCHES, why)
         if canonical in canonical_forms:
             first = canonical_forms.index(canonical) + 1
             why = f"search {number} is the same search as search {first}."

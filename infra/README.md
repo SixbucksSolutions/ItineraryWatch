@@ -261,9 +261,10 @@ as a dot segment in the path, a port written `0443` or a query that is not UTF-8
 percent-decoded. **One table of cases for each line, `fixtures/celebrity/search-urls.json` and
 `fixtures/norwegian/search-urls.json`, is run by both sides**: by the line's crate's test through
 its `canonical_search`, and by `tests/test_searches.py` through the Python check, so that the two
-cannot drift without a test failing. The function checks its configuration again as it starts,
-and until the Norwegian adapter reaches the checker (E0.5-T02-S01, E0.5-T03-S01) it refuses a
-Norwegian search that synth accepts, so one MUST NOT be configured before then.
+cannot drift without a test failing. **Until the checker reads Norwegian (E0.5-T03-S01),
+`checker_config` MUST refuse a Norwegian search**, though the URL check accepts it: the deployed
+function has only the Celebrity adapter, refuses its whole configuration as it starts if one is
+listed, and its timeout is sized for Celebrity's requests only. E0.5-T03-S01 removes the refusal.
 
 #### No policy change
 
