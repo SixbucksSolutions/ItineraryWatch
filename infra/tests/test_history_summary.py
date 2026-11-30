@@ -1,7 +1,10 @@
-"""Tests of `scripts/history_summary.py`, the job summaries' renderer (E0.4-T03-S02).
+"""Tests of `scripts/history_summary.py`, the job summaries' renderer (E0.4-T03-S02, E0.4-T04-S01).
 
-They render the answer `crates/rehearsal-lambda` pins in `data/rehearsal-step-4.json`, steps 1 to
-4 run in order, so that the renderer and the functions' JSON cannot drift without a test failing.
+They render two answers the crates pin, so that the renderer and the functions' JSON cannot drift
+without a test failing: `data/rehearsal-step-4.json`, which `crates/rehearsal-lambda` writes from
+steps 1 to 4 run in order, and `data/checker-answer.json`, which `crates/checker-lambda` writes:
+five searches, one for each outcome the checker's JSON has (a read with three changes, a failed
+read, `already_checked`, `not_after_last_success` and `error`).
 """
 
 import copy
@@ -20,6 +23,7 @@ if TYPE_CHECKING:
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "history_summary.py"
 ANSWER = Path(__file__).resolve().parent / "data" / "rehearsal-step-4.json"
+CHECKER_ANSWER = Path(__file__).resolve().parent / "data" / "checker-answer.json"
 
 
 def _load() -> ModuleType:
@@ -46,6 +50,21 @@ def _rehearsal(answer: dict[str, Any]) -> str:
 
 def _history(answer: object) -> str:
     return "\n".join(summary.history(answer))
+
+
+def _checker_answer() -> dict[str, Any]:
+    answer = json.loads(CHECKER_ANSWER.read_text(encoding="utf-8"))
+    assert isinstance(answer, dict)
+    return answer
+
+
+def _section(text: str, number: int) -> str:
+    """The checker summary's section for its search `number`, counted from 1."""
+    return text.split("\n### Search: ")[number]
+
+
+def _check(answer: object) -> str:
+    return "\n".join(summary.check(answer))
 
 
 # D67's formats.
@@ -86,7 +105,7 @@ def test_a_stops_time_is_local_with_no_zone() -> None:
 
 def test_no_date_or_time_in_a_summary_uses_a_t_or_a_leading_zero() -> None:
     """Every rendered time matches D67, and no ISO 8601 `T` reaches the summary."""
-    text = _rehearsal(_answer()) + _history(_answer()["history"])
+    text = _rehearsal(_answer()) + _history(_answer()["history"]) + _check(_checker_answer())
     assert not re.search(r"\d{4}-\d{2}-\d{2}T", text)
     assert not re.search(r"\b0\d:\d\d", text)
     times = re.findall(r"\b\d{1,2}:\d\d[a-z]*", text)
@@ -100,6 +119,19 @@ def test_a_cell_never_breaks_its_table() -> None:
     assert summary.cell("a|b\nc") == "a\\|b c"
     assert summary.code("a`b") == "`a'b`"
     assert summary.cell(None) == "None"
+
+
+@pytest.mark.parametrize(
+    ("text", "ended"),
+    [
+        ("Read, 6 sailings", "Read, 6 sailings."),
+        ("Failed: priced in CAD.", "Failed: priced in CAD."),
+        ("Is it?", "Is it?"),
+    ],
+)
+def test_a_sentence_ends_with_one_full_stop(text: str, ended: str) -> None:
+    """A failure's detail brings its own full stop, and none is added after it."""
+    assert summary.sentence(text) == ended
 
 
 # The rehearsal's summary, from step 4's real answer.
@@ -172,7 +204,7 @@ def test_each_sailings_versions_show_their_days_and_stops() -> None:
         ),
         (
             {"outcome": "error", "kind": "store", "error": "The store failed: x|y"},
-            "- Outcome: error `store`. The store failed: x\\|y",
+            "- Outcome: error `store`. The store failed: x\\|y.",
         ),
     ],
 )
@@ -216,6 +248,130 @@ def test_an_empty_history_says_so() -> None:
     assert "No sailings." in text
 
 
+# The checker's summary.
+
+
+def test_the_check_shows_the_day_and_every_search() -> None:
+    """The UTC day, then the five searches in the order the checker answered."""
+    text = _check(_checker_answer())
+    assert text.startswith("## Check run\n")
+    assert "- UTC day checked: 2026-12-01" in text
+    assert "- Searches: 5" in text
+    assert text.count("\n### Search: ") == 5  # noqa: PLR2004 - one for each outcome.
+    assert _section(text, 1).startswith("https://www.celebritycruises.com/cruises?search=")
+    assert "- Search id: `3068bd77" in _section(text, 1)
+    assert _section(text, 5).startswith(
+        "https://www.celebritycruises.com/cruises?search=nights:9\\|visiting:CARI"
+    )
+
+
+def test_a_read_shows_its_count_its_time_and_its_changes() -> None:
+    """The first search: a read of 6 sailings, when, its requests, and its three changes."""
+    section = _section(_check(_checker_answer()), 1)
+    assert "- Outcome: checked. Read, 6 sailings.\n" in section
+    assert "- Read at: 2026-12-01 10:00am UTC" in section
+    assert "- Requests: 1" in section
+    assert "- Changes reported: 3" in section
+    assert (
+        "| 2026-12-01 | Celebrity Eclipse, departing 2028-01-05 | `removed` | 1 | None |" in section
+    )
+    assert "| 2026-12-01 | Celebrity Eclipse, departing 2028-01-08 | `new` | None | 1 |" in section
+    assert "| 2026-12-01 | Celebrity Eclipse, departing 2028-01-17 | `changed` | 1 | 2 |" in section
+
+
+def test_a_failed_read_shows_its_reason_and_detail() -> None:
+    """The second search: a failed read is a check (D9), with its reason and detail, no change."""
+    section = _section(_check(_checker_answer()), 2)
+    assert (
+        "- Outcome: checked. Failed, reason `other_market`: The sailings read are priced in CAD,"
+        " not only USD.\n"
+    ) in section
+    assert "- Read at: 2026-12-01 10:00am UTC" in section
+    assert "- Changes reported: 0" in section
+    assert "#### Its changes\n\nNo changes." in section
+
+
+@pytest.mark.parametrize(
+    ("number", "line"),
+    [
+        (
+            3,
+            (
+                "- Outcome: already checked. The search already has a check for 2026-12-01, the"
+                " UTC day, so no request was made and no check was written."
+            ),
+        ),
+        (
+            4,
+            (
+                "- Outcome: not after the last successful check, on 2026-12-02, so no request was"
+                " made and no check was written."
+            ),
+        ),
+        (5, "- Outcome: error `store`. The store failed: DynamoDB failed: throttled."),
+    ],
+)
+def test_a_refused_or_failed_check_says_so(number: int, line: str) -> None:
+    """Each refusal and the error is a sentence, with no read and no changes table."""
+    section = _section(_check(_checker_answer()), number)
+    assert f"{line}\n" in section
+    assert "- Read at:" not in section
+    assert "#### Its changes" not in section
+
+
+def test_an_errors_sentence_is_kept_safe_and_ends_with_one_full_stop() -> None:
+    """A `|` in the sentence is escaped, and a sentence's own full stop is not doubled."""
+    answer = {
+        "day": "2026-12-01",
+        "searches": [
+            {"searchUrl": "u", "searchId": "i", "outcome": "error", "kind": "k", "error": "x|y."}
+        ],
+    }
+    assert "- Outcome: error `k`. x\\|y.\n" in _check(answer) + "\n"
+
+
+def test_each_search_is_shown_in_order() -> None:
+    """Two searches, each under its own heading, in the order the checker answered."""
+    answer = _checker_answer()
+    answer["searches"] = answer["searches"][:1]
+    answer["searches"].append(
+        {"searchUrl": "second", "searchId": "i", "outcome": "already_checked"}
+    )
+    text = _check(answer)
+    assert "- Searches: 2" in text
+    assert text.index("### Search: https://") < text.index("### Search: second")
+
+
+def test_no_search_checked_says_so() -> None:
+    """An empty list is said, not left blank."""
+    text = _check({"day": "2026-12-04", "searches": []})
+    assert "- Searches: 0" in text
+    assert "No search was checked." in text
+
+
+@pytest.mark.parametrize(
+    ("answer", "message"),
+    [
+        ([], "The answer's answer is not an object."),
+        ({"searches": []}, "The answer has no day."),
+        ({"day": "2026-12-04", "searches": {}}, "The answer's searches is not a list."),
+        ({"day": "2026-12-04", "searches": ["x"]}, "The answer's search is not an object."),
+        (
+            {"day": "2026-12-04", "searches": [{"outcome": "skipped"}]},
+            "A search's outcome is not one the summary knows.",
+        ),
+        (
+            {"day": "2026-12-04", "searches": [{"outcome": "checked", "changes": []}]},
+            "The answer's search's check is not an object.",
+        ),
+    ],
+)
+def test_an_answer_that_is_not_the_checkers_is_refused(answer: object, message: str) -> None:
+    """The workflow fails on these, rather than show a summary that is not the checker's."""
+    with pytest.raises(summary.ShapeError, match=re.escape(message)):
+        summary.check(answer)
+
+
 # The command line.
 
 
@@ -235,12 +391,20 @@ def test_the_script_prints_the_markdown_and_exits_0() -> None:
     assert done.stdout == _rehearsal(_answer()) + "\n"
 
 
+def test_the_script_prints_the_checkers_markdown_and_exits_0() -> None:
+    """Run as `check-run.yml` runs it, on the checker's pinned answer."""
+    done = _run("check", str(CHECKER_ANSWER))
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == _check(_checker_answer()) + "\n"
+
+
 @pytest.mark.parametrize(
     ("arguments", "message"),
     [
         (("rehearsal",), "Usage:"),
         (("other", str(ANSWER)), "Usage:"),
         (("history", str(ANSWER)), "The answer's searches is not a list."),
+        (("check", str(ANSWER)), "The answer's searches is not a list."),
         (("rehearsal", str(SCRIPT)), "The answer is not JSON."),
         (("rehearsal", str(ANSWER.parent / "missing.json")), "The answer cannot be read."),
     ],

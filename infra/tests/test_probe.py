@@ -15,6 +15,7 @@ from itinerarywatch_infra.app_stack import (
     PROBE_HEADROOM_SECONDS,
     PROBE_MANIFEST,
     PROBE_READS_SECONDS,
+    PROBE_TIMEOUT,
     READER_REQUEST_TIMEOUT_SECONDS,
     REQUEST_WINDOWS,
 )
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 CRATES = PROBE_MANIFEST.parent.parent
+WORKFLOW = CRATES.parent / ".github" / "workflows" / "probe-run.yml"
 ACCOUNT = "123456789012"
 APP = "itinerarywatch-app"
 OIDC_HOST = "token.actions.githubusercontent.com"
@@ -160,6 +162,20 @@ def test_the_timeout_outlasts_the_slower_line_with_headroom() -> None:
     assert PROBE_READS_SECONDS == 150  # noqa: PLR2004
     assert PROBE_HEADROOM_SECONDS >= READER_REQUEST_TIMEOUT_SECONDS
     assert PROBE_READS_SECONDS + PROBE_HEADROOM_SECONDS == TIMEOUT_SECONDS
+
+
+def test_the_workflow_waits_longer_than_the_probe() -> None:
+    """`probe-run.yml`'s read timeout passes the probe's 165 s, so a slow read is never cut off."""
+    text = WORKFLOW.read_text(encoding="utf-8")
+    reads = [int(seconds) for seconds in re.findall(r"--cli-read-timeout (\d+)", text)]
+    assert len(reads) == 1, "One invocation a run"
+    assert PROBE_TIMEOUT.to_seconds() == TIMEOUT_SECONDS
+    assert reads[0] > TIMEOUT_SECONDS
+    assert 'AWS_MAX_ATTEMPTS: "1"' in text
+    found = re.findall(r"^    timeout-minutes: (\d+)$", text, re.MULTILINE)
+    minutes = [int(value) for value in found]
+    assert len(minutes) == 1
+    assert minutes[0] * 60 > reads[0]
 
 
 def test_the_function_is_a_rust_function_on_arm64() -> None:

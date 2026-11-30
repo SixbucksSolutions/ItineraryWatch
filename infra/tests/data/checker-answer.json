@@ -1,0 +1,88 @@
+{
+  "day": "2026-12-01",
+  "searches": [
+    {
+      "changes": [
+        {
+          "after": null,
+          "before": 1,
+          "day": "2026-12-01",
+          "key": {
+            "cruiseLine": "celebrity",
+            "departure": "2028-01-05",
+            "ship": "Celebrity Eclipse"
+          },
+          "kind": "removed"
+        },
+        {
+          "after": 1,
+          "before": null,
+          "day": "2026-12-01",
+          "key": {
+            "cruiseLine": "celebrity",
+            "departure": "2028-01-08",
+            "ship": "Celebrity Eclipse"
+          },
+          "kind": "new"
+        },
+        {
+          "after": 2,
+          "before": 1,
+          "day": "2026-12-01",
+          "key": {
+            "cruiseLine": "celebrity",
+            "departure": "2028-01-17",
+            "ship": "Celebrity Eclipse"
+          },
+          "kind": "changed"
+        }
+      ],
+      "check": {
+        "day": "2026-12-01",
+        "readAt": 1796119200,
+        "requests": 1,
+        "result": {
+          "outcome": "read",
+          "sailings": 6
+        }
+      },
+      "outcome": "checked",
+      "searchId": "3068bd7776131a9fe07cfb37be2865921697776327d1ca81d1fdc859016defd4",
+      "searchUrl": "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD"
+    },
+    {
+      "changes": [],
+      "check": {
+        "day": "2026-12-01",
+        "readAt": 1796119200,
+        "requests": 1,
+        "result": {
+          "detail": "The sailings read are priced in CAD, not only USD.",
+          "outcome": "failed",
+          "reason": "other_market"
+        }
+      },
+      "outcome": "checked",
+      "searchId": "daa6da0aba2ecf8ae25563d18d33676517f35c8e2a3f73e8c25fb75a68defdae",
+      "searchUrl": "https://www.celebritycruises.com/cruises?search=nights:7|visiting:ALAS"
+    },
+    {
+      "outcome": "already_checked",
+      "searchId": "f1a7f4d3084c58c3af561240ced39f6430f20d38610e2c6f7eade65010a43077",
+      "searchUrl": "https://www.celebritycruises.com/cruises?search=nights:7|visiting:CARI"
+    },
+    {
+      "lastSuccess": "2026-12-02",
+      "outcome": "not_after_last_success",
+      "searchId": "9f0ccf992d20bf5adb11231c63a8cb82ba8ac8b0b58b1e16f5f5baea981ee1bc",
+      "searchUrl": "https://www.celebritycruises.com/cruises?search=nights:8|visiting:CARI"
+    },
+    {
+      "error": "The store failed: DynamoDB failed: throttled",
+      "kind": "store",
+      "outcome": "error",
+      "searchId": "49b90f91fb38655d0c7e93a7921a11e1971fc895ec7a6eb8a8f384281e34fcc3",
+      "searchUrl": "https://www.celebritycruises.com/cruises?search=nights:9|visiting:CARI"
+    }
+  ]
+}

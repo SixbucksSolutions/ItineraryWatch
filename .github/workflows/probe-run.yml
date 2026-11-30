@@ -17,8 +17,9 @@
 # - It assumes `itinerarywatch-github-probe`, which MAY invoke the probe function and nothing else
 #   (D51), through OIDC. No secret and no AWS key is used.
 # - It MUST invoke the probe exactly once a run, with no retry, so that each cruise line sees one
-#   read a run (D23): the AWS CLI's retries are off, and its read timeout is longer than the
-#   function's 90 seconds, so that a slow run is never sent again. A failed run MAY be re-run by
+#   read a run (D23): the AWS CLI's retries are off, and its read timeout, 195 seconds, is longer
+#   than the function's 165 (E0.4-T01-S02, infra/README.md, "The probe"), so that a slow run is
+#   never sent again and a run the probe finishes is never cut off. A failed run MAY be re-run by
 #   hand, which is a new read.
 # - It MUST NOT print the account id, the role's ARN or a credential. The account id is masked in
 #   the log from the first step on; GitHub masks nothing for a variable by itself, so nothing echoes
@@ -96,7 +97,7 @@ jobs:
             --cli-binary-format raw-in-base64-out \
             --payload '{}' \
             --cli-connect-timeout 10 \
-            --cli-read-timeout 150 \
+            --cli-read-timeout 195 \
             "$RUNNER_TEMP/probe-response.json" > "$RUNNER_TEMP/probe-invoke.json"
           status="$(jq -r '.StatusCode // "none"' "$RUNNER_TEMP/probe-invoke.json")"
           echo "Invoked the probe: status $status."

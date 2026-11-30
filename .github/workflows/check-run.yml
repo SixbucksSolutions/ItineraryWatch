@@ -1,0 +1,194 @@
+# RFC 2119 keywords; the capitals are load-bearing.
+#
+# Invokes the checker Lambda function, itinerarywatch-checker, once, and writes its answer to the
+# job summary and, as one line of JSON, to the log (E0.4-T04-S01, D66). The checker checks every
+# configured search once, one after another, for the UTC day its clock reads as it starts, into the
+# data table, itinerarywatch-data: the same invocation the daily schedule makes
+# (crates/checker-lambda). A search already checked that UTC day, by the schedule or by an earlier
+# run, is refused with no request made to its cruise line. The summary shows the day and each
+# search's outcome, as scripts/history_summary.py writes them: on a read, its count of sailings,
+# its requests and a table of its changes; on a failed read, its D9 reason and detail; on a
+# refusal, that the day is already checked, or is not after the last successful check, and that no
+# request was made; on an error, its kind and sentence. history-show.yml shows the whole history.
+#
+# Its rules:
+# - It MUST run only by hand (`workflow_dispatch`) and only on main (D26, D51). The job's guard
+#   skips every other ref, and the role's trust policy accepts only GitHub's immutable OIDC subject
+#   for main: `repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main` (D50).
+# - It MUST NOT name a GitHub environment (`environment:`): a job that does gets another `sub`,
+#   which the role's trust policy refuses.
+# - It assumes `itinerarywatch-github-history`, which MAY invoke the checker, the rehearsal and the
+#   history function and nothing else, through OIDC. No secret and no AWS key is used.
+# - It takes no input, and the payload, `{}`, is ignored by the function: no caller can make it read
+#   another search or write another table.
+# - It MUST invoke the checker exactly once a run, synchronously (`RequestResponse`, the CLI's
+#   default), with no retry, so that a search is never read twice by one run (D57): the AWS CLI's
+#   retries are off, and its read timeout, 900 seconds, is longer than the function's. The
+#   function's timeout grows with the searches configured, 210 seconds each and 30 once: 240 for
+#   Terry's one search, and 870 for 4, the most synthesis allows (infra/README.md, "The checker").
+#   The read timeout is sized for the most, so that it is one constant whatever `checkerSearches`
+#   lists, as the history function's timeout is.
+# - A run MAY be re-run by hand, and a re-run is a new invocation. It is refused, with no request
+#   made, only for a search whose check was written that UTC day: a read or a failed read (D9).
+#   A search whose outcome was `error` has no check, so a re-run reads it from its cruise line
+#   again, a second live read that day, and MUST be counted as a run against the story's limit.
+# - The function's reserved concurrency is 1, so a run while the schedule's check is running is
+#   refused by Lambda, and the job fails with nothing checked. It MAY be run again once that check
+#   is done; each search the schedule checked is then refused as already checked, and each that
+#   came back `error` is read again.
+# - It MUST NOT print the account id, the role's ARN or a credential. The account id is masked in
+#   the log from the first step on; GitHub masks nothing for a variable by itself, so nothing echoes
+#   it. The job summary and the log's one `Checker response:` line hold only the checker's answer,
+#   which holds no secret.
+# - Every date and time in the job summary MUST follow D67: `2026-12-01`, `2026-12-01 10:00am UTC`.
+# - Two runs never overlap, and one in progress is never cancelled.
+#
+# A refused check (already checked, or not after the last successful check) and a failed read (D9)
+# are outcomes, not failures of the job: each is shown, and raises a warning. The job MUST fail when
+# the role cannot be assumed, the function errs, its answer is not the checker's, or a search's
+# outcome is `error`.
+name: Check run
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: check-run-${{ github.workflow }}
+  cancel-in-progress: false
+
+# id-token is what lets the job ask GitHub for its OIDC token; nothing else is written.
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  # The Region is not a setting (D39).
+  AWS_REGION: us-east-2
+  CHECKER_FUNCTION: itinerarywatch-checker
+  # One attempt only: the AWS CLI otherwise retries a timed-out or throttled call, which would read
+  # each search again.
+  AWS_RETRY_MODE: standard
+  AWS_MAX_ATTEMPTS: "1"
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Longer than the read timeout's 15 minutes, with room for the steps around the invocation.
+    timeout-minutes: 25
+    steps:
+      # Masks the account id for the rest of the log, and fails before any AWS step, with the
+      # cause, when the variable is missing or is not an account id.
+      - name: Check that the account is configured
+        env:
+          AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+        run: |
+          if [ -z "$AWS_ACCOUNT_ID" ]; then
+            echo "::error::The repository variable AWS_ACCOUNT_ID is empty or not set. Terry sets it in step 8 of the bootstrap in infra/README.md."
+            exit 1
+          fi
+          echo "::add-mask::$AWS_ACCOUNT_ID"
+          if ! [[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::The repository variable AWS_ACCOUNT_ID is not a 12-digit account id."
+            exit 1
+          fi
+
+      # The renderer, scripts/history_summary.py, is read from the commit the run is for.
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # OIDC only: no access key is passed. The session name shows the run in CloudTrail. One
+      # attempt only: a trust policy's refusal does not change between attempts.
+      - name: Assume the history role
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/itinerarywatch-github-history
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: itinerarywatch-check-run-${{ github.run_id }}-${{ github.run_attempt }}
+          retry-max-attempts: 1
+          mask-aws-account-id: true
+
+      # The payload is ignored by the checker; `{}` is sent so that it is valid JSON. The
+      # response's metadata goes to one file and the function's answer to another, and neither is
+      # printed.
+      - name: Invoke the checker once
+        run: |
+          aws lambda invoke \
+            --function-name "$CHECKER_FUNCTION" \
+            --region "$AWS_REGION" \
+            --cli-binary-format raw-in-base64-out \
+            --payload '{}' \
+            --cli-connect-timeout 10 \
+            --cli-read-timeout 900 \
+            "$RUNNER_TEMP/checker-response.json" > "$RUNNER_TEMP/checker-invoke.json"
+          status="$(jq -r '.StatusCode // "none"' "$RUNNER_TEMP/checker-invoke.json")"
+          echo "Invoked the checker: status $status."
+
+      # Prints the function's answer to the log as one line of compact JSON, so that an agent can
+      # read it with `gh run view --log`: GitHub's API does not serve a job summary. Command
+      # processing MUST be off while it is printed, as probe-run.yml says why: `stop-commands`
+      # with a token made for this run turns it off, and only that token turns it back on. An
+      # answer that is not JSON is not printed.
+      - name: Print the answer to the log
+        run: |
+          if ! answer="$(jq -c . "$RUNNER_TEMP/checker-response.json")"; then
+            echo "The checker's answer is not JSON, so it is not printed."
+            exit 0
+          fi
+          token="$(openssl rand -hex 16)"
+          echo "::stop-commands::$token"
+          printf 'Checker response: %s\n' "$answer"
+          echo "::$token::"
+
+      # Writes the day and each search's outcome as Markdown with scripts/history_summary.py, then
+      # the raw JSON, collapsed. Every check runs before the job fails, so that each warning is
+      # raised. Each error and warning message is fixed text: nothing from the answer is printed as
+      # a workflow command.
+      - name: Write the outcomes to the job summary
+        run: |
+          response="$RUNNER_TEMP/checker-response.json"
+          function_error="$(jq -r '.FunctionError // empty' "$RUNNER_TEMP/checker-invoke.json")"
+          if [ -n "$function_error" ]; then
+            {
+              echo "## Check run"
+              echo
+              echo "The checker function failed ($function_error). Its answer:"
+              echo
+              echo '```json'
+              jq . "$response" || cat "$response"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::The checker function failed: its answer is in the job summary."
+            exit 1
+          fi
+          if ! python3 -I scripts/history_summary.py check "$response" > "$RUNNER_TEMP/summary.md"; then
+            {
+              echo "## Check run"
+              echo
+              echo "The checker's answer is not the checker's shape, so no outcome is shown."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::The checker's answer is not the checker's shape."
+            exit 1
+          fi
+          {
+            cat "$RUNNER_TEMP/summary.md"
+            echo "<details><summary>The raw JSON</summary>"
+            echo
+            echo '```json'
+            jq . "$response"
+            echo '```'
+            echo
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if jq -e 'any(.searches[]; .outcome == "already_checked" or .outcome == "not_after_last_success")' "$response" > /dev/null; then
+            echo "::warning::A search was refused by the check routine, so no request was made for it: see the job summary."
+          fi
+          if jq -e 'any(.searches[]; .outcome == "checked" and .check.result.outcome == "failed")' "$response" > /dev/null; then
+            echo "::warning::A search's read failed: its reason and detail are in the job summary."
+          fi
+          if jq -e 'any(.searches[]; .outcome == "error")' "$response" > /dev/null; then
+            echo "::error::A search could not be checked, and no check was written for it, so a re-run reads it again: its error is in the job summary."
+            exit 1
+          fi

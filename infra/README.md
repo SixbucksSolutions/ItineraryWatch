@@ -79,6 +79,10 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
   stack's, referenced by its ARN, which its URL fixes; the application stack MUST NOT create
   one.** Its one permission is `lambda:InvokeFunction` on the probe function, and its sessions last
   one hour at most.
+- **`probe-run.yml` invokes the probe once a run, synchronously, with the AWS CLI's retries off,
+  and its read timeout, 195 seconds, MUST be longer than the probe's 165**, so that a slow read is
+  neither sent again nor cut off while the probe still runs. `tests/test_probe.py` checks it in the
+  workflow file against `PROBE_TIMEOUT`.
 - **Both roles carry `itinerarywatch-boundary`**, which allows what each uses (`InvokeFunctions` and
   `WriteLogs`), and the tag `project: itinerarywatch`. CI creates them within the execution policy,
   so Terry deploys nothing by hand; `tests/test_policies.py` lists each call CloudFormation makes
@@ -174,6 +178,17 @@ the stories that read and write them.
 - **Both roles carry `itinerarywatch-boundary`**, which already allows what each uses (`TableData`,
   `WriteLogs` and `InvokeFunctions`), and the tag `project: itinerarywatch`. The schedule takes no
   tags, since `AWS::Scheduler::Schedule` has none; its name carries the prefix.
+- **`.github/workflows/check-run.yml` invokes the checker by hand (E0.4-T04-S01)**, the same
+  invocation the schedule makes, through `itinerarywatch-github-history` ("The rehearsal and the
+  history function"), and writes each search's outcome to its job summary. **It invokes it once a
+  run, synchronously, with the AWS CLI's retries off**, so that a search is never read twice by
+  one run (D57). A search already checked that UTC day, by the schedule or an earlier run, is
+  refused as `already_checked`, with no request made. **A re-run is refused only for a search whose
+  check was written that day**, a read or a failed read (D9): **a search whose outcome was `error`
+  has no check, so a re-run reads it from its cruise line again**, a second live read that day,
+  which MUST be counted as a run wherever runs are limited, as a story's are. **Since the
+  reserved concurrency is 1, a run while the schedule's check is running is refused by Lambda**,
+  and the job fails with nothing checked.
 
 #### Its timeout
 
@@ -202,6 +217,10 @@ another**, so that Lambda never cuts off a read before the adapter itself gives 
 - **`tests/test_checker.py` pins the arithmetic against the crates' own constants**: the transport's
   15-second timeout and `MAX_PAGES` in `celebrity`, and `DYNAMODB_CALL_TIMEOUT` in
   `checker-lambda`. A change to any of them fails the tests until the sum here is changed too.
+- **`check-run.yml`'s read timeout, 900 seconds, MUST be longer than the function's timeout for
+  the most searches synthesis allows**, 870, so that it is one constant whatever `checkerSearches`
+  lists, and the job's 25 minutes longer still. `tests/test_rehearsal_and_history.py` checks both
+  in the workflow file.
 
 #### Its searches, in context
 
@@ -321,7 +340,11 @@ checker's resources and checks that the policy allows each one:
 - **The history function's timeout is sized for the most searches synthesis allows**, so that it is
   one constant whatever the context lists, and **each workflow's read timeout, 180 seconds, MUST be
   longer than its function's**, which `tests/test_rehearsal_and_history.py` checks in the workflow
-  files.
+  files, with `check-run.yml`'s ("The checker").
+- **Each of the three workflows writes its function's answer to its job summary through
+  `scripts/history_summary.py`**, in its `check`, `rehearsal` or `history` mode, with every date
+  and time in D67's format, such as `2026-12-01 10:00am UTC`, and fails when the answer is not
+  its function's shape. `tests/test_history_summary.py` tests each mode.
 
 #### No policy change for them
 
@@ -577,12 +600,14 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
 | Variable | Read by | Holds |
 | --- | --- | --- |
 | `AWS_DEPLOY_ROLE_ARN` | `deploy.yml` | The ARN of `itinerarywatch-github-deploy`, from the deploy-role stack's `DeployRoleArn` output |
-| `AWS_ACCOUNT_ID` | `probe-run.yml` | The account's id |
+| `AWS_ACCOUNT_ID` | `probe-run.yml`, `check-run.yml`, `rehearsal-run.yml` and `history-show.yml` | The account's id |
 
 - **`AWS_ACCOUNT_ID` is not needed to deploy**: the role's ARN already holds the account, and the CDK
-  CLI takes the account from the credentials. **`probe-run.yml` builds the probe role's ARN from
-  it**, `arn:aws:iam::<account>:role/itinerarywatch-github-probe`, and masks it in its log first.
-  It MUST NOT be used to put an account into the CDK app's environment.
+  CLI takes the account from the credentials. **Each workflow that invokes a function builds its
+  role's ARN from it**, `arn:aws:iam::<account>:role/<role>`, and masks it in its log first: the
+  role is `itinerarywatch-github-probe` for `probe-run.yml`, and `itinerarywatch-github-history`
+  for `check-run.yml`, `rehearsal-run.yml` and `history-show.yml`. It MUST NOT be used to put an
+  account into the CDK app's environment.
 - **Both are variables, not secrets** (step 8). An empty `AWS_DEPLOY_ROLE_ARN` fails the job's
   check step, before any AWS step, with a message that says so.
 
@@ -877,7 +902,8 @@ echo "$ROLE_ARN"
 
 **They MUST be GitHub Actions variables, not secrets**: neither is a secret, and a variable stays
 readable in the workflow logs that need it. The deploy workflow reads `AWS_DEPLOY_ROLE_ARN` only
-(see "Deploys"); `AWS_ACCOUNT_ID` is kept for a later workflow that needs the account.
+(see "Deploys"); the workflows that invoke a function read `AWS_ACCOUNT_ID` ("The two repository
+variables").
 
 PowerShell:
 
