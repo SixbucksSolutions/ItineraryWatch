@@ -1481,3 +1481,27 @@ D31 and D82, and changes who edits the milestone file.
   re-reads the file.
 - **The reporter MUST NOT stop silently**: the keeper runs it under the Monitor tool and restarts it
   when it exits.
+
+## D85: v0.4's demo is done
+
+**Terry, 2026-11-30**: "accepted as done now", after walking through v0.4's demo step by step, and
+asked whether to accept it now or after the schedule's first check.
+
+- **Terry ran the rehearsal himself**, `rehearsal-run.yml` steps 1 to 4, and saw each show what
+  the epic's demo says: the baseline of 6 sailings
+  ([46492572469](https://github.com/SixbucksSolutions/ItineraryWatch/actions/runs/46492572469));
+  one sailing changed (Eclipse 2028-01-17, Oranjestad's departure from 11:00pm to 10:00pm), one new
+  and one removed ([46492857736](https://github.com/SixbucksSolutions/ItineraryWatch/actions/runs/46492857736));
+  a failed read, `other_market`, that added nothing; and no change.
+- **He ran `history-show.yml`** and saw the real history of his search: one check, 2026-11-30
+  6:33pm UTC, with its 6 sailings at version 1, made by the T04 runner's `check-run.yml`.
+- **He ran `check-run.yml`** and saw it refused as already checked for 2026-11-30, with no request
+  made to Celebrity.
+- **He accepted it before the schedule's first check**, due 2026-12-01 10:00am UTC, which the
+  epic's demo names. The next architect MUST check that run first, and record it in
+  [docs/runs/v0.4-history.md](runs/v0.4-history.md).
+- **Epic v0.4 is done.** The keeper moves epic card #26 to Ready For Review, and the architect
+  removes the `v0.4` milestone from `scripts/milestones.json` before the keeper stops it (D84).
+  Completing #26 and #47 stays Terry's.
+- **v0.5 (Norwegian) is next in [docs/roadmap.md](roadmap.md).** Its stories MUST NOT be laid out
+  until Terry says so (D18, D42).

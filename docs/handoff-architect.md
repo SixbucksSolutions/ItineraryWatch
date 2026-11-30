@@ -3,7 +3,7 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 > **Written 2026-11-29 by ItineraryWatch's first architect on the host, and kept up to date by each
-> architect since; last at the end of v0.3 on 2026-11-30 (D62).** One architect session works a full
+> architect since; last at the end of v0.4 on 2026-11-30 (D85).** One architect session works a full
 > day (D64), and Terry runs `/clear` on it between epics (D65), so this file is how the architect
 > starts each epic, in the same session or a new one. It assumes you have read
 > [AGENTS.md](../AGENTS.md). Where this file and AGENTS.md or `docs/decisions.md` disagree, those
@@ -84,17 +84,18 @@ decision or in AGENTS.md; this list says where.**
 
 ## Where it stands
 
-**As of 2026-11-30, about 9:00am EST, with v0.3's demo done (D62).**
+**As of 2026-11-30, about 2:35pm EST, with v0.4's demo done (D85).**
 If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
 | --- | --- |
-| The design | D1 to D84. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
+| The design | D1 to D85. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
 | v0.1 | Aborted in T04 (D36). Its research and runs are in `docs/research/` and `docs/runs/`, and its Worker and secrets are gone |
 | The roadmap | v0.2 to v1.0, approved (D42), in [docs/roadmap.md](roadmap.md) |
 | v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17), T02 (#19, #20, #24) and T03 (#21, #22, #18) merged: the Rust workspace and CDK app, the client check, v0.1's teardown, the scoped policies, both readers (D50) and the deploy workflow. The first deploy through OIDC is green (run 46319824367, 2026-11-29), with an empty application stack. T04 (#23) merged on 2026-11-30 (PRs #28 to #30): the probe, its role (D51) and the AWS verdict, `docs/reach.md`. **Done (D55)**: Terry ran the probe himself on 2026-11-30 (run 5) and accepted the verdict; the keeper moves #15 to Ready For Review and stops the `v0.2` milestone, and completing #15 is Terry's |
 | v0.3 Celebrity | Epic card #25, [docs/epics/v0.3.md](epics/v0.3.md) (D57 to D59). T01 (#33, #34, #37; PRs #31 to #33): the research on Celebrity's days, the `sailing` crate, and days with several stops (D59). T02 (#35; PR #34): the Celebrity adapter (D61). T03 (#36; PRs #35, #36): the probe runs the adapter, and two runs are recorded in `docs/runs/v0.3-celebrity.md`, the Eclipse sailing matching its page on all 13 days. **Done (D62)**: Terry ran the probe himself (run 17) and checked the Eclipse sailing and the Panama Canal day; the keeper moves #25 to Ready For Review and stops `v0.3`, and completing #25 and #36 is Terry's. The architect's lease is kept (D63) |
-| AWS | The Sixbucks account (D46) bootstrapped by Terry (D48): the scoped policies (D47), `CDKToolkit-itinwatch`, the OIDC role `itinerarywatch-github-deploy`, and the repository variables `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` |
+| v0.4 History | Epic card #26, [docs/epics/v0.4.md](epics/v0.4.md) (D66 to D69). T01 (#38 to #42; PRs #37 to #41): the `history` crate (D75, D76), v0.3's cleanups, the tables `itinerarywatch-data` and `itinerarywatch-rehearsal`, the rehearsal's recorded responses, and the Markdown checks (D69, D77). T02 (#43, #44; PRs #42, #43): the `checker` library with each search's id, and the `store` crate over DynamoDB. T03 (#45, #46; PRs #44, #45): `itinerarywatch-checker` with its daily schedule at 10:00 UTC, and the rehearsal and history functions with `rehearsal-run.yml` and `history-show.yml`. T04 (#47; PRs #46, #47): `check-run.yml` and the run record, `docs/runs/v0.4-history.md`. **Done (D85)**: Terry ran the rehearsal's four steps, `history-show.yml` and `check-run.yml` himself and accepted the demo; the keeper moves #26 to Ready For Review and stops `v0.4`, and completing #26 and #47 is Terry's. The schedule's first check is due 2026-12-01 10:00am UTC |
+| AWS | The Sixbucks account (D46) bootstrapped by Terry (D48): the scoped policies (D47), `CDKToolkit-itinwatch`, the OIDC role `itinerarywatch-github-deploy`, and the repository variables `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN`. The application stack holds the two tables, the probe, the checker and its schedule, the rehearsal and history functions, and the GitHub roles `itinerarywatch-github-probe` and `itinerarywatch-github-history`. The account's Lambda limit is 1,000 |
 | The domain | `itinerarywatch.com` on Cloudflare Registrar and DNS, transfer-locked (D39) |
 | The host | `m`, the architect's lease, kept across turns and epics for a full day and released only on Terry's word (D63, D64), or by agentspace's backstop after 2 hours with nothing typed by Terry (D70); each turn's lease is sized from its plan and released once its work is merged. The host's disk survives a stop |
 | Git identity | Settled in D54: commits on the host are authored and committed as Terry Ott, with his merges' address, from the checkout's `.git/config`. The three commits held for it were re-authored and pushed, with D54, as `a9d142d`; nothing is held unpushed. The 72 older pushed commits keep the host's hostname, and rewriting them is Terry's call |
@@ -102,30 +103,33 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 ## Next
 
-- **Carry into v0.4's T04 brief** (from T03's dev lead): `check-run.yml` MUST set the AWS CLI's
-  `--cli-read-timeout` above the checker's 240 s timeout, with retries off as `probe-run.yml` has
-  them; and `probe-run.yml` still has `--cli-read-timeout 150` and a header naming the probe's old
-  90 s, where the probe's timeout has been 165 s since E0.4-T01-S02, so a slow probe would fail the
-  job though the probe finishes. Fix both in E0.4-T04-S01.
+- **Check the first scheduled run first**: the checker's schedule was due 2026-12-01 10:00am UTC.
+  Ask Terry to run `history-show.yml`, or read its last run, and add what it shows to
+  [docs/runs/v0.4-history.md](runs/v0.4-history.md): a second check of Terry's search, almost
+  certainly with no change. If it is missing or failed, that is the day's first job (D85).
 - **From 2026-12-01, an architect's session ends at each turn's close** (D80; D81 kept the
-  architect on `m` for 2026-11-30 only). Between turns its lease is `s`, and the host is resized at
-  each boundary. Before every turn's close, bring this file up to date and push it, and wait for the
-  keeper's word before it releases your lease. Expect to start again from "Start here".
-- **v0.2 is done** (D55). Its demo was Terry running `probe-run.yml` and reading
-  [docs/reach.md](reach.md); his run is run 5 in [docs/runs/v0.2-probe.md](runs/v0.2-probe.md).
-- **v0.3 Celebrity is done** (D62).
-- **Cleanups noted in T03, for a later epic:** one UTC formatter in `report` in place of three
-  copies; `infra/` sizing the probe's timeout from Celebrity's 5 pages too; and removing v0.2's
-  one-request Celebrity reader, which nothing calls now. D61 lists two checks the adapter does not
-  yet make.
-- **v0.4 History is proposed** in [docs/epics/v0.4.md](epics/v0.4.md) (D66), on Terry's "Yes, lay
-  them out" of 2026-11-30, and was approved the same day (D68): "Approve, start T01". The keeper
-  makes its cards and the `v0.4` milestone, then T01's lease, as for v0.3 (D58).
+  architect on `m` for 2026-11-30 only, and from then D64's "full day" is the role, carried by this
+  file). Between turns its lease is `s`, and the host is resized at each boundary. Before every
+  turn's close, bring this file up to date and push it, and wait for the keeper's word before it
+  releases your lease. Expect to start again from "Start here".
+- **v0.2, v0.3 and v0.4 are done** (D55, D62, D85).
+- **v0.5 Norwegian is next** in [docs/roadmap.md](roadmap.md). Its stories MUST NOT be laid out
+  until Terry says so (D18). It adds Norwegian's adapter, feeding the same history; the checker,
+  the store and the schedule already take any line with an adapter, and `cdk synth` refuses a line
+  without one.
+- **Carry into v0.5:** Norwegian's sailings calls came back `REVALIDATE` in some runs and `HIT` in
+  others (v0.2's run 5, v0.3's runs 1 and 2), so Akamai's cache on Norwegian MAY lag live changes;
+  a daily check that reads a cached copy could miss or delay a change. Norwegian's market MUST be
+  checked on every read (D33). D61 lists two checks the Celebrity adapter does not yet make.
+- **How a turn runs, as settled today:** a turn's milestone starts once its dev lead is running
+  (D82); the architect edits `scripts/milestones.json` and tells the keeper (D84); the architect
+  archives each dev lead itself, retrying once if refused (D79), and then removes its leftover
+  worktree, since the app's archive does not; stories are brought up to date by merging main in,
+  never by a force-push, which auto mode refuses; each worktree builds into its own target
+  directory (D73); every Markdown file passes `npm run lint:md` (D69), so run it before every push
+  of `docs/`, and push only if it passes.
+- **Dev leads are named `ItineraryWatch v<epic> T<nn> dev lead (EC2)`** (D78).
 - **Dates and times in the web UI follow D67**: `YYYY-MM-DD`, `h:mmam`, and never a `T` separator.
-- **Carry in from v0.2:** Norwegian's sailings calls came back `REVALIDATE` in some runs and `HIT`
-  in others (v0.2's run 5, v0.3's runs 1 and 2), so Akamai's cache on Norwegian MAY lag live
-  changes, which matters for v0.4's history and v0.5's adapter. Celebrity's market headers, D50's
-  open point, were found and are sent (D61).
 
 ## Open questions
 
@@ -134,8 +138,16 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 - **D45:** agentspace narrows the host's instance role under its card #0283.
 - **D47:** three accepted gaps in the scoped policy, which a later epic MAY close if AWS adds
   conditions for them.
-- **v0.4 (Norwegian):** card #14's relay is overtaken by the move to AWS (D34); Norwegian's market
+- **v0.5 (Norwegian):** card #14's relay is overtaken by the move to AWS (D34); Norwegian's market
   MUST still be checked on every read (D33).
+- **D53:** the account id shows in the invoking workflows' logs while the repository is private; it
+  SHOULD move to an Actions secret before the repository is made public.
+- **D83:** for v0.7, Terry's call on caching the API's per-user responses in the browser only, and
+  whether a CDN is worth it for anything not per user.
+- **A stale branch on GitHub**, `claude/e0.4-t01-s02-cleanups-wip`, superseded by PR #38: deleting
+  it waits on Terry's word.
+- **The probe's and the checker's searches are for January 2028** (`crates/README.md`): they MUST
+  move to a later month before their sailings have sailed.
 
 ## Terry
 
