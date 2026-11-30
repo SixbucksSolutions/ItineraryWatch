@@ -1366,3 +1366,16 @@ rest of D72 and D74 stands.
 - **The architect MUST name each dev lead it starts in that form.**
 - **agentspace's sessions are named the same way**, such as "Agentspace Inception keeper (laptop)"
   and "Agentspace Inception Architect (EC2)", so no two sessions share a name.
+
+## D79: The architect archives the dev leads it starts
+
+**Terry, 2026-11-30**, as the keeper relayed it: "Agents own their subagents not me, so architect
+needs to archive what she creates". This adds to D60, whose timing stands.
+
+- **The architect MUST archive every dev lead it starts itself**, as soon as D60 allows: every PR of
+  the turn merged and the dev lead's cleanup done. **It MUST NOT ask Terry to archive one.**
+- **If the app refuses the archive** because the session is open or pinned in Terry's window, the
+  architect MUST retry once. If the app still refuses, the architect MUST send the keeper the exact
+  refusal, and the keeper takes it to Terry as an app problem, not as a task for him.
+- **The keeper still stops the turn's milestone when the architect says the dev lead is archived**
+  (D31).
