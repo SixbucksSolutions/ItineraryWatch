@@ -1126,7 +1126,7 @@ last", and the releases D55 and D62 planned at their epics' ends. The rest of D2
 - **The 25-minute hold after v0.3, for agentspace to watch its guard stop the host, does not
   happen.** Stopping the host is now Terry's call, when he has the architect's lease released.
 
-## D64: One architect session lasts a full day of epics and turns
+## D64: One architect session lasts a full day of epics and turns (read as the role from 2026-12-01, D81)
 
 **Terry, 2026-11-30**: "The architect will last for a full day of epics/turns". This sets how long
 D63's long-lived architect lives.
@@ -1420,4 +1420,9 @@ fire up the EC2, size it per approved plan. Today we're grandfathering". This se
   turns and the host is resized at each turn's boundary, in agentspace's D127 order, which ends the
   architect's session. **So from then on an architect MUST expect its session to end at each turn's
   close**, and MUST bring the handoff up to date and push it before the keeper releases its lease
-  (D80). How that fits D64's full-day session is the keeper's to settle with Terry.
+  (D80).
+- **From then on, D64's "full day" is the architect's role, not one unbroken session.** Terry chose
+  "size it per approved plan" knowing, from the keeper's question, that each resize ends the
+  architect's session. So the role lasts the working day, carried from one session to the next by
+  [docs/handoff-architect.md](handoff-architect.md), and a session ending at a turn's close is not a
+  breach of D64.
