@@ -20,6 +20,7 @@ serde.workspace = true
 serde_json.workspace = true
 # The runtime lambda_runtime runs on; the blocking adapter and reader run on its blocking pool (D50).
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+utc = { path = "../utc" }
 
 [lints]
 workspace = true

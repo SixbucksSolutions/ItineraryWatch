@@ -22,7 +22,7 @@ use report::{
 use serde_json::Value;
 
 use crate::search::{FILTERS, Search};
-use crate::{Fetch, FetchError, HttpRequest, HttpResponse, utc};
+use crate::{Fetch, FetchError, HttpRequest, HttpResponse};
 
 /// How many itineraries' sailings a read MAY request, at most (D23).
 const SAILINGS_CALLS: usize = 3;
