@@ -310,3 +310,51 @@ pub enum Write {
     /// The check (the `CHECK#` item), written only if none exists for its day: the commit point.
     Check(CheckRecord),
 }
+
+#[cfg(test)]
+mod tests {
+    use sailing::{Date, Failure, FailureReason};
+    use serde_json::json;
+
+    use super::{CheckRecord, CheckResult, SearchId, SearchIdError, UtcSeconds};
+
+    #[test]
+    fn a_check_is_written_tagged_by_its_outcome() {
+        let day = Date::new(2026, 12, 1).expect("A real date");
+        let failed = CheckRecord {
+            day,
+            read_at: UtcSeconds(1_796_000_000),
+            requests: 2,
+            result: CheckResult::Failed(Failure {
+                reason: FailureReason::OtherMarket,
+                detail: "The site answered for another market".to_owned(),
+            }),
+        };
+        let written = serde_json::to_value(&failed).expect("A check serialises");
+        assert_eq!(
+            written,
+            json!({
+                "day": "2026-12-01", "readAt": 1_796_000_000, "requests": 2,
+                "result": { "outcome": "failed", "reason": "other_market",
+                            "detail": "The site answered for another market" },
+            })
+        );
+        let read: CheckRecord = serde_json::from_value(written).expect("It reads back");
+        assert_eq!(read, failed);
+        let ok = CheckResult::Read { sailings: 3 };
+        let written = serde_json::to_value(&ok).expect("A result serialises");
+        assert_eq!(written, json!({ "outcome": "read", "sailings": 3 }));
+        assert_eq!(
+            serde_json::from_value::<CheckResult>(written).expect("It reads back"),
+            ok
+        );
+    }
+
+    #[test]
+    fn a_search_id_is_not_empty_and_holds_no_hash() {
+        assert_eq!(SearchId::new(""), Err(SearchIdError::Empty));
+        assert_eq!(SearchId::new("a#b"), Err(SearchIdError::HoldsHash));
+        assert!(serde_json::from_value::<SearchId>(json!("a#b")).is_err());
+        assert_eq!(SearchId::new("abc").expect("A real id").as_str(), "abc");
+    }
+}
