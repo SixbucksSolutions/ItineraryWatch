@@ -1,0 +1,9 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "server": "istio-envoy",
+    "server-timing": "cdn-cache; desc=HIT",
+    "x-nclh-country": "us"
+  }
+}

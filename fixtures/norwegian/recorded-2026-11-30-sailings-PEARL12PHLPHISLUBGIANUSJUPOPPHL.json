@@ -1,0 +1,78 @@
+{
+  "itineraryCode": "PEARL12PHLPHISLUBGIANUSJUPOPPHL",
+  "itineraryDetails": {
+    "code": "PEARL12PHLPHISLUBGIANUSJUPOPPHL",
+    "title": "12-Day Caribbean Round-trip Philadelphia: San Juan & Dominican Republic",
+    "ship": {
+      "code": "PEARL",
+      "title": "Norwegian Pearl",
+      "maxStateroomCapacity": 8
+    },
+    "duration": {
+      "itinerary": 12,
+      "cruising": 12
+    }
+  },
+  "pricingStateRooms": [
+    {
+      "sailId": "61908",
+      "packageId": "25389799",
+      "sailingEventSequence": "PHLATSEA3PHI2SLU2BGI2ANU2SJU2POP2ATSEA2PHL",
+      "sailStartDate": "2028-01-15T00:00",
+      "sailEndDate": "2028-01-27T00:00",
+      "stateroomType": "INSIDE",
+      "status": "AVAILABLE",
+      "currencyCode": "USD"
+    },
+    {
+      "sailId": "61908",
+      "packageId": "25389799",
+      "sailingEventSequence": "PHLATSEA3PHI2SLU2BGI2ANU2SJU2POP2ATSEA2PHL",
+      "sailStartDate": "2028-01-15T00:00",
+      "sailEndDate": "2028-01-27T00:00",
+      "stateroomType": "OCEANVIEW",
+      "status": "AVAILABLE",
+      "currencyCode": "USD"
+    },
+    {
+      "sailId": "61908",
+      "packageId": "25389799",
+      "sailingEventSequence": "PHLATSEA3PHI2SLU2BGI2ANU2SJU2POP2ATSEA2PHL",
+      "sailStartDate": "2028-01-15T00:00",
+      "sailEndDate": "2028-01-27T00:00",
+      "stateroomType": "BALCONY",
+      "status": "AVAILABLE",
+      "currencyCode": "USD"
+    },
+    {
+      "sailId": "61908",
+      "packageId": "25389799",
+      "sailingEventSequence": "PHLATSEA3PHI2SLU2BGI2ANU2SJU2POP2ATSEA2PHL",
+      "sailStartDate": "2028-01-15T00:00",
+      "sailEndDate": "2028-01-27T00:00",
+      "stateroomType": "MINISUITE",
+      "status": "AVAILABLE",
+      "currencyCode": "USD"
+    },
+    {
+      "sailId": "61908",
+      "packageId": "25389799",
+      "sailingEventSequence": "PHLATSEA3PHI2SLU2BGI2ANU2SJU2POP2ATSEA2PHL",
+      "sailStartDate": "2028-01-15T00:00",
+      "sailEndDate": "2028-01-27T00:00",
+      "stateroomType": "SUITE",
+      "status": "AVAILABLE",
+      "currencyCode": "USD"
+    },
+    {
+      "sailId": "61908",
+      "packageId": "25389799",
+      "sailingEventSequence": "PHLATSEA3PHI2SLU2BGI2ANU2SJU2POP2ATSEA2PHL",
+      "sailStartDate": "2028-01-15T00:00",
+      "sailEndDate": "2028-01-27T00:00",
+      "stateroomType": "HAVEN",
+      "status": "AVAILABLE",
+      "currencyCode": "USD"
+    }
+  ]
+}
