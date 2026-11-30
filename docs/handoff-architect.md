@@ -79,8 +79,8 @@ stale, `docs/decisions.md` and `git log` are right.
 
 - **v0.2 is done** (D55). Its demo was Terry running `probe-run.yml` and reading
   [docs/reach.md](reach.md); his run is run 5 in [docs/runs/v0.2-probe.md](runs/v0.2-probe.md).
-- **v0.3 Celebrity is next** in [docs/roadmap.md](roadmap.md): the Celebrity adapter in Rust. **Its
-  stories MUST NOT be laid out until Terry says so** (D18, D42). Ask him, with a recommendation.
+- **v0.3 Celebrity is in progress**: its stories are in [docs/epics/v0.3.md](epics/v0.3.md),
+  approved on 2026-11-30 (D58), with T01 started. Its epic card is #25.
 - **Carry in from v0.2:** Celebrity's market headers are still unknown and a later epic SHOULD find
   them (D50); and Norwegian's sailings calls came back `REVALIDATE` in run 5, where they were `HIT`
   in runs 2 to 4, so Akamai's cache on Norwegian MAY lag live changes, which matters for v0.4's

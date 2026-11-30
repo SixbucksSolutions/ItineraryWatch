@@ -995,7 +995,7 @@ mailbox parts of D8, and D1's `iw_to_as`; the rest of D1 and D8 stands.
   cursor were deleted with them.** Clearing and deleting the four mailboxes on the queue, and the
   laptop's ids files, is the keeper's.
 
-## D57: Epic v0.3's stories, proposed
+## D57: Epic v0.3's stories, proposed (approved by D58)
 
 **The architect, 2026-11-30**, on Terry's "Yes, lay them out".
 
@@ -1014,3 +1014,14 @@ mailbox parts of D8, and D1's `iw_to_as`; the rest of D1 and D8 stands.
     its time.
 - **D50's open point, the headers that state Celebrity's market, is folded into E0.3-T01-S01**, and
   the adapter sends them if they are found.
+
+## D58: Epic v0.3 is approved and starts
+
+**Terry, 2026-11-30**: "Approve, start T01". This approves [docs/epics/v0.3.md](epics/v0.3.md) and
+its plan block as D57 proposed them, and starts its T01.
+
+- **v0.3's epic card, #25, MUST be in In Progress with the epic's description and its one
+  `agentspace-plan` block, and its four stories MUST have cards in Ready For Work**, made by the
+  keeper as Bot (D21), with the `v0.3` milestone (D31).
+- **T01's dev lead starts once the keeper has made T01's plan lease, told agentspace's architect
+  (D1), added the `v0.3-T01` milestone and moved T01's two cards to In Progress**, and has said so.
