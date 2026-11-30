@@ -1140,6 +1140,33 @@ mod tests {
         ));
     }
 
+    /// The SDK's features chosen give what a test's client needs, and building it makes no
+    /// request: it is not used.
+    #[test]
+    fn a_client_for_dynamodb_local_builds_with_the_features_chosen() {
+        use aws_sdk_dynamodb::config::{BehaviorVersion, Credentials, Region};
+
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("A runtime");
+        let config = aws_sdk_dynamodb::Config::builder()
+            .behavior_version(BehaviorVersion::latest())
+            .region(Region::new("us-east-2"))
+            .credentials_provider(Credentials::new(
+                "dummy",
+                "dummy",
+                None,
+                None,
+                "dynamodb-local",
+            ))
+            .endpoint_url("http://localhost:8000")
+            .build();
+        let client = aws_sdk_dynamodb::Client::from_conf(config);
+        let store = super::DynamoStore::new(client, "table", runtime.handle().clone());
+        assert_eq!(store.table, "table");
+    }
+
     #[test]
     fn an_account_id_in_an_error_is_hidden() {
         let text = "User: arn:aws:sts::123456789012:assumed-role/x is not authorized on \
