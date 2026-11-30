@@ -46,10 +46,10 @@
 //!
 //! - **`outcome` is `checked`** with `check`, the check as stored (`history::CheckRecord`, whose
 //!   `readAt` is whole seconds since the epoch, UTC, and whose `result` is a read with its count of
-//!   sailings, or a failed read with its D9 `reason` and `detail`), and
-//!   `changes`, the changes it reported, none for a baseline or a failed read; **`already_checked`**
-//!   when the search has a check for the day; **`not_after_last_success`** with `lastSuccess`; or
-//!   **`error`** with its `kind` and its `error` sentence. Nothing was fetched for the two refusals.
+//!   sailings, or a failed read with its D9 `reason` and `detail`), and `changes`, the changes it
+//!   reported, none for a baseline or a failed read; **`already_checked`** when the search has a
+//!   check for the day; **`not_after_last_success`** with `lastSuccess`; or **`error`** with its
+//!   `kind` and its `error` sentence. Nothing was fetched for the two refusals.
 
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
