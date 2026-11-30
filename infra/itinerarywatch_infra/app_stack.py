@@ -1,15 +1,17 @@
-"""The application stack: the probe Lambda function and the role that invokes it (E0.2-T04-S01)."""
+"""The application stack: the tables (E0.4-T01-S03) and the probe and its invoker (E0.2-T04-S01)."""
 
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from aws_cdk import Duration, Environment, IStackSynthesizer, RemovalPolicy, Stack
+from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
 from cargo_lambda_cdk import BundlingOptions, RustFunction
 
 from itinerarywatch_infra.config import (
+    DATA_TABLE_NAME,
     GITHUB_OIDC_AUDIENCE,
     GITHUB_OIDC_HOST,
     PROBE_EXECUTION_ROLE_NAME,
@@ -17,6 +19,9 @@ from itinerarywatch_infra.config import (
     PROBE_INVOKER_ROLE_NAME,
     PROJECT_TAG_KEY,
     PROJECT_TAG_VALUE,
+    REHEARSAL_TABLE_NAME,
+    TABLE_PARTITION_KEY,
+    TABLE_SORT_KEY,
 )
 
 if TYPE_CHECKING:
@@ -56,11 +61,19 @@ PROBE_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
 class AppStack(Stack):
     """ItineraryWatch's application stack.
 
-    It holds the probe (E0.2-T04-S01): a Rust Lambda function that reads one fixed Celebrity
-    search and one fixed Norwegian search, its log group, and the role `probe-run.yml` assumes to
-    invoke it (D51). Later stories add the checker, the table, the scheduler and the rest of the
-    backend (D34, D37).
+    It holds the tables (E0.4-T01-S03): `itinerarywatch-data`, which keeps the history and is
+    retained (D10, D37), and `itinerarywatch-rehearsal`, in the same layout, which goes with the
+    stack. It holds the probe (E0.2-T04-S01) too: a Rust Lambda function that reads one fixed
+    Celebrity search and one fixed Norwegian search, its log group, and the role `probe-run.yml`
+    assumes to invoke it (D51). Later stories add the checker, the scheduler and the rest of the
+    backend (D34).
+
+    `data_table` and `rehearsal_table` are the two tables, for the functions that later stories
+    grant access to them.
     """
+
+    data_table: dynamodb.Table
+    rehearsal_table: dynamodb.Table
 
     def __init__(
         self,
@@ -79,8 +92,52 @@ class AppStack(Stack):
             synthesizer=synthesizer,
             tags={PROJECT_TAG_KEY: PROJECT_TAG_VALUE},
         )
+        self.data_table = self._data_table()
+        self.rehearsal_table = self._rehearsal_table()
         probe = self._probe()
         self._probe_invoker(probe, github_subject)
+
+    def _data_table(self) -> dynamodb.Table:
+        # The history MUST NOT be discarded (D10): the table is kept when the stack is deleted or
+        # the resource replaced, DynamoDB refuses to delete it while deletion protection is on, and
+        # point-in-time recovery restores it to any second of the last 35 days. `Table` makes an
+        # `AWS::DynamoDB::Table`, which the execution policy covers; `TableV2` makes an
+        # `AWS::DynamoDB::GlobalTable`, whose handlers also call Application Auto Scaling and
+        # CloudWatch, which it does not (infra/README.md, "The tables").
+        return dynamodb.Table(
+            self,
+            "DataTable",
+            table_name=DATA_TABLE_NAME,
+            partition_key=dynamodb.Attribute(
+                name=TABLE_PARTITION_KEY,
+                type=dynamodb.AttributeType.STRING,
+            ),
+            sort_key=dynamodb.Attribute(name=TABLE_SORT_KEY, type=dynamodb.AttributeType.STRING),
+            billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
+            removal_policy=RemovalPolicy.RETAIN,
+            deletion_protection=True,
+            point_in_time_recovery_specification=dynamodb.PointInTimeRecoverySpecification(
+                point_in_time_recovery_enabled=True,
+            ),
+        )
+
+    def _rehearsal_table(self) -> dynamodb.Table:
+        # The rehearsal's sailings, derived from real ones, MUST NOT mix with the history, so they
+        # have a table of their own in the same layout. Its step 1 empties it, so it holds nothing
+        # worth keeping, and it goes with the stack.
+        return dynamodb.Table(
+            self,
+            "RehearsalTable",
+            table_name=REHEARSAL_TABLE_NAME,
+            partition_key=dynamodb.Attribute(
+                name=TABLE_PARTITION_KEY,
+                type=dynamodb.AttributeType.STRING,
+            ),
+            sort_key=dynamodb.Attribute(name=TABLE_SORT_KEY, type=dynamodb.AttributeType.STRING),
+            billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
+            removal_policy=RemovalPolicy.DESTROY,
+            deletion_protection=False,
+        )
 
     def _probe(self) -> lambda_.IFunction:
         # The log group is made here, named as Lambda names it, so that it has a retention and the

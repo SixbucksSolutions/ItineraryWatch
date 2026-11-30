@@ -10,7 +10,7 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 
 | Stack | Holds |
 |---|---|
-| `itinerarywatch-app` | The application: for now the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51). Later stories add the checker, the table and the scheduler (D34, D37) |
+| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51). Later stories add the checker and the scheduler (D34) |
 | `itinerarywatch-deploy-role` | GitHub's OIDC provider for `token.actions.githubusercontent.com`, and the role `itinerarywatch-github-deploy`, which only this repository's `main` branch MAY assume |
 
 - **The deploy role's trust policy** has one statement: it accepts
@@ -93,6 +93,45 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 - **No secret MAY be kept in SSM Parameter Store**, which the agentspace host's instance role can
   read across the account (D45, D46). A secret ItineraryWatch needs later MUST be kept in AWS
   Secrets Manager.
+
+### The tables (E0.4-T01-S03, D37, D66)
+
+**The item layout of both tables is in [docs/history-table.md](../docs/history-table.md)**, for
+the stories that read and write them.
+
+| Table | Holds | Kept |
+|---|---|---|
+| `itinerarywatch-data` | The history: each search's checks, listings and changes, and each sailing's versions (D10, D11); v0.7's accounts and watches later | Retained when the stack is deleted or the table replaced (`DeletionPolicy` and `UpdateReplacePolicy` `Retain`), with deletion protection and point-in-time recovery on |
+| `itinerarywatch-rehearsal` | The rehearsal's history, in the same layout, from recorded responses (E0.4-T03-S02) | Deleted with the stack (`Delete`), with no deletion protection and no point-in-time recovery |
+
+- **Both are on-demand (`PAY_PER_REQUEST`), keyed by two strings, `pk` (partition) and `sk`
+  (sort), with no index**, no stream, no time to live, and DynamoDB's own encryption key, so that no
+  KMS permission is needed. Both carry the tag `project: itinerarywatch`, and their names are set
+  in `itinerarywatch_infra/config.py`.
+- **History MUST NOT be discarded (D10).** CloudFormation keeps `itinerarywatch-data` when the stack
+  is deleted, DynamoDB refuses to delete it while deletion protection is on, and point-in-time
+  recovery can restore it to any second of the last 35 days. **Turning either off, or changing its
+  removal policy, MUST NOT be done without Terry's word.**
+- **Its name is fixed, so CloudFormation cannot replace it**: a change that needs a new table, such
+  as another key, fails rather than making one. And a stack deleted and deployed again fails to
+  create it, since the retained table holds the name; it MUST then be imported into the stack, not
+  deleted.
+- **They are `aws_dynamodb.Table`, an `AWS::DynamoDB::Table`, not `TableV2`.** `TableV2` makes an
+  `AWS::DynamoDB::GlobalTable`, whose handlers also call Application Auto Scaling and CloudWatch's
+  `PutMetricData`, which the execution policy does not allow and cannot hold to ItineraryWatch's
+  names. `Table` is not deprecated in the pinned `aws-cdk-lib`, and point-in-time recovery is set
+  with its current property, `point_in_time_recovery_specification`, not the deprecated
+  `point_in_time_recovery`. **A move to `TableV2` would replace the table, and MUST NOT be made
+  without a plan to keep its items.**
+- **The stack exposes them as `data_table` and `rehearsal_table`**, so that a later story grants its
+  function access with CDK's grants, such as `grant_read_write_data`, which the boundary's
+  `TableData` statement already allows.
+- **The execution policy needed no widening.** `tests/test_policies.py` lists every action the
+  CloudFormation registry schema of `AWS::DynamoDB::Table` names for its handlers, checks that the
+  `Tables` statement allows each one the tables use on both tables' ARNs, and lists the rest with
+  the setting each is for: item reads and writes, a Kinesis stream, a customer-managed key, an
+  import from S3, and replicas, none of which the tables use. **A table that starts to use one MUST
+  widen the policy and the boundary first** (D47).
 
 ## The execution policy and the boundary (D47)
 

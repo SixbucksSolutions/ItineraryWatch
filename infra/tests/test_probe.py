@@ -86,9 +86,14 @@ def _resolved(value: object) -> str:
 
 
 def test_the_stack_holds_the_probe_and_nothing_else() -> None:
-    """The function, its log group, its role and the invoker role, and no OIDC provider (D51)."""
+    """The function, its log group, its role and the invoker role, and no OIDC provider (D51).
+
+    Beside them are the two tables (E0.4-T01-S03), which `test_tables.py` checks.
+    """
     resources = _template().to_json()["Resources"].values()
     assert sorted(resource["Type"] for resource in resources) == [
+        "AWS::DynamoDB::Table",
+        "AWS::DynamoDB::Table",
         "AWS::IAM::Role",
         "AWS::IAM::Role",
         "AWS::Lambda::Function",
