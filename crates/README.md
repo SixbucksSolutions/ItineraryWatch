@@ -9,6 +9,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 | --- | --- |
 | `celebrity` | The Celebrity adapter (E0.3-T02-S01): a Celebrity search URL in, its `cruiseSearch` GraphQL query (D24) asked one page of 24 cruises after another, at most 5 pages (D57), with the search's sort and the market stated in headers (D33, D50), and every sailing out as a `sailing::Sailing` with its days and their stops (D59), or a failure with its reason (D9), with the market checked on every sailing. A search of more than 120 cruises is `incomplete`. A search's canonical form (E0.4-T02-S02) is `celebrity:country=USA&currency=USD&search=` and the filters as sent, from the same parse as the read: the `sort`, ignored parameters such as `utm_*`, and an absent market's spelling are left out, and the filters are never reordered. `examples/read_once.rs` reads one search through the adapter with one real request per page, and MUST NOT be run in a loop |
 | `checker` | The check routine (E0.4-T02-S02): `check_search` checks one search for a given UTC day, with the time from a `Clock` (`SystemClock` for the Lambda function), through its line's adapter and a `Fetch`, and records it with `history::record_check` in any `history::Store`. It is refused before any request when the day is already checked or is not after the last successful check; a failed read is recorded as a check (D9). `search_id` is the search's id, the SHA-256 of its adapter's canonical form in lowercase hex (`docs/history-table.md`). It makes no request of its own and reads no clock but the `Clock` it is given |
+| `checker-lambda` | The checker Lambda function (E0.4-T03-S01): each invocation checks every configured search once, one after another, each inside `spawn_blocking` (D50), through `checker::check_search` with the Celebrity adapter, its real `ReqwestFetch`, `checker::SystemClock` and `store::DynamoStore`, for the UTC day the clock reads as the invocation starts, after putting the search's `META` item; and returns `{"day": ..., "searches": [...]}`, each search `checked` with its check and changes, `already_checked`, `not_after_last_success` or an `error` with its kind and sentence. The searches and the table come from its environment, set by the application stack, and its payload is ignored. The stack deploys it as `itinerarywatch-checker`, and a daily EventBridge Scheduler schedule invokes it |
 | `history` | The sailing history and its comparison (E0.4-T01-S01, D10, D11, D66, D75): `compare`, a pure function from a search's state (the day of its last successful check and its listings, each with the version it last saw and the spans it was listed), the latest versions of the sailings a check read, the versions the search saw where they are not the latest, and the check's outcome, to the writes that record it: new versions, listings, changes `new`, `changed` or `removed`, and the check, last, which `check_record` builds for a caller that returns it. A sailing is `changed` for a search only when its record differs by content from the version that search saw (D75), and `compare` returns an error rather than guess when that version is missing. A search's first successful check is its baseline and reports nothing; a failed check stores only its check (D9). The `Store` trait holds the reads and writes, whose reads of a search's state and of versions MUST be strongly consistent; `MemoryStore` is the in-memory one, which a test can cut off after a given number of writes; and `record_check` refuses a day already checked, then writes in order, the check only if none exists for its day. Its rustdoc says how the writes' order and keys let the next check finish one cut off halfway, on the same UTC day or a later one, with no duplicate version or change. It makes no request and reads no clock |
 | `http-check` | A binary of one-request checks of the Rust HTTP client (D35, E0.2-T02-S02): a TLS fingerprint echo, Akamai's echo, and one search per cruise line, each on a chosen TLS backend. Its record, with the client chosen and why: [`docs/research/rust-http-client.md`](../docs/research/rust-http-client.md) |
 | `norwegian` | Norwegian's reader (E0.2-T03-S02): a `/vacations` search URL in, its search API request out, and the response read into a report, with the market (D33) and the filters' echo checked and at most 3 sailings calls for departure dates (D23). `examples/read_once.rs` reads one search live |
@@ -53,11 +54,13 @@ cargo lambda build --release --arm64 --locked
   allowed only in `[workspace.lints]` in `Cargo.toml` with a one-line comment giving its reason, or
   in one place with an `#[expect]` whose comment names the lint and the reason** (D30).
 - **Every crate MUST take the workspace's lints**, with `[lints] workspace = true`.
-- **`cargo lambda build` packages the workspace's two binaries**: `probe`, as
-  `target/lambda/probe/bootstrap`, which is the Lambda function the application stack deploys, and
-  `http-check`, as `target/lambda/http-check/bootstrap`. **`http-check` is a check run by hand, not
-  a Lambda function: it has no Lambda handler, and MUST NOT be deployed.** The deploy builds `probe`
-  alone, through `cargo-lambda-cdk` (`infra/README.md`).
+- **`cargo lambda build` packages the workspace's three binaries**: `probe`, as
+  `target/lambda/probe/bootstrap`, and `checker-lambda`, as
+  `target/lambda/checker-lambda/bootstrap`, which are the two Lambda functions the application
+  stack deploys, and `http-check`, as `target/lambda/http-check/bootstrap`. **`http-check` is a
+  check run by hand, not a Lambda function: it has no Lambda handler, and MUST NOT be deployed.**
+  The deploy builds `probe` and `checker-lambda`, each through `cargo-lambda-cdk` with its own
+  `--bin` (`infra/README.md`).
 - **On the agentspace host each worktree MUST build into its own target directory** (D73),
   such as `CARGO_TARGET_DIR=/home/ubuntu/.cache/itinerarywatch-target-<story>`, and so MUST the
   `cargo lambda build` that `cdk synth` runs. Two worktrees MUST NOT share one.
@@ -89,6 +92,36 @@ cargo lambda build --release --arm64 --locked
   or when `errors` is not empty.
 - **It MUST NOT be invoked from the host**, or in a loop: a run is a live read of both cruise lines,
   made through `probe-run.yml` only.
+
+## `checker-lambda`
+
+- **Its searches and its table come from its environment only**: `ITINERARYWATCH_SEARCHES`, a
+  JSON list of search URLs, and `ITINERARYWATCH_TABLE`, the table's name, which the application
+  stack sets from CDK context (`infra/README.md`, "The checker"). **The invocation's payload is
+  ignored**, so that no caller can make it read another URL or write another table.
+- **A missing or malformed configuration refuses the whole invocation before any check**: no
+  item is written and no request made. The searches MUST be a non-empty JSON list of URLs the
+  Celebrity adapter accepts, the only adapter until v0.5, with no two of one search, and the
+  table's name one DynamoDB allows. The DynamoDB client's region and credentials are Lambda's own
+  variables, read for each invocation; a missing one refuses it too.
+- **The searches are checked one after another, in the order configured, never at once**, each on
+  the blocking pool, where its HTTP client is built and dropped and `DynamoStore`'s calls run on
+  the runtime's handle. A check that panics is an `error` of kind `stopped`, and the next search
+  is still checked. The stack gives the function a reserved concurrency of 1, so two invocations
+  never overlap (D66).
+- **Each search's `META` item, its cruise line and URL (`docs/history-table.md`), is put before its
+  check**, whole, so that putting it again changes nothing. Nothing else writes it.
+- **Every DynamoDB call is bounded**: the client connects within 3 s, each attempt takes at most
+  5 s, and each call at most 15 s with at most 3 attempts, the SDK's standard retry
+  (`DYNAMODB_CALL_TIMEOUT` and its neighbours in `src/lib.rs`). The stack sizes the function's
+  timeout on them, and `infra/tests/test_checker.py` pins the call's timeout.
+- **A log line names the search by its id, its outcome, the check's result and reason, and its
+  counts of sailings, requests and changes, or an error's kind**, and MUST NOT hold a secret, a
+  credential, a response's headers or body, Celebrity's failure detail or an error's sentence;
+  those are in the answer only.
+- **Its tests run over `history::MemoryStore` and a fake `Fetch` serving the rehearsal's recorded
+  responses**, so they make no request and reach no AWS. **It MUST NOT be invoked from the host**,
+  or in a loop: an invocation is a live read of every configured search.
 
 ## `http-check`
 
