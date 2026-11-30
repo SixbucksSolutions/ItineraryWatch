@@ -14,7 +14,8 @@ This folder holds the records of the probe's runs:
 ## The probe-run workflow
 
 The workflow [`.github/workflows/probe-run.yml`](../../.github/workflows/probe-run.yml) invokes the
-probe function once and writes its reports to the run's job summary (D51).
+probe function once and writes its reports to the run's job summary, and as one line of JSON to its
+log (D51).
 
 - **It runs by hand only, on `main` only.** It has no other trigger, and its job is skipped on any
   other branch. The role it assumes, `itinerarywatch-github-probe`, trusts only `main`'s OIDC token,
@@ -25,7 +26,8 @@ probe function once and writes its reports to the run's job summary (D51).
   again.
 - **Two runs never overlap**, and one in progress is never cancelled.
 - **It uses no secret.** It reads the repository variable `AWS_ACCOUNT_ID` to build the role's ARN,
-  and masks it in the log; the summary holds only the probe's reports.
+  and masks it in the log; the summary and the log's `Probe response:` line hold only the probe's
+  reports.
 - **A failed read does not fail the run**: it is a report, with its reason, which the record
   needs. The run fails when the role cannot be assumed, the function errs, or a line comes back
   with no report.
@@ -52,6 +54,14 @@ gh workflow run probe-run.yml --ref main
 ```sh
 gh run list --workflow probe-run.yml
 gh run view <run id> --web
+```
+
+- **An agent reads the log instead**, since GitHub's API does not serve a job summary: the step
+  "Print the reports to the log" prints the whole response as one line, starting
+  `Probe response: `, which this command prints:
+
+```sh
+gh run view <run id> --log | sed -n 's/.*Probe response: \({.*\)$/\1/p'
 ```
 
 ## v0.1's workflow
