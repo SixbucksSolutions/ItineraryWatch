@@ -40,6 +40,11 @@ decision or in AGENTS.md; this list says where.**
   `after` order** (v0.1's T03 ran 7 agents against a plan of 4); under 3 hours a story; one branch
   and one PR per story; no credential on the host (D43, D45); the shared Cargo target dir; no secret,
   account id or host address in anything; it cannot write the board; times as `h:mmam`.
+- **A dev lead's edit tools are fenced to its own worktree** (v0.3 T01, 2026-11-30): its subagents
+  could not edit the story worktrees it made beside it, and one wrote a file with a shell heredoc
+  instead. **A brief MUST say to work each story on a branch in the dev lead's own worktree**, one
+  story at a time there, or in worktrees made inside it, and **MUST say that a subagent refused a
+  tool MUST NOT go around it**, but hands its fix to the dev lead.
 - **Merging.** Review each PR's diff yourself, wait for CI with `gh pr checks <n> --watch`, then
   `gh pr merge <n> --squash --subject "<story> <title> (#n)"` **without `--delete-branch`**, which
   deletes the local branch and has removed a live dev lead's worktree; delete only the remote branch
