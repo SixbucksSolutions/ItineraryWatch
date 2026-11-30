@@ -1,9 +1,12 @@
 # RFC 2119 keywords; the capitals are load-bearing.
 #
-# Invokes the probe Lambda function, itinerarywatch-probe, once, and writes its reports to the job
-# summary and, as one line of JSON, to the log (E0.2-T04-S01, D51). The probe reads one fixed
-# Celebrity search and one fixed Norwegian search, once each, and returns a report for each line
-# (crates/probe).
+# Invokes the probe Lambda function, itinerarywatch-probe, once, and writes its answer to the job
+# summary and, as one line of JSON, to the log (E0.2-T04-S01, E0.3-T03-S01, D51). The probe reads
+# one fixed Celebrity search through the Celebrity adapter and one fixed Norwegian search through
+# its reader, once each (crates/probe). The summary shows Celebrity's outcome from the answer's
+# `celebrity`: on a read, every sailing with its ship, departure date and itinerary, and a table of
+# its days and their stops; on a failure, its reason and detail. It shows Norwegian's report from
+# `reports`, and each line with no outcome from `errors`.
 #
 # Its rules:
 # - It MUST run only by hand (`workflow_dispatch`) and only on main (D26, D51). The job's guard skips
@@ -23,8 +26,10 @@
 #   which hold no secret.
 # - Two runs never overlap, and one in progress is never cancelled.
 #
-# A failed read is a report, not a failure of the job: the job fails only when the role cannot be
-# assumed, the function errs, or a line comes back with no report at all.
+# A failed read is a report, not a failure of the job: Celebrity's `failed` outcome and Norwegian's
+# failed report are shown, and Celebrity's raises a warning. The job MUST fail when the role cannot
+# be assumed, the function errs, `errors` is not empty, Celebrity has neither an outcome the summary
+# can show nor an error, or Norwegian has neither a report nor an error.
 name: Probe run
 
 on:
@@ -114,8 +119,11 @@ jobs:
           printf 'Probe response: %s\n' "$answer"
           echo "::$token::"
 
-      # Writes each line's report as Markdown: its verdict, count, market, the first few sailings by
-      # ship and departure date, its subrequests and notes, then the raw JSON, collapsed.
+      # Writes Celebrity's outcome as Markdown: on a read, its counts, then each sailing's ship,
+      # departure date and itinerary and a table of its days, each day's stops in the line's order;
+      # on a failure, its reason and detail. Then Norwegian's report: its verdict, count, market,
+      # the first few sailings by ship and departure date, its subrequests and notes. Then the raw
+      # JSON, collapsed. Every string from the answer goes through `cell` or `code`.
       - name: Write the reports to the job summary
         run: |
           response="$RUNNER_TEMP/probe-response.json"
@@ -152,10 +160,56 @@ jobs:
             if .http.status == null then "No response"
             else "\(.http.status)" + (if .http.server then ", \(.http.server | code)" else "" end)
             end;
+          def time: if . == null then "None" else cell end;
+          def stop:
+            if .kind == "port" then
+              "Port: \(.name // "no name" | cell), arrival \(.arrival | time), departure \(.departure | time)"
+            elif .kind == "scenic_cruising" then
+              "Scenic cruising: \(.name // "no name" | cell), start \(.start | time), end \(.end | time)"
+            elif .kind == "at_sea" then "At sea"
+            else "Unknown stop \(.kind // "with no kind" | code)"
+            end;
+          def celebrity_known:
+            type == "object"
+            and ((.outcome == "read" and (.sailings | type == "array")) or .outcome == "failed");
+          def celebrity_facts:
+            "- Requests: \(.requests // "None" | cell)",
+            "- Read at: \(.readAt // "None" | cell)",
+            "- Search: \(.searchUrl // "None" | cell)";
           "## Probe run",
           "",
-          "Reports: \(.reports | length). Lines with no report: \(.errors | length).",
+          "Celebrity: \(if .celebrity | celebrity_known then .celebrity.outcome | code else "no outcome" end). Reports: \(.reports | length). Lines with no report: \(.errors | length).",
           "",
+          (.celebrity |
+            if celebrity_known and .outcome == "read" then
+              "### Celebrity: `read`",
+              "",
+              "- Sailings: \(.sailings | length)",
+              celebrity_facts,
+              "",
+              (if (.sailings | length) == 0 then "No sailings are listed.", "" else empty end),
+              (.sailings[] |
+                "#### \(.ship // "No ship" | cell), departing \(.departure // "None" | cell): \(.itinerary.code // "None" | code) \(.itinerary.title // "None" | cell)",
+                "",
+                "| Day | Date | Stops |",
+                "|---|---|---|",
+                ((.days // []) | to_entries[] |
+                  "| \(.key + 1) | \(.value.date // "None" | cell) | \((.value.stops // []) | map(stop) | if length == 0 then "No stops" else join("<br>") end) |"),
+                "")
+            elif celebrity_known then
+              "### Celebrity: `failed`, reason \(.reason // "none" | code)",
+              "",
+              "**The Celebrity read failed.** Reason: \(.reason // "none" | code). Detail: \(.detail // "None" | cell)",
+              "",
+              celebrity_facts,
+              ""
+            elif . == null then empty
+            else
+              "### Celebrity: an outcome the summary cannot show",
+              "",
+              "The answer's `celebrity` is neither a read with its sailings nor a failure: see the raw JSON.",
+              ""
+            end),
           (.reports[] |
             "### \(.line | line_name): \(verdict)",
             "",
@@ -203,7 +257,24 @@ jobs:
             echo
             echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
+          # Every check runs, so that each missing line is named, and the job fails at the end. Each
+          # message is fixed text: nothing from the answer is printed as a workflow command.
+          missing=0
           if jq -e '.errors | length > 0' "$response" > /dev/null; then
             echo "::error::A line came back with no report: see the job summary."
+            missing=1
+          fi
+          if ! jq -e '(.celebrity | type == "object" and ((.outcome == "read" and (.sailings | type == "array")) or .outcome == "failed")) or (.celebrity == null and any(.errors[]; .line == "celebrity"))' "$response" > /dev/null; then
+            echo "::error::Celebrity came back with neither an outcome the summary can show nor an error: see the job summary."
+            missing=1
+          fi
+          if ! jq -e 'any(.reports[]; .line == "norwegian") or any(.errors[]; .line == "norwegian")' "$response" > /dev/null; then
+            echo "::error::Norwegian came back with neither a report nor an error: see the job summary."
+            missing=1
+          fi
+          if jq -e '.celebrity | type == "object" and .outcome == "failed"' "$response" > /dev/null; then
+            echo "::warning::The Celebrity read failed: its reason and detail are in the job summary."
+          fi
+          if [ "$missing" -ne 0 ]; then
             exit 1
           fi

@@ -5,7 +5,8 @@
 //! - **Each invocation MUST read the two fixed searches once each and return both outcomes** as
 //!   the library's [`probe::ProbeResponse`]; the payload MUST be ignored (the library's rules).
 //! - **A log line MUST NOT hold a secret**: it names the line, its outcome and reason, and its
-//!   count, and nothing from a response's headers or body.
+//!   count, and, for Celebrity, its number of sailings and of requests. It MUST hold nothing from
+//!   a response's headers or body, so Celebrity's failure detail is not logged.
 
 use lambda_runtime::{Error, LambdaEvent, service_fn, tracing};
 use probe::{ProbeResponse, read_live};
@@ -20,6 +21,21 @@ async fn main() -> Result<(), Error> {
 /// Handles one invocation. The payload is read as JSON and thrown away.
 async fn handle(_event: LambdaEvent<IgnoredAny>) -> Result<ProbeResponse, Error> {
     let response = read_live().await;
+    if let Some(read) = &response.celebrity {
+        let reason = read
+            .outcome
+            .reason()
+            .map_or_else(|| "none".to_owned(), |reason| reason.to_string());
+        let sailings = read
+            .outcome
+            .sailings()
+            .map_or_else(|| "none".to_owned(), |sailings| sailings.len().to_string());
+        tracing::info!(
+            "Celebrity: outcome {}, reason {reason}, sailings {sailings}, requests {}",
+            read.outcome.name(),
+            read.requests,
+        );
+    }
     for report in &response.reports {
         let reason = report
             .reason()

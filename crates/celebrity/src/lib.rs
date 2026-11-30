@@ -24,11 +24,11 @@
 //! - **Every answer other than one positively recognised as the search's results MUST be a
 //!   failure** with its reason (D9); a 200 alone is not a read.
 //!
-//! **The one-request reader, [`read`] and [`search_request`], is kept for the probe** until the
-//! probe switches to the adapter (E0.3-T03-S01), with its request and its report unchanged: one
-//! request of [`PAGE_SIZE`] cruises with no sort, the market stated by a `currency` GraphQL
-//! variable and no header, and the answer read into a [`report::ProbeReport`]. Its response checks
-//! are the adapter's, in the `reader` module.
+//! **The one-request reader, [`read`] and [`search_request`], is no longer used by the probe**,
+//! which has run the adapter since E0.3-T03-S01. It is kept, with its request and its report
+//! unchanged, until a later cleanup removes it: one request of [`PAGE_SIZE`] cruises with no sort,
+//! the market stated by a `currency` GraphQL variable and no header, and the answer read into a
+//! [`report::ProbeReport`]. Its response checks are the adapter's, in the `reader` module.
 //!
 //! The facts about Celebrity's API this crate uses are D24's, from Terry: the endpoint, its method,
 //! the `Brand: C` header, the `cruiseSearch` query's `filters` and `pagination`, the `currency`

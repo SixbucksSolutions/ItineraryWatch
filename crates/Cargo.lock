@@ -1106,6 +1106,7 @@ dependencies = [
  "lambda_runtime",
  "norwegian",
  "report",
+ "sailing",
  "serde",
  "serde_json",
  "tokio",
