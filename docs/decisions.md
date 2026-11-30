@@ -1506,7 +1506,7 @@ asked whether to accept it now or after the schedule's first check.
 - **v0.5 (Norwegian) is next in [docs/roadmap.md](roadmap.md).** Its stories MUST NOT be laid out
   until Terry says so (D18, D42).
 
-## D86: Epic v0.5's stories, proposed (approved by D87)
+## D86: Epic v0.5's stories, proposed (approved by D87; Norwegian's read changed by D89)
 
 **The architect, 2026-11-30**, on Terry's "Yes, lay them out".
 
@@ -1559,3 +1559,37 @@ This makes the two checks D61 left out.
 - **A sailing that fails either check ends the read as `unexpected_shape`** (D9), as every other
   check of the read's shape does, so the search's check that day is a failure and adds nothing to
   its history (D10).
+
+## D89: Norwegian's read, after E0.5-T01-S01's research
+
+**Terry, 2026-11-30**: "Approve all five", on the architect's five changes to D86's design for
+Norwegian's read, after E0.5-T01-S01 (PR #50, `docs/research/norwegian-days.md`) found that a
+sailing's days are in a third call, that a read could then need 49 requests, more than Lambda's
+15 minutes allows at the worst case, and that no plain request gets a fresh copy past Akamai's
+cache. [docs/epics/v0.5.md](epics/v0.5.md), "The design calls", says each in full.
+
+1. **A read is the search, then a sailings call for each itinerary and an events call for each of
+   its sailings in the search's months**, with the sailing's own `packageId`, one after another.
+   **A read MUST make at most 49 requests**; one that would need more is `incomplete` (D9). This
+   replaces D86's "at most 25 requests".
+2. **A Norwegian read MUST finish within 780 seconds.** Before each request, if what is left of the
+   780 seconds is less than the request's two 15-second windows, the read stops and fails
+   `incomplete`, storing nothing. So it never outlasts Lambda's 900 seconds. Measured, each request
+   took well under a second at Akamai's edge and Norwegian's origin, so Terry's search of 13
+   itineraries is about 27 requests.
+3. **Each sailing's days come from the events, and MUST match their sailing**: its first and last
+   events' dates are its departure and return dates, its days run 1 to its nights plus 1, and its
+   events encode to its `sailingEventSequence`, or the read is `unexpected_shape`. So two sailings
+   that share one `packageId` cannot be given one set of days. `SCENIC` is scenic cruising (D59);
+   any other event Norwegian has not been seen to send, or an unpaired arrival or departure on a day
+   but the first and last, fails the read rather than being guessed at (D9, D57).
+4. **A sailing that departs outside the search's months is dropped, not a failed read**, since the
+   research could not show that `dates` keeps one out of a sailings call. This replaces D86's "a
+   read that holds one fails as not the search".
+5. **A read takes what Akamai's cache serves, and MUST NOT add a cache-busting parameter** or any
+   other parameter Norwegian's own site does not send. A check MAY so read a copy of unknown age;
+   each read reports every response's `cdn-cache` and `x-envoy-upstream-service-time`, so that a
+   stale copy can be spotted.
+
+- **The story rows change with them**: E0.5-T02-S01's read, tests and live reads (each at most 49
+  requests); E0.5-T03-S01's and E0.5-T03-S02's timeouts, set above the 780-second deadline.
