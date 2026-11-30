@@ -52,7 +52,8 @@ decision or in AGENTS.md; this list says where.**
   merge, ask the keeper to move the story's card to Ready For Review with a comment (Bot cannot go
   straight from Ready For Work to Ready For Review, nor into Completed: Terry completes cards).
 - **A turn ends** when all its PRs are merged: tell the keeper, which tells agentspace, waits for its
-  record and releases the turn's lease; then archive the dev lead (D27), tell the keeper so it
+  record and releases the turn's lease; and archive the dev lead as soon as the turn's PRs are
+  merged and its cleanup is done, without waiting for the lease (D60); tell the keeper so it
   stops the turn's milestone (D31), and remove the turn's worktrees and scratch once
   `git status` shows nothing uncommitted.
 - **Review checks that have mattered:** a PR's branch is behind `main` (a rebase can silently drop

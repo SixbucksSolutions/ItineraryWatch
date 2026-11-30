@@ -450,7 +450,7 @@ and so blocked E0.1-T03-S02's proof run.
 - **No agent MAY set, read or print the key.** An agent runs the workflow with `gh workflow run` and
   reads its reports.
 
-## D27: A turn's dev lead is archived once its turn has ended
+## D27: A turn's dev lead is archived once its turn has ended (timing replaced by D60)
 
 **Terry, 2026-11-29**: "when turns have ended, archive their dev lead please".
 
@@ -1049,3 +1049,16 @@ D5's "each day of a sailing has a port, or is a day at sea", and D57's record.
   E0.3-T01-S02, was merged (PR #31) before it starts.
 - **Every Panama Canal sailing stays readable**: the adapter MUST NOT fail a sailing for having a
   day with several stops.
+
+## D60: A turn's dev lead is archived as soon as its code is merged
+
+**Terry, 2026-11-30**: "as soon as a turn's code is merged to main, archive its dev lead". This
+replaces D27's timing, which waited for the turn's lease to be released as well.
+
+- **Once every PR of a turn is merged to `main`, the architect MUST archive that turn's dev lead**,
+  without asking again and without waiting for the turn's lease to be released. A dev lead MUST NOT
+  be archived while its turn has a PR open or work running.
+- **The dev lead's cleanup of its worktrees and scratch comes first** (AGENTS.md), so that nothing
+  uncommitted is lost with its worktree.
+- **The turn's milestone still ends with its dev lead** (D31): the architect tells the keeper when it
+  archives the dev lead, and the keeper stops the milestone.
