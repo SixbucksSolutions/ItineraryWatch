@@ -104,11 +104,13 @@ feed it.
 
 ### How it works
 
-- **There is no relay.** You, the project's own agent, run the CLI yourself. Nothing else reports for you.
+- **There is no relay.** You, the project's own agent, run the CLI yourself. Nothing else reports
+  for you.
 - **Call it by absolute path:** `C:\Projects\swimcoach\bin\swimcoach.cmd`. You MUST NOT rely on `PATH`.
 - **It works the same in cmd and PowerShell.** Put names with spaces in double quotes.
-- **You MUST NOT pass a URL, a token or any secret.** The CLI has no `--url` flag and refuses one. It reads its
-  address and credentials from a file Terry set up. You MUST NOT read that file, print it or copy it.
+- **You MUST NOT pass a URL, a token or any secret.** The CLI has no `--url` flag and refuses one.
+  It reads its address and credentials from a file Terry set up. You MUST NOT read that file, print
+  it or copy it.
 
 ### When to report
 
@@ -120,19 +122,19 @@ land in the next one. Every rule below works inside this limit.
 You MUST report:
 
 1. **At milestone start**, which is that milestone's first report, so the limit cannot block it.
-2. **After a card moves, in your next report**, once 5 minutes have passed since the last one. Above all
-   when a card moves to Ready For Review or to Needs Terry. A card in Needs Terry raises GO TO KEYBOARD on
-   his phone, so send that report as soon as the 5 minutes allow.
-3. **As a heartbeat at least every 10 minutes while you work**, even when nothing changed. Silence for 25
-   minutes turns the milestone gray and marks it STALE.
+2. **After a card moves, in your next report**, once 5 minutes have passed since the last one. Above
+   all when a card moves to Ready For Review or to Needs Terry. A card in Needs Terry raises GO TO
+   KEYBOARD on his phone, so send that report as soon as the 5 minutes allow.
+3. **As a heartbeat at least every 10 minutes while you work**, even when nothing changed. Silence
+   for 25 minutes turns the milestone gray and marks it STALE.
 
 ### What to send
 
-- **Every report is complete.** Send all fields every time. You MUST NOT send only what changed. The CLI refuses
-  a report that lacks any field, and a lane you forgot is an error, never a zero.
-- **Count only this milestone's epic.** Send the five lanes of THIS milestone's epic: Ready For Work, In
-  Progress, Needs Terry, Ready For Review, Completed. You MUST NOT send whole-board counts; the board is
-  cumulative and those numbers wreck the math.
+- **Every report is complete.** Send all fields every time. You MUST NOT send only what changed. The
+  CLI refuses a report that lacks any field, and a lane you forgot is an error, never a zero.
+- **Count only this milestone's epic.** Send the five lanes of THIS milestone's epic: Ready For
+  Work, In Progress, Needs Terry, Ready For Review, Completed. You MUST NOT send whole-board counts;
+  the board is cumulative and those numbers wreck the math.
 - `--agent` is `codex` or `claude`. `--project` is the project's stable name (1-64 characters) and
   `--milestone` is the milestone name (1-32 characters). Use the exact same spelling every time. A
   changed spelling creates a second card.
@@ -147,8 +149,8 @@ You MUST report:
 - **An agent-owned gate changes nothing.** An Architect release, for example, is not Terry's.
 - **A card in Ready For Review is not by itself a request.** You MUST NOT send `--needs-me` for it.
 - `--needs-me` is one sentence of 1-200 characters that says exactly what Terry must do, for example
-  `"Confirm the M12 demo build on your phone."`. Leave the flag out when there is no ask. You MUST NOT pass an
-  empty value.
+  `"Confirm the M12 demo build on your phone."`. Leave the flag out when there is no ask. You MUST
+  NOT pass an empty value.
 - You SHOULD NOT put `%` in the sentence: cmd expands it as a variable. Rephrase it, or use `--file`.
 
 ### Commands
@@ -182,9 +184,10 @@ Success prints one line on stdout. Errors print to stderr. The CLI makes one att
 | 6 | The config file is missing or broken | Stop reporting. Tell Terry; it is his to fix |
 | 7 | The server was unreachable or failed | **The only transient code.** Do nothing special: your next push replaces the lost one |
 
-- **You MUST NOT loop on a failure.** You MUST NOT retry in a loop, sleep and retry, or hunt for another route. On any
-  failure, carry on with the milestone's real work.
-- Exit 5 and 6 are Terry's to fix. Report them to Terry once, then stop sending until he says it is fixed.
+- **You MUST NOT loop on a failure.** You MUST NOT retry in a loop, sleep and retry, or hunt for
+  another route. On any failure, carry on with the milestone's real work.
+- Exit 5 and 6 are Terry's to fix. Report them to Terry once, then stop sending until he says it is
+  fixed.
 - A failure MUST NOT stop your work on the milestone.
 
 ### Stopping
@@ -193,5 +196,5 @@ Success prints one line on stdout. Errors print to stderr. The CLI makes one att
   and its history, and the card leaves his phone.
 - **The one other use:** removing a stray card that a mistyped name created. Stop that exact mistyped
   pair, then report again with the correct names.
-- You MUST NOT run `stop` because your own work is finished. Finished work sits in Ready For Review and
-  Completed until Terry says it is done.
+- You MUST NOT run `stop` because your own work is finished. Finished work sits in Ready For Review
+  and Completed until Terry says it is done.

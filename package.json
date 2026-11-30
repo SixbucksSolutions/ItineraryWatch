@@ -1,0 +1,19 @@
+{
+  "name": "itinerarywatch-markdown-checks",
+  "private": true,
+  "description": "The Markdown checks (E0.4-T01-S05, D69). Run `npm run lint:md`.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "lint:md": "npm run lint:md:structure && npm run test:md && npm run lint:md:links",
+    "lint:md:structure": "markdownlint-cli2 \"**/*.md\" \"#tools/markdown/fixtures\" \"#.claude\" \"#.tools\"",
+    "fix:md": "markdownlint-cli2 --fix \"**/*.md\" \"#tools/markdown/fixtures\" \"#.claude\" \"#.tools\"",
+    "lint:md:links": "bash scripts/lychee.sh",
+    "test:md": "node --test \"tools/markdown/*.test.mjs\""
+  },
+  "devDependencies": {
+    "markdownlint-cli2": "0.24.2"
+  }
+}

@@ -20,7 +20,7 @@ reproduced at the end of this file) so that every file here is a subset of what 
 raw bodies were not kept.
 
 | File | From | What it holds |
-|---|---|---|
+| --- | --- | --- |
 | `recorded-search.json` | `https://www.ncl.com/api/v2/vacations/search?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc&filterConfig=search-filters-configuration&limit=24&offset=0`, 200 | All 13 itineraries, `total` 13, `offset` 0, `limit` 24 |
 | `recorded-search.meta.json` | The same response | Its status and 3 headers |
 | `recorded-sailings-PEARL12PHLPHISLUBGIANUSJUPOPPHL.json` | `https://www.ncl.com/api/vacations/sailings/PEARL12PHLPHISLUBGIANUSJUPOPPHL?dates=Jan-2028`, 200 | 6 rows, all `sailId` 61908 (2028-01-15 to 2028-01-27) |
@@ -53,7 +53,7 @@ which MUST find nothing (this README names the words, so it is left out).
 file with a change, or a body the research or the site's behaviour describes.
 
 | File | Made from | The change |
-|---|---|---|
+| --- | --- | --- |
 | `constructed-search-empty.json` | `recorded-search.json` | `itineraries: []` and `total: 0`, with the filters still echoed, as docs/research/norwegian-search.md observed for an empty search |
 | `constructed-search-echo-mismatch.json` | `recorded-search.json` | The selected destination is `ALASKA`, not `CARIBBEAN` |
 | `constructed-search-incomplete.json` | `recorded-search.json` | `total` 30, with the 13 itineraries |

@@ -49,7 +49,7 @@ observed), and Celebrity's answer to our query (request 5, the fixture). The que
 query sent for the fixture", below.
 
 | What | Field, as a path from a cruise | Seen as | Mark |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | The cruise, a group of sailings of one itinerary | `cruises[].id` | `EC12FLL-2827040659`, the `groupId` in D5's itinerary URL | Observed |
 | The itinerary's code | `masterSailing.itinerary.code` | `EC12D059`, D5's package code | Observed |
 | The itinerary's title | `masterSailing.itinerary.name` | `Ultimate Southern Caribbean` | Observed |
@@ -100,7 +100,7 @@ for them.
 - **All 72 port entries of the fixture, by kind (observed):**
 
   | `type` | `activity` | Entries | Arrival | Departure |
-  |---|---|---|---|---|
+  | --- | --- | --- | --- | --- |
   | `PORT` | `DOCKED` | 30 | Listed | Listed |
   | `PORT` | `EMBARK` | 6 | `null` | Listed |
   | `PORT` | `DEBARK` | 6 | Listed | `null` |
@@ -130,11 +130,15 @@ for them.
 
 - **Observed:** `AT11C026` (Celebrity Ascent, sailing 2028-01-03), day 7 is `type: "MULTI_PORT"`
   with two ports. The first is
-  `{"activity":"CRUISING","arrivalTime":"06:00:00","departureTime":"15:00:00","port":{"code":"PTY","name":"Panama Canal (Cruising)","region":null}}`;
-  the second is
+
+  ```text
+  {"activity":"CRUISING","arrivalTime":"06:00:00","departureTime":"15:00:00","port":{"code":"PTY","name":"Panama Canal (Cruising)","region":null}}
+  ```
+
+  And the second is
   `{"activity":"DOCKED","arrivalTime":"17:00:00","departureTime":"21:00:00","port":{"code":"ONX","name":"Colon","region":"Panama"}}`.
-  So a `CRUISING` activity can carry times, and a day can hold more than one port. Only one such
-  day was seen, in the 72 port entries of the fixture.
+  So a `CRUISING` activity can carry times, and a day can hold more than one port. Only one such day
+  was seen, in the 72 port entries of the fixture.
 - **D57's record had, per day, one port or a day at sea**, which has no place for this day. **D59
   (Terry, 2026-11-30) settles it:** each day of a sailing holds an ordered list of one or more
   stops, in the line's order. A stop is a port (name, arrival and departure times), scenic
@@ -155,7 +159,7 @@ Read from the fixture (observed), `cruises[0]`: `id` `EC12FLL-2827040659`, itine
 day has one port entry. A day's date is inferred, as above.
 
 | Day | Date (inferred) | `type` | `activity` | Port (`code`, `name`, `region`) | Arrival | Departure | D5 | Match |
-|---|---|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2028-01-17 | `PORT` | `EMBARK` | `FLL`, Fort Lauderdale, Florida | `null` | 16:00:00 | Fort Lauderdale, departing 4:00pm | Yes |
 | 2 | 2028-01-18 | `CRUISING` | `CRUISING` | `ASE`, Cruising, `null` | `null` | `null` | A day at sea | Yes |
 | 3 | 2028-01-19 | `CRUISING` | `CRUISING` | `ASE`, Cruising, `null` | `null` | `null` | A day at sea | Yes |
@@ -226,7 +230,7 @@ the page's script calls as `B(...)`): the headers of the site's own `/graph` req
 follows. Names only; the values come from the page's market context.
 
 | Header | Built from | Set |
-|---|---|---|
+| --- | --- | --- |
 | `Content-Type` | The constant `application/json` | Always |
 | `Accept` | The constant `application/json` | Always |
 | `Brand` | The brand code (`C`) | Always |
@@ -308,7 +312,7 @@ agrees to the second for requests 3 to 8; it reads 08:27:26 UTC for request 1 an
 request 2, 1 and 2 seconds after the logged times.
 
 | # | Time (EST) | Time (UTC) | Request | Status | `server` | Body bytes | Cookie names set |
-|---|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 3:27am | 2026-11-30T08:27:25Z | POST `/cruises/graph`, introspection | **500** | `istio-envoy` | 95 / 95 | `bgv`, `akacd_PRC-CEL-CRUISE-SEARCH-PRD`, `_abck`, `bm_sz` |
 | 2 | 3:27am | 2026-11-30T08:27:46Z | GET Terry's example search, `/cruises?search=nights:9~11,gte12\|startDate:2028-01-01~2028-01-31\|visiting:CARI&sort=…&country=USA&currency=USD` | 200 | `istio-envoy` | 130,612 / 1,825,132 | `rcgCohorts`, `rwd_id`, `wuc`, `lang`, `wul`, `bgv`, `AKA_A2`, `akacd_PRC-CEL-CRUISE-SEARCH-PRD`, `_abck`, `bm_s`, `bm_so`, `bm_sz` |
 | 3 | 3:28am | 2026-11-30T08:28:41Z | GET `/cruises/assets/_next/static/chunks/3218-eeb9a28b484dc4ad.js` | 200 | `istio-envoy` | 72,975 / 239,633 | `bgv`, `akacd_PRC-CEL-CRUISE-SEARCH-PRD` |
@@ -319,7 +323,7 @@ request 2, 1 and 2 seconds after the logged times.
 | 8 | 3:31am | 2026-11-30T08:31:42Z | POST `/cruises/graph`, light query with pricing, `count: 24, skip: 0`, with the `Country`, `Currency`, `Language` and `Office` headers | 200 | `istio-envoy` | 381 / 3,674 | `bgv`, `akacd_PRC-CEL-CRUISE-SEARCH-PRD`, `_abck`, `bm_sz` |
 
 | Kind | Made | Cap |
-|---|---|---|
+| --- | --- | --- |
 | GET | 3 (requests 2, 3 and 4) | At most 3 |
 | POST | 5 (requests 1, 5, 6, 7 and 8) | At most 5 |
 | Total | 8 | At most 8 |

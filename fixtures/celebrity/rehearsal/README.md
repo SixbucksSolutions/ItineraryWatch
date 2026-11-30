@@ -21,7 +21,7 @@ reads as, which is what each step MUST show below.
 ## The files
 
 | Step | File | Bytes | SHA-256 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 1 | `step-1-baseline.json` | 30151 | `3f386ca6c2a84033b885cc0afdf42631d9b0fb6d16b6e5c2f6cef2907c763688` |
 | 2 | `step-2-changed-added-removed.json` | 27013 | `26b1a10704c0e347a1c44b73b8a1fc37bccf5d75aadebf275e4bf6b964d0c5b2` |
 | 3 | `step-3-other-market.json` | 27013 | `8d8cf4a3bc7ea88ac08382f3c6cbca333598568f846ea7cebbbf56701d9a45d1` |

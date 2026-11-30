@@ -9,7 +9,7 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 ## What is here
 
 | Stack | Holds |
-|---|---|
+| --- | --- |
 | `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51). Later stories add the checker and the scheduler (D34) |
 | `itinerarywatch-deploy-role` | GitHub's OIDC provider for `token.actions.githubusercontent.com`, and the role `itinerarywatch-github-deploy`, which only this repository's `main` branch MAY assume |
 
@@ -100,7 +100,7 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 the stories that read and write them.
 
 | Table | Holds | Kept |
-|---|---|---|
+| --- | --- | --- |
 | `itinerarywatch-data` | The history: each search's checks, listings and changes, and each sailing's versions (D10, D11); v0.7's accounts and watches later | Retained when the stack is deleted or the table replaced (`DeletionPolicy` and `UpdateReplacePolicy` `Retain`), with deletion protection and point-in-time recovery on |
 | `itinerarywatch-rehearsal` | The rehearsal's history, in the same layout, from recorded responses (E0.4-T03-S02) | Deleted with the stack (`Delete`), with no deletion protection and no point-in-time recovery |
 
@@ -140,7 +140,7 @@ and its own resources** in the account it shares with agentspace (D46). Terry cr
 with the AWS CLI before the bootstrap (step 4 below).
 
 | Policy | Attached to | Holds |
-|---|---|---|
+| --- | --- | --- |
 | `itinerarywatch-cfn-exec` | The bootstrap's CloudFormation execution role, `cdk-itinwatch-cfn-exec-role-<account>-us-east-2`, through `cdk bootstrap --cloudformation-execution-policies`, in place of `AdministratorAccess` | What CloudFormation needs for the bootstrap's assets, IAM, Lambda, DynamoDB and CloudWatch Logs, and the deny statements |
 | `itinerarywatch-cfn-exec-2` | The same role, through the same flag, beside the first | What CloudFormation needs for API Gateway, SES, EventBridge Scheduler, Secrets Manager and ACM |
 | `itinerarywatch-boundary` | Every IAM role the CDK app creates, as its permissions boundary | The most any of those roles MAY ever do |
@@ -175,7 +175,7 @@ the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion`
 `itinerarywatch-cfn-exec-2` holds the API, email, schedule, secret and certificate statements.
 
 | Statement | Allows | On |
-|---|---|---|
+| --- | --- | --- |
 | `BootstrapAssets` | Reading objects and listing the bucket, for the templates and the Lambda code | `cdk-itinwatch-assets-<account>-us-east-2` |
 | `BootstrapVersion` | Reading the parameter each template's `CheckBootstrapVersion` rule reads | `/cdk-bootstrap/itinwatch/version` |
 | `Functions` | Lambda's create, read, update, delete, version, alias, permission and tag actions; not invoking | Functions `itinerarywatch-*` |
@@ -259,7 +259,7 @@ the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion`
 ### What the boundary allows
 
 | Statement | Allows | On |
-|---|---|---|
+| --- | --- | --- |
 | `AssumeCdkBootstrapRoles` | `sts:AssumeRole`, for the GitHub deploy role | The bootstrap's deploy, file-publishing and image-publishing roles, named one by one; not its lookup role |
 | `InvokeFunctions` | `lambda:InvokeFunction` | Functions `itinerarywatch-*` |
 | `TableData` | Reading and writing items, querying, scanning, describing the table and reading its stream | Tables `itinerarywatch-*`, with their indexes and streams |
@@ -293,7 +293,7 @@ so its version is written here, in `.github/workflows/infra.yml` and in
 `.github/workflows/deploy.yml`; **the three MUST agree.**
 
 | Tool | Version | Where it is pinned |
-|---|---|---|
+| --- | --- | --- |
 | CDK CLI (`aws-cdk` on npm) | 2.1149.0 | This file, `.github/workflows/infra.yml` and `.github/workflows/deploy.yml` (`CDK_CLI_VERSION` in both) |
 | `aws-cdk-lib` | 2.278.0 | `pyproject.toml`, `uv.lock` |
 | `constructs` | 10.8.1 | `pyproject.toml`, `uv.lock` |
@@ -313,7 +313,7 @@ finding behind the move, recorded 2026-11-29:
   2026-11-20, the latest on PyPI and the pinned version), `jsii` 1.143.0 (2026-11-16) and
   `constructs` 10.8.1 all state `requires-python >=3.10`, which allows 3.15, and list the
   classifiers `Programming Language :: Python :: 3.10` to `3.14` and none for `3.15`.
-- **jsii tests on 3.15 in its own CI**: its pull request #5316, "ci: test with Python 3.15", was
+- **`jsii` tests on 3.15 in its own CI**: its pull request #5316, "ci: test with Python 3.15", was
   merged on 2026-11-16, about two hours after the 1.143.0 release, so that release's own CI did not
   run it. The `Test (Python 3.15)` job passes on jsii's `main` (checked 2026-11-29), and jsii's
   Python runtime (`packages/@jsii/python-runtime`) has not changed since 1.143.0. No release has
@@ -346,8 +346,12 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   GitHub's OIDC token (`aws-actions/configure-aws-credentials`, with no access key and a session
   named for the run) in `us-east-2`; sets up `uv` and Node as `infra.yml` does; runs
   `uv sync --locked`; installs the Rust toolchain and `cargo-lambda` as `rust.yml` does; and runs,
-  from `infra/`,
-  `npx --yes aws-cdk@<pinned version> deploy itinerarywatch-app --exclusively --require-approval never --no-notices`.
+  from `infra/`:
+
+  ```text
+  npx --yes aws-cdk@<pinned version> deploy itinerarywatch-app --exclusively --require-approval never --no-notices
+  ```
+
 - **Only `itinerarywatch-app` is deployed.** The job MUST NOT use `--all` and MUST NOT name
   `itinerarywatch-deploy-role`: that stack holds the role the job assumes, and CI MUST NOT change
   its own access. A change to it is Terry's, as in step 6 above.
@@ -372,7 +376,7 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
 ### The two repository variables
 
 | Variable | Read by | Holds |
-|---|---|---|
+| --- | --- | --- |
 | `AWS_DEPLOY_ROLE_ARN` | `deploy.yml` | The ARN of `itinerarywatch-github-deploy`, from the deploy-role stack's `DeployRoleArn` output |
 | `AWS_ACCOUNT_ID` | `probe-run.yml` | The account's id |
 
@@ -427,7 +431,7 @@ credential in the environment (D45)**, so that the CDK app, its tests and the CD
 the host's instance role or anything else, and fail closed. None of them needs AWS: `cdk synth`
 makes no AWS call and needs no credential.
 
-bash:
+Bash:
 
 ```bash
 NO_AWS="env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN -u AWS_PROFILE AWS_EC2_METADATA_DISABLED=true"
@@ -490,7 +494,7 @@ $AccountId = aws sts get-caller-identity --query Account --output text
 $env:AWS_REGION = "us-east-2"
 ```
 
-bash:
+Bash:
 
 ```bash
 aws sts get-caller-identity
@@ -522,7 +526,7 @@ PowerShell:
 aws iam get-open-id-connect-provider --open-id-connect-provider-arn "arn:aws:iam::${AccountId}:oidc-provider/token.actions.githubusercontent.com" --query ClientIDList
 ```
 
-bash:
+Bash:
 
 ```bash
 aws iam get-open-id-connect-provider --open-id-connect-provider-arn "arn:aws:iam::${ACCOUNT_ID}:oidc-provider/token.actions.githubusercontent.com" --query ClientIDList
@@ -539,7 +543,7 @@ Set-Location infra
 uv sync --locked
 ```
 
-bash:
+Bash:
 
 ```bash
 cd infra
@@ -565,7 +569,7 @@ $CfnExecArn
 $CfnExec2Arn
 ```
 
-bash:
+Bash:
 
 ```bash
 BOUNDARY_ARN=$(aws iam create-policy --policy-name itinerarywatch-boundary --policy-document file://policies/itinerarywatch-boundary.json --tags Key=project,Value=itinerarywatch --query Policy.Arn --output text)
@@ -617,7 +621,7 @@ PowerShell:
 npx --yes aws-cdk@2.1149.0 bootstrap "aws://$AccountId/us-east-2" --qualifier itinwatch --toolkit-stack-name CDKToolkit-itinwatch --cloudformation-execution-policies $CfnExecArn --cloudformation-execution-policies $CfnExec2Arn --tags project=itinerarywatch
 ```
 
-bash:
+Bash:
 
 ```bash
 npx --yes aws-cdk@2.1149.0 bootstrap "aws://${ACCOUNT_ID}/us-east-2" --qualifier itinwatch --toolkit-stack-name CDKToolkit-itinwatch --cloudformation-execution-policies "$CFN_EXEC_ARN" --cloudformation-execution-policies "$CFN_EXEC_2_ARN" --tags project=itinerarywatch
@@ -661,7 +665,7 @@ $RoleArn = aws cloudformation describe-stacks --stack-name itinerarywatch-deploy
 $RoleArn
 ```
 
-bash:
+Bash:
 
 ```bash
 ROLE_ARN=$(aws cloudformation describe-stacks --stack-name itinerarywatch-deploy-role --region us-east-2 --query "Stacks[0].Outputs[?OutputKey=='DeployRoleArn'].OutputValue" --output text)
@@ -681,7 +685,7 @@ gh variable set AWS_ACCOUNT_ID --repo SixbucksSolutions/ItineraryWatch --body $A
 gh variable set AWS_DEPLOY_ROLE_ARN --repo SixbucksSolutions/ItineraryWatch --body $RoleArn
 ```
 
-bash:
+Bash:
 
 ```bash
 gh variable set AWS_ACCOUNT_ID --repo SixbucksSolutions/ItineraryWatch --body "$ACCOUNT_ID"
@@ -705,7 +709,7 @@ aws iam list-policy-versions --policy-arn "arn:aws:iam::${AccountId}:policy/itin
 aws iam create-policy-version --policy-arn "arn:aws:iam::${AccountId}:policy/itinerarywatch-cfn-exec" --policy-document file://policies/itinerarywatch-cfn-exec.json --set-as-default
 ```
 
-bash, from `infra/`, with `ACCOUNT_ID` set as in step 1:
+Bash, from `infra/`, with `ACCOUNT_ID` set as in step 1:
 
 ```bash
 aws iam list-policy-versions --policy-arn "arn:aws:iam::${ACCOUNT_ID}:policy/itinerarywatch-cfn-exec" --query "Versions[].[VersionId,IsDefaultVersion]" --output text
@@ -732,7 +736,7 @@ aws iam create-policy-version --policy-arn "arn:aws:iam::${ACCOUNT_ID}:policy/it
 context, set in the `context` block of `cdk.json` or with `-c key=value` on the command line:
 
 | Context key | Default | Change it to |
-|---|---|---|
+| --- | --- | --- |
 | `githubRepository` | `SixbucksSolutions/ItineraryWatch` | The `owner/name` of the self-hoster's repository |
 | `githubOwnerId` | `45902113` | GitHub's numeric id of the repository's owner, from the `gh api` call in "What is here" |
 | `githubRepositoryId` | `1476226327` | GitHub's numeric id of the repository, from the same call |
@@ -743,8 +747,8 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
 - **The self-hoster's repository MUST have GitHub's immutable OIDC subject switched on**
   (`use_immutable_subject: true` in that call), since the trust policy names that form only.
 - **The values are checked at synthesis**: a repository, branch or qualifier that is not a plain
-  name, such as one holding `*`, or an id that is not a number, stops it, and so does a `githubOidcProviderExists` that is not
-  `true` or `false`.
+  name, such as one holding `*`, or an id that is not a number, stops it, and so does a
+  `githubOidcProviderExists` that is not `true` or `false`.
 - **`githubOidcProviderExists` MUST NOT be changed after the deploy-role stack is first deployed**:
   turning it on would delete the provider the stack created, and turning it off would try to create
   a second one.

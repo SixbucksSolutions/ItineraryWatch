@@ -18,7 +18,7 @@ E0.4-T02-S01's store and E0.4-T03's functions. The table itself is made by the a
 ## The items
 
 | Item | `pk` | `sk` | Holds |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | A search | `SEARCH#<id>` | `META` | Its cruise line and its search URL |
 | A check | `SEARCH#<id>` | `CHECK#<YYYY-MM-DD>` | The UTC day, when it was read, how many requests, and `read` with the count of sailings, or `failed` with its D9 reason and detail |
 | A listing | `SEARCH#<id>` | `LISTED#<sailing key>` | When the search first and last listed the sailing, the version it last saw, and each span it was listed, so a sailing removed and listed again keeps both |
@@ -48,7 +48,7 @@ E0.4-T02-S01's store and E0.4-T03's functions. The table itself is made by the a
 ```
 
 | Part | Written as | Example |
-|---|---|---|
+| --- | --- | --- |
 | `<line>` | The cruise line's name in the `sailing` crate's JSON, which is snake case | `celebrity`, `norwegian` |
 | `<ship>` | The ship's name as the adapter gives it, with its case and spaces kept, and only `%`, `#` and `\|` percent-encoded, as `%25`, `%23` and `%7C` | `Celebrity Eclipse` |
 | `<YYYY-MM-DD>` | The departure date, as the `sailing` crate writes a date | `2028-01-17` |
@@ -109,7 +109,7 @@ with.** Until then, what each item holds is what the epic gives:
 ## The reads
 
 | To read | How |
-|---|---|
+| --- | --- |
 | A search's checks, oldest first | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `CHECK#` |
 | Whether a day is checked | `GetItem` of `SEARCH#<id>`, `CHECK#<YYYY-MM-DD>` |
 | A search's listings | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `LISTED#` |

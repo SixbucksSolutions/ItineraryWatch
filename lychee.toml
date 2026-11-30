@@ -1,0 +1,42 @@
+# The link check for every Markdown file (D69). RFC 2119 keywords; the capitals are load-bearing.
+#
+# It MUST make no request to any site, a cruise line's above all. Two settings keep that, and either
+# one alone would do:
+#
+# - `offline` is lychee's own switch: "Only check local files and block network requests". It
+#   makes no network call at all.
+# - `scheme = ["file"]` keeps lychee from testing any link that is not a local file. Every
+#   http, https and mailto link is skipped.
+#
+# `tools/markdown/lychee-offline.test.mjs` proves it on every run: it points lychee at a local
+# server it controls, expects no connection from this configuration, and expects a connection
+# from a control run without `offline`, so that a silent test cannot read as a pass.
+#
+# Neither setting MAY be removed, and `scripts/lychee.sh` MUST run lychee with this file.
+
+offline = true
+scheme = ["file"]
+
+# Checks the `#heading` part of a link to a Markdown file, as well as that the file exists.
+# `anchor-only` skips text fragments (`#:~:text=`), which these documents never use.
+include_fragments = "anchor-only"
+
+# A directory link such as `fixtures/` is good when the directory exists.
+index_files = ["."]
+
+no_progress = true
+# Prints the broken links only; a clean run prints the summary.
+verbose = "error"
+
+# The inputs are given on the command line by `scripts/lychee.sh`. The paths below are not
+# the repository's own Markdown: the tool downloads, the npm packages, build output, and the
+# test's own fixtures, which hold broken links on purpose.
+exclude_path = [
+  '(^|/)\.tools/',
+  '(^|/)node_modules/',
+  '(^|/)target/',
+  '(^|/)cdk\.out/',
+  '(^|/)\.venv/',
+  '(^|/)\.claude/',
+  '^tools/markdown/fixtures/',
+]

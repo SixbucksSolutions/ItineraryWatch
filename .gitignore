@@ -11,3 +11,6 @@ __pycache__/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
+
+# The pinned lychee binary that scripts/install-lychee.sh downloads (D69).
+.tools/

@@ -6,7 +6,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 `provided.al2023` runtime on arm64. This Cargo workspace holds its crates.
 
 | Crate | What it holds |
-|---|---|
+| --- | --- |
 | `celebrity` | The Celebrity adapter (E0.3-T02-S01): a Celebrity search URL in, its `cruiseSearch` GraphQL query (D24) asked one page of 24 cruises after another, at most 5 pages (D57), with the search's sort and the market stated in headers (D33, D50), and every sailing out as a `sailing::Sailing` with its days and their stops (D59), or a failure with its reason (D9), with the market checked on every sailing. A search of more than 120 cruises is `incomplete`. `examples/read_once.rs` reads one search through the adapter with one real request per page, and MUST NOT be run in a loop |
 | `history` | The sailing history and its comparison (E0.4-T01-S01, D10, D11, D66, D75): `compare`, a pure function from a search's state (the day of its last successful check and its listings, each with the version it last saw and the spans it was listed), the latest versions of the sailings a check read, the versions the search saw where they are not the latest, and the check's outcome, to the writes that record it: new versions, listings, changes `new`, `changed` or `removed`, and the check, last. A sailing is `changed` for a search only when its record differs by content from the version that search saw (D75), and `compare` returns an error rather than guess when that version is missing. A search's first successful check is its baseline and reports nothing; a failed check stores only its check (D9). The `Store` trait holds the reads and writes, whose reads of a search's state and of versions MUST be strongly consistent; `MemoryStore` is the in-memory one, which a test can cut off after a given number of writes; and `record_check` refuses a day already checked, then writes in order, the check only if none exists for its day. Its rustdoc says how the writes' order and keys let the next check finish one cut off halfway, on the same UTC day or a later one, with no duplicate version or change. It makes no request and reads no clock |
 | `http-check` | A binary of one-request checks of the Rust HTTP client (D35, E0.2-T02-S02): a TLS fingerprint echo, Akamai's echo, and one search per cruise line, each on a chosen TLS backend. Its record, with the client chosen and why: [`docs/research/rust-http-client.md`](../docs/research/rust-http-client.md) |
@@ -42,8 +42,8 @@ cargo lambda build --release --arm64 --locked
 - **Every crate MUST take the workspace's lints**, with `[lints] workspace = true`.
 - **`cargo lambda build` packages the workspace's two binaries**: `probe`, as
   `target/lambda/probe/bootstrap`, which is the Lambda function the application stack deploys, and
-  `http-check`, as `target/lambda/http-check/bootstrap`. **`http-check` is a check run by hand, not a
-  Lambda function: it has no Lambda handler, and MUST NOT be deployed.** The deploy builds `probe`
+  `http-check`, as `target/lambda/http-check/bootstrap`. **`http-check` is a check run by hand, not
+  a Lambda function: it has no Lambda handler, and MUST NOT be deployed.** The deploy builds `probe`
   alone, through `cargo-lambda-cdk` (`infra/README.md`).
 - **On the agentspace host each worktree MUST build into its own target directory** (D73),
   such as `CARGO_TARGET_DIR=/home/ubuntu/.cache/itinerarywatch-target-<story>`, and so MUST the

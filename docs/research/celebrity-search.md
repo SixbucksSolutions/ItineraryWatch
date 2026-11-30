@@ -16,7 +16,7 @@ it. No cookie, key or token value is recorded here, and the captures are not in 
 
 Terry's example search, as given in [README.md](../../README.md):
 
-```
+```text
 https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD
 ```
 
@@ -45,7 +45,7 @@ Its `search=` value holds three filters separated by `|`: `nights:9~11,gte12` (9
 Each request was made once, with no loops and no retries.
 
 | # | When (EST, UTC) | Kind | Client and `User-Agent` | Result |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | 1 | 9:48am, 14:48:51Z | `GET /robots.txt` | `curl`, desktop Chrome UA | 200, 669 bytes |
 | 2 | 9:49am, 14:49:13Z | Plain GET of the search | `curl`, desktop Chrome UA, browser `Accept` headers | 200, the real page: 130,525 bytes gzip, 1,825,478 decompressed |
 | 3 | 9:50am, 14:50:28Z | Headless load of the search | Chrome Headless Shell, UA set to desktop Chrome 159 | 200, "Under Maintenance" page |
@@ -65,7 +65,7 @@ Each request was made once, with no loops and no retries.
 
 ### The request that worked (request 2)
 
-```
+```text
 GET https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD
 User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36
 Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8
@@ -107,7 +107,7 @@ Night Caribbean Cruises | Find Cruises for 2026 & 2027".
 - **Observed, the nonzero counts in `cruises/filterFacets`:**
 
   | Facet | Counts |
-  |---|---|
+  | --- | --- |
   | `voyageType` | `OCEAN` 6 |
   | `departurePort` | `FLL` 6 |
   | `ship` | `EC` 3, `AT` 3 |
@@ -135,7 +135,7 @@ Night Caribbean Cruises | Find Cruises for 2026 & 2027".
 
 - **Observed:** HTTP/2 403, `server: AkamaiGHost`, 390 bytes of HTML, `server-timing: cdn-cache;
   desc=HIT`, titled "Access Denied": "You don't have permission to access
-  "http://www.celebritycruises.com/cruises?" on this server", with a reference number.
+  "`http://www.celebritycruises.com/cruises?`" on this server", with a reference number.
 - **Inference:** Akamai refused the client at its edge. **The cause is not isolated to the
   `User-Agent`:** this research did not record whether request 4 sent the browser `Accept` headers,
   and curl's TLS and HTTP/2 fingerprint differs from a browser's either way.
@@ -193,7 +193,7 @@ The probe SHOULD send a browser-like `User-Agent` and `Accept` headers as reques
 **The three response kinds** (markers observed):
 
 | Kind | Markers | How the probe MUST treat it |
-|---|---|---|
+| --- | --- | --- |
 | The real page | 200; `server: istio-envoy`; `x-middleware-rewrite`; about 1.8 MB of HTML; title starting "Find"; a `cruises/filterFacets` entry keyed with this search's filter string | A page that was read |
 | Akamai refusal | 403; `server: AkamaiGHost`; `<TITLE>Access Denied</TITLE>` | A failure, with the status reported |
 | Maintenance page | 200; `server: AkamaiNetStorage`; about 3 KB; `<title>Celebrity Cruises - Under Maintenance</title>` | A failure; it MUST NOT be read as a page with no results |

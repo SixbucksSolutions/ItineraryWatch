@@ -1,0 +1,30 @@
+// The Markdown lint for every Markdown file (D30, D69), run by `npm run lint:md:structure`.
+// RFC 2119 keywords; the capitals are load-bearing.
+//
+// It starts from markdownlint's default rules, all on. A rule MAY be turned off or changed only
+// when it costs more than it is worth, and each one that is MUST be listed below with a one-line
+// reason (D30). A rule MUST NOT be turned off only because existing text breaks it, when fixing
+// the text is cheap. The changes, and why:
+//
+// - MD013, line length: 100 columns, this repository's line length (the default is 80), and
+//   `tables`, `code_blocks` and `headings` are exempt. A table row cannot wrap, so a table with
+//   long cells would have to be cut; a code block shows text as it is, such as a log line or a
+//   command; and a heading cannot wrap, and a decision's title is cited by its anchor.
+//   markdownlint also lets a line pass when only a URL or another unbroken word runs past 100.
+// - `capital-line-start`: not a markdownlint rule but ours, tools/markdown/capital-line-start.mjs
+//   (AGENTS.md, "Writing"). Its `allowedWords` lists the words that are lowercase by their own
+//   spelling, so that they may start a phrase: "agentspace", the name of Terry's agent platform,
+//   which every document writes in lowercase.
+//
+// No other rule is changed. MD041 is silenced in one place, in CLAUDE.md, with an inline comment
+// that gives the reason.
+{
+  // Skips what .gitignore skips: node_modules/, .tools/, build output and virtual environments.
+  "gitignore": true,
+  "customRules": ["./tools/markdown/capital-line-start.mjs"],
+  "config": {
+    "default": true,
+    "MD013": { "line_length": 100, "tables": false, "code_blocks": false, "headings": false },
+    "capital-line-start": { "allowedWords": ["agentspace"] }
+  }
+}
