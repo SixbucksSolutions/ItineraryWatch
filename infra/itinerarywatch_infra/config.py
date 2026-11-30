@@ -50,6 +50,14 @@ PROBE_FUNCTION_NAME = f"{NAME_PREFIX}-probe"
 PROBE_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-probe-execution"
 PROBE_INVOKER_ROLE_NAME = f"{NAME_PREFIX}-github-probe"
 
+# The tables (E0.4-T01-S03, D37, D66), whose item layout is in docs/history-table.md. The data
+# table holds the history, which MUST NOT be discarded (D10); the rehearsal's has the same layout
+# and MAY be destroyed with the stack. Both are keyed by two strings and have no index.
+DATA_TABLE_NAME = f"{NAME_PREFIX}-data"
+REHEARSAL_TABLE_NAME = f"{NAME_PREFIX}-rehearsal"
+TABLE_PARTITION_KEY = "pk"
+TABLE_SORT_KEY = "sk"
+
 CONTEXT_GITHUB_REPOSITORY = "githubRepository"
 CONTEXT_GITHUB_BRANCH = "githubBranch"
 CONTEXT_GITHUB_OWNER_ID = "githubOwnerId"
