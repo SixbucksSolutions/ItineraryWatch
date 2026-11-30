@@ -422,7 +422,7 @@ This narrows the clean room in AGENTS.md, which otherwise stands.
   `filterConfig=search-filters-configuration`, `limit=12` and `offset=0`; it needs a browser-like
   `User-Agent`. The research found the same API independently (docs/research/norwegian-search.md).
 
-## D25: The architect's lease is held through every turn and released last
+## D25: The architect's lease is held through every turn and released last (release replaced by D63)
 
 **The architect, 2026-11-29, adopting agentspace's answer (agentspace D116).** This adds to D1 and D8.
 
@@ -1091,7 +1091,7 @@ Terry approved (D58).
 - **Not yet compared:** a sailing's own itinerary code with its cruise's, and the nights with the
   number of days. A later epic MAY add them.
 
-## D62: v0.3's demo is done
+## D62: v0.3's demo is done (its lease release replaced by D63)
 
 **Terry, 2026-11-30**: "yes. Great work!", asked whether day 7 of the Panama Canal sailing showed
 both its stops and whether he accepts v0.3's demo as done, after walking through it step by step.
@@ -1109,3 +1109,19 @@ both its stops and whether he accepts v0.3's demo as done, after walking through
   minutes so that agentspace can watch its guard stop the host.
 - **v0.4 (History) is next in [docs/roadmap.md](roadmap.md).** Its stories MUST NOT be laid out
   until Terry says so (D18, D42).
+
+## D63: The architect is long-lived, and its lease is kept across epics
+
+**Terry, 2026-11-30**: "This architect is long lived -- don't release your lease every turn", after
+D62 had the keeper release the architect's lease at v0.3's end. This replaces D25's "released
+last", and the releases D55 and D62 planned at their epics' ends. The rest of D25 stands.
+
+- **The architect's session runs across turns and epics**, not one per epic.
+- **The keeper MUST hold and renew the architect's lease for as long as the architect runs**,
+  between turns and between epics, and **MUST NOT release it at a turn's or an epic's end.** It is
+  released only on Terry's word.
+- **Each turn's own lease is still sized from its plan, and released once its work is merged**
+  (D1, D25).
+- **D1's rule that a lease MUST NOT be held with nothing running is met**: the architect is running.
+- **The 25-minute hold after v0.3, for agentspace to watch its guard stop the host, does not
+  happen.** Stopping the host is now Terry's call, when he has the architect's lease released.
