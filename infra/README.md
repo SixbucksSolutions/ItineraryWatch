@@ -100,7 +100,7 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 the stories that read and write them.
 
 | Table | Holds | Kept |
-|---|---|---|
+| --- | --- | --- |
 | `itinerarywatch-data` | The history: each search's checks, listings and changes, and each sailing's versions (D10, D11); v0.7's accounts and watches later | Retained when the stack is deleted or the table replaced (`DeletionPolicy` and `UpdateReplacePolicy` `Retain`), with deletion protection and point-in-time recovery on |
 | `itinerarywatch-rehearsal` | The rehearsal's history, in the same layout, from recorded responses (E0.4-T03-S02) | Deleted with the stack (`Delete`), with no deletion protection and no point-in-time recovery |
 

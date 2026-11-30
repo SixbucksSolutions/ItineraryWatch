@@ -1262,8 +1262,8 @@ stands.
 
 - **The keeper is the laptop session Terry names "AgentSpace beach head"**, which was "ItineraryWatch
   agentspace keeper". Its session id and its jobs (D8, D56) are unchanged.
-- **A session's name is Terry's to change.** An agent SHOULD reach the keeper by its session id, or by
-  replying to the `from` on its messages, rather than by a name a document records.
+- **A session's name is Terry's to change.** An agent SHOULD reach the keeper by its session id, or
+  by replying to the `from` on its messages, rather than by a name a document records.
 
 ## D72: Sessions are named by their role, and where they run (the dev lead's form replaced by D74)
 

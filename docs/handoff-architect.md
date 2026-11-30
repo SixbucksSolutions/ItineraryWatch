@@ -40,8 +40,9 @@ decision or in AGENTS.md; this list says where.**
 - **A dev lead's brief MUST say**: read AGENTS.md, the decisions and the epic first; the stories and
   their cards; **run each story's subagents exactly as the plan block names them, strictly in its
   `after` order** (v0.1's T03 ran 7 agents against a plan of 4); under 3 hours a story; one branch
-  and one PR per story; no credential on the host (D43, D45); its own Cargo target dir per worktree (D73); no secret,
-  account id or host address in anything; it cannot write the board; times as `h:mmam`.
+  and one PR per story; no credential on the host (D43, D45); its own Cargo target dir per worktree
+  (D73); no secret, account id or host address in anything; it cannot write the board; times as
+  `h:mmam`.
 - **A dev lead's edit tools are fenced to its own worktree** (v0.3 T01, 2026-11-30): its subagents
   could not edit the story worktrees it made beside it, and one wrote a file with a shell heredoc
   instead. **A brief MUST say to work each story on a branch in the dev lead's own worktree**, one
