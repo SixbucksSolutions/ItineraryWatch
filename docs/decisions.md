@@ -513,7 +513,7 @@ This adds to D29.
 - **A rule MAY be silenced in one place only with an inline comment that names the rule and gives
   the reason.**
 
-## D31: Milestones are reported to Terry's phone through swimcoach
+## D31: Milestones are reported to Terry's phone through swimcoach (a turn's start set by D82)
 
 **Terry, 2026-11-29**: "Please ask your keeper to talk to agent space about the mandatory status
 reporting through locakswim. Need a v0.1 milestone and v0.1-T01 milestone". agentspace's answer, as
@@ -1428,3 +1428,15 @@ fire up the EC2, size it per approved plan. Today we're grandfathering". This se
   architect's session. So the role lasts the working day, carried from one session to the next by
   [docs/handoff-architect.md](handoff-architect.md), and a session ending at a turn's close is not a
   breach of D64.
+
+## D82: A turn's milestone starts only once its dev lead is running
+
+**Terry, 2026-11-30**: "Going forward: add milestonse AFTER dev lead is launched, as I often get a
+harness prompt to allow starting a new turn and don't want clock started yet". This sets when D31's
+turn milestone starts.
+
+- **A turn's milestone MUST NOT be added until its dev lead is running.** The keeper's "GO-AHEAD"
+  covers the turn's plan lease and telling agentspace (D1) only.
+- **The architect MUST tell the keeper as soon as the dev lead is running**, and the keeper then adds
+  the turn's milestone and moves the turn's cards to In Progress, in the same step, as D31 has them.
+- **The milestone still ends when the architect archives the dev lead** (D31, D60, D79).
