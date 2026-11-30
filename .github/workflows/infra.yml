@@ -71,13 +71,17 @@ jobs:
       - name: Test
         run: uv run --locked pytest
 
-      # rehearsal-run.yml and history-show.yml run the renderer with the runner's own Python, which
-      # is older than infra/'s, so the checks above, all on infra/'s, cannot show that it runs there.
-      # This renders the pinned step-4 answer with that Python, and MUST fail when it cannot.
+      # check-run.yml, rehearsal-run.yml and history-show.yml run the renderer with the runner's own
+      # Python, which is older than infra/'s, so the checks above, all on infra/'s, cannot show that
+      # it runs there. This renders the pinned step-4 answer with that Python, and the checker's
+      # answer built from it (its day and its `search`, in the checker's JSON), and MUST fail when
+      # it cannot.
       - name: Render a job summary with the runner's Python
         run: |
           python3 --version
           python3 -I ../scripts/history_summary.py rehearsal tests/data/rehearsal-step-4.json > /dev/null
+          jq '{day, searches: [.search]}' tests/data/rehearsal-step-4.json > "$RUNNER_TEMP/checker-answer.json"
+          python3 -I ../scripts/history_summary.py check "$RUNNER_TEMP/checker-answer.json" > /dev/null
 
       # The exact toolchain crates/rust-toolchain.toml pins, with the arm64 target, as rust.yml
       # installs it, for the synth's build of the Rust functions.

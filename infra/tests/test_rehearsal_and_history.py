@@ -1,4 +1,8 @@
-"""Tests of the rehearsal, the history function and their GitHub role (E0.4-T03-S02)."""
+"""Tests of the rehearsal, the history function and their GitHub role (E0.4-T03-S02).
+
+They also pin the three workflows that assume that role: `rehearsal-run.yml`, `history-show.yml`
+and `check-run.yml`, the checker's (E0.4-T04-S01).
+"""
 
 import json
 import re
@@ -23,6 +27,7 @@ from itinerarywatch_infra.app_stack import (
     REHEARSAL_MANIFEST,
     REHEARSAL_TABLE_ACTIONS,
     REHEARSAL_TIMEOUT_SECONDS,
+    checker_timeout_seconds,
 )
 from itinerarywatch_infra.config import REHEARSAL_TABLE_NAME
 
@@ -188,6 +193,8 @@ def test_the_history_functions_timeout_covers_the_most_searches() -> None:
     [
         ("rehearsal-run.yml", REHEARSAL_TIMEOUT_SECONDS),
         ("history-show.yml", HISTORY_TIMEOUT_SECONDS),
+        # The checker's timeout grows with its searches, so its workflow waits for the most.
+        ("check-run.yml", checker_timeout_seconds(CHECKER_MAX_SEARCHES)),
     ],
 )
 def test_each_workflow_waits_longer_than_its_function(workflow: str, timeout: int) -> None:
@@ -198,6 +205,19 @@ def test_each_workflow_waits_longer_than_its_function(workflow: str, timeout: in
     assert reads[0] > timeout
     assert 'AWS_MAX_ATTEMPTS: "1"' in text
     assert text.count("aws lambda invoke") == 1
+    # The job's own timeout, in minutes, outlasts the read timeout.
+    found = re.findall(r"^    timeout-minutes: (\d+)$", text, re.MULTILINE)
+    minutes = [int(value) for value in found]
+    assert len(minutes) == 1
+    assert minutes[0] * 60 > reads[0]
+
+
+def test_the_check_workflow_sends_an_empty_payload_and_renders_the_checkers_answer() -> None:
+    """The checker ignores its payload; its answer goes through the renderer's `check` mode."""
+    text = _workflow("check-run.yml")
+    assert "CHECKER_FUNCTION: itinerarywatch-checker\n" in text
+    assert "--payload '{}'" in text
+    assert "python3 -I scripts/history_summary.py check " in text
 
 
 # The functions.
@@ -448,7 +468,7 @@ def test_every_name_this_story_sets_has_the_project_prefix() -> None:
 # The workflows' shared rules, as `probe-run.yml` sets them.
 
 
-@pytest.mark.parametrize("workflow", ["rehearsal-run.yml", "history-show.yml"])
+@pytest.mark.parametrize("workflow", ["rehearsal-run.yml", "history-show.yml", "check-run.yml"])
 def test_each_workflow_runs_by_hand_on_main_with_the_history_role(workflow: str) -> None:
     """Dispatch only, the main guard, no environment, OIDC with no secret, the account masked."""
     text = _workflow(workflow)

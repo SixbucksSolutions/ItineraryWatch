@@ -1,16 +1,17 @@
-"""Writes a rehearsal step's or the history function's answer as Markdown, for a job summary.
+"""Writes the checker's, a rehearsal step's or the history function's answer as Markdown.
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-Run by `rehearsal-run.yml` and `history-show.yml` (E0.4-T03-S02), with the runner's own Python and
-its standard library only:
+Run for a job summary by `check-run.yml` (E0.4-T04-S01), `rehearsal-run.yml` and `history-show.yml`
+(E0.4-T03-S02), with the runner's own Python and its standard library only:
 
+    python3 -I scripts/history_summary.py check <answer.json>
     python3 -I scripts/history_summary.py rehearsal <answer.json>
     python3 -I scripts/history_summary.py history <answer.json>
 
 - **It MUST print the Markdown on stdout and exit 0 when the answer has the expected shape**, and
   MUST print one sentence on stderr and exit 1 when it does not: the answer is not JSON, or not a
-  rehearsal step's or a history's. It reads no network and no clock.
+  checker's, a rehearsal step's or a history's. It reads no network and no clock.
 - **Every date and time it writes MUST follow D67**: a date as `2026-12-01`, a check's time as
   `2026-12-01 10:00am UTC`, with its zone named, and a stop's local time as `11:00pm`, with no zone
   (D57): `h:mm` with no leading zero, then `am` or `pm` with no space, and never a `T`. The answer's
@@ -20,8 +21,9 @@ its standard library only:
 
 It is Python, not Rust (D38's order), because a job summary is written on a runner that has no
 build of the workspace, and its standard library is all it needs.
-`infra/tests/test_history_summary.py` tests it on an answer `crates/rehearsal-lambda` pins, and
-`infra.yml` lints, type-checks and tests it with infra/'s own checks.
+`infra/tests/test_history_summary.py` tests it on an answer `crates/rehearsal-lambda` pins, whose
+`search` is in the checker's JSON, and `infra.yml` lints, type-checks and tests it with infra/'s own
+checks.
 """
 
 # A script run by path, not a module of a package.
@@ -110,6 +112,11 @@ def sailing_name(key: object) -> str:
 def version_number(value: object) -> str:
     """Return a version's number, or `None` for a change with no version on that side."""
     return NONE if value is None else cell(value)
+
+
+def sentence(text: str) -> str:
+    """Return `text` ended with one full stop: a failure's detail is a sentence with its own."""
+    return text if text.endswith((".", "!", "?")) else f"{text}."
 
 
 def check_result(result: object) -> str:
@@ -273,7 +280,7 @@ def outcome_lines(search: dict[str, Any]) -> list[str]:
         check = _object(search.get("check"), "step's check")
         changes = _list(search.get("changes"), "step's changes")
         return [
-            f"- Outcome: checked. {check_result(check.get('result'))}.",
+            f"- Outcome: checked. {sentence(check_result(check.get('result')))}",
             f"- Read at: {instant(check.get('readAt'))}",
             f"- Requests: {cell(check.get('requests'))}, each answered from the recording",
             f"- Changes reported: {len(changes)}",
@@ -296,6 +303,71 @@ def outcome_lines(search: dict[str, Any]) -> list[str]:
         return [f"- Outcome: error {code(search.get('kind'))}. {cell(search.get('error'))}"]
     message = "The step's outcome is not one the summary knows."
     raise ShapeError(message)
+
+
+def checker_outcome_lines(search: dict[str, Any], day: str) -> list[str]:
+    """Return a search's outcome from the checker on the UTC day `day`, as a sentence and facts."""
+    outcome = search.get("outcome")
+    if outcome == "checked":
+        check = _object(search.get("check"), "search's check")
+        changes = _list(search.get("changes"), "search's changes")
+        return [
+            f"- Outcome: checked. {sentence(check_result(check.get('result')))}",
+            f"- Read at: {instant(check.get('readAt'))}",
+            f"- Requests: {cell(check.get('requests'))}",
+            f"- Changes reported: {len(changes)}",
+        ]
+    if outcome == "already_checked":
+        return [
+            (
+                f"- Outcome: already checked. The search already has a check for {day}, the UTC"
+                " day, so no request was made and no check was written."
+            ),
+        ]
+    if outcome == "not_after_last_success":
+        last = date(search.get("lastSuccess"))
+        return [
+            (
+                f"- Outcome: not after the last successful check, on {last}, so no request was"
+                " made and no check was written."
+            ),
+        ]
+    if outcome == "error":
+        return [f"- Outcome: error {code(search.get('kind'))}. {cell(search.get('error'))}"]
+    message = "A search's outcome is not one the summary knows."
+    raise ShapeError(message)
+
+
+def check(answer: object) -> list[str]:
+    """Return the checker's answer: the UTC day, then each search's outcome and its changes."""
+    response = _object(answer, "answer")
+    if "day" not in response:
+        message = "The answer has no day."
+        raise ShapeError(message)
+    day = date(response.get("day"))
+    searches = _list(response.get("searches"), "searches")
+    lines = [
+        "## Check run",
+        "",
+        f"- UTC day checked: {day}",
+        f"- Searches: {len(searches)}",
+        "",
+    ]
+    if not searches:
+        lines += ["No search was checked.", ""]
+    for item in searches:
+        search = _object(item, "search")
+        lines += [
+            f"### Search: {cell(search.get('searchUrl'))}",
+            "",
+            f"- Search id: {code(search.get('searchId'))}",
+            *checker_outcome_lines(search, day),
+            "",
+        ]
+        if search.get("outcome") == "checked":
+            lines += ["#### Its changes", ""]
+            lines += changes_table(_list(search.get("changes"), "search's changes"))
+    return lines
 
 
 def rehearsal(answer: object) -> list[str]:
@@ -329,9 +401,9 @@ def history(answer: object) -> list[str]:
 
 def main(arguments: list[str]) -> int:
     """Print the Markdown for `arguments`, a kind and a file; return the exit status."""
-    kinds = {"rehearsal": rehearsal, "history": history}
+    kinds = {"check": check, "rehearsal": rehearsal, "history": history}
     if len(arguments) != 2 or arguments[0] not in kinds:  # noqa: PLR2004 - a kind and a file.
-        sys.stderr.write("Usage: history_summary.py rehearsal|history <answer.json>\n")
+        sys.stderr.write("Usage: history_summary.py check|rehearsal|history <answer.json>\n")
         return 1
     # One exception type a clause: infra/'s formatter targets Python 3.15, which writes a tuple of
     # them unparenthesized, a form the runner's older Python cannot read.
