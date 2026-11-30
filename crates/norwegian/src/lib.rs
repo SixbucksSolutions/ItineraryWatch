@@ -17,7 +17,6 @@
 mod read;
 mod search;
 mod transport;
-mod utc;
 
 use std::time::SystemTime;
 

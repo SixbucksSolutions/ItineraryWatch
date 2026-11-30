@@ -44,7 +44,6 @@ mod market;
 mod reader;
 mod search;
 mod transport;
-mod utc;
 
 use std::time::SystemTime;
 
