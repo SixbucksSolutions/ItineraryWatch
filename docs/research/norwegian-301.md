@@ -223,7 +223,7 @@ Added at 2:25pm EST, after the coordinator relayed run 6 (2:24pm EST).
   `Accept-Encoding`, `Cache-Control`, `Cdn-Loop`, `Cf-Ew-Via`, `Cf-Ray`, `Cf-Visitor`, `Cf-Worker`,
   `Host` and `Pragma`, and no `X-Forwarded-For`, `Cf-Connecting-Ip` or `Forwarded`. The Akamai
   echo was not parsed. Norwegian's plain request was still answered 301 to `/uk/en/`.
-- **httpbin's header list cannot show `X-Forwarded-For` (observed, 2:25pm EST).** A request from
+- **`httpbin`'s header list cannot show `X-Forwarded-For` (observed, 2:25pm EST).** A request from
   this host to `https://httpbin.org/anything` carrying `X-Forwarded-For`, `X-Real-IP`,
   `CF-Connecting-IP` and `Forwarded` came back listing only `Cf-Connecting-Ip` and `Forwarded` of
   the four. httpbin hides `X-Forwarded-For` and `X-Real-Ip` unless the URL has `?show_env=1`, and

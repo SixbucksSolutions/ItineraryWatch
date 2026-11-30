@@ -272,7 +272,7 @@ finding behind the move, recorded 2026-11-29:
   2026-11-20, the latest on PyPI and the pinned version), `jsii` 1.143.0 (2026-11-16) and
   `constructs` 10.8.1 all state `requires-python >=3.10`, which allows 3.15, and list the
   classifiers `Programming Language :: Python :: 3.10` to `3.14` and none for `3.15`.
-- **jsii tests on 3.15 in its own CI**: its pull request #5316, "ci: test with Python 3.15", was
+- **`jsii` tests on 3.15 in its own CI**: its pull request #5316, "ci: test with Python 3.15", was
   merged on 2026-11-16, about two hours after the 1.143.0 release, so that release's own CI did not
   run it. The `Test (Python 3.15)` job passes on jsii's `main` (checked 2026-11-29), and jsii's
   Python runtime (`packages/@jsii/python-runtime`) has not changed since 1.143.0. No release has
@@ -386,7 +386,7 @@ credential in the environment (D45)**, so that the CDK app, its tests and the CD
 the host's instance role or anything else, and fail closed. None of them needs AWS: `cdk synth`
 makes no AWS call and needs no credential.
 
-bash:
+Bash:
 
 ```bash
 NO_AWS="env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN -u AWS_PROFILE AWS_EC2_METADATA_DISABLED=true"
@@ -449,7 +449,7 @@ $AccountId = aws sts get-caller-identity --query Account --output text
 $env:AWS_REGION = "us-east-2"
 ```
 
-bash:
+Bash:
 
 ```bash
 aws sts get-caller-identity
@@ -481,7 +481,7 @@ PowerShell:
 aws iam get-open-id-connect-provider --open-id-connect-provider-arn "arn:aws:iam::${AccountId}:oidc-provider/token.actions.githubusercontent.com" --query ClientIDList
 ```
 
-bash:
+Bash:
 
 ```bash
 aws iam get-open-id-connect-provider --open-id-connect-provider-arn "arn:aws:iam::${ACCOUNT_ID}:oidc-provider/token.actions.githubusercontent.com" --query ClientIDList
@@ -498,7 +498,7 @@ Set-Location infra
 uv sync --locked
 ```
 
-bash:
+Bash:
 
 ```bash
 cd infra
@@ -524,7 +524,7 @@ $CfnExecArn
 $CfnExec2Arn
 ```
 
-bash:
+Bash:
 
 ```bash
 BOUNDARY_ARN=$(aws iam create-policy --policy-name itinerarywatch-boundary --policy-document file://policies/itinerarywatch-boundary.json --tags Key=project,Value=itinerarywatch --query Policy.Arn --output text)
@@ -576,7 +576,7 @@ PowerShell:
 npx --yes aws-cdk@2.1149.0 bootstrap "aws://$AccountId/us-east-2" --qualifier itinwatch --toolkit-stack-name CDKToolkit-itinwatch --cloudformation-execution-policies $CfnExecArn --cloudformation-execution-policies $CfnExec2Arn --tags project=itinerarywatch
 ```
 
-bash:
+Bash:
 
 ```bash
 npx --yes aws-cdk@2.1149.0 bootstrap "aws://${ACCOUNT_ID}/us-east-2" --qualifier itinwatch --toolkit-stack-name CDKToolkit-itinwatch --cloudformation-execution-policies "$CFN_EXEC_ARN" --cloudformation-execution-policies "$CFN_EXEC_2_ARN" --tags project=itinerarywatch
@@ -620,7 +620,7 @@ $RoleArn = aws cloudformation describe-stacks --stack-name itinerarywatch-deploy
 $RoleArn
 ```
 
-bash:
+Bash:
 
 ```bash
 ROLE_ARN=$(aws cloudformation describe-stacks --stack-name itinerarywatch-deploy-role --region us-east-2 --query "Stacks[0].Outputs[?OutputKey=='DeployRoleArn'].OutputValue" --output text)
@@ -640,7 +640,7 @@ gh variable set AWS_ACCOUNT_ID --repo SixbucksSolutions/ItineraryWatch --body $A
 gh variable set AWS_DEPLOY_ROLE_ARN --repo SixbucksSolutions/ItineraryWatch --body $RoleArn
 ```
 
-bash:
+Bash:
 
 ```bash
 gh variable set AWS_ACCOUNT_ID --repo SixbucksSolutions/ItineraryWatch --body "$ACCOUNT_ID"
@@ -664,7 +664,7 @@ aws iam list-policy-versions --policy-arn "arn:aws:iam::${AccountId}:policy/itin
 aws iam create-policy-version --policy-arn "arn:aws:iam::${AccountId}:policy/itinerarywatch-cfn-exec" --policy-document file://policies/itinerarywatch-cfn-exec.json --set-as-default
 ```
 
-bash, from `infra/`, with `ACCOUNT_ID` set as in step 1:
+Bash, from `infra/`, with `ACCOUNT_ID` set as in step 1:
 
 ```bash
 aws iam list-policy-versions --policy-arn "arn:aws:iam::${ACCOUNT_ID}:policy/itinerarywatch-cfn-exec" --query "Versions[].[VersionId,IsDefaultVersion]" --output text
