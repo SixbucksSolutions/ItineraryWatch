@@ -12,7 +12,8 @@
 //!   deserialisation both refuse any other list, with a [`DayError`].
 //! - **A port's and a scenic cruising's times MUST be the local time of day as the line lists
 //!   them, with no time zone** ([`TimeOfDay`]). **A time the line does not list MUST be absent,
-//!   never guessed.**
+//!   never guessed.** A [`Date`] is advanced by whole days with [`Date::add_days`], so that an
+//!   adapter can date a line's numbered days from the departure date.
 //! - **Two records with the same fields and the same days, each with the same stops in the same
 //!   order, MUST compare equal** (D10, D59), and a changed stop or time, a stop or day added or
 //!   removed, or a change in their order makes them unequal. Equality is structural, so v0.4's

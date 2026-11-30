@@ -1,25 +1,45 @@
-//! Reads one Celebrity Cruises search (E0.2-T03-S01): a user's search URL in, one POST of
-//! Celebrity's `cruiseSearch` GraphQL query out, and its answer read into a [`report::ProbeReport`]
-//! (D9).
+//! Celebrity Cruises (E0.3-T02-S01): a user's search URL in, and every sailing of the search, with
+//! its days, out, as the common record (D57, D59), through [`CelebrityAdapter`]'s
+//! [`sailing::Adapter`]; or a failure with its reason (D9). Celebrity's `cruiseSearch` GraphQL
+//! query is asked one page after another.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
-//! - **A read MUST make exactly one request**, with no retry and no redirect followed (the epic's
-//!   rules): `POST https://www.celebritycruises.com/cruises/graph` (D24).
-//! - **The request MUST carry `Brand: C`**, or the shared endpoint answers with Royal Caribbean's
+//! - **The adapter MUST read every page of a search, one request after another, at most
+//!   [`MAX_PAGES`] pages of [`PAGE_SIZE`] cruises** (D57), with no retry and no redirect followed:
+//!   `POST https://www.celebritycruises.com/cruises/graph` (D24). A search with more cruises, or a
+//!   page with fewer than expected, MUST be a failure, `incomplete`, never a short list.
+//! - **Each request MUST carry `Brand: C`**, or the shared endpoint answers with Royal Caribbean's
 //!   results, **and the desktop Chrome 142 `User-Agent`**, or Akamai refuses it (D24). It MUST NOT
-//!   pretend to be a browser beyond that `User-Agent`, and MUST NOT carry a cookie (D33).
-//! - **The request MUST state the market, and the read MUST check it** (D9, D33): the statement
-//!   and the check are in one place, the `market` module, whose open point is whether Celebrity
-//!   reads the statement.
+//!   pretend to be a browser beyond that `User-Agent`, and MUST NOT carry a cookie, `X-Session-Id`
+//!   or an `Apollographql-*` header (D33).
+//! - **The adapter MUST state the market in the headers Celebrity's own site sends**, `Country`,
+//!   `Currency`, `Language` and `Office` (D33, D50), **and MUST check it on every sailing**: the
+//!   statement and the check are in one place, the `market` module.
+//! - **The adapter MUST send the search URL's `sort` as the site maps it**, so that the order is the
+//!   same from page to page, and MUST refuse a `sort` it cannot map before anything is fetched.
+//! - **Each sailing's days MUST be read from the sailing's own itinerary**, each day an ordered list
+//!   of stops in Celebrity's order (D59), and a day not as the `days` module describes MUST fail
+//!   the read as `unexpected_shape`, never be guessed at.
 //! - **Every answer other than one positively recognised as the search's results MUST be a
-//!   failed report** with its reason (D9); a 200 alone is not a read.
+//!   failure** with its reason (D9); a 200 alone is not a read.
+//!
+//! **The one-request reader, [`read`] and [`search_request`], is kept for the probe** until the
+//! probe switches to the adapter (E0.3-T03-S01), with its request and its report unchanged: one
+//! request of [`PAGE_SIZE`] cruises with no sort, the market stated by a `currency` GraphQL
+//! variable and no header, and the answer read into a [`report::ProbeReport`]. Its response checks
+//! are the adapter's, in the `reader` module.
 //!
 //! The facts about Celebrity's API this crate uses are D24's, from Terry: the endpoint, its method,
 //! the `Brand: C` header, the `cruiseSearch` query's `filters` and `pagination`, the `currency`
 //! variable of Terry's working request, and each sailing's `stateroomClassPricing` with its
-//! `price.currency.code` and `stateroomClass.id`. The query text is this crate's own.
+//! `price.currency.code` and `stateroomClass.id`; and `docs/research/celebrity-days.md`'s: each
+//! sailing's `itinerary.days`, the cruise's `id` and the ship's `name`, the `sort` and its
+//! `CruiseSearchSort` type, how `pagination` and `total` count cruises, and the market headers.
+//! The query text is this crate's own.
 
+mod adapter;
+mod days;
 mod market;
 mod reader;
 mod search;
@@ -31,31 +51,14 @@ use std::time::SystemTime;
 use report::{CruiseLine, ProbeMethod, ProbeReport};
 use serde_json::{Value, json};
 
+pub use adapter::CelebrityAdapter;
+pub use sailing::{Fetch, FetchError, HttpRequest, HttpResponse};
 pub use transport::ReqwestFetch;
-
-/// A request a reader makes: the `http` crate's type, body as bytes.
-pub type HttpRequest = http::Request<Vec<u8>>;
-
-/// A response a reader reads: the `http` crate's type, body as bytes.
-pub type HttpResponse = http::Response<Vec<u8>>;
-
-/// Makes exactly one HTTP request: no redirect followed, no retry, no cookie kept, no proxy.
-pub trait Fetch {
-    /// Makes the one request.
-    ///
-    /// # Errors
-    ///
-    /// A [`FetchError`] when no response came back: DNS, TLS, a reset or a timeout.
-    fn fetch(&self, request: HttpRequest) -> Result<HttpResponse, FetchError>;
-}
-
-/// Why no response came back. Its text is for a person, and MUST NOT hold a secret.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FetchError(pub String);
 
 /// The URL given is not a search this reader can read: another site, another path, no `search=`,
 /// a parameter the reader reads with a value it cannot use, another market. It is the caller's
-/// mistake, not a failed read, so it is not a [`report::ProbeReport`]. Parameters the reader does
+/// mistake, not a failed read, so it is not a [`report::ProbeReport`]; the adapter returns its
+/// sentence as [`sailing::ReadError::NotASearch`]. Parameters the reader does
 /// not read, such as `utm_source`, are ignored rather than refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchUrlError(String);
@@ -82,16 +85,20 @@ const GRAPH_URL: &str = "https://www.celebritycruises.com/cruises/graph";
 /// `docs/research/rust-http-client.md`.
 const BROWSER_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
 
-/// How many cruises the one request asks for, as v0.1's did. A search with more is read as
-/// `incomplete`.
-const PAGE_SIZE: u32 = 24;
+/// How many cruises one request asks for: each of the adapter's pages, and the one-request
+/// reader's only page, as v0.1's did, which reads a search with more as `incomplete`.
+pub const PAGE_SIZE: u32 = 24;
 
-/// The `cruiseSearch` query: each cruise's itinerary name, code, nights and ship code, and each of
-/// its sailings' start date and the currency of its prices, with the total.
+/// The most pages the adapter reads of one search (D57). A search of more than
+/// `MAX_PAGES * PAGE_SIZE` cruises is read as `incomplete` after its first page.
+pub const MAX_PAGES: u32 = 5;
+
+/// The one-request reader's `cruiseSearch` query: each cruise's itinerary name, code, nights and
+/// ship code, and each of its sailings' start date and the currency of its prices, with the total.
 ///
-/// **No sort is sent.** D24 records that `cruiseSearch` takes a sort, but nothing in this
-/// repository shows its GraphQL shape, and the order of the results does not change the set read,
-/// so the search URL's `sort` is not mapped.
+/// **No sort is sent**, as when the reader was written, before `docs/research/celebrity-days.md`
+/// found the sort's shape: the reader reads one page, and a search of more than one page is
+/// `incomplete` in any order. The adapter sends one.
 fn query() -> String {
     format!(
         "query ItineraryWatchSearch($filters: String, $pagination: CruiseSearchPagination) \

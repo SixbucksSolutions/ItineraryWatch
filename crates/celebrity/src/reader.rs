@@ -1,7 +1,11 @@
-//! Reads Celebrity's answer to a search request into a report (D9).
+//! Reads Celebrity's answer to a search request into a report (D9), and holds the checks the
+//! adapter shares with it.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
+//! - **The adapter MUST run the same checks, through the same code, in the same order**, on each
+//!   page: [`no_response`], [`json_body`], [`results`] and [`read_cruise`], then
+//!   [`not_the_search`] and [`another_market`]. A change to a check here changes both.
 //! - Every answer other than one positively recognised as the search's results MUST be a failed
 //!   report with its reason (D9). The checks run in this order, and the first that fails decides:
 //!   no response; a refusal by status; Akamai's maintenance page by its `server`; a body that is
@@ -67,18 +71,30 @@ impl Reading {
 }
 
 /// One cruise, as the response gives it.
-struct Cruise {
-    ship_code: String,
-    itinerary_code: String,
-    title: Option<String>,
-    nights: u64,
-    sailings: Vec<Sailing>,
+pub(crate) struct Cruise {
+    /// The ship's code, such as `EC`.
+    pub(crate) ship_code: String,
+    /// The itinerary's code, such as `EC12D059`.
+    pub(crate) itinerary_code: String,
+    /// The itinerary's name, when the response gives one as a string.
+    pub(crate) title: Option<String>,
+    /// The itinerary's `sailingNights`.
+    pub(crate) nights: u64,
+    /// The cruise's sailings, one or more, in the response's order.
+    pub(crate) sailings: Vec<Sailing>,
 }
 
 /// One sailing of a cruise.
-struct Sailing {
-    start_date: String,
-    currencies: Vec<String>,
+pub(crate) struct Sailing {
+    /// The sailing's `startDate`, its first 10 characters, written `YYYY-MM-DD`.
+    pub(crate) start_date: String,
+    /// The currency codes its pricing states, in their order, with repeats.
+    pub(crate) currencies: Vec<String>,
+}
+
+/// The detail of a read that got no response.
+pub(crate) fn no_response(error: &FetchError) -> String {
+    format!("No response came back: {error}")
 }
 
 /// Reads the answer to the search request, or the failure to get one.
@@ -88,10 +104,10 @@ pub(crate) fn read(
     answer: Result<HttpResponse, FetchError>,
 ) -> Reading {
     let mut reading = match answer {
-        Err(FetchError(error)) => Reading::failed(
+        Err(error) => Reading::failed(
             HttpFacts::NO_RESPONSE,
             FailureReason::Unreachable,
-            format!("No response came back: {error}"),
+            no_response(&error),
         ),
         Ok(response) => read_response(search, request_url, &response),
     };
@@ -125,7 +141,7 @@ fn search_notes(search: &Search) -> Vec<String> {
             names.join(", ")
         ));
     }
-    if search.sorted {
+    if search.sort.is_some() {
         notes.push(
             "The search's `sort` is not sent: this repository does not show how `cruiseSearch` takes a sort, and the order does not change the set read."
                 .to_owned(),
@@ -142,92 +158,50 @@ fn search_notes(search: &Search) -> Vec<String> {
 
 /// Reads a response.
 fn read_response(search: &Search, request_url: &str, response: &HttpResponse) -> Reading {
+    let http = http_facts(response.status().as_u16(), response.headers());
+    match json_body(request_url, response) {
+        Ok(body) => read_body(search, http, &body),
+        Err((reason, detail)) => Reading::failed(http, reason, detail),
+    }
+}
+
+/// A response's JSON body, once it is a 200 with a JSON body and no GraphQL `errors`; otherwise
+/// the failure's reason and detail. The checks run in this order: a refusal by status, Akamai's
+/// maintenance page by its `server`, a body that is not JSON, another status, GraphQL `errors`.
+pub(crate) fn json_body(
+    request_url: &str,
+    response: &HttpResponse,
+) -> Result<Value, (FailureReason, String)> {
     let status = response.status().as_u16();
-    let http = http_facts(status, response.headers());
     if matches!(status, 401 | 403 | 429) {
         let page = if title_contains(response.body(), "access denied") {
             " with Akamai's \"Access Denied\" page"
         } else {
             ""
         };
-        return Reading::failed(
-            http,
+        return Err((
             FailureReason::Refused,
             format!("Celebrity refused the request with HTTP {status}{page}."),
-        );
+        ));
     }
     if status == 200
-        && http
-            .server
-            .as_deref()
+        && response
+            .headers()
+            .get("server")
+            .and_then(|value| value.to_str().ok())
             .is_some_and(|server| server.eq_ignore_ascii_case("AkamaiNetStorage"))
     {
-        return maintenance(http, status);
+        return Err(maintenance(status));
     }
     let Ok(body) = serde_json::from_slice::<Value>(response.body()) else {
-        return not_json(http, status, request_url, response);
+        return Err(not_json(status, request_url, response));
     };
     if status != 200 {
-        return Reading::failed(
-            http,
+        return Err((
             FailureReason::HttpStatus,
             format!("Celebrity answered HTTP {status}, not 200, with a JSON body."),
-        );
+        ));
     }
-    read_body(search, http, &body)
-}
-
-/// A body that is not JSON: a block page, a maintenance page, another status, or none of those.
-fn not_json(http: HttpFacts, status: u16, request_url: &str, response: &HttpResponse) -> Reading {
-    let body = response.body();
-    if title_contains(body, "access denied") {
-        return Reading::failed(
-            http,
-            FailureReason::Refused,
-            format!("Celebrity answered HTTP {status} with Akamai's \"Access Denied\" page."),
-        );
-    }
-    if title_contains(body, "under maintenance") {
-        return maintenance(http, status);
-    }
-    if status != 200 {
-        let location = response
-            .headers()
-            .get(http::header::LOCATION)
-            .and_then(|value| value.to_str().ok());
-        let redirect = redirect_sentence(
-            Some(status),
-            Some(Redirect {
-                location,
-                request_url,
-            }),
-        );
-        return Reading::failed(
-            http,
-            FailureReason::HttpStatus,
-            format!("Celebrity answered HTTP {status}, not 200.{redirect}"),
-        );
-    }
-    Reading::failed(
-        http,
-        FailureReason::NotJson,
-        "Celebrity answered HTTP 200 with a body that is not JSON.".to_owned(),
-    )
-}
-
-/// Celebrity's "Under Maintenance" page, which is a 200 from Akamai's storage.
-fn maintenance(http: HttpFacts, status: u16) -> Reading {
-    Reading::failed(
-        http,
-        FailureReason::MaintenancePage,
-        format!(
-            "Celebrity answered HTTP {status} with its \"Under Maintenance\" page, not the search's results."
-        ),
-    )
-}
-
-/// Reads a 200's JSON body.
-fn read_body(search: &Search, http: HttpFacts, body: &Value) -> Reading {
     if let Some(errors) = body.get("errors").and_then(Value::as_array)
         && !errors.is_empty()
     {
@@ -241,12 +215,61 @@ fn read_body(search: &Search, http: HttpFacts, body: &Value) -> Reading {
             );
         let count = errors.len();
         let errors_word = if count == 1 { "error" } else { "errors" };
-        return Reading::failed(
-            http,
+        return Err((
             FailureReason::UnexpectedShape,
             format!("Celebrity answered with {count} GraphQL {errors_word}; the first: {first}."),
+        ));
+    }
+    Ok(body)
+}
+
+/// A body that is not JSON: a block page, a maintenance page, another status, or none of those.
+fn not_json(status: u16, request_url: &str, response: &HttpResponse) -> (FailureReason, String) {
+    let body = response.body();
+    if title_contains(body, "access denied") {
+        return (
+            FailureReason::Refused,
+            format!("Celebrity answered HTTP {status} with Akamai's \"Access Denied\" page."),
         );
     }
+    if title_contains(body, "under maintenance") {
+        return maintenance(status);
+    }
+    if status != 200 {
+        let location = response
+            .headers()
+            .get(http::header::LOCATION)
+            .and_then(|value| value.to_str().ok());
+        let redirect = redirect_sentence(
+            Some(status),
+            Some(Redirect {
+                location,
+                request_url,
+            }),
+        );
+        return (
+            FailureReason::HttpStatus,
+            format!("Celebrity answered HTTP {status}, not 200.{redirect}"),
+        );
+    }
+    (
+        FailureReason::NotJson,
+        "Celebrity answered HTTP 200 with a body that is not JSON.".to_owned(),
+    )
+}
+
+/// Celebrity's "Under Maintenance" page, which is a 200 from Akamai's storage.
+fn maintenance(status: u16) -> (FailureReason, String) {
+    (
+        FailureReason::MaintenancePage,
+        format!(
+            "Celebrity answered HTTP {status} with its \"Under Maintenance\" page, not the search's results."
+        ),
+    )
+}
+
+/// Reads a 200's JSON body, which has no GraphQL `errors`.
+fn read_body(search: &Search, http: HttpFacts, body: &Value) -> Reading {
     let (total, cruises) = match cruises(body) {
         Ok(read) => read,
         Err(detail) => return Reading::failed(http, FailureReason::UnexpectedShape, detail),
@@ -323,7 +346,7 @@ fn judge(
 
 /// A sentence on the first cruise that is not the search's own: on a ship that is not
 /// Celebrity's, or with a sailing outside the search's `nights:` or `startDate:` filter.
-fn not_the_search(search: &Search, cruises: &[Cruise]) -> Option<String> {
+pub(crate) fn not_the_search(search: &Search, cruises: &[Cruise]) -> Option<String> {
     if let Some(cruise) = cruises
         .iter()
         .find(|cruise| !CELEBRITY_SHIPS.contains(&cruise.ship_code.as_str()))
@@ -364,7 +387,7 @@ fn not_the_search(search: &Search, cruises: &[Cruise]) -> Option<String> {
 
 /// A sentence on why the sailings read are not all in the US market, or `None` when they are;
 /// `market_read` is set to the market they state, when they state one.
-fn another_market(
+pub(crate) fn another_market(
     cruises: &[Cruise],
     sailings: usize,
     market_read: &mut Option<Market>,
@@ -405,6 +428,21 @@ fn another_market(
 
 /// The total and the cruises, or a sentence on what is missing.
 fn cruises(body: &Value) -> Result<(u64, Vec<Cruise>), String> {
+    let (total, cruises) = results(body)?;
+    let cruises = cruises
+        .iter()
+        .enumerate()
+        .map(|(index, cruise)| {
+            read_cruise(cruise)
+                .map_err(|what| format!("Cruise {} of the response {what}", index + 1))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((total, cruises))
+}
+
+/// The `total` and the list of `cruises` of `data.cruiseSearch.results`, each cruise unread, or a
+/// sentence on what is missing.
+pub(crate) fn results(body: &Value) -> Result<(u64, &[Value]), String> {
     let results = body
         .pointer("/data/cruiseSearch/results")
         .filter(|results| results.is_object())
@@ -417,19 +455,11 @@ fn cruises(body: &Value) -> Result<(u64, Vec<Cruise>), String> {
         .get("cruises")
         .and_then(Value::as_array)
         .ok_or("The response's `cruises` is not a list.")?;
-    let cruises = cruises
-        .iter()
-        .enumerate()
-        .map(|(index, cruise)| {
-            read_cruise(cruise)
-                .map_err(|what| format!("Cruise {} of the response {what}", index + 1))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok((total, cruises))
+    Ok((total, cruises.as_slice()))
 }
 
 /// One cruise, or what about it is not as asked for, as the end of a sentence.
-fn read_cruise(cruise: &Value) -> Result<Cruise, String> {
+pub(crate) fn read_cruise(cruise: &Value) -> Result<Cruise, String> {
     let itinerary = cruise
         .pointer("/masterSailing/itinerary")
         .ok_or("has no `masterSailing.itinerary`.")?;

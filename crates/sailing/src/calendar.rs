@@ -50,6 +50,30 @@ impl Date {
     pub const fn day(self) -> u8 {
         self.day
     }
+
+    /// The date `days` days later, Gregorian, with leap years, or `None` when it falls after year
+    /// 9999. Adding 0 gives the same date.
+    #[must_use]
+    pub fn add_days(self, days: u16) -> Option<Self> {
+        let (mut year, mut month) = (self.year, self.month);
+        let mut day = u32::from(self.day) + u32::from(days);
+        loop {
+            let in_month = u32::from(days_in_month(year, month));
+            if day <= in_month {
+                break;
+            }
+            day -= in_month;
+            if month == 12 {
+                (year, month) = (year + 1, 1);
+            } else {
+                month += 1;
+            }
+            if year > 9999 {
+                return None;
+            }
+        }
+        Self::new(year, month, u8::try_from(day).ok()?)
+    }
 }
 
 /// Whether `year` is a Gregorian leap year.
@@ -293,6 +317,58 @@ mod tests {
         let dates: Vec<Date> = order.iter().filter_map(|text| date(text)).collect();
         assert_eq!(dates.len(), order.len());
         assert!(dates.is_sorted_by(|a, b| a < b));
+    }
+
+    fn later(text: &str, days: u16) -> Option<String> {
+        date(text)
+            .expect("A real date")
+            .add_days(days)
+            .map(|later| later.to_string())
+    }
+
+    #[test]
+    fn adding_days_crosses_month_and_year_ends() {
+        for (from, days, to) in [
+            ("2028-01-17", 0, "2028-01-17"),
+            ("2028-01-17", 12, "2028-01-29"),
+            ("2028-01-31", 1, "2028-02-01"),
+            ("2028-04-30", 1, "2028-05-01"),
+            ("2028-06-30", 1, "2028-07-01"),
+            ("2028-12-31", 1, "2029-01-01"),
+            ("2027-12-25", 10, "2028-01-04"),
+            ("2028-01-01", 365, "2028-12-31"),
+            ("2028-01-01", 366, "2029-01-01"),
+            ("2028-01-31", 31, "2028-03-02"),
+            ("0001-01-01", u16::MAX, "0180-06-06"),
+            ("2028-01-17", u16::MAX, "2207-06-23"),
+            ("9999-12-30", 1, "9999-12-31"),
+        ] {
+            assert_eq!(later(from, days).as_deref(), Some(to), "{from} + {days}");
+        }
+    }
+
+    #[test]
+    fn adding_days_keeps_gregorian_leap_years() {
+        for (from, days, to) in [
+            ("2028-02-28", 1, "2028-02-29"),
+            ("2028-02-28", 2, "2028-03-01"),
+            ("2028-02-29", 1, "2028-03-01"),
+            ("2027-02-28", 1, "2027-03-01"),
+            ("2000-02-28", 1, "2000-02-29"),
+            ("1900-02-28", 1, "1900-03-01"),
+            ("2100-02-28", 1, "2100-03-01"),
+            ("2027-02-01", 28, "2027-03-01"),
+            ("2028-02-01", 28, "2028-02-29"),
+        ] {
+            assert_eq!(later(from, days).as_deref(), Some(to), "{from} + {days}");
+        }
+    }
+
+    #[test]
+    fn adding_days_past_year_9999_is_none() {
+        assert_eq!(later("9999-12-31", 1), None);
+        assert_eq!(later("9999-12-31", 0).as_deref(), Some("9999-12-31"));
+        assert_eq!(later("9900-01-01", u16::MAX), None);
     }
 
     #[test]
