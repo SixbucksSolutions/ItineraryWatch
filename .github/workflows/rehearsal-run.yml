@@ -23,10 +23,11 @@
 #   default), with no retry: the AWS CLI's retries are off, and its read timeout, 180 seconds, is
 #   longer than the function's 150, so that a slow step is never sent again. A run MAY be re-run
 #   by hand; a step run again is refused as already checked, and still shows the history.
-# - It MUST NOT print the account id, the role's ARN or a credential. The account id is masked in
-#   the log from the first step on; GitHub masks nothing for a variable by itself, so nothing echoes
-#   it. The job summary and the log's one `Rehearsal response:` line hold only the step's answer,
-#   which holds no secret.
+# - It MUST NOT print the account id, the role's ARN or a credential itself. The first step's `env:`
+#   header, which GitHub prints before the step runs, shows the account id in clear, because a
+#   repository variable is never masked; the step's `::add-mask::` masks it in the rest of the log,
+#   and nothing else echoes it. D53 accepts this while the repository is private. The job summary
+#   and the log's one `Rehearsal response:` line hold only the step's answer, which holds no secret.
 # - Every date and time in the job summary MUST follow D67: `2026-12-01`, `2026-12-01 10:00am UTC`.
 # - Two runs never overlap, and one in progress is never cancelled.
 #
