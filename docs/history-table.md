@@ -54,13 +54,20 @@ E0.4-T02-S01's store and E0.4-T03's functions. The table itself is made by the a
 | `<YYYY-MM-DD>` | The departure date, as the `sailing` crate writes a date | `2028-01-17` |
 
 - **So the sailing key `celebrity|Celebrity Eclipse|2028-01-17` is Celebrity Eclipse's departure
-  on 2028-01-17.**
+  on 2028-01-17.** A ship named `Ship #1` would be written `celebrity|Ship %231|2028-01-17`, and
+  one named `Ship %23` would be written `celebrity|Ship %2523|2028-01-17`.
 - **It holds no `#`**, since a ship's `#` is written `%23`, and its `|` separators can be told from
-  a ship's own `|`, which is written `%7C`. `%` is encoded first, so that decoding is exact.
-- **It sorts by line, then ship, then departure date**, so one ship's departures are in date order.
-  Where one ship's name begins with another's whole name, such as "Eclipse" and "Eclipse II", the
-  two ships' keys MAY interleave, since `|` sorts after a space; no reader MAY rely on the order of
-  different ships' keys.
+  a ship's own `|`, which is written `%7C`.
+- **Encoding and decoding MUST each be one pass, left to right.** Encoding replaces each `%`, `#`
+  and `|` as it meets it. Decoding turns each `%` and the two characters after it into the one
+  character they stand for, and goes on after them, so `%2523` decodes to `%23`, never to `#`. A
+  `%` that is not followed by `25`, `23` or `7C` is not a sailing key, and MUST be refused.
+- **Each ship's keys form one contiguous block, sorted by departure date within it**, because `|`
+  never occurs in an encoded ship's name, so the first `|` after the line always ends the ship.
+  **The blocks are not in plain alphabetical order of the ship's name**: `|` sorts after a space,
+  so `Eclipse II` comes before `Eclipse`. No reader MAY rely on the order of different ships'
+  blocks, and **a prefix query for one ship's keys MUST end its prefix with `|`**, as in
+  `LISTED#celebrity|Eclipse|`, or it also matches `Eclipse II`.
 - **The ship's name MUST NOT be empty**, and the key MUST NOT be changed in any other way: no case
   folding and no trimming. A line that changes how it writes a ship's name makes a new sailing,
   like D11's known limit for a departure moved to another ship.
@@ -74,41 +81,31 @@ that writes or parses a sailing key MUST do so in one function, tested against t
 
 ## What each item holds
 
-**Beside `pk` and `sk`, each item holds the attributes below.** The names are proposed here for
-E0.4-T02-S01's store; that story MAY change them, and MUST then change this document in the same
-pull request. A time is a machine value, RFC 3339 in UTC, such as `2026-12-01T10:00:03Z`, and is
-formatted for display only where it is shown (D67).
+**This document owns the layout only: the keys above. Each item's attributes are the `history`
+crate's stored types (E0.4-T01-S01), in their serde JSON form**, and E0.4-T02-S01's store persists
+them. **That story MUST record here, in its own pull request, the attributes each item is stored
+with.** Until then, what each item holds is what the epic gives:
 
-| Item | Attribute | Holds |
-|---|---|---|
-| A search | `line` | The cruise line, as in the sailing key |
-| A search | `url` | The search URL as configured |
-| A check | `day` | The UTC day, as in its `sk` |
-| A check | `readAt` | The time the read started |
-| A check | `requests` | The number of requests the read made, a number |
-| A check | `outcome` | `read` or `failed` |
-| A check | `sailings` | With `read`: the number of sailings read, a number |
-| A check | `reason`, `detail` | With `failed`: the D9 reason, in the `sailing` crate's snake case, and its detail |
-| A listing | `firstListed`, `lastListed` | The UTC days of the first and the last successful check that listed the sailing |
-| A listing | `version` | The number of the version the search last saw, a number |
-| A listing | `spans` | Each span the sailing was listed, in order, each with its first and last UTC day; a sailing listed again after its removal starts a new span (D6) |
-| A change | `kind` | `new`, `changed` or `removed` |
-| A change | `before` | The number of the version the search saw before, absent for `new` |
-| A change | `after` | The number of the version the search sees now, absent for `removed` |
-| A version | `record` | The sailing's record as the `sailing` crate's JSON, in one string, so that it reads back exactly |
-| A version | `firstRead`, `lastRead` | The times of the first and the last check that read this record |
+- **A search:** its cruise line and its search URL.
+- **A check:** its UTC day, when it was read, how many requests it made, and its result: read, with
+  the count of sailings, or failed, with its D9 reason and detail.
+- **A listing:** each span in which the search listed the sailing, so that a sailing removed and
+  listed again keeps both (D6), whether the search lists it now, and the version it last saw.
+- **A change:** `new`, `changed` or `removed`, with the versions before and after, for v0.6's
+  summary.
+- **A version:** one version of the sailing's record (D57, D59), in the `sailing` crate's JSON, with
+  when it was first and last read.
 
 ## How a check is written
 
-- **At most one check per search per UTC day.** The check item MUST be written last, with a
-  `PutItem` whose condition is `attribute_not_exists(pk)`, so that it is refused when that day
-  already has a check. It is the commit point: a day with a check item is checked.
+- **At most one check per search per UTC day.** The check item MUST be written last, on the
+  condition that no check item exists for that day, so that it is refused when the day is already
+  checked. It is the commit point: a day with a check item is checked.
 - **Every write before it MUST be safe to repeat**, so that a check cut off before its check item
-  is finished by the next one with no duplicate version or change: a listing or a change is put at
-  a key fixed by the search, the day and the sailing, and a version is added only when the record
-  differs from the latest version, which a repeat finds already written.
-- **A failed check writes its check item and nothing else** (D9, D10).
-- **A same record read again writes no version**: it only moves the latest version's `lastRead`.
+  is finished by the next one with no duplicate version or change. **Some of those writes are
+  deletes**, of a change or a listing that a cut-off check left behind.
+- **Which writes a check makes, and their order, are the `history` crate's**, as its rustdoc says;
+  this document does not restate them. A store MUST make them in the order the crate gives.
 
 ## The reads
 
