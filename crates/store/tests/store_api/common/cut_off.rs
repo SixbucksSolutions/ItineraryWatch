@@ -1,0 +1,150 @@
+//! A store that refuses every write after a given number, as `history::MemoryStore::cut_off_after`
+//! does, around any other store: so that a check can be cut off halfway over `DynamoDB` too.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use history::{Change, CheckRecord, SearchId, SearchState, Store, Version, Write};
+use sailing::{Date, SailingKey};
+
+/// A store around `S` that can be cut off.
+pub(crate) struct CutOff<S> {
+    inner: S,
+    allowed: Option<usize>,
+    writes: usize,
+}
+
+/// Why a [`CutOff`] store failed.
+#[derive(Debug)]
+pub(crate) enum CutOffError<E> {
+    /// The store was cut off, and stored nothing.
+    CutOff,
+    /// The store inside failed.
+    Inner(E),
+}
+
+impl<E: fmt::Display> fmt::Display for CutOffError<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CutOff => f.write_str("The store is cut off, and stored nothing"),
+            Self::Inner(error) => write!(f, "The store inside failed: {error}"),
+        }
+    }
+}
+
+impl<E: std::error::Error + 'static> std::error::Error for CutOffError<E> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::CutOff => None,
+            Self::Inner(error) => Some(error),
+        }
+    }
+}
+
+impl<S: Store> CutOff<S> {
+    /// A store that lets every write through until it is cut off.
+    pub(crate) const fn new(inner: S) -> Self {
+        Self {
+            inner,
+            allowed: None,
+            writes: 0,
+        }
+    }
+
+    /// Lets `writes` more writes through, then refuses every write, storing nothing, until
+    /// [`CutOff::reconnect`].
+    pub(crate) const fn cut_off_after(&mut self, writes: usize) {
+        self.allowed = Some(writes);
+    }
+
+    /// Lets every write through again.
+    pub(crate) const fn reconnect(&mut self) {
+        self.allowed = None;
+    }
+
+    /// How many writes the store has let through: each put that is not a check, and each check
+    /// that was stored.
+    pub(crate) const fn writes(&self) -> usize {
+        self.writes
+    }
+
+    /// Takes one write from the allowance, or refuses it when the store is cut off.
+    fn admit(&mut self) -> Result<(), CutOffError<S::Error>> {
+        match &mut self.allowed {
+            Some(0) => Err(CutOffError::CutOff),
+            Some(left) => {
+                *left -= 1;
+                self.writes += 1;
+                Ok(())
+            }
+            None => {
+                self.writes += 1;
+                Ok(())
+            }
+        }
+    }
+}
+
+impl<S: Store> Store for CutOff<S>
+where
+    S::Error: 'static,
+{
+    type Error = CutOffError<S::Error>;
+
+    fn search_state(&self, search: &SearchId) -> Result<SearchState, Self::Error> {
+        self.inner.search_state(search).map_err(CutOffError::Inner)
+    }
+
+    fn latest_versions(
+        &self,
+        keys: &[SailingKey],
+    ) -> Result<BTreeMap<SailingKey, Version>, Self::Error> {
+        self.inner.latest_versions(keys).map_err(CutOffError::Inner)
+    }
+
+    fn version(&self, key: &SailingKey, number: u32) -> Result<Option<Version>, Self::Error> {
+        self.inner.version(key, number).map_err(CutOffError::Inner)
+    }
+
+    fn check(&self, search: &SearchId, day: Date) -> Result<Option<CheckRecord>, Self::Error> {
+        self.inner.check(search, day).map_err(CutOffError::Inner)
+    }
+
+    fn put(&mut self, search: &SearchId, write: &Write) -> Result<(), Self::Error> {
+        if !matches!(write, Write::Check(_)) {
+            self.admit()?;
+        }
+        self.inner.put(search, write).map_err(CutOffError::Inner)
+    }
+
+    fn put_check_if_absent(
+        &mut self,
+        search: &SearchId,
+        check: &CheckRecord,
+    ) -> Result<bool, Self::Error> {
+        if self
+            .inner
+            .check(search, check.day)
+            .map_err(CutOffError::Inner)?
+            .is_some()
+        {
+            return Ok(false);
+        }
+        self.admit()?;
+        self.inner
+            .put_check_if_absent(search, check)
+            .map_err(CutOffError::Inner)
+    }
+
+    fn checks(&self, search: &SearchId) -> Result<Vec<CheckRecord>, Self::Error> {
+        self.inner.checks(search).map_err(CutOffError::Inner)
+    }
+
+    fn changes(&self, search: &SearchId) -> Result<Vec<Change>, Self::Error> {
+        self.inner.changes(search).map_err(CutOffError::Inner)
+    }
+
+    fn versions(&self, key: &SailingKey) -> Result<Vec<Version>, Self::Error> {
+        self.inner.versions(key).map_err(CutOffError::Inner)
+    }
+}
