@@ -33,9 +33,9 @@
 //! The query text is this crate's own.
 
 mod adapter;
+mod checks;
 mod days;
 mod market;
-mod reader;
 mod search;
 mod transport;
 

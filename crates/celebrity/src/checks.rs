@@ -5,14 +5,10 @@
 //!
 //! - **The adapter MUST run these checks, through this code, in this order**, on each page:
 //!   [`no_response`], [`json_body`], [`results`] and [`read_cruise`], then [`not_the_search`] and
-//!   [`another_market`].
+//!   [`another_market`]. The order of every check the adapter runs is in `adapter.rs`'s module
+//!   documentation.
 //! - Every answer other than one positively recognised as the search's results MUST be a failure
-//!   with its reason (D9). [`json_body`]'s checks run in this order, and the first that fails
-//!   decides: a refusal by status; Akamai's maintenance page by its `server`; a body that is not
-//!   JSON (an "Access Denied" page, a maintenance page by its title, another status, or neither);
-//!   another status with a JSON body; GraphQL `errors`. The adapter then checks the shape, an
-//!   empty result, a ship that is not Celebrity's, a sailing outside the search's `nights:` or
-//!   `startDate:` filter, the market, and last a total greater than the cruises read.
+//!   with its reason (D9); a 200 alone is not a read.
 
 use report::{FailureReason, Market, Redirect, redirect_sentence};
 use serde_json::Value;
