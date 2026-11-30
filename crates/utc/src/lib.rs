@@ -1,10 +1,18 @@
-//! A time as an ISO 8601 UTC string, without a time crate.
+//! A time as an ISO 8601 UTC string, without a time crate (E0.4-T01-S02). It is the one formatter
+//! that the readers, the probe and the checks share, in place of the copy each of them held.
+//!
+//! RFC 2119 keywords; the capitals are load-bearing.
+//!
+//! - **The string MUST be `YYYY-MM-DDTHH:MM:SSZ`, in UTC and in whole seconds**; the fraction of a
+//!   second is dropped. It is a machine format, which D67's display format does not govern.
+//! - **A time before 1970 MUST be written as `1970-01-01T00:00:00Z`.**
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The time as `YYYY-MM-DDTHH:MM:SSZ` in UTC, in whole seconds. A time before 1970 is written as
 /// 1970-01-01T00:00:00Z.
-pub(crate) fn iso8601(time: SystemTime) -> String {
+#[must_use]
+pub fn iso8601(time: SystemTime) -> String {
     let seconds = time
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
@@ -45,13 +53,33 @@ mod tests {
     #[test]
     fn known_times_format() {
         assert_eq!(iso8601(UNIX_EPOCH), "1970-01-01T00:00:00Z");
+        // 2026-11-29T16:01:01Z, the time v0.1's Celebrity fixture was recorded, with its fraction
+        // dropped.
         assert_eq!(
             iso8601(UNIX_EPOCH + Duration::from_millis(1_795_968_061_900)),
             "2026-11-29T16:01:01Z"
         );
         assert_eq!(
+            iso8601(UNIX_EPOCH + Duration::from_secs(1_795_968_061)),
+            "2026-11-29T16:01:01Z"
+        );
+        // A leap day.
+        assert_eq!(
             iso8601(UNIX_EPOCH + Duration::from_secs(1_709_210_096)),
             "2024-02-29T12:34:56Z"
+        );
+        // The last second of a year, with its fraction dropped.
+        assert_eq!(
+            iso8601(UNIX_EPOCH + Duration::from_millis(1_830_297_599_999)),
+            "2027-12-31T23:59:59Z"
+        );
+    }
+
+    #[test]
+    fn a_time_before_1970_is_the_epoch() {
+        assert_eq!(
+            iso8601(UNIX_EPOCH - Duration::from_secs(1)),
+            "1970-01-01T00:00:00Z"
         );
         assert_eq!(
             iso8601(UNIX_EPOCH - Duration::from_secs(5)),

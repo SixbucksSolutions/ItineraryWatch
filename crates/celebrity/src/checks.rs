@@ -1,26 +1,16 @@
-//! Reads Celebrity's answer to a search request into a report (D9), and holds the checks the
-//! adapter shares with it.
+//! The checks the adapter runs on each page of Celebrity's answer, each failing with its reason
+//! (D9). They were shared with v0.2's one-request reader, which E0.4-T01-S02 removed.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
-//! - **The adapter MUST run the same checks, through the same code, in the same order**, on each
-//!   page: [`no_response`], [`json_body`], [`results`] and [`read_cruise`], then
-//!   [`not_the_search`] and [`another_market`]. A change to a check here changes both.
-//! - Every answer other than one positively recognised as the search's results MUST be a failed
-//!   report with its reason (D9). The checks run in this order, and the first that fails decides:
-//!   no response; a refusal by status; Akamai's maintenance page by its `server`; a body that is
-//!   not JSON (an "Access Denied" page, a maintenance page by its title, another status, or
-//!   neither); another status with a JSON body; GraphQL `errors`; the shape; an empty result; a
-//!   ship that is not Celebrity's; a sailing outside the search's `nights:` or `startDate:`
-//!   filter; the market; and last a total greater than the cruises read.
-//! - Where the response's cruises were read, a failed report still gives its count, ships and
-//!   sailings, so that a person can see what was answered; its verdict is what a checker reads.
+//! - **The adapter MUST run these checks, through this code, in this order**, on each page:
+//!   [`no_response`], [`json_body`], [`results`] and [`read_cruise`], then [`not_the_search`] and
+//!   [`another_market`]. The order of every check the adapter runs is in `adapter.rs`'s module
+//!   documentation.
+//! - Every answer other than one positively recognised as the search's results MUST be a failure
+//!   with its reason (D9); a 200 alone is not a read.
 
-use http::HeaderMap;
-use report::{
-    CountUnit, FailureReason, HttpFacts, Market, Redirect, ResultCount, ResultSummary, ShipCount,
-    Verdict, redirect_sentence,
-};
+use report::{FailureReason, Market, Redirect, redirect_sentence};
 use serde_json::Value;
 
 use crate::market::{self, Check};
@@ -35,40 +25,8 @@ const CELEBRITY_SHIPS: &[&str] = &[
     "RB", "RC", "RR", "RS", "RW",
 ];
 
-/// The ship names this repository documents, from the search page's filter options
-/// (`docs/research/celebrity-search.md`). Any other ship is named by its code.
-const SHIP_NAMES: &[(&str, &str)] = &[("EC", "Celebrity Eclipse"), ("AT", "Celebrity Ascent")];
-
 /// The longest GraphQL error message a `detail` quotes, in characters.
 const MAX_ERROR_CHARS: usize = 160;
-
-/// What a response was read into: every field of the report that depends on it.
-pub(crate) struct Reading {
-    pub(crate) verdict: Verdict,
-    pub(crate) http: HttpFacts,
-    pub(crate) detail: String,
-    pub(crate) count: Option<ResultCount>,
-    pub(crate) per_ship: Option<Vec<ShipCount>>,
-    pub(crate) results: Option<Vec<ResultSummary>>,
-    pub(crate) market: Option<Market>,
-    pub(crate) notes: Vec<String>,
-}
-
-impl Reading {
-    /// A failure with nothing read.
-    fn failed(http: HttpFacts, reason: FailureReason, detail: String) -> Self {
-        Self {
-            verdict: Verdict::Failed(reason),
-            http,
-            detail,
-            count: None,
-            per_ship: None,
-            results: None,
-            market: None,
-            notes: Vec::new(),
-        }
-    }
-}
 
 /// One cruise, as the response gives it.
 pub(crate) struct Cruise {
@@ -76,8 +34,6 @@ pub(crate) struct Cruise {
     pub(crate) ship_code: String,
     /// The itinerary's code, such as `EC12D059`.
     pub(crate) itinerary_code: String,
-    /// The itinerary's name, when the response gives one as a string.
-    pub(crate) title: Option<String>,
     /// The itinerary's `sailingNights`.
     pub(crate) nights: u64,
     /// The cruise's sailings, one or more, in the response's order.
@@ -95,74 +51,6 @@ pub(crate) struct Sailing {
 /// The detail of a read that got no response.
 pub(crate) fn no_response(error: &FetchError) -> String {
     format!("No response came back: {error}")
-}
-
-/// Reads the answer to the search request, or the failure to get one.
-pub(crate) fn read(
-    search: &Search,
-    request_url: &str,
-    answer: Result<HttpResponse, FetchError>,
-) -> Reading {
-    let mut reading = match answer {
-        Err(error) => Reading::failed(
-            HttpFacts::NO_RESPONSE,
-            FailureReason::Unreachable,
-            no_response(&error),
-        ),
-        Ok(response) => read_response(search, request_url, &response),
-    };
-    reading.notes.extend(search_notes(search));
-    if reading.http.cache_status.as_deref() == Some("HIT") {
-        reading.notes.push(
-            "Celebrity's edge served this answer from its cache, so it can be up to 15 minutes old."
-                .to_owned(),
-        );
-    }
-    reading
-}
-
-/// What the report cannot say about any read of this search, whatever the answer.
-fn search_notes(search: &Search) -> Vec<String> {
-    let mut notes: Vec<String> = search
-        .unchecked
-        .iter()
-        .map(|key| {
-            format!("The search's `{key}:` filter is not checked: the response does not echo it.")
-        })
-        .collect();
-    if !search.ignored.is_empty() {
-        let names: Vec<String> = search
-            .ignored
-            .iter()
-            .map(|name| format!("`{name}`"))
-            .collect();
-        notes.push(format!(
-            "The search URL's other parameters are ignored, since Celebrity's filters are all in `search=`: {}.",
-            names.join(", ")
-        ));
-    }
-    if search.sort.is_some() {
-        notes.push(
-            "The search's `sort` is not sent: this repository does not show how `cruiseSearch` takes a sort, and the order does not change the set read."
-                .to_owned(),
-        );
-    }
-    notes.push(format!(
-        "The request sends a `{}: {}` GraphQL variable, as Terry's working request did (D24), but the query does not declare it, and nothing shows that Celebrity reads it; so each sailing's currency is checked.",
-        market::VARIABLE.0,
-        market::VARIABLE.1
-    ));
-    notes.push("The country is not checked: the response is not known to state one.".to_owned());
-    notes
-}
-
-/// Reads a response.
-fn read_response(search: &Search, request_url: &str, response: &HttpResponse) -> Reading {
-    let http = http_facts(response.status().as_u16(), response.headers());
-    match json_body(request_url, response) {
-        Ok(body) => read_body(search, http, &body),
-        Err((reason, detail)) => Reading::failed(http, reason, detail),
-    }
 }
 
 /// A response's JSON body, once it is a 200 with a JSON body and no GraphQL `errors`; otherwise
@@ -268,82 +156,6 @@ fn maintenance(status: u16) -> (FailureReason, String) {
     )
 }
 
-/// Reads a 200's JSON body, which has no GraphQL `errors`.
-fn read_body(search: &Search, http: HttpFacts, body: &Value) -> Reading {
-    let (total, cruises) = match cruises(body) {
-        Ok(read) => read,
-        Err(detail) => return Reading::failed(http, FailureReason::UnexpectedShape, detail),
-    };
-    if cruises.len() as u64 > total {
-        return Reading::failed(
-            http,
-            FailureReason::UnexpectedShape,
-            format!(
-                "The response holds {} cruises, more than its total of {total}.",
-                cruises.len()
-            ),
-        );
-    }
-    let mut reading = Reading {
-        verdict: Verdict::Read,
-        http,
-        detail: String::new(),
-        count: Some(ResultCount {
-            value: total,
-            unit: CountUnit::Itineraries,
-        }),
-        per_ship: Some(per_ship(&cruises)),
-        results: Some(summaries(&cruises)),
-        market: None,
-        notes: Vec::new(),
-    };
-    let (verdict, detail) = judge(search, total, &cruises, &mut reading.market);
-    reading.verdict = verdict;
-    reading.detail = detail;
-    reading
-}
-
-/// Decides whether the cruises read are the search's results, in the US market, all of them.
-fn judge(
-    search: &Search,
-    total: u64,
-    cruises: &[Cruise],
-    market_read: &mut Option<Market>,
-) -> (Verdict, String) {
-    if cruises.is_empty() {
-        return (
-            Verdict::Failed(FailureReason::EmptyUnconfirmed),
-            format!(
-                "The response holds no cruises and a total of {total}, and nothing in it says the site itself found none (D9)."
-            ),
-        );
-    }
-    if let Some(detail) = not_the_search(search, cruises) {
-        return (Verdict::Failed(FailureReason::FiltersNotEchoed), detail);
-    }
-    let sailings = cruises
-        .iter()
-        .map(|cruise| cruise.sailings.len())
-        .sum::<usize>();
-    if let Some(detail) = another_market(cruises, sailings, market_read) {
-        return (Verdict::Failed(FailureReason::OtherMarket), detail);
-    }
-    let read = cruises.len();
-    if total > read as u64 {
-        return (
-            Verdict::Failed(FailureReason::Incomplete),
-            format!("Celebrity's total is {total} cruises, and the response held {read}."),
-        );
-    }
-    (
-        Verdict::Read,
-        format!(
-            "Read all {read} cruises, with {sailings} sailings, each on a Celebrity ship, inside the search's filters and priced in {}.",
-            market::CURRENCY
-        ),
-    )
-}
-
 /// A sentence on the first cruise that is not the search's own: on a ship that is not
 /// Celebrity's, or with a sailing outside the search's `nights:` or `startDate:` filter.
 pub(crate) fn not_the_search(search: &Search, cruises: &[Cruise]) -> Option<String> {
@@ -426,20 +238,6 @@ pub(crate) fn another_market(
     }
 }
 
-/// The total and the cruises, or a sentence on what is missing.
-fn cruises(body: &Value) -> Result<(u64, Vec<Cruise>), String> {
-    let (total, cruises) = results(body)?;
-    let cruises = cruises
-        .iter()
-        .enumerate()
-        .map(|(index, cruise)| {
-            read_cruise(cruise)
-                .map_err(|what| format!("Cruise {} of the response {what}", index + 1))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok((total, cruises))
-}
-
 /// The `total` and the list of `cruises` of `data.cruiseSearch.results`, each cruise unread, or a
 /// sentence on what is missing.
 pub(crate) fn results(body: &Value) -> Result<(u64, &[Value]), String> {
@@ -466,7 +264,6 @@ pub(crate) fn read_cruise(cruise: &Value) -> Result<Cruise, String> {
     let text = |pointer: &str| itinerary.pointer(pointer).and_then(Value::as_str);
     let ship_code = text("/ship/code").ok_or("has no ship code.")?.to_owned();
     let itinerary_code = text("/code").ok_or("has no itinerary code.")?.to_owned();
-    let title = text("/name").map(str::to_owned);
     let nights = itinerary
         .get("sailingNights")
         .and_then(Value::as_u64)
@@ -500,89 +297,9 @@ pub(crate) fn read_cruise(cruise: &Value) -> Result<Cruise, String> {
     Ok(Cruise {
         ship_code,
         itinerary_code,
-        title,
         nights,
         sailings,
     })
-}
-
-/// A ship's name, or its code when this repository documents no name for it.
-fn ship_name(code: &str) -> String {
-    SHIP_NAMES
-        .iter()
-        .find(|(known, _)| *known == code)
-        .map_or_else(|| code.to_owned(), |(_, name)| (*name).to_owned())
-}
-
-/// The cruises on each ship, in the order the response first gives each ship.
-fn per_ship(cruises: &[Cruise]) -> Vec<ShipCount> {
-    let mut ships: Vec<ShipCount> = Vec::new();
-    for cruise in cruises {
-        if let Some(ship) = ships
-            .iter_mut()
-            .find(|ship| ship.ship_code.as_deref() == Some(cruise.ship_code.as_str()))
-        {
-            ship.count += 1;
-        } else {
-            ships.push(ShipCount {
-                ship: ship_name(&cruise.ship_code),
-                ship_code: Some(cruise.ship_code.clone()),
-                count: 1,
-            });
-        }
-    }
-    ships
-}
-
-/// One summary per sailing, in the response's order.
-fn summaries(cruises: &[Cruise]) -> Vec<ResultSummary> {
-    cruises
-        .iter()
-        .flat_map(|cruise| {
-            cruise.sailings.iter().map(|sailing| ResultSummary {
-                ship: ship_name(&cruise.ship_code),
-                departure_date: Some(sailing.start_date.clone()),
-                itinerary_code: Some(cruise.itinerary_code.clone()),
-                title: cruise.title.clone(),
-            })
-        })
-        .collect()
-}
-
-/// The HTTP facts of a response.
-fn http_facts(status: u16, headers: &HeaderMap) -> HttpFacts {
-    let header = |name: &str| {
-        headers
-            .get(name)
-            .and_then(|value| value.to_str().ok())
-            .map(str::to_owned)
-    };
-    HttpFacts {
-        status: Some(status),
-        server: header("server"),
-        content_type: header("content-type"),
-        cache_status: cache_status(headers),
-        age: header("age"),
-    }
-}
-
-/// The `desc` of the `cdn-cache` entry of the `server-timing` headers, such as `MISS`.
-fn cache_status(headers: &HeaderMap) -> Option<String> {
-    headers
-        .get_all("server-timing")
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-        .find_map(|entry| {
-            let mut parts = entry.split(';').map(str::trim);
-            if parts.next() != Some("cdn-cache") {
-                return None;
-            }
-            parts.find_map(|parameter| {
-                let (name, value) = parameter.split_once('=')?;
-                (name.trim() == "desc").then(|| value.trim().trim_matches('"').to_owned())
-            })
-        })
 }
 
 /// Whether the body's HTML `<title>` contains `words`, ignoring case.
@@ -602,24 +319,7 @@ fn title_contains(body: &[u8], words: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use http::{HeaderMap, HeaderValue};
-
-    use super::{cache_status, title_contains};
-
-    #[test]
-    fn the_cdn_cache_entry_is_read() {
-        let mut headers = HeaderMap::new();
-        headers.append(
-            "server-timing",
-            HeaderValue::from_static("ak_p; desc=\"x\""),
-        );
-        headers.append(
-            "server-timing",
-            HeaderValue::from_static("cdn-cache; desc=MISS, edge; dur=87"),
-        );
-        assert_eq!(cache_status(&headers), Some("MISS".to_owned()));
-        assert_eq!(cache_status(&HeaderMap::new()), None);
-    }
+    use super::title_contains;
 
     #[test]
     fn titles_are_matched_ignoring_case() {

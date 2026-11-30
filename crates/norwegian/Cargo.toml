@@ -15,6 +15,7 @@ report = { path = "../report" }
 reqwest = { workspace = true, features = ["rustls"] }
 serde_json.workspace = true
 url.workspace = true
+utc = { path = "../utc" }
 
 [lints]
 workspace = true
