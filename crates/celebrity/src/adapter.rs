@@ -8,8 +8,8 @@
 //!   (`skip: 24 * n`) while fewer than `total` cruises are held. **No page MAY be requested once
 //!   `total` cruises are held, nor past [`MAX_PAGES`]**, and a page 1 whose `total` is over
 //!   [`MAX_PAGES`] × [`PAGE_SIZE`] MUST end the read as `incomplete` with no further request.
-//! - **Every page but the last MUST hold exactly [`PAGE_SIZE`] cruises, and the last exactly what is
-//!   left of `total`.** A page with fewer is `incomplete`, and so is a later page with no cruises,
+//! - **Every page but the last MUST hold exactly [`PAGE_SIZE`] cruises, and the last exactly what
+//!   is left of `total`.** A page with fewer is `incomplete`, and so is a later page with no cruises,
 //!   whatever its `total`, since Celebrity answers a page past the end of a search with `total` 0
 //!   and no cruises, as it would if the search shrank between two pages. A page with more, or a
 //!   later page with cruises whose `total` is not page 1's, is `unexpected_shape`. A page 1 with no
@@ -18,9 +18,10 @@
 //! - **Every page MUST pass every check, in this order**, and the first that fails ends the read:
 //!   no response; the response's status, body and GraphQL `errors` (shared with the one-request
 //!   reader); the shape, ids, codes, names, dates and `itinerary.days`; an empty later page; the
-//!   page's `total` and its count; an empty page 1; a ship that is not Celebrity's or a sailing outside the search's
-//!   `nights:` or `startDate:` filter; the market, on every sailing; each sailing's days; the same
-//!   ship and departure date twice in the read; and last a page with fewer cruises than expected.
+//!   page's `total` and its count; an empty page 1; a ship that is not Celebrity's or a sailing
+//!   outside the search's `nights:` or `startDate:` filter; the market, on every sailing; each
+//!   sailing's days; the same ship and departure date twice in the read; a page with fewer cruises
+//!   than expected; and last, on page 1, a `total` over [`MAX_PAGES`] × [`PAGE_SIZE`].
 //!   **A failure MUST NOT be a short or empty list.**
 //! - **The request MUST NOT carry a cookie, `X-Session-Id` or any `Apollographql-*` header** (D33):
 //!   the first carries another session's identity, and the others pose as the site's own client.
@@ -58,14 +59,14 @@ impl Adapter for CelebrityAdapter {
 
 /// The adapter's `cruiseSearch` query: each cruise's id, itinerary name, code, nights and ship,
 /// and each of its sailings' id, start date, own days and the currency of its prices. No price
-/// value is asked for.
+/// value is asked for, nor the sailing's own itinerary code, which the record does not use.
 fn query() -> String {
     format!(
         "query ItineraryWatchSearch($filters: String, $sort: CruiseSearchSort, \
          $pagination: CruiseSearchPagination) {{ cruiseSearch(filters: $filters, sort: $sort, \
          pagination: $pagination) {{ results {{ total cruises {{ id masterSailing {{ itinerary {{ \
          name code sailingNights ship {{ code name }} }} }} sailings {{ id startDate itinerary {{ \
-         code days {{ number type ports {{ activity arrivalTime departureTime port {{ code name \
+         days {{ number type ports {{ activity arrivalTime departureTime port {{ code name \
          region }} }} }} }} {} }} }} }} }} }}",
         market::SAILING_FIELDS
     )
@@ -324,7 +325,7 @@ mod tests {
         for part in [
             "$sort: CruiseSearchSort",
             "$pagination: CruiseSearchPagination",
-            "cruiseSearch(filters: $filters, sort: $sort, pagination: $pagination) { results { total cruises { id masterSailing { itinerary { name code sailingNights ship { code name } } } sailings { id startDate itinerary { code days { number type ports { activity arrivalTime departureTime port { code name region } } } } stateroomClassPricing { price { currency { code } } stateroomClass { id } } } } } } }",
+            "cruiseSearch(filters: $filters, sort: $sort, pagination: $pagination) { results { total cruises { id masterSailing { itinerary { name code sailingNights ship { code name } } } sailings { id startDate itinerary { days { number type ports { activity arrivalTime departureTime port { code name region } } } } stateroomClassPricing { price { currency { code } } stateroomClass { id } } } } } } }",
         ] {
             assert!(query.contains(part), "The query holds {part}");
         }

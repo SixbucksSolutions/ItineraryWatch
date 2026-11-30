@@ -1,5 +1,7 @@
 //! The fake `Fetch`, the fixtures, the variant and page builders and the assertions every test
 //! file of the adapter's suite shares.
+//!
+//! RFC 2119 keywords; the capitals are load-bearing.
 
 use std::cell::RefCell;
 use std::ops::Range;

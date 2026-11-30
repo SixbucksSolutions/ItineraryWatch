@@ -53,7 +53,8 @@ pub(crate) struct Search {
     /// The keys of the filters the response does not echo, such as `visiting`, in their order.
     pub(crate) unchecked: Vec<String>,
     /// The search URL's `sort` value as given, such as `by:NIGHTS|order:DESC`, or `None` when it
-    /// has none. The adapter maps it with [`sort_variable`]; the one-request reader does not send it.
+    /// has none. The adapter maps it with [`sort_variable`]; the one-request reader does not send
+    /// it.
     pub(crate) sort: Option<String>,
     /// The names of the parameters the reader ignored, such as `utm_source`, each once, in their
     /// order.

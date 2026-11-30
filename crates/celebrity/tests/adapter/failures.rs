@@ -210,6 +210,11 @@ fn a_missing_or_ill_typed_field_is_an_unexpected_shape() {
         (format!("{cruise}/sailings"), None),
         (format!("{cruise}/sailings"), Some(json!([]))),
         (format!("{cruise}/sailings/0/id"), None),
+        (format!("{cruise}/sailings/0/id"), Some(json!(""))),
+        (
+            format!("{cruise}/sailings/0/startDate"),
+            Some(json!("2028-02-30")),
+        ),
         (format!("{cruise}/sailings/0/startDate"), None),
         (
             format!("{cruise}/sailings/0/startDate"),

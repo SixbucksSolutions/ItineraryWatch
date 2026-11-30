@@ -13,9 +13,9 @@
 //!   either**: the check below is what makes a read trustworthy.
 //! - **The one-request reader's statement.** Terry's working request (D24, relayed on 2026-11-29)
 //!   carried `"currency": "USD"` in the GraphQL `variables`, beside `filters` and `pagination`, so
-//!   the reader's request MUST carry [`VARIABLE`] there. **Open:** whether `cruiseSearch`, or the operation,
-//!   declares a matching variable or argument is not known, so the query does not declare it, and
-//!   it is sent as Terry's request sent it. A GraphQL server passes a variable the operation does
+//!   the reader's request MUST carry [`VARIABLE`] there. **Open:** whether `cruiseSearch`, or the
+//!   operation, declares a matching variable or argument is not known, so the query does not
+//!   declare it, and it is sent as Terry's request sent it. A GraphQL server passes a variable the operation does
 //!   not declare to no field (inferred, from the GraphQL specification), so it can have an effect
 //!   only if Celebrity reads the request's variables outside GraphQL. **The statement MUST NOT be
 //!   relied on**: the check below is what makes a read trustworthy. The reader keeps this

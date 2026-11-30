@@ -16,11 +16,11 @@
 //! - **The adapter MUST state the market in the headers Celebrity's own site sends**, `Country`,
 //!   `Currency`, `Language` and `Office` (D33, D50), **and MUST check it on every sailing**: the
 //!   statement and the check are in one place, the `market` module.
-//! - **The adapter MUST send the search URL's `sort` as the site maps it**, so that the order is the
-//!   same from page to page, and MUST refuse a `sort` it cannot map before anything is fetched.
-//! - **Each sailing's days MUST be read from the sailing's own itinerary**, each day an ordered list
-//!   of stops in Celebrity's order (D59), and a day not as the `days` module describes MUST fail
-//!   the read as `unexpected_shape`, never be guessed at.
+//! - **The adapter MUST send the search URL's `sort` as the site maps it**, so that the order is
+//!   the same from page to page, and MUST refuse a `sort` it cannot map before anything is fetched.
+//! - **Each sailing's days MUST be read from the sailing's own itinerary**, each day an ordered
+//!   list of stops in Celebrity's order (D59), and a day not as the `days` module describes MUST
+//!   fail the read as `unexpected_shape`, never be guessed at.
 //! - **Every answer other than one positively recognised as the search's results MUST be a
 //!   failure** with its reason (D9); a 200 alone is not a read.
 //!
