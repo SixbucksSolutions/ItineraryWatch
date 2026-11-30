@@ -94,7 +94,8 @@ pub struct Checked {
 /// Why a check stored nothing, or did not finish.
 #[derive(Debug)]
 pub enum CheckError<E> {
-    /// The URL is not a search the adapter can read. Nothing was fetched or stored.
+    /// The URL is not a search the adapter can read. Nothing was fetched or stored. Its text is
+    /// the adapter's sentence for a person.
     NotASearch(String),
     /// The search already has a check for the day. Nothing was fetched or stored, unless the
     /// conditional write of the check found it: then the check's other writes were stored, as
@@ -121,12 +122,7 @@ pub enum CheckError<E> {
 impl<E: fmt::Display> fmt::Display for CheckError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotASearch(sentence) => {
-                write!(
-                    f,
-                    "The URL is not a search ItineraryWatch can read: {sentence}"
-                )
-            }
+            Self::NotASearch(sentence) => f.write_str(sentence),
             Self::AlreadyChecked { day } => write!(f, "The search was already checked on {day}"),
             Self::NotAfterLastSuccess { day, last_success } => write!(
                 f,
@@ -268,5 +264,108 @@ fn stored(check: &Check) -> CheckRecord {
         read_at: check.read_at,
         requests: check.requests,
         result,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use history::{MemoryError, SearchId, UtcSeconds};
+    use sailing::{Date, Fetch, FetchError, HttpRequest, HttpResponse};
+
+    use super::{CheckError, Clock, Counting, SystemClock, search_id};
+
+    #[test]
+    fn the_id_is_the_sha256_of_the_canonical_form_in_lowercase_hex() {
+        // FIPS 180-2's test vectors.
+        assert_eq!(
+            search_id(""),
+            SearchId::new("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+                .expect("An id")
+        );
+        assert_eq!(
+            search_id("abc").as_str(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn the_id_hashes_the_utf8_bytes() {
+        // "é" is `c3 a9` in UTF-8; Latin-1's one byte `e9` hashes to `de2e331d...`.
+        assert_eq!(
+            search_id("é").as_str(),
+            "4a99557e4033c3539de2eb65472017cad5f9557f7a0625a09f1c3f6e2ba69c4c"
+        );
+    }
+
+    #[test]
+    fn terrys_search_has_the_id_docs_history_table_md_gives() {
+        assert_eq!(
+            search_id(
+                "celebrity:country=USA&currency=USD&search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI"
+            )
+            .as_str(),
+            "3068bd7776131a9fe07cfb37be2865921697776327d1ca81d1fdc859016defd4"
+        );
+    }
+
+    #[test]
+    fn a_closure_is_a_clock() {
+        let clock = || UtcSeconds(1_800_000_000);
+        assert_eq!(Clock::now(&clock), UtcSeconds(1_800_000_000));
+    }
+
+    #[test]
+    fn the_system_clock_is_after_this_code_was_written() {
+        // 2026-11-30T00:00:00Z.
+        assert!(SystemClock.now() >= UtcSeconds(1_795_996_800));
+    }
+
+    struct Answering;
+
+    impl Fetch for Answering {
+        fn fetch(&self, _request: HttpRequest) -> Result<HttpResponse, FetchError> {
+            Err(FetchError("No network in a unit test".to_owned()))
+        }
+    }
+
+    #[test]
+    fn the_counting_fetch_counts_each_call_and_passes_it_on() {
+        let counting = Counting {
+            inner: &Answering,
+            calls: Cell::new(0),
+        };
+        for _ in 0..3 {
+            let request = http_request();
+            assert!(counting.fetch(request).is_err());
+        }
+        assert_eq!(counting.calls.get(), 3);
+    }
+
+    fn http_request() -> HttpRequest {
+        HttpRequest::new(Vec::new())
+    }
+
+    #[test]
+    fn each_error_is_a_sentence_for_a_person() {
+        let day = Date::new(2026, 12, 2).expect("A real date");
+        let last_success = Date::new(2026, 12, 3).expect("A real date");
+        let errors: Vec<CheckError<MemoryError>> = vec![
+            CheckError::NotASearch("The search URL is not on www.celebritycruises.com.".to_owned()),
+            CheckError::AlreadyChecked { day },
+            CheckError::NotAfterLastSuccess { day, last_success },
+            CheckError::Store(MemoryError::CutOff),
+        ];
+        let texts: Vec<String> = errors.iter().map(ToString::to_string).collect();
+        assert_eq!(
+            texts,
+            [
+                "The search URL is not on www.celebritycruises.com.",
+                "The search was already checked on 2026-12-02",
+                "The check's day, 2026-12-02, is not after the last successful check's, 2026-12-03",
+                &format!("The store failed: {}", MemoryError::CutOff),
+            ]
+        );
     }
 }
