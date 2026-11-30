@@ -1265,7 +1265,7 @@ stands.
 - **A session's name is Terry's to change.** An agent SHOULD reach the keeper by its session id, or by
   replying to the `from` on its messages, rather than by a name a document records.
 
-## D72: Sessions are named by their role, and where they run
+## D72: Sessions are named by their role, and where they run (the dev lead's form replaced by D74)
 
 **Terry, 2026-11-30**, as the keeper relayed it with a screenshot of his sidebar: "Noting how I'd
 like all agents named in the future". This replaces D71's name for the keeper.
@@ -1299,3 +1299,14 @@ from 2026-11-29, that every Rust build on the host SHOULD share one target direc
   own copy of the dependencies, about 1 to 2.5 GiB. The shared directory's 5.4 GiB is deleted at T01's
   cleanup, by the dev lead, once nothing builds into it.
 - **A check a dev lead reports MUST have been run in its story's own directory.**
+
+## D74: Every session's name says where it runs, dev leads' too
+
+**Terry, 2026-11-30**, as the keeper relayed it with an updated screenshot of his sidebar: "Updated
+(tagged dev lead with EC2 for clarity/consistency)". This replaces D72's form for a dev lead; the
+rest of D72 stands.
+
+- **Every session's name MUST end with where it runs, in parentheses**: "Agentspace keeper
+  (laptop)", "Architect (EC2)", and a turn's dev lead **`v<epic> T<nn> dev lead (EC2)`**, such as
+  "v0.4 T02 dev lead (EC2)".
+- **The architect MUST name each dev lead it starts in that form.**
