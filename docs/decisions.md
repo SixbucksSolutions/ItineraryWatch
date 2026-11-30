@@ -924,3 +924,16 @@ Lambda function.
 - **E0.2-T04-S01, the probe and the demo (card #23), starts** once the keeper has made T04's plan
   lease, told agentspace (D1), added the `v0.2-T04` milestone (D31) and moved the card to In
   Progress.
+
+## D53: Two points the probe's first deploy left open
+
+**The architect, 2026-11-29**, on the open points in E0.2-T04-S01's first PR (#28).
+
+- **The execution policy MUST NOT be widened for `ec2:DescribeNetworkInterfaces` yet.** Lambda's
+  resource schema lists it for VPC functions, and no ItineraryWatch function is in a VPC (D37). The
+  PR's reviewer judged it unused for the probe. If a stack's rollback ever fails on it, the policy
+  and the boundary are widened then, by D47's rule, read-only and limited to `us-east-2`.
+- **The account id MAY appear in GitHub Actions run logs while this repository is private**:
+  `deploy.yml` and `probe-run.yml` print the `env:` block of a step that holds it, before their
+  masking takes effect. **Before the repository is made public (D3), the account id SHOULD move from
+  a repository variable to a repository secret**, which GitHub masks everywhere.
