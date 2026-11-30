@@ -20,12 +20,12 @@
 # infra/README.md (D47).
 #
 # Rust functions: the application stack's `RustFunction`s (cargo-lambda-cdk, D35, D38), the probe
-# (E0.2-T04-S01) and the checker (E0.4-T03-S01), are built while the CDK CLI runs the app, so the job installs the pinned
-# toolchain from crates/rust-toolchain.toml and cargo-lambda with ziglang before the deploy step,
-# as .github/workflows/rust.yml installs them. `CARGO_LAMBDA_VERSION` and `ZIGLANG_VERSION` below
-# MUST stay equal to rust.yml's and infra.yml's. Without cargo-lambda on the PATH, cargo-lambda-cdk
-# would fall back to building in an unpinned Docker image, so the install step MUST fail the job
-# when `cargo lambda --version` does.
+# (E0.2-T04-S01) and the checker (E0.4-T03-S01), are built while the CDK CLI runs the app, so the
+# job installs the pinned toolchain from crates/rust-toolchain.toml and cargo-lambda with ziglang
+# before the deploy step, as .github/workflows/rust.yml installs them. `CARGO_LAMBDA_VERSION` and
+# `ZIGLANG_VERSION` below MUST stay equal to rust.yml's and infra.yml's. Without cargo-lambda on the
+# PATH, cargo-lambda-cdk would fall back to building in an unpinned Docker image, so the install
+# step MUST fail the job when `cargo lambda --version` does.
 name: Deploy
 
 on:
