@@ -100,6 +100,11 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 ## Next
 
+- **Carry into v0.4's T04 brief** (from T03's dev lead): `check-run.yml` MUST set the AWS CLI's
+  `--cli-read-timeout` above the checker's 240 s timeout, with retries off as `probe-run.yml` has
+  them; and `probe-run.yml` still has `--cli-read-timeout 150` and a header naming the probe's old
+  90 s, where the probe's timeout has been 165 s since E0.4-T01-S02, so a slow probe would fail the
+  job though the probe finishes. Fix both in E0.4-T04-S01.
 - **From 2026-12-01, an architect's session ends at each turn's close** (D80; D81 kept the
   architect on `m` for 2026-11-30 only). Between turns its lease is `s`, and the host is resized at
   each boundary. Before every turn's close, bring this file up to date and push it, and wait for the
