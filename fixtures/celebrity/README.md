@@ -91,3 +91,12 @@ an empty result, an `errors` array and so on) was built in the test from the rec
 changing one thing, and was named `constructed` there. The `celebrity` crate MAY build the same
 variants in its own tests the same way, and MUST NOT save one into this folder without saying here
 that it is constructed.
+
+## Derived
+
+**Derived from a recorded file, not recorded and not constructed from the research.** The
+`rehearsal/` folder holds the four responses of v0.4's rehearsal (E0.4-T01-S04), each made by a
+script from `recorded-graph-days-response.json` and none of them named `recorded-*`.
+`rehearsal/README.md` says how each was derived, gives its sha256 and says what each step MUST
+show. The rules above hold for that folder too, but one: a derived file's bytes MAY change, only
+by running that README's script again, with its hashes updated in the same commit.
