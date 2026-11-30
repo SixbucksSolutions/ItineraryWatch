@@ -951,3 +951,20 @@ private VPC hostname.
   their push.
 - **The 72 commits already pushed with the hostname keep it.** Rewriting them would force-push
   `main`, which deploys (D50); that stays Terry's call, and none is planned.
+
+## D55: v0.2's demo is done
+
+**Terry, 2026-11-30**: "yes", asked whether he accepts the verdict in [docs/reach.md](reach.md) and
+whether v0.2's demo is done, after he ran the probe himself.
+
+- **Terry ran `probe-run.yml` from GitHub's web page** (run 5 in
+  [docs/runs/v0.2-probe.md](runs/v0.2-probe.md)), saw it finish green, and confirmed from its job
+  summary that both lines were `read` in the US market: Celebrity 6 itineraries in USD, Norwegian 13
+  in `us` and USD with its 3 sailings calls read. He then read `docs/reach.md` and accepted its
+  verdict: a plain request from Lambda in `us-east-2` reads both lines, with the caveats it lists.
+- **Epic v0.2 is done.** The keeper moves epic card #15 out of In Progress to Ready For Review, and
+  stops the `v0.2` milestone as it leaves (D31). Completing the card stays Terry's.
+- **The keeper then releases the architect's lease last** (D25), so that agentspace can watch its
+  guard stop the host.
+- **v0.3 (Celebrity) is next in [docs/roadmap.md](roadmap.md).** Its stories MUST NOT be laid out
+  until Terry says so (D18, D42).

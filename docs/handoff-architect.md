@@ -1,9 +1,10 @@
-# Handoff: to the next architect, at v0.2's demo
+# Handoff: to the next architect, after v0.2
 
 RFC 2119 keywords; the capitals are load-bearing.
 
 > **Written 2026-11-29 by ItineraryWatch's first architect on the host**, before its session ended
-> for the host's resize to `l` (D49). It assumes you have read [AGENTS.md](../AGENTS.md). Where this
+> for the host's resize to `l` (D49), and **updated 2026-11-30 by the next one** once v0.2's demo
+> was done (D55). It assumes you have read [AGENTS.md](../AGENTS.md). Where this
 > file and AGENTS.md or `docs/decisions.md` disagree, those win, and the disagreement is a bug to
 > fix here.
 
@@ -19,7 +20,7 @@ RFC 2119 keywords; the capitals are load-bearing.
    queue blip; a `read failed` that stays means the lease's port forward is down.
 3. **Send the keeper one line on `arch_to_keeper`** saying the new architect has started
    (`scripts/mailbox.sh send arch_to_keeper "<text>"`).
-4. **Then v0.2's demo**, when Terry says he is ready: see [v0.2's demo, the next step](#v02s-demo-the-next-step).
+4. **Then ask Terry whether to lay out v0.3's stories**: see [Next: v0.3](#next-v03).
 
 ## How the work is run
 
@@ -62,8 +63,8 @@ decision or in AGENTS.md; this list says where.**
 
 ## Where it stands
 
-**As of 2026-11-29, 8:48pm EST, with T04 merged and the host stopped for the night on Terry's
-word.** If a line here is
+**As of 2026-11-30, about 3:00am EST, with v0.2's demo done (D55) and the architect's lease about
+to be released.** If a line here is
 stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
@@ -71,24 +72,23 @@ stale, `docs/decisions.md` and `git log` are right.
 | The design | D1 to D54. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
 | v0.1 | Aborted in T04 (D36). Its research and runs are in `docs/research/` and `docs/runs/`, and its Worker and secrets are gone |
 | The roadmap | v0.2 to v1.0, approved (D42), in [docs/roadmap.md](roadmap.md) |
-| v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17), T02 (#19, #20, #24) and T03 (#21, #22, #18) merged: the Rust workspace and CDK app, the client check, v0.1's teardown, the scoped policies, both readers (D50) and the deploy workflow. The first deploy through OIDC is green (run 46319824367, 2026-11-29), with an empty application stack. T04 (#23) merged on 2026-11-30 (PRs #28 to #30): the probe, its role (D51) and the AWS verdict, `docs/reach.md`. Only Terry's demo is left; epic #15 stays In Progress until it |
+| v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17), T02 (#19, #20, #24) and T03 (#21, #22, #18) merged: the Rust workspace and CDK app, the client check, v0.1's teardown, the scoped policies, both readers (D50) and the deploy workflow. The first deploy through OIDC is green (run 46319824367, 2026-11-29), with an empty application stack. T04 (#23) merged on 2026-11-30 (PRs #28 to #30): the probe, its role (D51) and the AWS verdict, `docs/reach.md`. **Done (D55)**: Terry ran the probe himself on 2026-11-30 (run 5) and accepted the verdict; the keeper moves #15 to Ready For Review and stops the `v0.2` milestone, and completing #15 is Terry's |
 | AWS | The Sixbucks account (D46) bootstrapped by Terry (D48): the scoped policies (D47), `CDKToolkit-itinwatch`, the OIDC role `itinerarywatch-github-deploy`, and the repository variables `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` |
 | The domain | `itinerarywatch.com` on Cloudflare Registrar and DNS, transfer-locked (D39) |
-| The host | `l` (D49). On 2026-11-29 Terry had the architect stop and agentspace stop every EC2 host for the night; the keeper released the architect's lease last (D25). The host's disk survives the stop. The next architect starts once the keeper has a new lease |
+| The host | `l` (D49). After v0.2's demo on 2026-11-30, the keeper releases the architect's lease last (D25), so that agentspace can watch its guard stop the host (agentspace's v1.0 check). The host's disk survives the stop. The next architect starts once the keeper has a new lease |
 | Git identity | Settled in D54: commits on the host are authored and committed as Terry Ott, with his merges' address, from the checkout's `.git/config`. The three commits held for it were re-authored and pushed, with D54, as `a9d142d`; nothing is held unpushed. The 72 older pushed commits keep the host's hostname, and rewriting them is Terry's call |
 | SSH aliases | agentspace's stable alias for this project's host (its D118, card #0284) is live as of 2026-11-30, and Terry's desktop preset "AgentSpace: ItineraryWatch" points at it, so a lease change no longer needs a new environment. Earlier, each architect lease had its own alias |
 
-## v0.2's demo, the next step
+## Next: v0.3
 
-- **v0.2's demo is Terry running the probe himself** and seeing both lines' US sailings: he runs
-  `probe-run.yml` (`workflow_dispatch` on `main`, D51) and reads its job summary, then reads the
-  verdict, [docs/reach.md](reach.md). **Walk him through it one step per turn**, with the exact
-  command or click, what to expect, and one question about what it showed.
-- **Epic card #15 MUST stay In Progress until the demo is done**, and the `v0.2` milestone lasts as
-  long (D31). After it, the keeper moves #15 on Terry's word, stops the `v0.2` milestone, and
-  releases the architect's lease last (D25), so agentspace can watch its guard stop the host
-  (agentspace's v1.0 check). **Push everything before telling the keeper**, since that release ends
-  the session.
+- **v0.2 is done** (D55). Its demo was Terry running `probe-run.yml` and reading
+  [docs/reach.md](reach.md); his run is run 5 in [docs/runs/v0.2-probe.md](runs/v0.2-probe.md).
+- **v0.3 Celebrity is next** in [docs/roadmap.md](roadmap.md): the Celebrity adapter in Rust. **Its
+  stories MUST NOT be laid out until Terry says so** (D18, D42). Ask him, with a recommendation.
+- **Carry in from v0.2:** Celebrity's market headers are still unknown and a later epic SHOULD find
+  them (D50); and Norwegian's sailings calls came back `REVALIDATE` in run 5, where they were `HIT`
+  in runs 2 to 4, so Akamai's cache on Norwegian MAY lag live changes, which matters for v0.4's
+  history and v0.5's adapter.
 
 ## Open questions
 
