@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use history::{
-    Change, ChangeKind, Check, CheckRecord, CheckResult, Listing, SearchState, Version, Write,
-    compare,
+    Change, ChangeKind, Check, CheckRecord, CheckResult, CompareError, Listing, SearchState,
+    Version, Write, compare,
 };
 use sailing::SailingKey;
 
@@ -83,8 +83,10 @@ fn a_baseline_writes_versions_and_listings_and_no_change() {
         &search("s"),
         &SearchState::default(),
         &BTreeMap::new(),
+        &BTreeMap::new(),
         &read(1, vec![x(), y()]),
-    );
+    )
+    .expect("Compared");
 
     assert_eq!(changes_in(&writes), Vec::new());
     let mut expected_versions = vec![version(1, x(), 1, 1), version(1, y(), 1, 1)];
@@ -110,8 +112,10 @@ fn a_failed_check_is_its_check_record_alone() {
         &search("s"),
         &state_after_day_one(&[x()]),
         &BTreeMap::new(),
+        &BTreeMap::new(),
         &failed(2),
-    );
+    )
+    .expect("Compared");
 
     assert_eq!(
         writes,
@@ -134,7 +138,8 @@ fn the_check_is_the_only_check_and_the_last_write() {
     ]);
     let check: Check = read(2, vec![later_in_oranjestad(x()), z(), w()]);
 
-    let writes = compare(&search("s"), &state, &latest, &check);
+    let writes =
+        compare(&search("s"), &state, &latest, &BTreeMap::new(), &check).expect("Compared");
 
     let checks: Vec<usize> = writes
         .iter()
@@ -153,8 +158,8 @@ fn compare_is_pure_the_same_input_gives_the_same_writes() {
     let check = read(2, vec![later_in_oranjestad(x())]);
 
     assert_eq!(
-        compare(&search("s"), &state, &latest, &check),
-        compare(&search("s"), &state, &latest, &check)
+        compare(&search("s"), &state, &latest, &BTreeMap::new(), &check),
+        compare(&search("s"), &state, &latest, &BTreeMap::new(), &check)
     );
 }
 
@@ -163,7 +168,14 @@ fn the_same_record_moves_only_the_latest_versions_last_read() {
     let state = state_after_day_one(&[x()]);
     let latest = latest_of(vec![version(1, x(), 1, 1)]);
 
-    let writes = compare(&search("s"), &state, &latest, &read(3, vec![x()]));
+    let writes = compare(
+        &search("s"),
+        &state,
+        &latest,
+        &BTreeMap::new(),
+        &read(3, vec![x()]),
+    )
+    .expect("Compared");
 
     assert_eq!(versions_in(&writes), vec![version(1, x(), 1, 3)]);
     assert_eq!(changes_in(&writes), Vec::new());
@@ -179,8 +191,10 @@ fn a_record_that_differs_from_the_latest_is_a_new_version_one_higher() {
         &search("s"),
         &state,
         &latest,
+        &BTreeMap::new(),
         &read(3, vec![changed.clone()]),
-    );
+    )
+    .expect("Compared");
 
     assert_eq!(versions_in(&writes), vec![version(2, changed, 3, 3)]);
     assert_eq!(
@@ -200,8 +214,10 @@ fn a_change_is_judged_against_the_version_the_search_saw_not_the_latest() {
         &search("s"),
         &state,
         &latest,
+        &BTreeMap::from([(x().key(), version(1, x(), 1, 1))]),
         &read(3, vec![changed.clone()]),
-    );
+    )
+    .expect("Compared");
 
     assert_eq!(versions_in(&writes), vec![version(2, changed, 2, 3)]);
     assert_eq!(
@@ -219,7 +235,14 @@ fn a_sailing_the_search_no_longer_reads_is_removed_without_a_version() {
     let state = state_after_day_one(&[x(), y()]);
     let latest = latest_of(vec![version(1, y(), 1, 1)]);
 
-    let writes = compare(&search("s"), &state, &latest, &read(2, vec![y()]));
+    let writes = compare(
+        &search("s"),
+        &state,
+        &latest,
+        &BTreeMap::new(),
+        &read(2, vec![y()]),
+    )
+    .expect("Compared");
 
     assert_eq!(
         changes_in(&writes),
@@ -245,7 +268,14 @@ fn a_sailing_with_an_unlisted_listing_that_is_read_again_is_new() {
     };
     let latest = latest_of(vec![version(1, x(), 1, 1)]);
 
-    let writes = compare(&search("s"), &state, &latest, &read(3, vec![x()]));
+    let writes = compare(
+        &search("s"),
+        &state,
+        &latest,
+        &BTreeMap::new(),
+        &read(3, vec![x()]),
+    )
+    .expect("Compared");
 
     assert_eq!(
         changes_in(&writes),
@@ -266,9 +296,35 @@ fn no_change_is_reported_before_a_baseline_even_for_a_sailing_with_versions() {
         &search("s"),
         &SearchState::default(),
         &latest,
+        &BTreeMap::new(),
         &read(3, vec![later_in_oranjestad(x())]),
-    );
+    )
+    .expect("Compared");
 
     assert_eq!(changes_in(&writes), Vec::new());
     assert_eq!(listings_in(&writes)[0].version_seen, 2);
+}
+
+#[test]
+fn a_seen_version_that_is_not_the_latest_and_not_given_is_an_error_not_a_guess() {
+    // The search saw version 1; the latest is version 2, and version 1's record is not given.
+    let changed = later_in_oranjestad(x());
+    let state = state_after_day_one(&[x()]);
+    let latest = latest_of(vec![version(2, changed.clone(), 2, 2)]);
+
+    let compared = compare(
+        &search("s"),
+        &state,
+        &latest,
+        &BTreeMap::new(),
+        &read(3, vec![changed]),
+    );
+
+    assert_eq!(
+        compared,
+        Err(CompareError::SeenVersionMissing {
+            key: x().key(),
+            number: 1,
+        })
+    );
 }

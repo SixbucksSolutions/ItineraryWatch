@@ -5,7 +5,7 @@
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
 //! The crate makes no request, uses no AWS SDK and reads no clock: every day and instant comes in
-//! as input. [`compare_with_seen`] is pure; [`record_check`] runs it over a [`Store`], of which
+//! as input. [`compare`] is pure; [`record_check`] runs it over a [`Store`], of which
 //! [`MemoryStore`] is the in-memory one and T02's `DynamoDB` store the other. **A store's reads of
 //! a search's state and of versions MUST be strongly consistent** ([`Store`] says why).
 //!
@@ -21,7 +21,7 @@
 //!   version that search last saw** (D75). A record that goes A, B, then A again is three
 //!   versions, but a search that saw A and reads A reports no change, and its listing moves to the
 //!   version read without one. [`record_check`] reads the seen version, where it is not the
-//!   latest, for [`compare_with_seen`]; [`compare`] without it judges by number alone.
+//!   latest, for [`compare`], which never guesses: without it, it returns a [`CompareError`].
 //! - **A search's first successful check is its baseline**: its sailings' versions and listings
 //!   are stored, and no change is reported.
 //! - **A sailing listed, then not, then listed again is [`ChangeKind::New`] again** (D6), and its
@@ -64,9 +64,10 @@
 //! sailing's writes.** Each is a whole put or a delete, by a key the check's facts fix:
 //!
 //! - **The version.** A new version's number is one more than the latest, read consistently, and
-//!   it is written only when the record differs from the latest. Cut off after it, the next check finds that version
-//!   latest and equal to its read, and only moves its `last_read`: never a second version for one
-//!   record. Two records read on two attempts are two versions, as they are two records.
+//!   it is written only when the record differs from the latest. Cut off after it, the next check
+//!   finds that version latest and equal to its read, and only moves its `last_read`: never a
+//!   second version for one record. Two records read on two attempts are two versions, as they
+//!   are two records.
 //! - **The retraction.** Cut off after it, the listing still names the pending change, so the next
 //!   check retracts it again, which does nothing, and goes on.
 //! - **The listing.** Cut off after it, the change may not be stored, but the listing names it as
@@ -94,7 +95,7 @@ mod memory;
 mod store;
 mod types;
 
-pub use compare::{compare, compare_with_seen, seen_versions_to_read};
+pub use compare::{CompareError, compare, seen_versions_to_read};
 pub use memory::{MemoryError, MemoryStore};
 pub use store::{RecordError, Store, record_check};
 pub use types::{

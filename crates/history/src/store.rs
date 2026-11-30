@@ -6,8 +6,8 @@ use std::fmt;
 use sailing::{Date, Sailing, SailingKey};
 
 use crate::{
-    Change, Check, CheckRecord, Outcome, SearchId, SearchState, Version, Write, compare_with_seen,
-    seen_versions_to_read,
+    Change, Check, CheckRecord, CompareError, Outcome, SearchId, SearchState, Version, Write,
+    compare, seen_versions_to_read,
 };
 
 /// Where the history is kept: the in-memory [`MemoryStore`](crate::MemoryStore) here, and T02's
@@ -123,6 +123,9 @@ pub enum RecordError<E> {
     },
     /// The store failed. Writes before the failure MAY be stored; the next check finishes them.
     Store(E),
+    /// The store's history is inconsistent: it lacks a version a listing names, so the check
+    /// cannot be compared. Nothing was written.
+    Inconsistent(CompareError),
 }
 
 impl<E: fmt::Display> fmt::Display for RecordError<E> {
@@ -134,6 +137,7 @@ impl<E: fmt::Display> fmt::Display for RecordError<E> {
                 "The check's day, {day}, is not after the last successful check's, {last_success}"
             ),
             Self::Store(error) => write!(f, "The store failed: {error}"),
+            Self::Inconsistent(error) => write!(f, "The store's history is inconsistent: {error}"),
         }
     }
 }
@@ -142,23 +146,25 @@ impl<E: std::error::Error + 'static> std::error::Error for RecordError<E> {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Store(error) => Some(error),
+            Self::Inconsistent(error) => Some(error),
             Self::AlreadyChecked { .. } | Self::NotAfterLastSuccess { .. } => None,
         }
     }
 }
 
 /// Records one check of a search: reads its state, the latest versions of the sailings it read and
-/// the versions the search saw where they are not the latest, compares with
-/// [`compare_with_seen`], and writes in order, the check last and only if none exists for its day. Returns the changes it reported, which are none for a
-/// baseline or a failed check.
+/// the versions the search saw where they are not the latest, compares with [`compare`], and
+/// writes in order, the check last and only if none exists for its day. Returns the changes it
+/// reported, which are none for a baseline or a failed check.
 ///
 /// # Errors
 ///
 /// [`RecordError::AlreadyChecked`] when the search has a check for the day, and
 /// [`RecordError::NotAfterLastSuccess`] when the day is not after its last successful check, each
 /// found before anything is written; [`RecordError::AlreadyChecked`] also when the conditional
-/// write of the check finds one, after the other writes; [`RecordError::Store`] when a read or a
-/// write fails.
+/// write of the check finds one, after the other writes; [`RecordError::Inconsistent`] when the
+/// store lacks a version the comparison needs, before anything is written; [`RecordError::Store`]
+/// when a read or a write fails.
 pub fn record_check<S: Store>(
     store: &mut S,
     search: &SearchId,
@@ -196,7 +202,9 @@ pub fn record_check<S: Store>(
         }
     }
     let mut changes = Vec::new();
-    for write in compare_with_seen(search, &state, &latest, &seen, check) {
+    let writes =
+        compare(search, &state, &latest, &seen, check).map_err(RecordError::Inconsistent)?;
+    for write in writes {
         match &write {
             Write::Check(record) => {
                 if !store

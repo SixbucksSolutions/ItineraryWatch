@@ -2,11 +2,13 @@
 //! the same UTC day or a later one, without a duplicate version and without a duplicate or lost
 //! change. The check record is always the last write, and every write before it is safe to repeat.
 
+use std::collections::BTreeMap;
+
 use history::{
-    Change, Check, MemoryError, MemoryStore, RecordError, SearchId, Store, Write, compare,
-    record_check,
+    Change, Check, MemoryError, MemoryStore, RecordError, SearchId, SearchState, Store, Version,
+    Write, compare, record_check, seen_versions_to_read,
 };
-use sailing::Sailing;
+use sailing::{Sailing, SailingKey};
 
 use crate::common::{
     Digest, change, changes, day, digest, failed, later_in_oranjestad, listing, read, record,
@@ -170,6 +172,24 @@ fn the_check_record_is_the_last_write_and_the_only_one_that_commits() {
     }
 }
 
+/// The versions the scenario's search saw that are not the latest, read from its store (D75).
+fn seen_of(
+    scenario: &Scenario,
+    state: &SearchState,
+    latest: &BTreeMap<SailingKey, Version>,
+) -> BTreeMap<SailingKey, Version> {
+    seen_versions_to_read(state, latest, &scenario.attempt)
+        .into_iter()
+        .filter_map(|(key, number)| {
+            let version = scenario
+                .prior
+                .version(&key, number)
+                .expect("A version reads");
+            version.map(|version| (key, version))
+        })
+        .collect()
+}
+
 #[test]
 fn compare_puts_the_check_last_and_nowhere_else() {
     for scenario in scenarios() {
@@ -185,7 +205,14 @@ fn compare_puts_the_check_last_and_nowhere_else() {
             .prior
             .latest_versions(&keys)
             .expect("Versions read");
-        let writes = compare(&scenario.search, &state, &latest, &scenario.attempt);
+        let writes = compare(
+            &scenario.search,
+            &state,
+            &latest,
+            &seen_of(&scenario, &state, &latest),
+            &scenario.attempt,
+        )
+        .expect("Compared");
         let last = writes.len() - 1;
         for (index, write) in writes.iter().enumerate() {
             assert_eq!(
@@ -213,7 +240,14 @@ fn every_write_before_the_check_is_safe_to_repeat() {
             .prior
             .latest_versions(&keys)
             .expect("Versions read");
-        let writes = compare(&scenario.search, &state, &latest, &scenario.attempt);
+        let writes = compare(
+            &scenario.search,
+            &state,
+            &latest,
+            &seen_of(&scenario, &state, &latest),
+            &scenario.attempt,
+        )
+        .expect("Compared");
 
         let mut once = scenario.prior.clone();
         let mut repeated = scenario.prior.clone();
