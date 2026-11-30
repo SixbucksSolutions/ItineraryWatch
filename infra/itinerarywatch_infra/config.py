@@ -67,8 +67,16 @@ CHECKER_FUNCTION_NAME = f"{NAME_PREFIX}-checker"
 CHECKER_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-checker-execution"
 CHECKER_SCHEDULE_NAME = f"{NAME_PREFIX}-checker-daily"
 CHECKER_SCHEDULE_ROLE_NAME = f"{NAME_PREFIX}-checker-schedule"
-# The function's environment variables, which `crates/checker-lambda` reads: the searches as a
-# JSON list of URLs, and the table's name.
+# The rehearsal and the history function (E0.4-T03-S02), each with its own execution role, and the
+# role `rehearsal-run.yml`, `history-show.yml` and `check-run.yml` assume, which MAY invoke the
+# checker, the rehearsal and the history function and nothing else (D50, D51, D66).
+REHEARSAL_FUNCTION_NAME = f"{NAME_PREFIX}-rehearsal"
+REHEARSAL_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-rehearsal-execution"
+HISTORY_FUNCTION_NAME = f"{NAME_PREFIX}-history"
+HISTORY_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-history-execution"
+HISTORY_INVOKER_ROLE_NAME = f"{NAME_PREFIX}-github-history"
+# The checker's and the history function's environment variables, which `crates/checker-lambda`
+# reads for both: the searches as a JSON list of URLs, and the table's name.
 CHECKER_SEARCHES_VARIABLE = "ITINERARYWATCH_SEARCHES"
 CHECKER_TABLE_VARIABLE = "ITINERARYWATCH_TABLE"
 # The searches the checker reads are configuration until v0.7 (D3, D66). Terry's instance reads his
