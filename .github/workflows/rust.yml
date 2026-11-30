@@ -28,6 +28,12 @@ jobs:
   rust:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # DynamoDB Local, for the store crate's tests (E0.4-T02-S01). It is pinned to an exact tag, and
+    # it is the only DynamoDB a test reaches: no AWS credential or account is involved.
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local:3.3.2
+        ports: ["8000:8000"]
     defaults:
       run:
         working-directory: crates
@@ -58,7 +64,12 @@ jobs:
       - name: Run clippy
         run: cargo clippy --all-targets --locked -- -D warnings
 
+      # The store's tests use static dummy credentials and this endpoint only, which MUST be on
+      # localhost: they refuse any other, so a test can never reach AWS. Under CI a missing value
+      # fails them, rather than skipping them as on a host with no DynamoDB Local.
       - name: Run the tests
+        env:
+          ITINERARYWATCH_DYNAMODB_LOCAL: http://localhost:8000
         run: cargo test --locked
 
       # A virtual environment keeps the install clear of the runner's system Python.

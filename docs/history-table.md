@@ -80,20 +80,75 @@ that writes or parses a sailing key MUST do so in one function, tested against t
 
 ## What each item holds
 
-**This document owns the layout only: the keys above. Each item's attributes are the `history`
-crate's stored types (E0.4-T01-S01), in their serde JSON form**, and E0.4-T02-S01's store persists
-them. **That story MUST record here, in its own pull request, the attributes each item is stored
-with.** Until then, what each item holds is what the epic gives:
+**Each item's attributes are the `history` crate's stored types (E0.4-T01-S01), in their serde
+JSON form, as E0.4-T02-S01's store writes them.** Each item holds `pk` and `sk`, and each field of
+its type as a top-level attribute under the field's JSON name, which is camel case. A JSON string
+is stored as `S`, a number as `N`, a boolean as `BOOL`, a null as `NULL`, a list as `L` and an
+object as `M`, by one function each way in the `store` crate.
 
-- **A search:** its cruise line and its search URL.
-- **A check:** its UTC day, when it was read, how many requests it made, and its result: read, with
-  the count of sailings, or failed, with its D9 reason and detail.
-- **A listing:** each span in which the search listed the sailing, so that a sailing removed and
-  listed again keeps both (D6), whether the search lists it now, and the version it last saw.
-- **A change:** `new`, `changed` or `removed`, with the versions before and after, for v0.6's
-  summary.
-- **A version:** one version of the sailing's record (D57, D59), in the `sailing` crate's JSON, with
-  when it was first and last read.
+- **A version's `sailing` is the one exception**: one `S` holding the `sailing` crate's JSON of
+  the record, so that the version's condition compares the record exactly.
+- **Every field is stored, those the key also holds too**, such as a check's `day` and a
+  listing's `key`. **A store MUST refuse to read an item whose fields do not give back its own
+  `pk` and `sk`**, rather than read it as another item.
+- A `day`, `first`, `last` or `departure` is a UTC day or a date, written `YYYY-MM-DD`; a
+  `readAt`, `firstRead` or `lastRead` is a UTC instant in whole seconds since the Unix epoch.
+
+### A search
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `cruiseLine` | `S` | The cruise line, by its name in the `sailing` crate's JSON, such as `celebrity` |
+| `searchUrl` | `S` | The search's URL |
+
+### A check
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `day` | `S` | The UTC day the check is for, as in its `sk` |
+| `readAt` | `N` | When the search was read |
+| `requests` | `N` | How many requests the adapter made |
+| `result` | `M` | `outcome`, an `S`: `read`, with `sailings`, an `N`, the count of sailings; or `failed`, with `reason`, an `S`, its D9 reason in snake case, and `detail`, an `S` |
+
+**A check is put on the condition `attribute_not_exists(pk)`**, so that it is written only if no
+check exists for its day. A failed condition writes nothing, and is no error: the day was
+already checked.
+
+### A listing
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `key` | `M` | The sailing, as in its `sk`: `cruiseLine`, `ship` and `departure`, each an `S` |
+| `versionSeen` | `N` | The version the search last saw |
+| `spans` | `L` | Each span of days the search listed the sailing, oldest first, never empty: an `M` of `first` and `last`, each an `S` |
+| `listed` | `BOOL` | Whether the search's last successful check listed the sailing |
+| `lastChange` | `M` or `NULL` | The change the listing's last write reported, with a change's attributes below, or `NULL` when it reported none |
+
+### A change
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `day` | `S` | The UTC day of the check that reports it, as in its `sk` |
+| `key` | `M` | The sailing, as in its `sk`, as a listing's `key` |
+| `kind` | `S` | `new`, `changed` or `removed` |
+| `before` | `N` or `NULL` | The version the search saw before, `NULL` for `new` |
+| `after` | `N` or `NULL` | The version the search sees now, `NULL` for `removed` |
+
+### A version
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `number` | `N` | The version's number, as in its `sk` |
+| `sailing` | `S` | The record, in the `sailing` crate's JSON, as one string; its key is the one in the `pk` |
+| `firstRead` | `N` | When a check first read this record |
+| `lastRead` | `N` | When a check last read this record |
+
+**A version is put on the condition `attribute_not_exists(pk) OR sailing = :sailing`**, `:sailing`
+being the version's own `sailing` string, so that a number is never reused for another record: a
+repeated write of the same version passes, and moves its `lastRead`. A failed condition is an
+error. The condition compares the JSON text, so **a change to how the `sailing` crate writes a
+record MUST come with a plan for the versions already stored**, or the next write of their latest
+version fails its condition.
 
 ## How a check is written
 
