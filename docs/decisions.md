@@ -1338,3 +1338,17 @@ crate and D66's item table.
 - **The time of day stays on each check**, as the time it was read, so nothing is lost: a listing's
   first or last day names its check.
 - **v0.6's summaries report per day**, so a day is the grain they need.
+
+## D77: JavaScript is used for the Markdown checks' custom rule only
+
+**The architect, 2026-11-30**, on a point E0.4-T01-S05's dev lead raised: D38's order of languages
+does not name tooling that only one language can extend.
+
+- **Custom rules for markdownlint MUST be written in JavaScript**, since markdownlint loads no other
+  language, so `tools/markdown/` and the root `package.json` that pins `markdownlint-cli2` are in
+  JavaScript and Node (E0.4-T01-S05, D69). This is D38's "where it is necessary".
+- **JavaScript MUST NOT be used for anything else in this repository** without its own decision.
+  The backend stays Rust (D35), the infrastructure Python (D38) and the frontend Svelte in
+  TypeScript (D13).
+- **The root `package.json` MUST hold only the Markdown checks' tools**, pinned, and is not where
+  the frontend's dependencies go: v0.8's frontend gets its own.
