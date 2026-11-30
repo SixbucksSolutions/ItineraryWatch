@@ -25,7 +25,9 @@ testpaths = ["tests"]
 
 [tool.mypy]
 strict = true
-files = ["app.py", "itinerarywatch_infra", "tests"]
+# The job summaries' renderer (E0.4-T03-S02) lives in scripts/, and is checked here with infra/'s
+# own tools; infra.yml names it to ruff too.
+files = ["app.py", "itinerarywatch_infra", "tests", "../scripts/history_summary.py"]
 
 [tool.ruff]
 line-length = 100

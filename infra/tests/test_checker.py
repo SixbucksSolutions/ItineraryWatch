@@ -209,7 +209,12 @@ def test_an_asynchronous_invocation_is_never_retried() -> None:
     template = _template()
     function_id, _ = _function(template)
     configs = template.find_resources("AWS::Lambda::EventInvokeConfig")
-    assert [config["Properties"] for config in configs.values()] == [
+    # The rehearsal has one too (E0.4-T03-S02), which `test_rehearsal_and_history.py` checks.
+    assert [
+        config["Properties"]
+        for config in configs.values()
+        if config["Properties"]["FunctionName"] == {"Ref": function_id}
+    ] == [
         {"FunctionName": {"Ref": function_id}, "MaximumRetryAttempts": 0, "Qualifier": "$LATEST"},
     ]
 
@@ -227,13 +232,20 @@ def test_the_function_runs_as_its_own_role_and_logs_to_its_own_group() -> None:
 
 
 def test_the_store_calls_only_the_actions_the_role_allows() -> None:
-    """The role's DynamoDB actions are exactly the calls `store::DynamoStore` makes."""
+    """The role's DynamoDB actions are the calls `store::DynamoStore` makes, but its one Scan.
+
+    The Scan is `delete_every_item`'s, which only the rehearsal calls (E0.4-T03-S02): the checker's
+    crate never calls it, so its role holds no Scan.
+    """
     source = (CRATES / "store" / "src" / "lib.rs").read_text(encoding="utf-8")
     # `self.client` then `.get_item()`, on one line or the next; tests build no client this way.
     calls = set(re.findall(r"\.client\s*\.\s*([a-z_]+)\(\)", source))
     assert "get_item" in calls, "The pattern finds a call the store is known to make"
     actions = {"dynamodb:" + "".join(part.title() for part in call.split("_")) for call in calls}
-    assert actions == set(CHECKER_TABLE_ACTIONS)
+    assert actions == {*CHECKER_TABLE_ACTIONS, "dynamodb:Scan"}
+    assert len(re.findall(r"\.client\s*\.\s*scan\(\)", source)) == 1
+    for path in (CRATES / "checker-lambda" / "src").glob("*.rs"):
+        assert "delete_every_item" not in path.read_text(encoding="utf-8"), path
 
 
 def test_the_execution_role_may_only_use_the_data_table_and_write_its_own_logs() -> None:

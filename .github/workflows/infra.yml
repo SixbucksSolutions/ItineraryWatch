@@ -1,5 +1,6 @@
 # Runs the infrastructure checks on each pull request and on each push to main: ruff, mypy, the
-# tests, and a `cdk synth` of the CDK app in infra/ (D30, D38).
+# tests, and a `cdk synth` of the CDK app in infra/ (D30, D38). Ruff, mypy and the tests also cover
+# scripts/history_summary.py, the job summaries' renderer.
 # This workflow only runs the checks: it uses no secrets, makes no AWS call and deploys nothing.
 # Deploys get their own workflow.
 # The synth builds the application stack's Rust functions with cargo-lambda, as the deploy does, so
@@ -57,17 +58,26 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
+      # The job summaries' renderer in scripts/ is checked with infra/'s settings too (E0.4-T03-S02).
       - name: Lint
-        run: uv run --locked ruff check
+        run: uv run --locked ruff check . ../scripts/history_summary.py
 
       - name: Format
-        run: uv run --locked ruff format --check
+        run: uv run --locked ruff format --check . ../scripts/history_summary.py
 
       - name: Typecheck
         run: uv run --locked mypy --strict
 
       - name: Test
         run: uv run --locked pytest
+
+      # rehearsal-run.yml and history-show.yml run the renderer with the runner's own Python, which
+      # is older than infra/'s, so the checks above, all on infra/'s, cannot show that it runs there.
+      # This renders the pinned step-4 answer with that Python, and MUST fail when it cannot.
+      - name: Render a job summary with the runner's Python
+        run: |
+          python3 --version
+          python3 -I ../scripts/history_summary.py rehearsal tests/data/rehearsal-step-4.json > /dev/null
 
       # The exact toolchain crates/rust-toolchain.toml pins, with the arm64 target, as rust.yml
       # installs it, for the synth's build of the Rust functions.
@@ -102,8 +112,8 @@ jobs:
           "$RUNNER_TEMP/cargo-lambda-venv/bin/zig" version
 
       # Synthesis needs no credential and no account: with none, the templates use CloudFormation's
-      # own account pseudo parameter. It builds the probe and the checker, each with `cargo lambda
-      # build --release --arm64 --bin <name> --locked`.
+      # own account pseudo parameter. It builds the probe, the checker, the rehearsal and the history
+      # function, each with `cargo lambda build --release --arm64 --bin <name> --locked`.
       - name: Synthesize the stacks
         env:
           CDK_DISABLE_VERSION_CHECK: "1"

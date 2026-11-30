@@ -1,4 +1,4 @@
-"""The application stack: the tables, the probe, and the checker with its schedule."""
+"""The application stack: the tables, and the functions with their schedule and roles."""
 
 import json
 from pathlib import Path
@@ -23,11 +23,16 @@ from itinerarywatch_infra.config import (
     DATA_TABLE_NAME,
     GITHUB_OIDC_AUDIENCE,
     GITHUB_OIDC_HOST,
+    HISTORY_EXECUTION_ROLE_NAME,
+    HISTORY_FUNCTION_NAME,
+    HISTORY_INVOKER_ROLE_NAME,
     PROBE_EXECUTION_ROLE_NAME,
     PROBE_FUNCTION_NAME,
     PROBE_INVOKER_ROLE_NAME,
     PROJECT_TAG_KEY,
     PROJECT_TAG_VALUE,
+    REHEARSAL_EXECUTION_ROLE_NAME,
+    REHEARSAL_FUNCTION_NAME,
     REHEARSAL_TABLE_NAME,
     TABLE_PARTITION_KEY,
     TABLE_SORT_KEY,
@@ -121,6 +126,64 @@ CHECKER_TABLE_ACTIONS = (
     "dynamodb:Query",
 )
 
+# The rehearsal's crate (E0.4-T03-S02), built as the checker is, with `--bin rehearsal-lambda`.
+REHEARSAL_MANIFEST = (
+    Path(__file__).resolve().parents[2] / "crates" / "rehearsal-lambda" / "Cargo.toml"
+)
+REHEARSAL_BINARY = "rehearsal-lambda"
+
+# The rehearsal makes no request: its responses are compiled into it. Its timeout is its DynamoDB
+# calls, each bounded as the checker's are (`DYNAMODB_CALL_TIMEOUT`, 15 s a call with its retries):
+#   Step 1 empties the table: one Scan page and a DeleteItem an item. After step 4 the table holds
+#   about 25 items (the search, 4 checks, 7 listings, 3 changes, 8 versions)               30 s
+#   The step's check, as the checker's store budget for one search                          60 s
+#   The search's history: 3 queries and one a sailing listed, about 10                    30 s
+#   The start, the client and the answer                                                    30 s
+#                                                                                         150 s
+# Each 30 s holds two calls at their full 15 s, and hundreds at the tens of milliseconds a call
+# takes within the region. Running out costs the step, never the history: a check cut off is
+# finished by the next one (D66), and step 1 MAY be run again.
+REHEARSAL_EMPTY_SECONDS = 30
+HISTORY_READ_SECONDS_PER_SEARCH = 30
+REHEARSAL_HEADROOM_SECONDS = 30
+REHEARSAL_TIMEOUT_SECONDS = (
+    REHEARSAL_EMPTY_SECONDS
+    + CHECKER_STORE_SECONDS_PER_SEARCH
+    + HISTORY_READ_SECONDS_PER_SEARCH
+    + REHEARSAL_HEADROOM_SECONDS
+)
+REHEARSAL_MEMORY_MIB = 256
+# One step at a time: two steps at once would race on the one table (step 1 empties it).
+REHEARSAL_RESERVED_CONCURRENCY = 1
+REHEARSAL_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
+# The DynamoDB actions the rehearsal calls through `store::DynamoStore`, and no other: the
+# checker's four, and the Scan with which step 1 finds every item to delete, all on the rehearsal's
+# table alone.
+REHEARSAL_TABLE_ACTIONS = (
+    "dynamodb:DeleteItem",
+    "dynamodb:GetItem",
+    "dynamodb:PutItem",
+    "dynamodb:Query",
+    "dynamodb:Scan",
+)
+
+# The history function's crate (E0.4-T03-S02), built with `--bin history-lambda`.
+HISTORY_MANIFEST = Path(__file__).resolve().parents[2] / "crates" / "history-lambda" / "Cargo.toml"
+HISTORY_BINARY = "history-lambda"
+# The history function reads each configured search's history, one after another, and makes no
+# request: 30 s a search, as the rehearsal's history, for the most searches synthesis allows, and
+# 30 s for the start, the client and the answer: 4 x 30 s + 30 s = 150 s, whatever the number
+# configured, so that the workflow's read timeout, which MUST be longer, is one constant.
+HISTORY_HEADROOM_SECONDS = 30
+HISTORY_TIMEOUT_SECONDS = (
+    CHECKER_MAX_SEARCHES * HISTORY_READ_SECONDS_PER_SEARCH + HISTORY_HEADROOM_SECONDS
+)
+HISTORY_MEMORY_MIB = 256
+HISTORY_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
+# The one DynamoDB action the history function calls: each of `history_view::history_of`'s reads
+# is a Query, on the data table alone.
+HISTORY_TABLE_ACTIONS = ("dynamodb:Query",)
+
 
 def checker_timeout_seconds(searches: int) -> int:
     """Return the checker's timeout for `searches` searches, checked one after another.
@@ -147,8 +210,10 @@ class AppStack(Stack):
     Celebrity search and one fixed Norwegian search, its log group, and the role `probe-run.yml`
     assumes to invoke it (D51). And it holds the checker (E0.4-T03-S01): a Rust Lambda function
     that checks each configured search once into the data table, its log group, and the
-    EventBridge Scheduler schedule that runs it once a day, with the schedule's own role. Later
-    stories add the rest of the backend (D34).
+    EventBridge Scheduler schedule that runs it once a day, with the schedule's own role. And it
+    holds the rehearsal and the history function (E0.4-T03-S02), each with its log group and its
+    role, and the role `rehearsal-run.yml`, `history-show.yml` and `check-run.yml` assume to invoke
+    them and the checker. Later stories add the rest of the backend (D34).
 
     `data_table` and `rehearsal_table` are the two tables, for the functions that later stories
     grant access to them.
@@ -180,10 +245,22 @@ class AppStack(Stack):
         )
         self.data_table = self._data_table()
         self.rehearsal_table = self._rehearsal_table()
+        # GitHub's OIDC provider is the deploy-role stack's (D43, D48): it is referenced by its
+        # ARN, which its URL fixes, and MUST NOT be created here (D51). Both invoker roles trust it.
+        provider = iam.OpenIdConnectProvider.from_open_id_connect_provider_arn(
+            self,
+            "GitHubOidcProvider",
+            f"arn:aws:iam::{self.account}:oidc-provider/{GITHUB_OIDC_HOST}",
+        )
         probe = self._probe()
-        self._probe_invoker(probe, github_subject)
-        checker = checker_config(self)
-        self._checker_schedule(self._checker(checker), checker)
+        self._probe_invoker(probe, provider, github_subject)
+        config = checker_config(self)
+        environment = self._search_environment(config)
+        checker = self._checker(config, environment)
+        self._checker_schedule(checker, config)
+        rehearsal = self._rehearsal()
+        history = self._history(environment)
+        self._history_invoker([checker, rehearsal, history], provider, github_subject)
 
     def _data_table(self) -> dynamodb.Table:
         # The history MUST NOT be discarded (D10): the table is kept when the stack is deleted or
@@ -276,14 +353,12 @@ class AppStack(Stack):
             log_group=log_group,
         )
 
-    def _probe_invoker(self, probe: lambda_.IFunction, github_subject: str) -> None:
-        # GitHub's OIDC provider is the deploy-role stack's (D43, D48): it is referenced by its
-        # ARN, which its URL fixes, and MUST NOT be created here (D51).
-        provider = iam.OpenIdConnectProvider.from_open_id_connect_provider_arn(
-            self,
-            "GitHubOidcProvider",
-            f"arn:aws:iam::{self.account}:oidc-provider/{GITHUB_OIDC_HOST}",
-        )
+    def _probe_invoker(
+        self,
+        probe: lambda_.IFunction,
+        provider: iam.IOpenIdConnectProvider,
+        github_subject: str,
+    ) -> None:
         iam.Role(
             self,
             "GitHubProbeRole",
@@ -311,8 +386,9 @@ class AppStack(Stack):
             },
         )
 
-    def _checker(self, config: CheckerConfig) -> lambda_.IFunction:
-        timeout = checker_timeout_seconds(len(config.searches))
+    def _search_environment(self, config: CheckerConfig) -> dict[str, str]:
+        # The checker and the history function are told the same searches and the data table, the
+        # same way, so that the history shows what the checker checks.
         environment = {
             CHECKER_SEARCHES_VARIABLE: json.dumps(list(config.searches), separators=(",", ":")),
             CHECKER_TABLE_VARIABLE: DATA_TABLE_NAME,
@@ -325,6 +401,10 @@ class AppStack(Stack):
                 f" {LAMBDA_ENVIRONMENT_LIMIT_BYTES}."
             )
             raise ValueError(message)
+        return environment
+
+    def _checker(self, config: CheckerConfig, environment: dict[str, str]) -> lambda_.IFunction:
+        timeout = checker_timeout_seconds(len(config.searches))
         # Made here, as the probe's is, so that it has a retention and the role needs no right to
         # create one.
         log_group = logs.LogGroup(
@@ -425,4 +505,164 @@ class AppStack(Stack):
                 input="{}",
                 retry_policy=scheduler.CfnSchedule.RetryPolicyProperty(maximum_retry_attempts=0),
             ),
+        )
+
+    def _rehearsal(self) -> lambda_.IFunction:
+        # Made here, as the checker's is, so that it has a retention and the role needs no right to
+        # create one.
+        log_group = logs.LogGroup(
+            self,
+            "RehearsalLogGroup",
+            log_group_name=f"/aws/lambda/{REHEARSAL_FUNCTION_NAME}",
+            retention=REHEARSAL_LOG_RETENTION,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        # Its own role, with no AWS managed policy: it MAY read, write and delete the rehearsal
+        # table's items with the five calls it makes, write its own log group, and nothing else.
+        # It cannot reach the data table.
+        role = iam.Role(
+            self,
+            "RehearsalExecutionRole",
+            role_name=REHEARSAL_EXECUTION_ROLE_NAME,
+            description="The rehearsal's execution role: the rehearsal table's items and its logs.",
+            assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
+            inline_policies={
+                "ReadWriteRehearsal": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=list(REHEARSAL_TABLE_ACTIONS),
+                            resources=[self.rehearsal_table.table_arn],
+                        ),
+                    ],
+                ),
+                "WriteOwnLogs": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=["logs:CreateLogStream", "logs:PutLogEvents"],
+                            resources=[log_group.log_group_arn],
+                        ),
+                    ],
+                ),
+            },
+        )
+        # No environment: the table and the search are fixed in the crate, and the payload is the
+        # step alone.
+        return RustFunction(
+            self,
+            "Rehearsal",
+            manifest_path=str(REHEARSAL_MANIFEST),
+            binary_name=REHEARSAL_BINARY,
+            function_name=REHEARSAL_FUNCTION_NAME,
+            description="Runs one rehearsal step from recorded responses (E0.4-T03-S02).",
+            runtime="provided.al2023",
+            architecture=lambda_.Architecture.ARM_64,
+            bundling=BundlingOptions(
+                architecture=lambda_.Architecture.ARM_64,
+                cargo_lambda_flags=["--locked"],
+            ),
+            memory_size=REHEARSAL_MEMORY_MIB,
+            timeout=Duration.seconds(REHEARSAL_TIMEOUT_SECONDS),
+            reserved_concurrent_executions=REHEARSAL_RESERVED_CONCURRENCY,
+            # `rehearsal-run.yml` invokes it synchronously, so Lambda never retries it; were it
+            # ever invoked asynchronously, Lambda's own two retries are off, so that a step is run
+            # once a call.
+            retry_attempts=0,
+            role=role,
+            log_group=log_group,
+        )
+
+    def _history(self, environment: dict[str, str]) -> lambda_.IFunction:
+        log_group = logs.LogGroup(
+            self,
+            "HistoryLogGroup",
+            log_group_name=f"/aws/lambda/{HISTORY_FUNCTION_NAME}",
+            retention=HISTORY_LOG_RETENTION,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        # Its own role, with no AWS managed policy: it MAY query the data table, write its own log
+        # group, and nothing else. It writes no item.
+        role = iam.Role(
+            self,
+            "HistoryExecutionRole",
+            role_name=HISTORY_EXECUTION_ROLE_NAME,
+            description="The history function's execution role: it reads the data table.",
+            assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
+            inline_policies={
+                "ReadHistory": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=list(HISTORY_TABLE_ACTIONS),
+                            resources=[self.data_table.table_arn],
+                        ),
+                    ],
+                ),
+                "WriteOwnLogs": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=["logs:CreateLogStream", "logs:PutLogEvents"],
+                            resources=[log_group.log_group_arn],
+                        ),
+                    ],
+                ),
+            },
+        )
+        # Read-only, so two invocations at once cannot race, and it has no reserved concurrency.
+        # `history-show.yml` invokes it synchronously, and a retry would only read again.
+        return RustFunction(
+            self,
+            "History",
+            manifest_path=str(HISTORY_MANIFEST),
+            binary_name=HISTORY_BINARY,
+            function_name=HISTORY_FUNCTION_NAME,
+            description="Reads each configured search's history (E0.4-T03-S02).",
+            runtime="provided.al2023",
+            architecture=lambda_.Architecture.ARM_64,
+            bundling=BundlingOptions(
+                architecture=lambda_.Architecture.ARM_64,
+                cargo_lambda_flags=["--locked"],
+            ),
+            memory_size=HISTORY_MEMORY_MIB,
+            timeout=Duration.seconds(HISTORY_TIMEOUT_SECONDS),
+            environment=environment,
+            role=role,
+            log_group=log_group,
+        )
+
+    def _history_invoker(
+        self,
+        functions: list[lambda_.IFunction],
+        provider: iam.IOpenIdConnectProvider,
+        github_subject: str,
+    ) -> None:
+        # Trusted exactly as the probe's invoker is (D50, D51): GitHub's OIDC for main only, by its
+        # immutable subject, with StringEquals, for one-hour sessions. It MAY invoke the checker,
+        # the rehearsal and the history function, by their ARNs, and nothing else.
+        iam.Role(
+            self,
+            "GitHubHistoryRole",
+            role_name=HISTORY_INVOKER_ROLE_NAME,
+            description=(
+                "Assumed by check-run.yml, rehearsal-run.yml and history-show.yml on main through"
+                " OIDC to invoke their functions (D51, D66)."
+            ),
+            max_session_duration=Duration.hours(1),
+            assumed_by=iam.OpenIdConnectPrincipal(
+                provider,
+                conditions={
+                    "StringEquals": {
+                        f"{GITHUB_OIDC_HOST}:aud": GITHUB_OIDC_AUDIENCE,
+                        f"{GITHUB_OIDC_HOST}:sub": github_subject,
+                    },
+                },
+            ),
+            inline_policies={
+                "InvokeHistoryFunctions": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=["lambda:InvokeFunction"],
+                            resources=[function.function_arn for function in functions],
+                        ),
+                    ],
+                ),
+            },
         )
