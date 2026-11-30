@@ -1063,7 +1063,7 @@ replaces D27's timing, which waited for the turn's lease to be released as well.
 - **The turn's milestone still ends with its dev lead** (D31): the architect tells the keeper when it
   archives the dev lead, and the keeper stops the milestone.
 
-## D61: What the Celebrity adapter settled
+## D61: What the Celebrity adapter settled (its two checks made by D88)
 
 **The architect, 2026-11-30**, from E0.3-T02-S01 (PR #34) and its dev lead's calls, within the epic
 Terry approved (D58).
@@ -1089,7 +1089,7 @@ Terry approved (D58).
 - **A malformed `sort` in a search URL is a URL the user must fix** (`NotASearch`), and a URL with
   no `sort` is sorted `RECOMMENDED`, as the site does.
 - **Not yet compared:** a sailing's own itinerary code with its cruise's, and the nights with the
-  number of days. A later epic MAY add them.
+  number of days. A later epic MAY add them. **D88 adds them**, in E0.5-T01-S03.
 
 ## D62: v0.3's demo is done (its lease release replaced by D63)
 
@@ -1543,3 +1543,19 @@ its plan block as D86 proposed them, with every design call in it, and starts it
 - **T01 is the first turn under D80's boundary rules**, which D81 set aside for 2026-11-30 only. A
   turn that starts on 2026-11-30 runs as that day's turns did, and the keeper settles with Terry how
   its close is handled if it runs past the day's end.
+
+## D88: What Celebrity's two checks settled
+
+**The architect, 2026-11-30**, from E0.5-T01-S03 (PR #48), within the epic Terry approved (D87).
+This makes the two checks D61 left out.
+
+- **A sailing's own `itinerary.code` MUST equal its cruise's `masterSailing.itinerary.code`
+  exactly**, byte for byte, with no change of case or spacing. The query asks each sailing for its
+  own code for this check alone; a recorded live response already held the field
+  (`docs/research/celebrity-days.md`), so the change made no request to Celebrity.
+- **The nights compared are the cruise's `masterSailing.itinerary.sailingNights`**, since a
+  sailing has no nights of its own in the response. They MUST equal the number of entries in the
+  sailing's own `itinerary.days`, less one; a day of several stops (D59) is one entry.
+- **A sailing that fails either check ends the read as `unexpected_shape`** (D9), as every other
+  check of the read's shape does, so the search's check that day is a failure and adds nothing to
+  its history (D10).

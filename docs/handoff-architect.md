@@ -121,7 +121,7 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 - **Carry into v0.5:** Norwegian's sailings calls came back `REVALIDATE` in some runs and `HIT` in
   others (v0.2's run 5, v0.3's runs 1 and 2), so Akamai's cache on Norwegian MAY lag live changes;
   a daily check that reads a cached copy could miss or delay a change. Norwegian's market MUST be
-  checked on every read (D33). D61 lists two checks the Celebrity adapter does not yet make.
+  checked on every read (D33). D61's two missing Celebrity checks are made (D88, PR #48).
 - **How a turn runs, as settled today:** a turn's milestone starts once its dev lead is running
   (D82); the architect edits `scripts/milestones.json` and tells the keeper (D84); the architect
   archives each dev lead itself, retrying once if refused (D79), and then removes its leftover
