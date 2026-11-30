@@ -62,11 +62,11 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 
 - **`itinerarywatch-probe` is a Rust Lambda function**, built from `crates/probe` by
   `cargo-lambda-cdk`'s `RustFunction` (D35, D38) with `cargo lambda build --release --arm64 --bin
-  probe --locked`, on the `provided.al2023` runtime on arm64, with 256 MB and a 90-second timeout: Celebrity's at most 5 pages and Norwegian's
-  at most 4 requests are read at once, each request given up after 15 seconds, so the slower line's
-  75 seconds and 15 seconds more (`app_stack.py` shows the sum).
-  Each invocation reads one fixed Celebrity search and one fixed Norwegian search once each and
-  returns both reports; `crates/probe` says what it returns.
+  probe --locked`, on the `provided.al2023` runtime on arm64, with 256 MB and a 165-second timeout.
+  A request can take two 15-second windows, one for the headers and one for the body, so the
+  slower line, Celebrity's 5 pages, takes at most 150 seconds, and the timeout adds one more window
+  (`app_stack.py` shows the sum). Each invocation reads one fixed Celebrity search and one fixed
+  Norwegian search once each and returns both reports; `crates/probe` says what it returns.
 - **Its log group, `/aws/lambda/itinerarywatch-probe`, is made by the stack** with a 30-day
   retention, and is deleted with the stack.
 - **Its execution role, `itinerarywatch-probe-execution`, MAY write to that log group only**: one

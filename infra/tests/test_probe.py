@@ -16,6 +16,7 @@ from itinerarywatch_infra.app_stack import (
     PROBE_MANIFEST,
     PROBE_READS_SECONDS,
     READER_REQUEST_TIMEOUT_SECONDS,
+    REQUEST_WINDOWS,
 )
 
 if TYPE_CHECKING:
@@ -31,7 +32,10 @@ FUNCTION = "itinerarywatch-probe"
 EXECUTION_ROLE = "itinerarywatch-probe-execution"
 INVOKER_ROLE = "itinerarywatch-github-probe"
 LOG_GROUP = f"/aws/lambda/{FUNCTION}"
-TIMEOUT_SECONDS = 90
+TIMEOUT_SECONDS = 165
+# Reqwest 0.13.5's blocking client gives one request's timeout to the headers and again, fresh, to
+# the body, so a request MAY take two windows.
+WINDOWS_PER_REQUEST = 2
 MEMORY_MIB = 256
 RETENTION_DAYS = 30
 ONE_HOUR_IN_SECONDS = 3600
@@ -124,13 +128,15 @@ def test_the_crates_limits_are_the_ones_the_timeout_is_sized_from() -> None:
 
 
 def test_the_timeout_outlasts_the_slower_line_with_headroom() -> None:
-    """The two lines are read at once, so Lambda waits for the slower one, plus one request."""
+    """The two lines are read at once, so Lambda waits for the slower one, plus one window."""
+    assert REQUEST_WINDOWS == WINDOWS_PER_REQUEST
     slower_line_requests = max(CELEBRITY_MAX_REQUESTS, NORWEGIAN_MAX_REQUESTS)
-    assert slower_line_requests * READER_REQUEST_TIMEOUT_SECONDS == PROBE_READS_SECONDS
-    # Celebrity's 5 pages of 15 s are 75 s, longer than Norwegian's 4 requests, 60 s.
-    assert PROBE_READS_SECONDS == 75  # noqa: PLR2004
+    window_seconds = WINDOWS_PER_REQUEST * READER_REQUEST_TIMEOUT_SECONDS
+    assert slower_line_requests * window_seconds == PROBE_READS_SECONDS
+    # Celebrity's 5 pages of 2 windows of 15 s are 150 s, longer than Norwegian's 4 requests, 120 s.
+    assert PROBE_READS_SECONDS == 150  # noqa: PLR2004
     assert PROBE_HEADROOM_SECONDS >= READER_REQUEST_TIMEOUT_SECONDS
-    assert TIMEOUT_SECONDS == PROBE_READS_SECONDS + PROBE_HEADROOM_SECONDS
+    assert PROBE_READS_SECONDS + PROBE_HEADROOM_SECONDS == TIMEOUT_SECONDS
 
 
 def test_the_function_is_a_rust_function_on_arm64() -> None:

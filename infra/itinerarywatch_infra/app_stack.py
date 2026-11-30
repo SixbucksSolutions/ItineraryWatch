@@ -26,20 +26,26 @@ if TYPE_CHECKING:
 # it with `cargo lambda build --release --arm64 --bin probe --locked` (D35, D38).
 PROBE_MANIFEST = Path(__file__).resolve().parents[2] / "crates" / "probe" / "Cargo.toml"
 
-# The probe's timeout is sized so that Lambda never cuts off a read before its own reader or adapter
-# gives up (E0.4-T01-S02). Each request is given up after 15 seconds by its transport, headers and
-# body (`celebrity` and `norwegian`, `src/transport.rs`). The two lines are read at once, each on
-# its own blocking thread (D50), so the slowest line sets the time, not their sum:
-#   Celebrity: at most 5 pages in turn (D57, `celebrity::MAX_PAGES`)   5 x 15 s = 75 s
-#   Norwegian: 1 search and at most 3 sailings requests in turn (D23)  4 x 15 s = 60 s
-#   The probe's reads: the slower of the two                                      75 s
-# One more request's time, 15 s, is left for the client's start, the runtime and the answer. The
+# The probe's timeout is sized so that Lambda never cuts off a read before its own adapter or reader
+# gives up (E0.4-T01-S02). Each transport sets reqwest's blocking `timeout` of 15 seconds
+# (`celebrity` and `norwegian`, `src/transport.rs`), but reqwest 0.13.5 gives that window once to
+# connect, send and read the headers, and again, fresh, to read the body (`bytes()`), so one
+# request MAY take 2 x 15 s = 30 s. The two lines are read at once, each on its own blocking thread
+# (D50), so the slower line sets the time, not their sum:
+#   Celebrity: at most 5 pages in turn (D57, `celebrity::MAX_PAGES`)   5 x 30 s = 150 s
+#   Norwegian: 1 search and at most 3 sailings requests in turn (D23)  4 x 30 s = 120 s
+#   The probe's reads: the slower of the two                                      150 s
+# One more window, 15 s, is left for the client's start, the runtime and the answer: 165 s. The
 # crates' limits are pinned against these numbers in `tests/test_probe.py`.
 READER_REQUEST_TIMEOUT_SECONDS = 15
+# The windows one request MAY use: the headers' and then the body's.
+REQUEST_WINDOWS = 2
 CELEBRITY_MAX_REQUESTS = 5
 NORWEGIAN_MAX_REQUESTS = 4
 PROBE_READS_SECONDS = (
-    max(CELEBRITY_MAX_REQUESTS, NORWEGIAN_MAX_REQUESTS) * READER_REQUEST_TIMEOUT_SECONDS
+    max(CELEBRITY_MAX_REQUESTS, NORWEGIAN_MAX_REQUESTS)
+    * REQUEST_WINDOWS
+    * READER_REQUEST_TIMEOUT_SECONDS
 )
 PROBE_HEADROOM_SECONDS = 15
 PROBE_TIMEOUT = Duration.seconds(PROBE_READS_SECONDS + PROBE_HEADROOM_SECONDS)

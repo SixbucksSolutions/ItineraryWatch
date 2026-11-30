@@ -15,7 +15,9 @@ use reqwest::blocking::Client;
 
 use crate::{Fetch, FetchError, HttpRequest, HttpResponse};
 
-/// How long one request MAY take, headers and body, before it is given up.
+/// The window reqwest's blocking client gives to a request's headers, and then gives again, fresh,
+/// to its body (`bytes()`): one request MAY take up to twice this before it is given up. The
+/// probe's timeout in `infra/` is sized from that.
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The real transport: reqwest 0.13.5 blocking, rustls with aws-lc-rs (`reqwest/rustls`),

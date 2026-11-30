@@ -9,7 +9,7 @@
 //!   unless told not to, so the client MUST be built with [`reqwest::retry::never`]
 //!   (`docs/research/rust-http-client.md`).
 //! - A [`FetchError`]'s text MUST NOT hold a secret: it is reqwest's error, which names the URL
-//!   requested, and the reader's URLs carry none.
+//!   requested, and this crate's URLs carry none.
 
 use std::time::Duration;
 
@@ -17,7 +17,9 @@ use reqwest::blocking::Client;
 
 use crate::{Fetch, FetchError, HttpRequest, HttpResponse};
 
-/// How long one request MAY take, headers and body, before it is given up.
+/// The window reqwest's blocking client gives to a request's headers, and then gives again, fresh,
+/// to its body (`bytes()`): one request MAY take up to twice this before it is given up. The
+/// probe's timeout in `infra/` is sized from that.
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The real transport: reqwest 0.13.5 blocking, rustls with aws-lc-rs (`reqwest/rustls`),
