@@ -18,8 +18,7 @@
 //!   `by:X|order:Y` is `{"by": "X", "order": "Y"}`, `by:X` is `{"by": "X"}`, and `by:RECOMMENDED`,
 //!   with or without an order, or no `sort`, is `{"by": "RECOMMENDED"}`
 //!   (`docs/research/celebrity-days.md`). **Any other `sort` MUST be refused** before anything is
-//!   fetched, since the adapter cannot tell what order it asks for. The one-request reader does
-//!   not send a sort, and does not refuse one.
+//!   fetched, since the adapter cannot tell what order it asks for.
 
 use serde_json::{Map, Value};
 use url::Url;
@@ -53,8 +52,7 @@ pub(crate) struct Search {
     /// The keys of the filters the response does not echo, such as `visiting`, in their order.
     pub(crate) unchecked: Vec<String>,
     /// The search URL's `sort` value as given, such as `by:NIGHTS|order:DESC`, or `None` when it
-    /// has none. The adapter maps it with [`sort_variable`]; the one-request reader does not send
-    /// it.
+    /// has none. The adapter maps it with [`sort_variable`].
     pub(crate) sort: Option<String>,
     /// The names of the parameters the reader ignored, such as `utm_source`, each once, in their
     /// order.
@@ -474,7 +472,7 @@ mod tests {
         .expect("A sorted search is a search");
         assert_eq!(search.sort.as_deref(), Some("by:NIGHTS|order:ASC"));
         let search = parse("https://www.celebritycruises.com/cruises?search=nights:7&sort=bogus")
-            .expect("The one-request reader does not refuse a sort");
+            .expect("Parsing does not refuse a sort; the adapter maps it");
         assert_eq!(search.sort.as_deref(), Some("bogus"));
     }
 

@@ -168,7 +168,6 @@ dependencies = [
  "sailing",
  "serde_json",
  "url",
- "utc",
 ]
 
 [[package]]
