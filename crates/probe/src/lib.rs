@@ -62,8 +62,6 @@
 //!   Each line MUST be either in `errors` or in its own place, `celebrity` or `reports`, never
 //!   both and never neither.
 
-mod utc;
-
 use std::cell::Cell;
 use std::time::SystemTime;
 

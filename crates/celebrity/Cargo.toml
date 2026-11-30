@@ -16,6 +16,7 @@ reqwest = { workspace = true, features = ["rustls"] }
 sailing = { path = "../sailing" }
 serde_json.workspace = true
 url.workspace = true
+utc = { path = "../utc" }
 
 [lints]
 workspace = true
