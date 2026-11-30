@@ -10,11 +10,12 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 
 | Stack | Holds |
 |---|---|
-| `itinerarywatch-app` | The application. It is empty for now; later stories add the Rust Lambda functions, the table and the scheduler (D34, D37) |
+| `itinerarywatch-app` | The application: for now the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51). Later stories add the checker, the table and the scheduler (D34, D37) |
 | `itinerarywatch-deploy-role` | GitHub's OIDC provider for `token.actions.githubusercontent.com`, and the role `itinerarywatch-github-deploy`, which only this repository's `main` branch MAY assume |
 
-- **The role's trust policy** has one statement: it accepts `sts:AssumeRoleWithWebIdentity` from
-  GitHub's OIDC provider only when the token's `aud` is `sts.amazonaws.com` and its `sub` is exactly
+- **The deploy role's trust policy** has one statement: it accepts
+  `sts:AssumeRoleWithWebIdentity` from GitHub's OIDC provider only when the token's `aud` is
+  `sts.amazonaws.com` and its `sub` is exactly
   `repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main`, both compared
   with `StringEquals`. No wildcard is used.
 - **That `sub` is GitHub's immutable subject**, which this repository has switched on: the owner
@@ -56,6 +57,37 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
   with `itinerarywatch` (D46).
 - **The account comes from the environment**: the CDK CLI reads it from the caller's credentials at
   deploy time. Nothing of Terry's account is in the repository.
+
+### The probe (E0.2-T04-S01, D51)
+
+- **`itinerarywatch-probe` is a Rust Lambda function**, built from `crates/probe` by
+  `cargo-lambda-cdk`'s `RustFunction` (D35, D38) with `cargo lambda build --release --arm64 --bin
+  probe --locked`, on the `provided.al2023` runtime on arm64, with 256 MB and a 90-second timeout.
+  Each invocation reads one fixed Celebrity search and one fixed Norwegian search once each and
+  returns both reports; `crates/probe` says what it returns.
+- **Its log group, `/aws/lambda/itinerarywatch-probe`, is made by the stack** with a 30-day
+  retention, and is deleted with the stack.
+- **Its execution role, `itinerarywatch-probe-execution`, MAY write to that log group only**: one
+  inline policy allows `logs:CreateLogStream` and `logs:PutLogEvents` on it, and no AWS managed
+  policy is attached.
+- **`itinerarywatch-github-probe` is the role `.github/workflows/probe-run.yml` assumes** (D51).
+  Its trust policy is the deploy role's, for the same subject: `sts:AssumeRoleWithWebIdentity`
+  from GitHub's OIDC provider only when `aud` is `sts.amazonaws.com` and `sub` is exactly main's
+  immutable subject, both with `StringEquals`, and no wildcard. **The provider is the deploy-role
+  stack's, referenced by its ARN, which its URL fixes; the application stack MUST NOT create
+  one.** Its one permission is `lambda:InvokeFunction` on the probe function, and its sessions last
+  one hour at most.
+- **Both roles carry `itinerarywatch-boundary`**, which allows what each uses (`InvokeFunctions` and
+  `WriteLogs`), and the tag `project: itinerarywatch`. CI creates them within the execution policy,
+  so Terry deploys nothing by hand; `tests/test_policies.py` lists each call CloudFormation makes
+  for the probe's resources and checks that the policy allows it.
+- **The stack has no outputs**: the function's and the role's names are fixed, and an output would
+  print the account id in the deploy's log.
+- **The tests bundle no asset** (they set CDK's `aws:cdk:bundling-stacks` context to none), so
+  `pytest` builds no Rust. **`cdk synth` and `cdk deploy` build the probe**, so they need the Rust
+  toolchain from `crates/rust-toolchain.toml` and `cargo-lambda` on the `PATH` (see "Run the
+  checks"). Without `cargo-lambda`, `cargo-lambda-cdk` falls back to building in Docker with an
+  unpinned image, so CI installs it and checks it first.
 - **No secret MAY be kept in SSM Parameter Store**, which the agentspace host's instance role can
   read across the account (D45, D46). A secret ItineraryWatch needs later MUST be kept in AWS
   Secrets Manager.
@@ -224,6 +256,8 @@ so its version is written here, in `.github/workflows/infra.yml` and in
 | CDK CLI (`aws-cdk` on npm) | 2.1149.0 | This file, `.github/workflows/infra.yml` and `.github/workflows/deploy.yml` (`CDK_CLI_VERSION` in both) |
 | `aws-cdk-lib` | 2.278.0 | `pyproject.toml`, `uv.lock` |
 | `constructs` | 10.8.1 | `pyproject.toml`, `uv.lock` |
+| `cargo-lambda-cdk` | 0.0.36 | `pyproject.toml`, `uv.lock` |
+| `cargo-lambda`, `ziglang` | 1.9.2, 0.17.1 | `CARGO_LAMBDA_VERSION` and `ZIGLANG_VERSION` in `.github/workflows/rust.yml`, `infra.yml` and `deploy.yml`, which MUST agree |
 | Python | 3.15 | `.python-version`, `pyproject.toml` (`requires-python`, and ruff's `target-version`); `uv` downloads it when it is missing |
 | Node.js | The version in the repository's `.nvmrc` | `.nvmrc` |
 | `uv` | 0.13.10 | `.github/workflows/infra.yml` and `.github/workflows/deploy.yml` |
@@ -270,7 +304,8 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   AWS step, if the repository variable `AWS_DEPLOY_ROLE_ARN` is empty; assumes that role through
   GitHub's OIDC token (`aws-actions/configure-aws-credentials`, with no access key and a session
   named for the run) in `us-east-2`; sets up `uv` and Node as `infra.yml` does; runs
-  `uv sync --locked`; and runs, from `infra/`,
+  `uv sync --locked`; installs the Rust toolchain and `cargo-lambda` as `rust.yml` does; and runs,
+  from `infra/`,
   `npx --yes aws-cdk@<pinned version> deploy itinerarywatch-app --exclusively --require-approval never --no-notices`.
 - **Only `itinerarywatch-app` is deployed.** The job MUST NOT use `--all` and MUST NOT name
   `itinerarywatch-deploy-role`: that stack holds the role the job assumes, and CI MUST NOT change
@@ -288,23 +323,22 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   credentials and gives it to the app as `CDK_DEFAULT_ACCOUNT` (`environment()` in `config.py`).
   The app makes no context lookup, so no `cdk.context.json` is written, and the bootstrap's lookup
   role stays unused.
-- **The workflow builds no Rust yet.** The story that adds the first `RustFunction`
-  (`cargo-lambda-cdk`) MUST add the Rust toolchain from `crates/rust-toolchain.toml` and
-  `cargo-lambda` with `ziglang`, installed as `rust.yml` installs them, to `deploy.yml` before the
-  deploy step; the comment at the top of the workflow shows the steps. It MUST add `cargo-lambda-cdk`
-  to `pyproject.toml` at an exact version in the same change.
+- **The deploy builds the Rust functions** (E0.2-T04-S01): the CDK CLI runs the app, and
+  `cargo-lambda-cdk` runs `cargo lambda build` for each `RustFunction`. So the job installs the
+  toolchain from `crates/rust-toolchain.toml` and `cargo-lambda` with `ziglang`, as `rust.yml`
+  installs them, before the deploy step, and fails if `cargo lambda --version` does.
 
 ### The two repository variables
 
-| Variable | Read by `deploy.yml` | Holds |
+| Variable | Read by | Holds |
 |---|---|---|
-| `AWS_DEPLOY_ROLE_ARN` | Yes | The ARN of `itinerarywatch-github-deploy`, from the deploy-role stack's `DeployRoleArn` output |
-| `AWS_ACCOUNT_ID` | No | The account's id |
+| `AWS_DEPLOY_ROLE_ARN` | `deploy.yml` | The ARN of `itinerarywatch-github-deploy`, from the deploy-role stack's `DeployRoleArn` output |
+| `AWS_ACCOUNT_ID` | `probe-run.yml` | The account's id |
 
 - **`AWS_ACCOUNT_ID` is not needed to deploy**: the role's ARN already holds the account, and the CDK
-  CLI takes the account from the credentials. It stays set for a later workflow that needs the
-  account, such as one that builds a function's ARN. It MUST NOT be used to put an account into
-  the CDK app's environment.
+  CLI takes the account from the credentials. **`probe-run.yml` builds the probe role's ARN from
+  it**, `arn:aws:iam::<account>:role/itinerarywatch-github-probe`, and masks it in its log first.
+  It MUST NOT be used to put an account into the CDK app's environment.
 - **Both are variables, not secrets** (step 8). An empty `AWS_DEPLOY_ROLE_ARN` fails the job's
   check step, before any AWS step, with a message that says so.
 
@@ -331,17 +365,21 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   version '6', found ...`**, means the `CDKToolkit-itinwatch` stack is older than the version the
   template requires (6 today). Terry runs `cdk bootstrap` again, with both execution policies as in
   step 5.
-- **`itinerarywatch-app: stack has no resources, skipping deployment.`** is a warning, not a
-  failure. While the stack is empty the CDK CLI makes no CloudFormation stack, so a first deploy
-  proves the OIDC login, the role chain (the template's upload through the file-publishing role,
-  and the stack lookup through the deploy role), and not the execution policy. The first story that
-  adds a resource is the first to use it. If every resource is later removed, the CLI deletes the
-  existing stack.
+- **`itinerarywatch-app: stack has no resources, skipping deployment.`** was the warning of every
+  deploy before E0.2-T04-S01: while the stack was empty the CDK CLI made no CloudFormation stack,
+  so those deploys proved the OIDC login and the role chain, and not the execution policy. **The
+  probe's deploy is the execution policy's first real use** (D47). If every resource is later
+  removed, the CLI deletes the existing stack.
 
 ## Run the checks
 
 **Run these from `infra/`.** CI runs the same on each pull request (`.github/workflows/infra.yml`),
 and a finding MUST fail it (D30).
+
+**`cdk synth` builds the probe**, so it needs the Rust toolchain that `crates/rust-toolchain.toml`
+pins and `cargo-lambda` 1.9.2 on the `PATH` (`crates/README.md` says how to install them). **On the
+agentspace host it SHOULD run with `CARGO_TARGET_DIR=/home/ubuntu/.cache/itinerarywatch-target`**
+(AGENTS.md), which `cargo lambda build` reads from the environment like `cargo`.
 
 **On an agent's machine they MUST run with `AWS_EC2_METADATA_DISABLED=true` and with no AWS
 credential in the environment (D45)**, so that the CDK app, its tests and the CDK CLI cannot reach

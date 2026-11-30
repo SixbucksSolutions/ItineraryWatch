@@ -10,6 +10,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 | `celebrity` | The Celebrity reader (E0.2-T03-S01): a Celebrity search URL in, one POST of its `cruiseSearch` GraphQL query out (D24), and the answer read into a `report::ProbeReport` or a failure with its reason (D9), with the market checked on every sailing (D33). `examples/read_once.rs` reads one search with one real request, and MUST NOT be run in a loop |
 | `http-check` | A binary of one-request checks of the Rust HTTP client (D35, E0.2-T02-S02): a TLS fingerprint echo, Akamai's echo, and one search per cruise line, each on a chosen TLS backend. Its record, with the client chosen and why: [`docs/research/rust-http-client.md`](../docs/research/rust-http-client.md) |
 | `norwegian` | Norwegian's reader (E0.2-T03-S02): a `/vacations` search URL in, its search API request out, and the response read into a report, with the market (D33) and the filters' echo checked and at most 3 sailings calls for departure dates (D23). `examples/read_once.rs` reads one search live |
+| `probe` | The probe Lambda function (E0.2-T04-S01): each invocation reads one fixed US-market Celebrity search and one fixed Norwegian search once each, with the two readers inside `spawn_blocking` (D50), and returns `{"reports": [...], "errors": [...]}`: a `report::ProbeReport` for each line read, failed reads included, and an error for a line with no report. The application stack deploys it as `itinerarywatch-probe`, and `.github/workflows/probe-run.yml` invokes it (D51) |
 | `report` | The report every probe returns, ported from v0.1's `report.ts` (removed with v0.1's Worker in E0.2-T02-S03) with its JSON wire format unchanged |
 
 ## The toolchain
@@ -36,9 +37,28 @@ cargo lambda build --release --arm64 --locked
   allowed only in `[workspace.lints]` in `Cargo.toml` with a one-line comment giving its reason, or
   in one place with an `#[expect]` whose comment names the lint and the reason** (D30).
 - **Every crate MUST take the workspace's lints**, with `[lints] workspace = true`.
-- **`cargo lambda build` packages `http-check`**, the workspace's only binary, as
-  `target/lambda/http-check/bootstrap`. It is a check run by hand, not a Lambda function: it has no
-  Lambda handler, and MUST NOT be deployed.
+- **`cargo lambda build` packages the workspace's two binaries**: `probe`, as
+  `target/lambda/probe/bootstrap`, which is the Lambda function the application stack deploys, and
+  `http-check`, as `target/lambda/http-check/bootstrap`. **`http-check` is a check run by hand, not a
+  Lambda function: it has no Lambda handler, and MUST NOT be deployed.** The deploy builds `probe`
+  alone, through `cargo-lambda-cdk` (`infra/README.md`).
+- **On the agentspace host every build SHOULD share one target directory**,
+  `CARGO_TARGET_DIR=/home/ubuntu/.cache/itinerarywatch-target` (AGENTS.md), and so SHOULD the
+  `cargo lambda build` that `cdk synth` runs.
+
+## `probe`
+
+- **Its two searches are fixed in `probe/src/lib.rs`, and the invocation's payload is ignored**, so
+  that no caller can make it read another URL. They are the searches T03's readers read live (D50),
+  in the US market, for January 2028; **they MUST be moved to a later month before then**, or the
+  probe reads searches with no sailings left.
+- **Each invocation reads each search once**, within its reader's limits: one request for
+  Celebrity, one search request and at most 3 sailings requests for Norwegian (D23), with no loop,
+  no retry and no redirect followed. The two run at once.
+- **A failed read is a report** with its reason (D9). `errors` holds only a line that has no report:
+  a search URL its reader refuses, an HTTP client that could not be built, or a read that panicked.
+- **It MUST NOT be invoked from the host**, or in a loop: a run is a live read of both cruise lines,
+  made through `probe-run.yml` only.
 
 ## `http-check`
 

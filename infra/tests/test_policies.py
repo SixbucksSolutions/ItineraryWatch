@@ -541,3 +541,101 @@ def test_the_boundary_sends_only_from_tagged_identities(action: str) -> None:
     """A role under the boundary sends only through identities tagged `project: itinerarywatch`."""
     assert _conditions(PERMISSIONS_BOUNDARY_NAME, action, IDENTITY) == [RESOURCE_TAG]
     assert _conditions(PERMISSIONS_BOUNDARY_NAME, action, CONFIGURATION_SET) == [RESOURCE_TAG]
+
+
+PROBE_FUNCTION = f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:itinerarywatch-probe"
+PROBE_LOG_GROUP = f"arn:aws:logs:us-east-2:{ACCOUNT}:log-group:/aws/lambda/itinerarywatch-probe"
+PROBE_EXECUTION_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-probe-execution"
+PROBE_INVOKER_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-github-probe"
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        # AWS::Lambda::Function: what CloudFormation calls to create, read, update and delete a
+        # function with no VPC, layer, code signing, KMS key or concurrency setting.
+        ("lambda:CreateFunction", PROBE_FUNCTION),
+        ("lambda:GetFunction", PROBE_FUNCTION),
+        ("lambda:GetFunctionCodeSigningConfig", PROBE_FUNCTION),
+        ("lambda:GetFunctionRecursionConfig", PROBE_FUNCTION),
+        ("lambda:GetRuntimeManagementConfig", PROBE_FUNCTION),
+        ("lambda:GetFunctionScalingConfig", PROBE_FUNCTION),
+        ("lambda:PutFunctionRecursionConfig", PROBE_FUNCTION),
+        ("lambda:PutRuntimeManagementConfig", PROBE_FUNCTION),
+        ("lambda:TagResource", PROBE_FUNCTION),
+        ("lambda:UntagResource", PROBE_FUNCTION),
+        ("lambda:ListTags", PROBE_FUNCTION),
+        ("lambda:UpdateFunctionCode", PROBE_FUNCTION),
+        ("lambda:UpdateFunctionConfiguration", PROBE_FUNCTION),
+        ("lambda:DeleteFunction", PROBE_FUNCTION),
+        ("iam:PassRole", PROBE_EXECUTION_ROLE),
+        ("s3:GetObject", f"arn:aws:s3:::cdk-itinwatch-assets-{ACCOUNT}-us-east-2/a.zip"),
+        ("s3:GetObjectVersion", f"arn:aws:s3:::cdk-itinwatch-assets-{ACCOUNT}-us-east-2/a.zip"),
+        # AWS::Logs::LogGroup with a name, a retention and tags.
+        ("logs:CreateLogGroup", PROBE_LOG_GROUP),
+        ("logs:PutRetentionPolicy", PROBE_LOG_GROUP),
+        ("logs:DeleteRetentionPolicy", PROBE_LOG_GROUP),
+        ("logs:TagResource", f"{PROBE_LOG_GROUP}:*"),
+        ("logs:UntagResource", f"{PROBE_LOG_GROUP}:*"),
+        ("logs:ListTagsForResource", f"{PROBE_LOG_GROUP}:*"),
+        ("logs:GetDataProtectionPolicy", PROBE_LOG_GROUP),
+        ("logs:DeleteLogGroup", PROBE_LOG_GROUP),
+        ("logs:DescribeLogGroups", "*"),
+        ("logs:DescribeIndexPolicies", "*"),
+        ("logs:DescribeResourcePolicies", "*"),
+        # AWS::IAM::Role, for both of the probe's roles, with inline policies and tags.
+        ("iam:CreateRole", PROBE_EXECUTION_ROLE),
+        ("iam:CreateRole", PROBE_INVOKER_ROLE),
+        ("iam:PutRolePolicy", PROBE_EXECUTION_ROLE),
+        ("iam:PutRolePolicy", PROBE_INVOKER_ROLE),
+        ("iam:DeleteRolePolicy", PROBE_INVOKER_ROLE),
+        ("iam:GetRole", PROBE_INVOKER_ROLE),
+        ("iam:GetRolePolicy", PROBE_INVOKER_ROLE),
+        ("iam:ListRolePolicies", PROBE_INVOKER_ROLE),
+        ("iam:ListAttachedRolePolicies", PROBE_INVOKER_ROLE),
+        ("iam:TagRole", PROBE_INVOKER_ROLE),
+        ("iam:UntagRole", PROBE_INVOKER_ROLE),
+        ("iam:UpdateRole", PROBE_INVOKER_ROLE),
+        ("iam:UpdateRoleDescription", PROBE_INVOKER_ROLE),
+        ("iam:UpdateAssumeRolePolicy", PROBE_INVOKER_ROLE),
+        ("iam:DeleteRole", PROBE_INVOKER_ROLE),
+    ],
+)
+def test_the_execution_policy_allows_the_probes_deploy(action: str, resource: str) -> None:
+    """Each call CloudFormation makes for the probe's four resources is allowed (E0.2-T04-S01).
+
+    The actions are those the CloudFormation registry schemas of the three resource types list for
+    their handlers, less those for settings the probe does not use.
+    """
+    assert _allows(EXECUTION, action, resource)
+
+
+@pytest.mark.parametrize("role", [PROBE_EXECUTION_ROLE, PROBE_INVOKER_ROLE])
+def test_the_probes_roles_are_created_only_with_the_boundary(role: str) -> None:
+    """Creating either probe role, or putting its policy, needs the boundary condition (D47)."""
+    for action in ("iam:CreateRole", "iam:PutRolePolicy"):
+        assert _conditions(EXECUTION, action, role) == [
+            {"StringEquals": {"iam:PermissionsBoundary": BOUNDARY_ARN}},
+        ]
+
+
+def test_the_probes_execution_role_is_passed_only_to_lambda() -> None:
+    """The probe's execution role MAY be passed to Lambda, which the condition names."""
+    passing = _allows(EXECUTION, "iam:PassRole", PROBE_EXECUTION_ROLE)
+    assert len(passing) == 1
+    assert "lambda.amazonaws.com" in passing[0]["Condition"]["StringEquals"]["iam:PassedToService"]
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        # The invoker role's one permission (D51).
+        ("lambda:InvokeFunction", PROBE_FUNCTION),
+        # The function's own role, writing its log streams.
+        ("logs:CreateLogStream", f"{PROBE_LOG_GROUP}:log-stream:2026/11/29/[$LATEST]abc"),
+        ("logs:PutLogEvents", f"{PROBE_LOG_GROUP}:log-stream:2026/11/29/[$LATEST]abc"),
+    ],
+)
+def test_the_boundary_allows_what_the_probes_roles_use(action: str, resource: str) -> None:
+    """The boundary does not cut down either probe role's permissions (D47, D51)."""
+    assert _allows(PERMISSIONS_BOUNDARY_NAME, action, resource)

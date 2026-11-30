@@ -1,0 +1,24 @@
+[package]
+name = "probe"
+description = "The probe Lambda: reads one fixed Celebrity search and one fixed Norwegian search once each, and returns both reports (E0.2-T04-S01)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+celebrity = { path = "../celebrity" }
+# The Rust runtime for AWS Lambda's `provided.al2023`; its default `tracing` feature writes the
+# function's log lines.
+lambda_runtime = "1.5.0"
+norwegian = { path = "../norwegian" }
+report = { path = "../report" }
+serde.workspace = true
+serde_json.workspace = true
+# The runtime lambda_runtime runs on; the blocking readers run on its blocking pool (D50).
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

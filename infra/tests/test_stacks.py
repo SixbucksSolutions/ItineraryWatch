@@ -13,7 +13,7 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import aws_ses as ses
 from aws_cdk.assertions import Match, Template
 
-from app import build
+from app import build as build_app
 from itinerarywatch_infra.config import environment
 
 if TYPE_CHECKING:
@@ -30,6 +30,16 @@ BOOTSTRAP_ROLE_KINDS = ("deploy", "file-publishing", "image-publishing")
 ONE_HOUR_IN_SECONDS = 3600
 BOUNDARY = "itinerarywatch-boundary"
 BOUNDARY_ARN = f"arn:aws:iam::{ACCOUNT}:policy/{BOUNDARY}"
+
+
+# CDK's own context key naming the stacks whose assets are bundled. The tests bundle none, so that
+# they build no Rust: `cdk synth` in CI builds the probe for real (infra.yml).
+NO_BUNDLING: dict[str, object] = {"aws:cdk:bundling-stacks": []}
+
+
+def build(context: Mapping[str, object] | None = None) -> App:
+    """Build the app as `app.py` does, with no asset bundled."""
+    return build_app({**NO_BUNDLING, **(context or {})})
 
 
 @pytest.fixture(autouse=True)
@@ -68,11 +78,6 @@ def _role_properties(template: Template) -> dict[str, Any]:
     assert len(roles) == 1
     properties: dict[str, Any] = next(iter(roles.values()))["Properties"]
     return properties
-
-
-def test_app_stack_has_no_resources() -> None:
-    """The application stack is empty until later stories fill it."""
-    assert "Resources" not in _template(APP).to_json()
 
 
 def test_app_has_exactly_the_two_stacks() -> None:
@@ -290,8 +295,9 @@ def test_every_role_in_every_stack_carries_the_boundary(exists: object) -> None:
             roles += 1
             boundary = _resolved(role["Properties"]["PermissionsBoundary"])
             assert boundary == BOUNDARY_ARN
-    # The deploy role is there in both cases, so the loop above has checked something.
-    assert roles == 1
+    # The deploy role and the application stack's two roles are there in both cases, so the loop
+    # above has checked something.
+    assert roles == 3  # noqa: PLR2004 - The deploy role, the probe's role and the probe invoker.
 
 
 def test_a_role_a_later_story_adds_carries_the_boundary_too() -> None:
@@ -307,7 +313,11 @@ def test_a_role_a_later_story_adds_carries_the_boundary_too() -> None:
             statements=[iam.PolicyStatement(actions=["sts:AssumeRole"], principals=[principal])],
         ),
     )
-    roles = Template.from_stack(stack).find_resources("AWS::IAM::Role")
+    roles = {
+        logical_id: role
+        for logical_id, role in Template.from_stack(stack).find_resources("AWS::IAM::Role").items()
+        if logical_id.startswith("LaterR")
+    }
     assert len(roles) == 2  # noqa: PLR2004 - The two roles made just above.
     for role in roles.values():
         assert _resolved(role["Properties"]["PermissionsBoundary"]) == BOUNDARY_ARN

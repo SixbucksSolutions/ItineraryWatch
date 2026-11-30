@@ -39,6 +39,17 @@ DEFAULT_GITHUB_BRANCH = "main"
 DEFAULT_GITHUB_OWNER_ID = "45902113"
 DEFAULT_GITHUB_REPOSITORY_ID = "1476226327"
 
+# GitHub's OIDC provider, which the deploy-role stack holds (D43) and the application stack's probe
+# role trusts through a reference (D51), and the audience every trust policy requires.
+GITHUB_OIDC_HOST = "token.actions.githubusercontent.com"
+GITHUB_OIDC_AUDIENCE = "sts.amazonaws.com"
+
+# The probe (E0.2-T04-S01): its function, which `probe-run.yml` invokes by this name, and the role
+# that workflow assumes, which MAY invoke that function and nothing else (D51).
+PROBE_FUNCTION_NAME = f"{NAME_PREFIX}-probe"
+PROBE_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-probe-execution"
+PROBE_INVOKER_ROLE_NAME = f"{NAME_PREFIX}-github-probe"
+
 CONTEXT_GITHUB_REPOSITORY = "githubRepository"
 CONTEXT_GITHUB_BRANCH = "githubBranch"
 CONTEXT_GITHUB_OWNER_ID = "githubOwnerId"
