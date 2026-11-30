@@ -141,6 +141,11 @@ the stories that read and write them.
   configured search once, one after another, into `itinerarywatch-data`; `crates/README.md` says
   what it returns. **Its payload is ignored**, and it MUST NOT be invoked from the host.
 - **Its reserved concurrency is 1**, so that two checks never overlap (D66).
+  **The account's Lambda concurrency limit MUST leave room for it**: Lambda refuses a reservation
+  that would leave less than its minimum unreserved, so on an account whose limit is still the
+  new-account default of 10 the deploy fails. `aws lambda get-account-settings`, run with the
+  owner's own credentials, shows the limit in `AccountLimit.ConcurrentExecutions`; a low one is
+  raised through Service Quotas before the first deploy (D3).
 - **Its environment holds the searches and the table, and nothing else**: `ITINERARYWATCH_SEARCHES`,
   the searches as a JSON list of URLs, and `ITINERARYWATCH_TABLE`, `itinerarywatch-data`. The
   function refuses to check anything when either is missing or malformed.
