@@ -969,7 +969,7 @@ whether v0.2's demo is done, after he ran the probe himself.
 - **v0.3 (Celebrity) is next in [docs/roadmap.md](roadmap.md).** Its stories MUST NOT be laid out
   until Terry says so (D18, D42).
 
-## D56: Agents talk through cross-session messaging, not the mailboxes (the keeper's name changed by D71)
+## D56: Agents talk through cross-session messaging, not the mailboxes (the keeper's name changed by D71 and D72)
 
 **Terry, 2026-11-30**, as the keeper relayed it: "replace all references to webdis comms between
 agents to use cross-session messaging instead". This replaces D22's pair of mailboxes and the
@@ -1254,7 +1254,7 @@ rule, recorded here because it bounds D63's and D64's long-lived architect lease
   starts**, since he has to type now and then to keep it running. A turn cut off by the backstop
   loses its uncommitted work with its host, so a dev lead SHOULD push its branches as it goes.
 
-## D71: The keeper's session is named "AgentSpace beach head"
+## D71: The keeper's session is named "AgentSpace beach head" (replaced by D72)
 
 **Terry, 2026-11-30**: "yes, I've renamed agents to suit me better long term. :)", asked about the
 keeper's session showing a new name. This changes the name D56 gives the keeper; the rest of D56
@@ -1264,3 +1264,19 @@ stands.
   agentspace keeper". Its session id and its jobs (D8, D56) are unchanged.
 - **A session's name is Terry's to change.** An agent SHOULD reach the keeper by its session id, or by
   replying to the `from` on its messages, rather than by a name a document records.
+
+## D72: Sessions are named by their role, and where they run
+
+**Terry, 2026-11-30**, as the keeper relayed it with a screenshot of his sidebar: "Noting how I'd
+like all agents named in the future". This replaces D71's name for the keeper.
+
+- **A session MUST be named by its role, with where it runs in parentheses when that is not
+  obvious.** Terry's sidebar, under the project group "ItineraryWatch", shows:
+  - **"Agentspace keeper (laptop)"**: the keeper (D8, D56).
+  - **"Architect (EC2)"**: the architect, on the agentspace host. The keeper starts each one with
+    this name, the next working day's included (D64).
+  - **"v0.4 T01 dev lead"**: a turn's dev lead, named **`v<epic> T<nn> dev lead`**.
+- **The architect MUST name each dev lead it starts in that form**, such as "v0.4 T02 dev lead", and
+  the keeper names the sessions it starts the same way.
+- **D71 stands in one part**: an agent SHOULD reach a session by its session id, or by replying to
+  the `from` on its messages, rather than by a name a document records, since the names are Terry's.
