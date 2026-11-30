@@ -14,7 +14,14 @@
 //!   silent switch of market.
 //! - A `nights:` or `startDate:` filter the reader cannot parse is refused rather than sent
 //!   unchecked, since the reader checks every result against both.
+//! - **The adapter maps `sort` as Celebrity's own search page does** ([`sort_variable`]):
+//!   `by:X|order:Y` is `{"by": "X", "order": "Y"}`, `by:X` is `{"by": "X"}`, and `by:RECOMMENDED`,
+//!   with or without an order, or no `sort`, is `{"by": "RECOMMENDED"}`
+//!   (`docs/research/celebrity-days.md`). **Any other `sort` MUST be refused** before anything is
+//!   fetched, since the adapter cannot tell what order it asks for. The one-request reader does
+//!   not send a sort, and does not refuse one.
 
+use serde_json::{Map, Value};
 use url::Url;
 
 use crate::SearchUrlError;
@@ -45,8 +52,10 @@ pub(crate) struct Search {
     pub(crate) start_dates: Option<(String, String)>,
     /// The keys of the filters the response does not echo, such as `visiting`, in their order.
     pub(crate) unchecked: Vec<String>,
-    /// Whether the search URL carried a `sort`.
-    pub(crate) sorted: bool,
+    /// The search URL's `sort` value as given, such as `by:NIGHTS|order:DESC`, or `None` when it
+    /// has none. The adapter maps it with [`sort_variable`]; the one-request reader does not send
+    /// it.
+    pub(crate) sort: Option<String>,
     /// The names of the parameters the reader ignored, such as `utm_source`, each once, in their
     /// order.
     pub(crate) ignored: Vec<String>,
@@ -146,13 +155,14 @@ pub(crate) fn parse(search_url: &str) -> Result<Search, SearchUrlError> {
     let filters = search
         .filter(|search| !search.is_empty())
         .ok_or_else(|| SearchUrlError::new("The search URL has no `search=` filters."))?;
-    let mut search = read_filters(filters, sort.is_some())?;
+    let mut search = read_filters(filters)?;
+    search.sort = sort;
     search.ignored = ignored;
     Ok(search)
 }
 
 /// Reads the `search=` value: filters separated by `|`, each `key:value`.
-fn read_filters(filters: String, sorted: bool) -> Result<Search, SearchUrlError> {
+fn read_filters(filters: String) -> Result<Search, SearchUrlError> {
     let mut nights = None;
     let mut start_dates = None;
     let mut unchecked: Vec<String> = Vec::new();
@@ -186,7 +196,7 @@ fn read_filters(filters: String, sorted: bool) -> Result<Search, SearchUrlError>
         nights,
         start_dates,
         unchecked,
-        sorted,
+        sort: None,
         ignored: Vec::new(),
     })
 }
@@ -229,6 +239,60 @@ fn read_start_dates(value: &str) -> Result<(String, String), SearchUrlError> {
     }
 }
 
+/// The sort Celebrity's own search page sends when its URL names none, or names this one.
+const RECOMMENDED: &str = "RECOMMENDED";
+
+/// The `sort` variable the adapter sends for a search URL's `sort` value, or for none.
+///
+/// # Errors
+///
+/// A [`SearchUrlError`] when `sort` is not `by:<key>`, optionally with `|order:<order>`, in either
+/// order: a part that is not `key:value`, an empty key or value, a key other than `by` and
+/// `order`, a key given twice, or no `by`.
+pub(crate) fn sort_variable(sort: Option<&str>) -> Result<Value, SearchUrlError> {
+    let refused = || {
+        SearchUrlError::new(format!(
+            "The search URL's `sort` `{}` is not `by:<key>` with an optional `|order:<order>`.",
+            shorten(sort.unwrap_or_default(), 40)
+        ))
+    };
+    let Some(sort) = sort else {
+        return Ok(recommended());
+    };
+    let mut by = None;
+    let mut order = None;
+    for part in sort.split('|') {
+        let (key, value) = part.split_once(':').ok_or_else(refused)?;
+        let slot = match key {
+            "by" => &mut by,
+            "order" => &mut order,
+            _ => return Err(refused()),
+        };
+        if value.is_empty() || slot.is_some() {
+            return Err(refused());
+        }
+        *slot = Some(value);
+    }
+    match (by.ok_or_else(refused)?, order) {
+        (RECOMMENDED, _) => Ok(recommended()),
+        (by, order) => {
+            let mut variable = Map::new();
+            variable.insert("by".to_owned(), Value::from(by));
+            if let Some(order) = order {
+                variable.insert("order".to_owned(), Value::from(order));
+            }
+            Ok(Value::Object(variable))
+        }
+    }
+}
+
+/// `{"by": "RECOMMENDED"}`, the sort of a search URL with none.
+fn recommended() -> Value {
+    let mut variable = Map::new();
+    variable.insert("by".to_owned(), Value::from(RECOMMENDED));
+    Value::Object(variable)
+}
+
 /// A whole number written in ASCII digits only.
 fn number(text: &str) -> Option<u64> {
     if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -263,7 +327,9 @@ pub(crate) fn shorten(text: &str, max: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Nights, is_date, nights_match, parse, shorten};
+    use serde_json::json;
+
+    use super::{Nights, is_date, nights_match, parse, shorten, sort_variable};
 
     const TERRY: &str = "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD";
 
@@ -283,7 +349,7 @@ mod tests {
             Some(("2028-01-01".to_owned(), "2028-01-31".to_owned()))
         );
         assert_eq!(search.unchecked, vec!["visiting".to_owned()]);
-        assert!(search.sorted);
+        assert_eq!(search.sort.as_deref(), Some("by:NIGHTS|order:DESC"));
     }
 
     #[test]
@@ -294,7 +360,7 @@ mod tests {
             search.filters,
             "nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI"
         );
-        assert!(!search.sorted);
+        assert_eq!(search.sort, None);
     }
 
     #[test]
@@ -354,6 +420,62 @@ mod tests {
             assert_eq!(nights_match(&alternatives, nights), expected, "{nights}");
         }
         assert!(nights_match(&alternatives, 40));
+    }
+
+    #[test]
+    fn sorts_map_as_the_site_maps_them() {
+        for (sort, expected) in [
+            (None, json!({"by": "RECOMMENDED"})),
+            (
+                Some("by:NIGHTS|order:DESC"),
+                json!({"by": "NIGHTS", "order": "DESC"}),
+            ),
+            (
+                Some("order:ASC|by:PRICE"),
+                json!({"by": "PRICE", "order": "ASC"}),
+            ),
+            (Some("by:NIGHTS"), json!({"by": "NIGHTS"})),
+            (Some("by:RECOMMENDED"), json!({"by": "RECOMMENDED"})),
+            (
+                Some("by:RECOMMENDED|order:DESC"),
+                json!({"by": "RECOMMENDED"}),
+            ),
+        ] {
+            assert_eq!(sort_variable(sort), Ok(expected), "{sort:?}");
+        }
+    }
+
+    #[test]
+    fn any_other_sort_is_refused() {
+        for sort in [
+            "",
+            "NIGHTS",
+            "by",
+            "by:",
+            ":NIGHTS",
+            "order:DESC",
+            "by:NIGHTS|order:",
+            "by:NIGHTS|",
+            "by:NIGHTS|order:DESC|by:PRICE",
+            "by:NIGHTS|order:DESC|order:ASC",
+            "by:NIGHTS|direction:DESC",
+            "sort:NIGHTS",
+        ] {
+            let refused = sort_variable(Some(sort)).expect_err(sort);
+            assert!(refused.to_string().starts_with("The search URL's `sort`"));
+        }
+    }
+
+    #[test]
+    fn the_sort_is_kept_as_given() {
+        let search = parse(
+            "https://www.celebritycruises.com/cruises?search=nights:7&sort=by%3ANIGHTS%7Corder%3AASC",
+        )
+        .expect("A sorted search is a search");
+        assert_eq!(search.sort.as_deref(), Some("by:NIGHTS|order:ASC"));
+        let search = parse("https://www.celebritycruises.com/cruises?search=nights:7&sort=bogus")
+            .expect("The one-request reader does not refuse a sort");
+        assert_eq!(search.sort.as_deref(), Some("bogus"));
     }
 
     #[test]

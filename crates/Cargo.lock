@@ -165,6 +165,7 @@ dependencies = [
  "http",
  "report",
  "reqwest",
+ "sailing",
  "serde_json",
  "url",
 ]

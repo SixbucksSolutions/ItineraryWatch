@@ -1,6 +1,6 @@
 [package]
 name = "celebrity"
-description = "Reads one Celebrity Cruises search through its cruiseSearch GraphQL query (E0.2-T03-S01)."
+description = "The Celebrity Cruises adapter: every sailing of a search, with its days, through the cruiseSearch GraphQL query (E0.3-T02-S01)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,6 +13,7 @@ http.workspace = true
 report = { path = "../report" }
 # The rustls backend with aws-lc-rs, which cross-compiles to arm64 Lambda (rust-http-client.md).
 reqwest = { workspace = true, features = ["rustls"] }
+sailing = { path = "../sailing" }
 serde_json.workspace = true
 url.workspace = true
 
