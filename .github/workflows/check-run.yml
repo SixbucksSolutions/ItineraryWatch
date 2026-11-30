@@ -27,11 +27,15 @@
 #   function's timeout grows with the searches configured, 210 seconds each and 30 once: 240 for
 #   Terry's one search, and 870 for 4, the most synthesis allows (infra/README.md, "The checker").
 #   The read timeout is sized for the most, so that it is one constant whatever `checkerSearches`
-#   lists, as the history function's timeout is. A run MAY be re-run by hand, and a search it
-#   checked is then refused as already checked.
+#   lists, as the history function's timeout is.
+# - A run MAY be re-run by hand, and a re-run is a new invocation. It is refused, with no request
+#   made, only for a search whose check was written that UTC day: a read or a failed read (D9).
+#   A search whose outcome was `error` has no check, so a re-run reads it from its cruise line
+#   again, a second live read that day, and MUST be counted as a run against the story's limit.
 # - The function's reserved concurrency is 1, so a run while the schedule's check is running is
 #   refused by Lambda, and the job fails with nothing checked. It MAY be run again once that check
-#   is done, and its searches are then refused as already checked.
+#   is done; each search the schedule checked is then refused as already checked, and each that
+#   came back `error` is read again.
 # - It MUST NOT print the account id, the role's ARN or a credential. The account id is masked in
 #   the log from the first step on; GitHub masks nothing for a variable by itself, so nothing echoes
 #   it. The job summary and the log's one `Checker response:` line hold only the checker's answer,
@@ -185,6 +189,6 @@ jobs:
             echo "::warning::A search's read failed: its reason and detail are in the job summary."
           fi
           if jq -e 'any(.searches[]; .outcome == "error")' "$response" > /dev/null; then
-            echo "::error::A search could not be checked: its error is in the job summary."
+            echo "::error::A search could not be checked, and no check was written for it, so a re-run reads it again: its error is in the job summary."
             exit 1
           fi

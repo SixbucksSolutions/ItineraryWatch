@@ -183,9 +183,12 @@ the stories that read and write them.
   history function"), and writes each search's outcome to its job summary. **It invokes it once a
   run, synchronously, with the AWS CLI's retries off**, so that a search is never read twice by
   one run (D57). A search already checked that UTC day, by the schedule or an earlier run, is
-  refused as `already_checked`, with no request made. **Since the reserved concurrency is 1, a run
-  while the schedule's check is running is refused by Lambda**, and the job fails with nothing
-  checked.
+  refused as `already_checked`, with no request made. **A re-run is refused only for a search whose
+  check was written that day**, a read or a failed read (D9): **a search whose outcome was `error`
+  has no check, so a re-run reads it from its cruise line again**, a second live read that day,
+  which MUST be counted as a run wherever runs are limited, as a story's are. **Since the
+  reserved concurrency is 1, a run while the schedule's check is running is refused by Lambda**,
+  and the job fails with nothing checked.
 
 #### Its timeout
 
