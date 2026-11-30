@@ -503,6 +503,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "checker-lambda"
+version = "0.2.0"
+dependencies = [
+ "aws-sdk-dynamodb",
+ "celebrity",
+ "checker",
+ "history",
+ "http",
+ "lambda_runtime",
+ "sailing",
+ "serde",
+ "serde_json",
+ "store",
+ "tokio",
+ "utc",
+]
+
+[[package]]
 name = "cmake"
 version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
