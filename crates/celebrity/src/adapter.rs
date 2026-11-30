@@ -19,10 +19,10 @@
 //!   no response; the response's status, body and GraphQL `errors`; the shape, ids, codes, names,
 //!   dates and `itinerary.days`, and each sailing's own `itinerary.code`; an empty later page; the
 //!   page's `total` and its count; an empty page 1; a ship that is not Celebrity's or a sailing
-//!   outside the search's `nights:` or `startDate:` filter; the market, on every sailing; each
-//!   sailing's days; each sailing's own itinerary code against its cruise's; each sailing's
-//!   cruise's `sailingNights` against the sailing's number of days less one; the same ship and
-//!   departure date twice in the read; a page with fewer cruises than expected; and last, on page
+//!   outside the search's `nights:` or `startDate:` filter; the market, on every sailing; then,
+//!   sailing by sailing, its days, its own itinerary code against its cruise's, and its cruise's
+//!   `sailingNights` against its number of days less one; the same ship and departure date twice
+//!   in the read; a page with fewer cruises than expected; and last, on page
 //!   1, a `total` over [`MAX_PAGES`] × [`PAGE_SIZE`].
 //!   **A failure MUST NOT be a short or empty list.**
 //! - **A sailing's own `itinerary.code` MUST equal its cruise's `masterSailing.itinerary.code`**,

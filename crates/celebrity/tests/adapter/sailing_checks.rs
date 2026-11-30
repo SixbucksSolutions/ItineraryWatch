@@ -10,7 +10,8 @@ use sailing::FailureReason;
 use serde_json::json;
 
 use crate::common::{
-    assert_variant_fails, days_mut, read_body, recorded_days, sailing_mut, set_nights_and_days,
+    FakeFetch, assert_fails_after, assert_variant_fails, days_mut, page_of, read_body,
+    recorded_days, sailing_mut, set_nights_and_days,
 };
 
 #[test]
@@ -66,11 +67,13 @@ fn nights_one_more_than_the_days_less_one_are_an_unexpected_shape() {
         },
         FailureReason::UnexpectedShape,
     );
-    assert!(
-        failure.detail.contains("Celebrity Eclipse") && failure.detail.contains("2028-01-17"),
-        "{}",
-        failure.detail
-    );
+    for named in ["Celebrity Eclipse", "2028-01-17", "13 days", "nights"] {
+        assert!(
+            failure.detail.contains(named),
+            "{named}: {}",
+            failure.detail
+        );
+    }
 }
 
 #[test]
@@ -82,11 +85,13 @@ fn nights_one_less_than_the_days_less_one_are_an_unexpected_shape() {
         },
         FailureReason::UnexpectedShape,
     );
-    assert!(
-        failure.detail.contains("Celebrity Eclipse") && failure.detail.contains("2028-01-17"),
-        "{}",
-        failure.detail
-    );
+    for named in ["Celebrity Eclipse", "2028-01-17", "13 days", "nights"] {
+        assert!(
+            failure.detail.contains(named),
+            "{named}: {}",
+            failure.detail
+        );
+    }
 }
 
 #[test]
@@ -134,4 +139,28 @@ fn a_day_with_two_stops_is_one_day_for_the_nights() {
         },
         FailureReason::UnexpectedShape,
     );
+}
+
+#[test]
+fn a_code_or_nights_that_differ_on_a_later_page_fail_the_whole_read() {
+    let mut code = page_of(30, 24..30);
+    sailing_mut(&mut code, 2)["itinerary"]["code"] = json!("XX00X000");
+    let pages = [page_of(30, 0..24), code];
+    let failure = assert_fails_after(
+        &FakeFetch::serving_pages(&pages),
+        FailureReason::UnexpectedShape,
+        2,
+    );
+    assert!(failure.detail.contains("XX00X000"), "{}", failure.detail);
+
+    let mut nights = page_of(30, 24..30);
+    nights["data"]["cruiseSearch"]["results"]["cruises"][2]["masterSailing"]["itinerary"]["sailingNights"] =
+        json!(99);
+    let pages = [page_of(30, 0..24), nights];
+    let failure = assert_fails_after(
+        &FakeFetch::serving_pages(&pages),
+        FailureReason::UnexpectedShape,
+        2,
+    );
+    assert!(failure.detail.contains("nights"), "{}", failure.detail);
 }
