@@ -95,7 +95,7 @@ mod memory;
 mod store;
 mod types;
 
-pub use compare::{CompareError, compare, seen_versions_to_read};
+pub use compare::{CompareError, check_record, compare, seen_versions_to_read};
 pub use memory::{MemoryError, MemoryStore};
 pub use store::{RecordError, Store, record_check};
 pub use types::{

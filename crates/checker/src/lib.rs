@@ -18,16 +18,15 @@
 //! [`sailing::Fetch`] it is given.
 
 use std::cell::Cell;
-use std::collections::BTreeSet;
 use std::fmt;
 use std::fmt::Write as _;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use history::{
-    Change, Check, CheckRecord, CheckResult, CompareError, Outcome, RecordError, SearchId, Store,
-    UtcSeconds, record_check,
+    Change, Check, CheckRecord, CompareError, Outcome, RecordError, SearchId, Store, UtcSeconds,
+    check_record, record_check,
 };
-use sailing::{Adapter, Date, Fetch, FetchError, HttpRequest, HttpResponse, ReadError, Sailing};
+use sailing::{Adapter, Date, Fetch, FetchError, HttpRequest, HttpResponse, ReadError};
 use sha2::{Digest, Sha256};
 
 /// The search's id (`docs/history-table.md`): the SHA-256 of its canonical form's UTF-8 bytes,
@@ -85,7 +84,8 @@ pub struct Checked {
     pub search: SearchId,
     /// The search's canonical form, as its adapter gives it.
     pub canonical: String,
-    /// The check as stored: its day, `read_at`, requests and result.
+    /// The check as stored: its day, `read_at`, requests and result, built by
+    /// [`history::check_record`], the same function that builds the record the store is given.
     pub record: CheckRecord,
     /// The changes the check reported: none for a baseline or a failed check.
     pub changes: Vec<Change>,
@@ -233,7 +233,7 @@ pub fn check_search<S: Store>(
     Ok(Checked {
         search,
         canonical,
-        record: stored(&check),
+        record: check_record(&check),
         changes,
     })
 }
@@ -244,26 +244,6 @@ fn not_a_search<E>(error: ReadError) -> CheckError<E> {
     match error {
         ReadError::NotASearch(sentence) => CheckError::NotASearch(sentence),
         ReadError::Failed(failure) => CheckError::NotASearch(failure.detail),
-    }
-}
-
-/// The check as [`history::record_check`] stores it: a read counts its sailings by key, as the
-/// comparison does.
-fn stored(check: &Check) -> CheckRecord {
-    let result = match &check.outcome {
-        Outcome::Read(sailings) => {
-            let keys: BTreeSet<_> = sailings.iter().map(Sailing::key).collect();
-            CheckResult::Read {
-                sailings: u32::try_from(keys.len()).unwrap_or(u32::MAX),
-            }
-        }
-        Outcome::Failed(failure) => CheckResult::Failed(failure.clone()),
-    };
-    CheckRecord {
-        day: check.day,
-        read_at: check.read_at,
-        requests: check.requests,
-        result,
     }
 }
 

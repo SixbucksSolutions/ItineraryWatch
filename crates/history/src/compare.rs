@@ -44,12 +44,7 @@ pub fn compare(
     // do not depend on it.
     let _ = search;
     let sailings = match &check.outcome {
-        Outcome::Failed(failure) => {
-            return Ok(vec![Write::Check(record(
-                check,
-                CheckResult::Failed(failure.clone()),
-            ))]);
-        }
+        Outcome::Failed(_) => return Ok(vec![Write::Check(check_record(check))]),
         Outcome::Read(sailings) => sailings,
     };
     let read = by_key(sailings);
@@ -72,11 +67,7 @@ pub fn compare(
             &mut writes,
         )?;
     }
-    let count = u32::try_from(read.len()).unwrap_or(u32::MAX);
-    writes.push(Write::Check(record(
-        check,
-        CheckResult::Read { sailings: count },
-    )));
+    writes.push(Write::Check(check_record(check)));
     Ok(writes)
 }
 
@@ -149,8 +140,17 @@ fn pending_of(stored: Option<&Listing>, last_success: Option<Date>) -> Option<&C
         .filter(|change| last_success.is_none_or(|last| change.day > last))
 }
 
-/// The stored check for `check`, with `result`.
-fn record(check: &Check, result: CheckResult) -> CheckRecord {
+/// The check as [`compare`] writes it, and so as [`record_check`](crate::record_check) stores
+/// it: its day, `read_at` and requests, and its result, a read counting its sailings by key, as
+/// the comparison does, or the failure.
+#[must_use]
+pub fn check_record(check: &Check) -> CheckRecord {
+    let result = match &check.outcome {
+        Outcome::Read(sailings) => CheckResult::Read {
+            sailings: u32::try_from(by_key(sailings).len()).unwrap_or(u32::MAX),
+        },
+        Outcome::Failed(failure) => CheckResult::Failed(failure.clone()),
+    };
     CheckRecord {
         day: check.day,
         read_at: check.read_at,
@@ -357,9 +357,11 @@ fn compare_one(inputs: &Inputs<'_>, writes: &mut Vec<Write>) -> Result<(), Compa
 mod tests {
     use std::collections::BTreeMap;
 
-    use sailing::{CruiseLine, Date, Day, Itinerary, Port, Sailing, SailingKey};
+    use sailing::{
+        CruiseLine, Date, Day, Failure, FailureReason, Itinerary, Port, Sailing, SailingKey,
+    };
 
-    use super::compare;
+    use super::{check_record, compare};
     use crate::{
         Change, ChangeKind, Check, CheckRecord, CheckResult, Listing, Outcome, SearchId,
         SearchState, Span, UtcSeconds, Version, Write,
@@ -540,5 +542,33 @@ mod tests {
                 ..
             }))
         ));
+    }
+
+    #[test]
+    fn check_record_is_the_check_compare_writes() {
+        let one = sailing("2028-01-17", "A");
+        let other = sailing("2028-01-18", "A");
+        let failed = Check {
+            outcome: Outcome::Failed(Failure {
+                reason: FailureReason::Unreachable,
+                detail: "The site could not be reached".to_owned(),
+            }),
+            ..check("2026-12-01", vec![])
+        };
+        for each in [
+            check("2026-12-01", vec![]),
+            check("2026-12-01", vec![one.clone(), other, one]),
+            failed,
+        ] {
+            let writes = compare(
+                &id(),
+                &SearchState::default(),
+                &BTreeMap::new(),
+                &BTreeMap::new(),
+                &each,
+            )
+            .expect("Compared");
+            assert_eq!(writes.last(), Some(&Write::Check(check_record(&each))));
+        }
     }
 }

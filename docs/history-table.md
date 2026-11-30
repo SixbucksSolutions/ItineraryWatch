@@ -28,7 +28,8 @@ E0.4-T02-S01's store and E0.4-T03's functions. The table itself is made by the a
 - **`<id>` is the search's id: the SHA-256 of its canonical form's UTF-8 bytes, written as 64
   lowercase hexadecimal digits** (E0.4-T02-S02), which the `checker` crate's `search_id` computes.
   It holds no `#`. The canonical form is text that two search URLs share exactly when their
-  adapter reads them as the same search, and the adapter gives it (`canonical_search`). **A
+  adapter reads them as the same search, and the adapter gives it (`canonical_search`), starting
+  with a prefix that is its cruise line's alone, so that two lines' searches never share an id. **A
   canonical form's text for a given search MUST NOT change once ids are stored**, or that search's
   history is split under two ids.
   - **Celebrity's is `celebrity:country=USA&currency=USD&search=` followed by the search's

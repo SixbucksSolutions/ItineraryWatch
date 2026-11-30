@@ -93,7 +93,8 @@ pub trait Adapter {
     /// The search's canonical form: text that two URLs share exactly when the adapter reads them
     /// as the same search, such as one with tracking parameters and one without. Its hash is the
     /// search's id (E0.4-T02-S02), so its text for a given search MUST NOT change once ids are
-    /// stored.
+    /// stored. **It MUST start with a prefix that is this line's alone, such as `celebrity:`**, so
+    /// that no two lines' searches share a form, and so an id and a history.
     ///
     /// # Errors
     ///
