@@ -41,6 +41,40 @@ use crate::{BROWSER_USER_AGENT, GRAPH_URL, MAX_PAGES, PAGE_SIZE, market};
 
 /// The Celebrity adapter: every sailing of one Celebrity search, with its days, through
 /// [`sailing::Adapter`].
+///
+/// # The canonical form
+///
+/// RFC 2119 keywords; the capitals are load-bearing.
+///
+/// **A search's canonical form ([`Adapter::canonical_search`]) is
+/// `celebrity:country=USA&currency=USD&search=` followed by the search's filters**, such as this,
+/// for Terry's search (D2):
+///
+/// ```text
+/// celebrity:country=USA&currency=USD&search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI
+/// ```
+///
+/// Its hash is the search's id (E0.4-T02-S02), so **its text for a given
+/// search MUST NOT change once ids are stored**: a change splits every stored search's history.
+///
+/// - **It is built from the same parse as [`Adapter::read`]**, and refuses exactly the URLs `read`
+///   refuses, a `sort` it cannot map among them, so the two never disagree on what a URL means.
+/// - **It holds exactly what decides which sailings a complete read returns**: the filters as the
+///   adapter sends them to `cruiseSearch`, the `search=` value after percent-decoding, byte for
+///   byte; and the market the request states, which is always the US market in US dollars, since
+///   the adapter refuses any other and reads an absent `country` or `currency` as it (D33, D50,
+///   D61).
+/// - **The filters MUST NOT be reordered, deduplicated or otherwise rewritten.** Nothing shows that
+///   Celebrity reads `nights:10|visiting:CARI` and `visiting:CARI|nights:10` as the same search,
+///   and a history split between two forms of one search is a smaller harm than one merged from
+///   two searches.
+/// - **It leaves out what does not decide the sailings**: every parameter the adapter ignores
+///   (`utm_*`, `gclid` and the like), the fragment, the case of the scheme and host, a default
+///   port, and the order of the URL's parameters, none of which reach the request; and the `sort`,
+///   which orders the pages but cannot change the sailings of a complete read, since a read that
+///   cannot hold every page fails `incomplete`.
+/// - **The filters come last**, after a fixed prefix, so that whatever bytes they hold, two
+///   searches never share a form.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CelebrityAdapter;
 
@@ -54,6 +88,10 @@ impl Adapter for CelebrityAdapter {
         let search = search::parse(search_url).map_err(not_a_search)?;
         let sort = search::sort_variable(search.sort.as_deref()).map_err(not_a_search)?;
         read_pages(&search, &sort, fetch).map_err(ReadError::Failed)
+    }
+
+    fn canonical_search(&self, search_url: &str) -> Result<String, ReadError> {
+        search::canonical(search_url).map_err(|error| ReadError::NotASearch(error.to_string()))
     }
 }
 

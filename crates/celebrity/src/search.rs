@@ -142,6 +142,24 @@ pub(crate) fn parse(search_url: &str) -> Result<Search, SearchUrlError> {
     Ok(search)
 }
 
+/// The search's canonical form, as [`CelebrityAdapter`](crate::CelebrityAdapter) describes it:
+/// `celebrity:country=USA&currency=USD&search=` and the filters as sent, read by [`parse`] and
+/// refused, as [`sort_variable`] refuses it, when its `sort` cannot be mapped.
+///
+/// # Errors
+///
+/// A [`SearchUrlError`] exactly when the adapter's `read` would refuse the URL.
+pub(crate) fn canonical(search_url: &str) -> Result<String, SearchUrlError> {
+    let search = parse(search_url)?;
+    sort_variable(search.sort.as_deref())?;
+    // The market is a constant while the adapter refuses any other (D33); were another allowed,
+    // it MUST come from the search as read, and the US market's text MUST stay as it is.
+    Ok(format!(
+        "celebrity:country={COUNTRY}&currency={CURRENCY}&search={}",
+        search.filters
+    ))
+}
+
 /// Reads the `search=` value: filters separated by `|`, each `key:value`.
 fn read_filters(filters: String) -> Result<Search, SearchUrlError> {
     let mut nights = None;
@@ -307,7 +325,7 @@ pub(crate) fn shorten(text: &str, max: usize) -> String {
 mod tests {
     use serde_json::json;
 
-    use super::{Nights, is_date, nights_match, parse, shorten, sort_variable};
+    use super::{Nights, canonical, is_date, nights_match, parse, shorten, sort_variable};
 
     const TERRY: &str = "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD";
 
@@ -461,5 +479,82 @@ mod tests {
         assert!(!is_date("2028-01-17T00:00:00"));
         assert_eq!(shorten("abcd", 3), "abc…");
         assert_eq!(shorten("abc", 3), "abc");
+    }
+
+    /// Terry's search's canonical form (D2), which `docs/history-table.md` quotes.
+    const TERRY_CANONICAL: &str = "celebrity:country=USA&currency=USD&search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI";
+
+    #[test]
+    fn terrys_search_has_its_canonical_form() {
+        assert_eq!(canonical(TERRY).as_deref(), Ok(TERRY_CANONICAL));
+    }
+
+    #[test]
+    fn what_does_not_reach_the_request_is_left_out() {
+        for url in [
+            // No sort, another sort, and the sort first.
+            "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&country=USA&currency=USD",
+            "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:PRICE|order:ASC",
+            "https://www.celebritycruises.com/cruises?sort=by:RECOMMENDED&currency=USD&search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI",
+            // No market: the US market the adapter assumes.
+            "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI",
+            // Tracking parameters and a fragment.
+            "https://www.celebritycruises.com/cruises?utm_source=mail&search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&gclid=abc&fbclid=x#results",
+            // The scheme's and host's case, and the default port.
+            "HTTPS://WWW.CelebrityCruises.COM:443/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI",
+            // The filters percent-encoded.
+            "https://www.celebritycruises.com/cruises?search=nights%3A9~11%2Cgte12%7CstartDate%3A2028-01-01~2028-01-31%7Cvisiting%3ACARI",
+        ] {
+            assert_eq!(canonical(url).as_deref(), Ok(TERRY_CANONICAL), "{url}");
+        }
+    }
+
+    #[test]
+    fn searches_that_could_differ_are_kept_apart() {
+        let base = canonical(TERRY).expect("A search");
+        for url in [
+            // The filters in another order.
+            "https://www.celebritycruises.com/cruises?search=visiting:CARI|nights:9~11,gte12|startDate:2028-01-01~2028-01-31",
+            // Alternatives in another order.
+            "https://www.celebritycruises.com/cruises?search=nights:gte12,9~11|startDate:2028-01-01~2028-01-31|visiting:CARI",
+            // Another filter's value, and one filter fewer.
+            "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:ALAS",
+            "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31",
+            // The filters' case.
+            "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:cari",
+        ] {
+            let other = canonical(url).expect("A search");
+            assert_ne!(other, base, "{url}");
+        }
+    }
+
+    #[test]
+    fn the_filters_are_kept_byte_for_byte_and_last() {
+        // `+` is a space and `%26` an `&`, as the request sends them.
+        assert_eq!(
+            canonical("https://www.celebritycruises.com/cruises?search=visiting:CARI%26x|ship:A+B")
+                .as_deref(),
+            Ok("celebrity:country=USA&currency=USD&search=visiting:CARI&x|ship:A B")
+        );
+    }
+
+    #[test]
+    fn a_url_read_refuses_has_no_canonical_form() {
+        for url in [
+            "not a url",
+            "http://www.celebritycruises.com/cruises?search=visiting:CARI",
+            "https://www.royalcaribbean.com/cruises?search=visiting:CARI",
+            "https://www.celebritycruises.com/cruise?search=visiting:CARI",
+            "https://www.celebritycruises.com/cruises",
+            "https://www.celebritycruises.com/cruises?search=visiting:CARI&country=GBR",
+            "https://www.celebritycruises.com/cruises?search=visiting:CARI&currency=GBP",
+            "https://www.celebritycruises.com/cruises?search=visiting:CARI&search=visiting:ALAS",
+            "https://www.celebritycruises.com/cruises?search=nights:many",
+            "https://www.celebritycruises.com/cruises?search=visiting:CARI&sort=NIGHTS",
+        ] {
+            let refused = canonical(url).expect_err(url);
+            let read = parse(url).and_then(|search| sort_variable(search.sort.as_deref()));
+            assert_eq!(read.err(), Some(refused), "{url}");
+        }
     }
 }
