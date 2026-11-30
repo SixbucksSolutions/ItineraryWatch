@@ -125,11 +125,12 @@ jobs:
           jq -r -f /dev/stdin "$response" >> "$GITHUB_STEP_SUMMARY" <<'JQ'
           def line_name: {"celebrity": "Celebrity", "norwegian": "Norwegian"}[.] // .;
           def cell: tostring | gsub("\\|"; "\\|") | gsub("[\r\n]+"; " ");
+          def code: cell | gsub("`"; "'") | "`\(.)`";
           def verdict:
-            if .outcome == "read" then "`read`" else "`failed`, reason `\(.reason // "none")`" end;
+            if .outcome == "read" then "`read`" else "`failed`, reason \(.reason // "none" | code)" end;
           def http_facts:
             if .http.status == null then "No response"
-            else "\(.http.status)" + (if .http.server then ", `\(.http.server)`" else "" end)
+            else "\(.http.status)" + (if .http.server then ", \(.http.server | code)" else "" end)
             end;
           "## Probe run",
           "",
@@ -139,20 +140,20 @@ jobs:
             "### \(.line | line_name): \(verdict)",
             "",
             "- Detail: \(.detail | cell)",
-            "- Count: \(if .count then "\(.count.value) \(.count.unit)" else "None" end)",
-            "- Market seen: \(if .market then "\(.market.country // "no country"), \(.market.currency // "no currency")" else "Not stated" end)",
+            "- Count: \(if .count then "\(.count.value | cell) \(.count.unit | cell)" else "None" end)",
+            "- Market seen: \(if .market then "\(.market.country // "no country" | cell), \(.market.currency // "no currency" | cell)" else "Not stated" end)",
             "- HTTP: \(http_facts)",
-            "- Fetched at: \(.fetchedAt)",
-            "- Search: \(.searchUrl)",
+            "- Fetched at: \(.fetchedAt | cell)",
+            "- Search: \(.searchUrl | cell)",
             (if (.perShip // []) | length > 0 then
-              "- Per ship: " + ([.perShip[] | "\(.ship)" + (if .shipCode then " (\(.shipCode))" else "" end) + " \(.count)"] | join(", "))
+              "- Per ship: " + ([.perShip[] | "\(.ship | cell)" + (if .shipCode then " (\(.shipCode | cell))" else "" end) + " \(.count | cell)"] | join(", "))
             else empty end),
             "",
             (if (.results // []) | length > 0 then
               "| Ship | Departure | Itinerary | Title |",
               "|---|---|---|---|",
               (.results[:6][] |
-                "| \(.ship | cell) | \(.departureDate // "None") | \(.itineraryCode // "None" | cell) | \(.title // "None" | cell) |"),
+                "| \(.ship | cell) | \(.departureDate // "None" | cell) | \(.itineraryCode // "None" | cell) | \(.title // "None" | cell) |"),
               ""
             else
               "No sailings are listed.",
@@ -169,7 +170,7 @@ jobs:
           (if (.errors | length) > 0 then
             "### Lines with no report",
             "",
-            (.errors[] | "- \(.line | line_name): \(.error | cell) Search: \(.searchUrl)"),
+            (.errors[] | "- \(.line | line_name): \(.error | cell) Search: \(.searchUrl | cell)"),
             ""
           else empty end)
           JQ

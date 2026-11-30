@@ -378,7 +378,7 @@ and a finding MUST fail it (D30).
 
 **`cdk synth` builds the probe**, so it needs the Rust toolchain that `crates/rust-toolchain.toml`
 pins and `cargo-lambda` 1.9.2 on the `PATH` (`crates/README.md` says how to install them). **On the
-agentspace host it MUST run with `CARGO_TARGET_DIR=/home/ubuntu/.cache/itinerarywatch-target`**
+agentspace host it SHOULD run with `CARGO_TARGET_DIR=/home/ubuntu/.cache/itinerarywatch-target`**
 (AGENTS.md), which `cargo lambda build` reads from the environment like `cargo`.
 
 **On an agent's machine they MUST run with `AWS_EC2_METADATA_DISABLED=true` and with no AWS

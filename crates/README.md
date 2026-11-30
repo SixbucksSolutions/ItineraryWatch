@@ -42,8 +42,8 @@ cargo lambda build --release --arm64 --locked
   `http-check`, as `target/lambda/http-check/bootstrap`. **`http-check` is a check run by hand, not a
   Lambda function: it has no Lambda handler, and MUST NOT be deployed.** The deploy builds `probe`
   alone, through `cargo-lambda-cdk` (`infra/README.md`).
-- **On the agentspace host every build MUST share one target directory**,
-  `CARGO_TARGET_DIR=/home/ubuntu/.cache/itinerarywatch-target` (AGENTS.md), and so MUST the
+- **On the agentspace host every build SHOULD share one target directory**,
+  `CARGO_TARGET_DIR=/home/ubuntu/.cache/itinerarywatch-target` (AGENTS.md), and so SHOULD the
   `cargo lambda build` that `cdk synth` runs.
 
 ## `probe`
