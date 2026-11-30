@@ -93,11 +93,39 @@ design calls (D2).
 
 ## Report your milestone to swimcoach
 
-**In ItineraryWatch (D31), the keeper runs the swimcoach CLI**, since it and its configuration are on
-the laptop only (D8), through `scripts/report-milestones.ps1` and `scripts/milestones.json`. **The
-architect MUST tell the keeper with `SendMessage` (D56) when a turn's dev lead starts and when it is
-archived**, so that it adds or ends that turn's milestone. The section below is swimcoach's, pasted
-as it asks.
+**In ItineraryWatch (D31, D84), the keeper runs the swimcoach CLI**, since it and its configuration
+are on the laptop only (D8), through `scripts/report-milestones.ps1`, and **the architect changes
+`scripts/milestones.json` and pushes it**, telling the keeper with `SendMessage` (D56) about every
+change. The first section below is the rule every agentspace project follows, as adopted; the second
+is swimcoach's, pasted as it asks.
+
+### Releases and turns in an agentspace project
+
+**A project run through agentspace MUST report every release and every turn** (Terry, 2026-11-30,
+swimcoach card #0064; agreed with agentspace's and ItineraryWatch's keepers and ItineraryWatch's
+architect). Such a project has a keeper session on the laptop, and an architect and dev leads on its
+agentspace host.
+
+1. **Every release (epic) MUST be a milestone**, `v<release>`, from when its epic card enters In
+   Progress on Terry's approval until the epic card leaves In Progress. It leaves only on Terry's
+   word, such as his acceptance of its demo, and never by itself when its last turn merges. Stories
+   laid out but not yet approved are a proposal, and start no milestone.
+2. **Every turn MUST be a milestone**, `v<release>-T<nn>`, from when its dev lead is confirmed
+   running until that dev lead is archived (Terry, 2026-11-18 and 2026-11-30). It is ended with
+   `stop` when the dev lead is archived, without waiting for Terry to complete the turn's cards.
+3. **A milestone MUST be removed from the project's milestone file before `stop` is sent.** A
+   running reporter re-reads the file, and would put a stopped milestone back on Terry's phone.
+4. **The keeper runs the reporter, on the laptop**, which is the only place the CLI and its
+   configuration exist. The architect changes the milestone file in the repository, and it is
+   committed and pushed by whoever may push to `main`. **The architect MUST tell the keeper with
+   `SendMessage` about every change to the file**; the keeper pulls it, keeps the reporter running,
+   and sends `stop`.
+5. **The reporter MUST NOT stop silently.** It SHOULD be started at Windows logon by a scheduled
+   task, as the board watcher's relay is. The keeper's "Start here" MUST check that it is running.
+   If it exits, the exit MUST reach the keeper as a notification, for example by running it under
+   the Monitor tool rather than as a plain background task, and the keeper MUST restart it.
+
+### The rules swimcoach asks to be pasted
 
 RFC 2119 keywords; the capitals are load-bearing. Paste this section into the project's `AGENTS.md`
 (Codex) or `CLAUDE.md` (Claude). Terry watches your milestone on his phone through swimcoach, and you

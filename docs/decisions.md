@@ -1429,7 +1429,7 @@ fire up the EC2, size it per approved plan. Today we're grandfathering". This se
   [docs/handoff-architect.md](handoff-architect.md), and a session ending at a turn's close is not a
   breach of D64.
 
-## D82: A turn's milestone starts only once its dev lead is running
+## D82: A turn's milestone starts only once its dev lead is running (who edits the file changed by D84)
 
 **Terry, 2026-11-30**: "Going forward: add milestonse AFTER dev lead is launched, as I often get a
 harness prompt to allow starting a new turn and don't want clock started yet". This sets when D31's
@@ -1461,3 +1461,23 @@ responses MUST be user-specific as the API is behind Clerk auth."
   another.
 - **Open, for v0.7:** whether a CDN in front of the API is worth it for anything that is not per
   user, such as the API's static responses, and Terry's call on the recommendation above.
+
+## D84: Every release and turn is a milestone, and the architect keeps the milestone file
+
+**Terry, 2026-11-30, through swimcoach's card #0064** (swimcoach's commit 4b04619), as the keeper
+relayed it: status reporting is mandatory for every agentspace project. The rule was agreed with
+agentspace's and ItineraryWatch's keepers and ItineraryWatch's architect, and is in
+[AGENTS.md](../AGENTS.md), "Releases and turns in an agentspace project", as written. It restates
+D31 and D82, and changes who edits the milestone file.
+
+- **A release's milestone runs from its epic card entering In Progress to leaving it**, on Terry's
+  word, as D31 had it; **a turn's runs from its dev lead confirmed running to its archive**, as D82
+  has it.
+- **The architect MUST change `scripts/milestones.json` and push it**, and MUST tell the keeper with
+  `SendMessage` about every change. Until now the keeper edited the file and sent it to the
+  architect to commit; that is reversed. The keeper pulls the file, runs the reporter and sends
+  `stop`.
+- **A milestone MUST be removed from the file before its `stop` is sent**, since the reporter
+  re-reads the file.
+- **The reporter MUST NOT stop silently**: the keeper runs it under the Monitor tool and restarts it
+  when it exits.

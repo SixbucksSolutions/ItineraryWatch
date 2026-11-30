@@ -57,8 +57,10 @@ decision or in AGENTS.md; this list says where.**
 - **Archiving a dev lead (D60, D79):** archive it yourself as soon as its turn's PRs are merged and
   it has cleaned up, then tell the keeper so it stops the turn's milestone. Never ask Terry to; if
   the app refuses, retry once, then send the keeper the exact refusal.
-- **The keeper sends `scripts/milestones.json`** at each milestone change; commit it exactly as
-  sent, with the message it gives.
+- **The architect changes `scripts/milestones.json`** (D84, AGENTS.md's "Releases and turns in an
+  agentspace project"): add a turn's milestone once its dev lead is running, remove it when the dev
+  lead is archived and before the keeper's `stop`, and the epic's when its card leaves In Progress.
+  Push each change, and tell the keeper with `SendMessage` every time; it runs the reporter.
 - **Demos:** walk Terry through them one step per turn, each with what to click or run, what he
   should see, and one question (v0.3's demo, D62).
 - **Merging.** Review each PR's diff yourself, wait for CI with `gh pr checks <n> --watch`, then
@@ -87,7 +89,7 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
 | --- | --- |
-| The design | D1 to D83. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
+| The design | D1 to D84. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
 | v0.1 | Aborted in T04 (D36). Its research and runs are in `docs/research/` and `docs/runs/`, and its Worker and secrets are gone |
 | The roadmap | v0.2 to v1.0, approved (D42), in [docs/roadmap.md](roadmap.md) |
 | v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17), T02 (#19, #20, #24) and T03 (#21, #22, #18) merged: the Rust workspace and CDK app, the client check, v0.1's teardown, the scoped policies, both readers (D50) and the deploy workflow. The first deploy through OIDC is green (run 46319824367, 2026-11-29), with an empty application stack. T04 (#23) merged on 2026-11-30 (PRs #28 to #30): the probe, its role (D51) and the AWS verdict, `docs/reach.md`. **Done (D55)**: Terry ran the probe himself on 2026-11-30 (run 5) and accepted the verdict; the keeper moves #15 to Ready For Review and stops the `v0.2` milestone, and completing #15 is Terry's |
