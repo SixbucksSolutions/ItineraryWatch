@@ -4,6 +4,9 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 This folder holds the records of the probe's runs:
 
+- [`v0.3-celebrity.md`](v0.3-celebrity.md): two runs of the probe with Celebrity read through the
+  Celebrity adapter, and the Eclipse sailing of 2028-01-17 checked day by day against its page on
+  Celebrity's site (E0.3-T03-S01, [docs/epics/v0.3.md](../epics/v0.3.md)).
 - [`v0.2-probe.md`](v0.2-probe.md): the probe Lambda function on AWS, `itinerarywatch-probe`, which
   reads both lines with plain requests (E0.2-T04-S01, [docs/epics/v0.2.md](../epics/v0.2.md)).
 - [`v0.1-plain-fetch.md`](v0.1-plain-fetch.md) and
