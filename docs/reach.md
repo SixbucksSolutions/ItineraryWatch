@@ -31,22 +31,24 @@ not counted.
 
 **Verdict: read, with a caveat.** A plain request read Celebrity's search in runs 2, 3 and 4, each
 time as 6 itineraries with HTTP 200, every sailing priced in USD, and a cache `MISS`. The caveat is
-that no country is stated in Celebrity's answers, so only the currency is checked (D50); a later
-epic SHOULD find the market headers Celebrity's own scripts use and state the market in them.
+that the reader reads no country from Celebrity's answer, and whether the answer states one is not
+known, so only the currency is checked (D50). D50 says a later epic SHOULD find the market headers
+Celebrity's own scripts use.
 
 ### Norwegian
 
-**Verdict: read.** A plain request read Norwegian's search in runs 2, 3 and 4, each time as 13
-itineraries in the US market (`us`) and USD with its filters echoed, with HTTP 200 and 3 of 3
-sailings calls read. Every answer was a cache `HIT`, so a later epic SHOULD watch whether a read
-ever lags live changes, and MUST watch for a sailings call answered for another market (D50).
+**Verdict: read, with a caveat.** A plain request read Norwegian's search in runs 2, 3 and 4, each
+time as 13 itineraries in the US market (`us`) and USD with its filters echoed, with HTTP 200 and 3
+of 3 sailings calls read. The caveat is that every answer was a cache `HIT`, which may lag live
+changes. No sailings call answered for another market, which D50 required these runs to watch.
 
 ## Limits of this evidence
 
 - **Four runs in about 30 minutes**, from one Lambda function in `us-east-2`, on one day
   (2026-11-30 UTC), of which 3 are recorded with reports. A line that refuses later, or from
   another address, would not show here.
-- **Celebrity's country is not stated in its answers.** Only its currency is checked (D50).
+- **Celebrity's country is not read from its answers**, and whether they state one is not known.
+  Only its currency is checked (D50).
 - **Norwegian's answers were all cache hits (`HIT`).** They may be cached answers, not live ones,
   and no `age` was reported.
 - **Only one search per line was read**, the same one every time: January 2028, Caribbean, in the
