@@ -412,7 +412,7 @@ def test_four_searches_are_the_most_and_fit() -> None:
         ({"checkerSearches": [1]}, "list of search URLs"),
         (
             {"checkerSearches": ["https://www.ncl.com/vacations?destinations=CARIBBEAN"]},
-            "Norwegian has no adapter until v0.5",
+            "has no `dates`",
         ),
         (
             {"checkerSearches": [TERRY, "https://www.royalcaribbean.com/cruises?search=nights:7"]},

@@ -15,6 +15,9 @@
 //!   `filterConfig=search-filters-configuration`, `limit=24` and `offset=0` (D24).
 //! - Every request MUST carry exactly [`HEADERS`]: the `Cookie` states the market (D33), and no
 //!   other cookie is sent.
+//! - A search's canonical form MUST be built from the same [`Search::parse`] as the request, so
+//!   that it refuses exactly the URLs the request refuses (E0.5-T01-S02).
+//!   [`canonical_search`](crate::canonical_search) says what it holds.
 
 use url::Url;
 
@@ -96,6 +99,9 @@ fn is_tracking(name: &str) -> bool {
             None => name.eq_ignore_ascii_case(entry),
         })
 }
+
+/// The prefix of every canonical form, which is this line's alone ([`Search::canonical`]).
+pub(crate) const CANONICAL_PREFIX: &str = "norwegian:";
 
 /// The filters the search URL carries, in the order the request carries them. The response echoes
 /// each one's selection (docs/research/norwegian-search.md).
@@ -188,6 +194,23 @@ impl Search {
             .map(|value| value.split(',').collect::<Vec<_>>())
     }
 
+    /// The search's canonical form, as [`canonical_search`](crate::canonical_search) describes
+    /// it: [`CANONICAL_PREFIX`], then `destinations`, `dates` and `durations` in that order, each
+    /// value as the URL gives it, decoded, then encoded as the request encodes it. `sort` is left
+    /// out.
+    pub(crate) fn canonical(&self) -> String {
+        let mut canonical = String::from(CANONICAL_PREFIX);
+        for (index, (name, value)) in FILTERS.iter().zip(&self.values).take(3).enumerate() {
+            if index > 0 {
+                canonical.push('&');
+            }
+            canonical.push_str(name);
+            canonical.push('=');
+            canonical.push_str(&encode(value.as_deref().unwrap_or_default()));
+        }
+        canonical
+    }
+
     /// The search request's URL.
     pub(crate) fn request_url(&self) -> String {
         let mut url = format!("{SEARCH_API}?");
@@ -278,6 +301,48 @@ mod tests {
             "https://www.ncl.com/api/v2/vacations/search?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&filterConfig=search-filters-configuration&limit=24&offset=0"
         );
         assert_eq!(search.requested("sort"), None);
+    }
+
+    /// Terry's search's canonical form (E0.5-T01-S02).
+    const TERRY_CANONICAL: &str =
+        "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14";
+
+    #[test]
+    fn terrys_search_has_its_canonical_form() {
+        assert_eq!(Search::parse(TERRY).unwrap().canonical(), TERRY_CANONICAL);
+    }
+
+    #[test]
+    fn what_does_not_decide_the_search_is_left_out_of_its_canonical_form() {
+        for url in [
+            "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+            "https://www.ncl.com/vacations?sort=price_asc&durations=15%2C9-14&dates=Jan-2028&destinations=CARIBBEAN",
+            "HTTPS://WWW.NCL.COM:443/vacations?utm_source=mail&destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&gclid=x&gclid=y#top",
+            "https://www.ncl.com/vacations?%64estinations=CARIBBEAN&&dates=Jan-2028&durations=15,9-14",
+        ] {
+            assert_eq!(
+                Search::parse(url).unwrap().canonical(),
+                TERRY_CANONICAL,
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_canonical_forms_values_are_kept_as_given_and_encoded_as_the_request_encodes_them() {
+        let canonical = |url: &str| Search::parse(url).unwrap().canonical();
+        assert_eq!(
+            canonical(
+                "https://www.ncl.com/vacations?destinations=caribbean&dates=Jan-2028&durations=9-14,15"
+            ),
+            "norwegian:destinations=caribbean&dates=Jan-2028&durations=9-14,15"
+        );
+        assert_eq!(
+            canonical(
+                "https://www.ncl.com/vacations?destinations=A+B%2FC%26d%3D%C3%A9&dates=Jan-2028&durations=15"
+            ),
+            "norwegian:destinations=A%20B%2FC%26d%3D%C3%A9&dates=Jan-2028&durations=15"
+        );
     }
 
     #[test]

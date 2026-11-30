@@ -1,27 +1,34 @@
-"""The search URLs the checker reads (E0.4-T03-S01), checked at synthesis.
+"""The search URLs the checker reads (E0.4-T03-S01, E0.5-T01-S02), checked at synthesis.
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-- **`cdk synth` MUST refuse a search URL that no cruise line's adapter reads**: Celebrity is the
-  only line with an adapter until v0.5, so a Norwegian URL, and any other site's, is refused.
-- **It MUST refuse a Celebrity URL the Celebrity adapter would refuse.** The adapter is Rust
-  (`crates/celebrity/src/search.rs`), and this module mirrors its rules in Python: the scheme, the
+- **`cdk synth` MUST refuse a search URL that no cruise line's adapter reads**: Celebrity and
+  Norwegian are the lines with one, so any other site's URL is refused.
+- **It MUST refuse a URL its line's adapter would refuse.** The adapters are Rust, and this module
+  mirrors their rules in Python. For Celebrity (`crates/celebrity/src/search.rs`): the scheme, the
   host, no port, no user name, the path, `search`, `sort`, `country` and `currency` each at most
   once, the US market, a non-empty `search` whose filters are each `key:value` with no key twice,
-  the `nights:` and `startDate:` filters it checks, and the `sort` forms it maps. **It gives the
+  the `nights:` and `startDate:` filters it checks, and the `sort` forms it maps. For Norwegian
+  (`crates/norwegian/src/search.rs`): the scheme, the host `www.ncl.com`, no port, no user name,
+  the path `/vacations`, `destinations`, `dates` and `durations` each exactly once and not empty,
+  `sort` at most once and not empty, each duration one of `NORWEGIAN_DURATIONS`, and no other
+  parameter but a tracking one in `NORWEGIAN_TRACKING_PARAMETERS`, which is ignored. **It gives the
   same canonical form as the adapter**, so that a duplicate is found by the same rule as the
   search's id.
 - **Where the two could differ, this module MUST be the stricter**: a URL it accepts, the adapter
-  MUST accept with the same canonical form. A URL that only the WHATWG URL parser the adapter uses
-  would make sense of, such as one with a raw space, a dot segment in its path or a port written
-  `0443`, is refused here, though the adapter would read it.
-- **`fixtures/celebrity/search-urls.json` is the one table of cases both sides run**: the
-  `celebrity` crate's test through the adapter's `canonical_search`, and `tests/test_searches.py`
-  through `canonical_search` here, so that the two cannot drift without a test failing.
+  MUST accept with the same canonical form. A URL that only the WHATWG URL parser the adapters use
+  would make sense of, such as one with a raw space, a dot segment in its path, a port written
+  `0443` or a query that is not UTF-8 once percent-decoded, is refused here, though the adapter
+  would read it.
+- **One table of cases for each line is run by both sides**: `fixtures/celebrity/search-urls.json`
+  by the `celebrity` crate's test through the adapter's `canonical_search`, and
+  `fixtures/norwegian/search-urls.json` by the `norwegian` crate's test through its
+  `canonical_search`, and both by `tests/test_searches.py` through `canonical_search` here, so that
+  the two sides cannot drift without a test failing.
 """
 
 import re
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import SplitResult, parse_qsl, quote, urlsplit
 
 CELEBRITY_HOST = "www.celebritycruises.com"
 CELEBRITY_PATH = "/cruises"
@@ -32,8 +39,48 @@ CELEBRITY_CURRENCY = "USD"
 CELEBRITY_CANONICAL_PREFIX = (
     f"celebrity:country={CELEBRITY_COUNTRY}&currency={CELEBRITY_CURRENCY}&search="
 )
-# Norwegian's site, whose adapter comes with v0.5.
-NORWEGIAN_HOSTS = frozenset({"www.ncl.com", "ncl.com"})
+# Norwegian's search URL: its one host, of the hosts that are Norwegian's, and its path.
+NORWEGIAN_HOST = "www.ncl.com"
+NORWEGIAN_HOSTS = frozenset({NORWEGIAN_HOST, "ncl.com"})
+NORWEGIAN_PATH = "/vacations"
+# The prefix of every Norwegian canonical form, which is that line's alone.
+NORWEGIAN_CANONICAL_PREFIX = "norwegian:"
+# The filters a Norwegian search URL MUST give, in the canonical form's order, and the one it MAY.
+NORWEGIAN_FILTERS = ("destinations", "dates", "durations")
+NORWEGIAN_SORT = "sort"
+# The duration buckets Norwegian's site offers, labelled in days (D24): the crate's `DURATIONS`.
+NORWEGIAN_DURATIONS = frozenset({"1-4", "5-8", "9-14", "15"})
+# The parameters that track a visit, which a Norwegian URL MAY carry and the adapter ignores: the
+# crate's `TRACKING_PARAMETERS`. An entry ending in `*` matches a name that starts with what comes
+# before it; both ignore ASCII case only.
+NORWEGIAN_TRACKING_PARAMETERS = (
+    "utm_*",
+    "gclid",
+    "gclsrc",
+    "dclid",
+    "gbraid",
+    "wbraid",
+    "_ga",
+    "_gl",
+    "srsltid",
+    "fbclid",
+    "igshid",
+    "msclkid",
+    "mc_cid",
+    "mc_eid",
+    "_hsenc",
+    "_hsmi",
+    "mkt_tok",
+    "yclid",
+    "ttclid",
+    "twclid",
+    "li_fat_id",
+)
+# The characters the adapter's request keeps in a value besides RFC 3986's unreserved ones, which
+# `quote` always keeps; every other byte is written `%XX` in uppercase.
+_NORWEGIAN_KEPT = ","
+# Lowers ASCII letters only, as Rust's `eq_ignore_ascii_case` compares, and no other character.
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 # The parameters the adapter reads; it ignores every other one, such as `utm_source`.
 _READ_PARAMETERS = ("search", "sort", "country", "currency")
 # The default port of `https`, which the URL parser drops, so that the adapter sees no port.
@@ -56,7 +103,7 @@ class SearchUrlError(ValueError):
 def canonical_search(url: str) -> str:
     """Return the search's canonical form, as its line's adapter gives it.
 
-    Raises `SearchUrlError` when no adapter reads the URL, or the Celebrity adapter would refuse it.
+    Raises `SearchUrlError` when no adapter reads the URL, or its line's adapter would refuse it.
     """
     if _URL_CHARACTERS.fullmatch(url) is None:
         message = (
@@ -74,9 +121,11 @@ def canonical_search(url: str) -> str:
     if host == CELEBRITY_HOST:
         return _celebrity(parts.scheme, parts.netloc, parts.path, parts.query, port)
     if host in NORWEGIAN_HOSTS:
-        message = "The search URL is Norwegian's, and Norwegian has no adapter until v0.5."
-        raise SearchUrlError(message)
-    message = "The search URL is not on a cruise line's site with an adapter: only Celebrity's."
+        return _norwegian(parts, host, port)
+    message = (
+        "The search URL is not on a cruise line's site with an adapter: only Celebrity's and"
+        " Norwegian's."
+    )
     raise SearchUrlError(message)
 
 
@@ -109,15 +158,83 @@ def _celebrity(scheme: str, netloc: str, path: str, query: str, port: str) -> st
     return CELEBRITY_CANONICAL_PREFIX + filters
 
 
-def _read_parameters(query: str) -> dict[str, str]:
-    """Return the parameters the adapter reads, each given at most once, percent-decoded."""
+def _norwegian(parts: SplitResult, host: str, port: str) -> str:
+    if parts.scheme != "https":
+        message = "The search URL is not an https URL."
+        raise SearchUrlError(message)
+    if "@" in parts.netloc:
+        message = "The search URL carries a user name or password."
+        raise SearchUrlError(message)
+    if host != NORWEGIAN_HOST:
+        message = f"The search URL is not on {NORWEGIAN_HOST}, Norwegian's site."
+        raise SearchUrlError(message)
+    if ":" in parts.netloc and port != _HTTPS_PORT:
+        message = f"The search URL names a port; it MUST be on {NORWEGIAN_HOST}."
+        raise SearchUrlError(message)
+    if parts.path != NORWEGIAN_PATH:
+        message = f"The search URL's path is not {NORWEGIAN_PATH}, Norwegian's US search."
+        raise SearchUrlError(message)
+    values = _norwegian_parameters(parts.query)
+    for name in NORWEGIAN_FILTERS:
+        if name not in values:
+            message = f"The search URL has no `{name}`."
+            raise SearchUrlError(message)
+    for duration in values["durations"].split(","):
+        if duration not in NORWEGIAN_DURATIONS:
+            message = (
+                "A duration in the search URL's `durations` is not one of 1-4, 5-8, 9-14 and 15."
+            )
+            raise SearchUrlError(message)
+    return NORWEGIAN_CANONICAL_PREFIX + "&".join(
+        f"{name}={quote(values[name], safe=_NORWEGIAN_KEPT)}" for name in NORWEGIAN_FILTERS
+    )
+
+
+def _norwegian_parameters(query: str) -> dict[str, str]:
+    """Return the filters and the sort, each given once and not empty, percent-decoded.
+
+    A tracking parameter is skipped; any other parameter is refused, by name, since on Norwegian's
+    site it MAY be a filter, and reading the search without it could read a broader one.
+    """
+    values: dict[str, str] = {}
+    for name, value in _pairs(query):
+        if _is_norwegian_tracking(name):
+            continue
+        if name not in NORWEGIAN_FILTERS and name != NORWEGIAN_SORT:
+            message = f"The search URL's parameter `{name[:40]}` is not one the adapter reads."
+            raise SearchUrlError(message)
+        if not value:
+            message = f"The search URL's `{name}` is empty."
+            raise SearchUrlError(message)
+        if name in values:
+            message = f"The search URL gives `{name}` more than once."
+            raise SearchUrlError(message)
+        values[name] = value
+    return values
+
+
+def _is_norwegian_tracking(name: str) -> bool:
+    """Whether `name` is in `NORWEGIAN_TRACKING_PARAMETERS`, ignoring ASCII case only."""
+    lowered = name.translate(_ASCII_LOWER)
+    return any(
+        lowered.startswith(entry.removesuffix("*")) if entry.endswith("*") else lowered == entry
+        for entry in NORWEGIAN_TRACKING_PARAMETERS
+    )
+
+
+def _pairs(query: str) -> list[tuple[str, str]]:
+    """Return the query's parameters in order, percent-decoded, refusing one that is not UTF-8."""
     try:
-        pairs = parse_qsl(query, keep_blank_values=True, encoding="utf-8", errors="strict")
+        return parse_qsl(query, keep_blank_values=True, encoding="utf-8", errors="strict")
     except UnicodeDecodeError as error:
         message = "The search URL's query is not UTF-8 once percent-decoded."
         raise SearchUrlError(message) from error
+
+
+def _read_parameters(query: str) -> dict[str, str]:
+    """Return the parameters the adapter reads, each given at most once, percent-decoded."""
     read: dict[str, str] = {}
-    for name, value in pairs:
+    for name, value in _pairs(query):
         if name not in _READ_PARAMETERS:
             continue
         if name in read:

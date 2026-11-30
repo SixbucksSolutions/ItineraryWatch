@@ -266,9 +266,9 @@ def _context_searches(scope: Construct) -> list[str]:
 def checker_config(scope: Construct) -> CheckerConfig:
     """Read and check the checker's searches and schedule time from the app's context.
 
-    Synthesis stops on an empty list, a URL no adapter reads (Celebrity only until v0.5), a URL the
-    Celebrity adapter would refuse, two URLs of one search, or a time that is not `HH:MM`. The
-    stack refuses too many searches for Lambda's longest timeout.
+    Synthesis stops on an empty list, a URL of no line with URL rules (Celebrity's and
+    Norwegian's), a URL its line's rules would refuse, two URLs of one search, or a time that is not
+    `HH:MM`. The stack refuses too many searches for Lambda's longest timeout.
     """
     urls = _context_searches(scope)
     if not urls:

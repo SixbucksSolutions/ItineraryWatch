@@ -141,11 +141,6 @@
       "why": "Not https"
     },
     {
-      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc",
-      "canonical": null,
-      "why": "Norwegian: no adapter until v0.5"
-    },
-    {
       "url": "https://ncl.com/vacations?destinations=CARIBBEAN",
       "canonical": null,
       "why": "Norwegian without www"
