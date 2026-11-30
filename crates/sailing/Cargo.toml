@@ -1,0 +1,20 @@
+[package]
+name = "sailing"
+description = "The common sailing record and the cruise line adapter interface (E0.3-T01-S02)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+http.workspace = true
+report = { path = "../report" }
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

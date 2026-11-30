@@ -32,8 +32,8 @@ use serde::{Deserialize, Serialize};
 
 pub use redirect::{MAX_LOCATION_CHARS, Redirect, redirect_sentence};
 
-/// The cruise lines that have a probe.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// The cruise lines that have a probe. They order as they are declared here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CruiseLine {
     /// Celebrity Cruises.
