@@ -1,10 +1,10 @@
 """Tests of `scripts/history_summary.py`, the job summaries' renderer (E0.4-T03-S02, E0.4-T04-S01).
 
-They render the answer `crates/rehearsal-lambda` pins in `data/rehearsal-step-4.json`, steps 1 to
-4 run in order, so that the renderer and the functions' JSON cannot drift without a test failing.
-The checker's answer is built from it: its `search` is a `checker_lambda::SearchOutcome`, the
-checker's JSON for one search, and the checker's answer is `{"day": ..., "searches": [...]}`, as
-`crates/checker-lambda`'s own test pins it.
+They render two answers the crates pin, so that the renderer and the functions' JSON cannot drift
+without a test failing: `data/rehearsal-step-4.json`, which `crates/rehearsal-lambda` writes from
+steps 1 to 4 run in order, and `data/checker-answer.json`, which `crates/checker-lambda` writes:
+five searches, one for each outcome the checker's JSON has (a read with three changes, a failed
+read, `already_checked`, `not_after_last_success` and `error`).
 """
 
 import copy
@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "history_summary.py"
 ANSWER = Path(__file__).resolve().parent / "data" / "rehearsal-step-4.json"
+CHECKER_ANSWER = Path(__file__).resolve().parent / "data" / "checker-answer.json"
 
 
 def _load() -> ModuleType:
@@ -51,10 +52,15 @@ def _history(answer: object) -> str:
     return "\n".join(summary.history(answer))
 
 
-def _checker_answer(**search: object) -> dict[str, Any]:
-    """The checker's answer on step 4's day: step 4's outcome, with `search` laid over it."""
-    step = _answer()
-    return {"day": step["day"], "searches": [{**step["search"], **search}]}
+def _checker_answer() -> dict[str, Any]:
+    answer = json.loads(CHECKER_ANSWER.read_text(encoding="utf-8"))
+    assert isinstance(answer, dict)
+    return answer
+
+
+def _section(text: str, number: int) -> str:
+    """The checker summary's section for its search `number`, counted from 1."""
+    return text.split("\n### Search: ")[number]
 
 
 def _check(answer: object) -> str:
@@ -198,7 +204,7 @@ def test_each_sailings_versions_show_their_days_and_stops() -> None:
         ),
         (
             {"outcome": "error", "kind": "store", "error": "The store failed: x|y"},
-            "- Outcome: error `store`. The store failed: x\\|y",
+            "- Outcome: error `store`. The store failed: x\\|y.",
         ),
     ],
 )
@@ -245,76 +251,89 @@ def test_an_empty_history_says_so() -> None:
 # The checker's summary.
 
 
-def test_the_check_shows_the_day_and_each_searchs_read() -> None:
-    """The UTC day, the search, a read of 6 sailings, when, its requests, and no change."""
+def test_the_check_shows_the_day_and_every_search() -> None:
+    """The UTC day, then the five searches in the order the checker answered."""
     text = _check(_checker_answer())
     assert text.startswith("## Check run\n")
-    assert "- UTC day checked: 2026-12-04" in text
-    assert "- Searches: 1" in text
-    assert "### Search: https://www.celebritycruises.com/cruises?search=" in text
-    assert "- Search id: `3068bd77" in text
-    assert "- Outcome: checked. Read, 6 sailings." in text
-    assert "- Read at: 2026-12-04 10:00am UTC" in text
-    assert "- Requests: 1" in text
-    assert "- Changes reported: 0" in text
-    assert "#### Its changes\n\nNo changes." in text
+    assert "- UTC day checked: 2026-12-01" in text
+    assert "- Searches: 5" in text
+    assert text.count("\n### Search: ") == 5  # noqa: PLR2004 - one for each outcome.
+    assert _section(text, 1).startswith("https://www.celebritycruises.com/cruises?search=")
+    assert "- Search id: `3068bd77" in _section(text, 1)
+    assert _section(text, 5).startswith(
+        "https://www.celebritycruises.com/cruises?search=nights:9\\|visiting:CARI"
+    )
 
 
-def test_a_checks_changes_are_tabled() -> None:
-    """Step 2's three changes, as the checker would report them, each with its versions."""
-    changes = copy.deepcopy(_answer()["history"]["searches"][0]["changes"])
-    text = _check(_checker_answer(changes=changes))
-    assert "- Changes reported: 3" in text
-    assert "| 2026-12-02 | Celebrity Eclipse, departing 2028-01-05 | `removed` | 1 | None |" in text
-    assert "| 2026-12-02 | Celebrity Eclipse, departing 2028-01-08 | `new` | None | 1 |" in text
-    assert "| 2026-12-02 | Celebrity Eclipse, departing 2028-01-17 | `changed` | 1 | 2 |" in text
+def test_a_read_shows_its_count_its_time_and_its_changes() -> None:
+    """The first search: a read of 6 sailings, when, its requests, and its three changes."""
+    section = _section(_check(_checker_answer()), 1)
+    assert "- Outcome: checked. Read, 6 sailings.\n" in section
+    assert "- Read at: 2026-12-01 10:00am UTC" in section
+    assert "- Requests: 1" in section
+    assert "- Changes reported: 3" in section
+    assert (
+        "| 2026-12-01 | Celebrity Eclipse, departing 2028-01-05 | `removed` | 1 | None |" in section
+    )
+    assert "| 2026-12-01 | Celebrity Eclipse, departing 2028-01-08 | `new` | None | 1 |" in section
+    assert "| 2026-12-01 | Celebrity Eclipse, departing 2028-01-17 | `changed` | 1 | 2 |" in section
 
 
 def test_a_failed_read_shows_its_reason_and_detail() -> None:
-    """A failed read is a check (D9): its reason and detail, and no change."""
-    failed = {"outcome": "failed", "reason": "other_market", "detail": "Priced in a|b."}
-    search = _answer()["search"]
-    check = {**search["check"], "result": failed}
-    text = _check(_checker_answer(check=check, changes=[]))
-    assert "- Outcome: checked. Failed, reason `other_market`: Priced in a\\|b.\n" in text
-    assert "- Changes reported: 0" in text
+    """The second search: a failed read is a check (D9), with its reason and detail, no change."""
+    section = _section(_check(_checker_answer()), 2)
+    assert (
+        "- Outcome: checked. Failed, reason `other_market`: The sailings read are priced in CAD,"
+        " not only USD.\n"
+    ) in section
+    assert "- Read at: 2026-12-01 10:00am UTC" in section
+    assert "- Changes reported: 0" in section
+    assert "#### Its changes\n\nNo changes." in section
 
 
 @pytest.mark.parametrize(
-    ("search", "line"),
+    ("number", "line"),
     [
         (
-            {"outcome": "already_checked"},
+            3,
             (
-                "- Outcome: already checked. The search already has a check for 2026-12-04, the"
+                "- Outcome: already checked. The search already has a check for 2026-12-01, the"
                 " UTC day, so no request was made and no check was written."
             ),
         ),
         (
-            {"outcome": "not_after_last_success", "lastSuccess": "2026-12-05"},
+            4,
             (
-                "- Outcome: not after the last successful check, on 2026-12-05, so no request was"
+                "- Outcome: not after the last successful check, on 2026-12-02, so no request was"
                 " made and no check was written."
             ),
         ),
-        (
-            {"outcome": "error", "kind": "store", "error": "The store failed: x|y"},
-            "- Outcome: error `store`. The store failed: x\\|y",
-        ),
+        (5, "- Outcome: error `store`. The store failed: DynamoDB failed: throttled."),
     ],
 )
-def test_a_refused_or_failed_check_says_so(search: dict[str, Any], line: str) -> None:
-    """Each outcome the checker's JSON has is a sentence, with no read and no changes table."""
-    answer = {"day": "2026-12-04", "searches": [{"searchUrl": "u", "searchId": "i", **search}]}
-    text = _check(answer)
-    assert line in text
-    assert "- Read at:" not in text
-    assert "#### Its changes" not in text
+def test_a_refused_or_failed_check_says_so(number: int, line: str) -> None:
+    """Each refusal and the error is a sentence, with no read and no changes table."""
+    section = _section(_check(_checker_answer()), number)
+    assert f"{line}\n" in section
+    assert "- Read at:" not in section
+    assert "#### Its changes" not in section
+
+
+def test_an_errors_sentence_is_kept_safe_and_ends_with_one_full_stop() -> None:
+    """A `|` in the sentence is escaped, and a sentence's own full stop is not doubled."""
+    answer = {
+        "day": "2026-12-01",
+        "searches": [
+            {"searchUrl": "u", "searchId": "i", "outcome": "error", "kind": "k", "error": "x|y."}
+        ],
+    }
+    assert "- Outcome: error `k`. x\\|y.\n" in _check(answer) + "\n"
 
 
 def test_each_search_is_shown_in_order() -> None:
     """Two searches, each under its own heading, in the order the checker answered."""
     answer = _checker_answer()
+    answer["searches"] = answer["searches"][:1]
     answer["searches"].append(
         {"searchUrl": "second", "searchId": "i", "outcome": "already_checked"}
     )
@@ -372,11 +391,9 @@ def test_the_script_prints_the_markdown_and_exits_0() -> None:
     assert done.stdout == _rehearsal(_answer()) + "\n"
 
 
-def test_the_script_prints_the_checkers_markdown_and_exits_0(tmp_path: Path) -> None:
-    """Run as `check-run.yml` runs it."""
-    path = tmp_path / "checker-response.json"
-    path.write_text(json.dumps(_checker_answer()), encoding="utf-8")
-    done = _run("check", str(path))
+def test_the_script_prints_the_checkers_markdown_and_exits_0() -> None:
+    """Run as `check-run.yml` runs it, on the checker's pinned answer."""
+    done = _run("check", str(CHECKER_ANSWER))
     assert done.returncode == 0, done.stderr
     assert done.stdout == _check(_checker_answer()) + "\n"
 

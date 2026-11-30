@@ -122,15 +122,19 @@ cargo lambda build --release --arm64 --locked
   credential, a response's headers or body, Celebrity's failure detail or an error's sentence;
   those are in the answer only.
 - **Its tests run over `history::MemoryStore` and a fake `Fetch` serving the rehearsal's recorded
-  responses**, so they make no request and reach no AWS. **It MUST NOT be invoked from the host**,
-  or in a loop: an invocation is a live read of every configured search. The schedule invokes it
-  once a UTC day, and `check-run.yml` by hand, once a run; a search already checked that day is
-  refused as `already_checked`, with no request made.
+  responses**, so they make no request and reach no AWS. One of them pins an answer with every
+  outcome, five searches, in `infra/tests/data/checker-answer.json`, which
+  `scripts/history_summary.py`'s tests render; `ITINERARYWATCH_WRITE_ANSWER=1` writes it again
+  after a change to the answer's shape. **It MUST NOT be invoked from the host**, or in a loop: an
+  invocation is a live read of every configured search. The schedule invokes it once a UTC day,
+  and `check-run.yml` by hand, once a run; a search whose check was written that day is refused as
+  `already_checked`, with no request made, and a search that came back `error` is read again.
 - **`check-run.yml`'s job summary shows its answer through `scripts/history_summary.py`'s `check`
   mode**: the UTC day, then each search's outcome, with its count of sailings, requests and a table
   of its changes on a read, its D9 reason and detail on a failed read, the refusal on
   `already_checked` or `not_after_last_success`, and the kind and sentence on an `error`. The job
-  fails on an `error`, and a refusal or a failed read raises a warning.
+  fails on an `error`, whose search has no check, so that a re-run reads it again; a refusal or a
+  failed read raises a warning.
 
 ## `rehearsal-lambda`
 

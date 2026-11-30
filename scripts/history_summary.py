@@ -300,7 +300,8 @@ def outcome_lines(search: dict[str, Any]) -> list[str]:
             ),
         ]
     if outcome == "error":
-        return [f"- Outcome: error {code(search.get('kind'))}. {cell(search.get('error'))}"]
+        error = sentence(cell(search.get("error")))
+        return [f"- Outcome: error {code(search.get('kind'))}. {error}"]
     message = "The step's outcome is not one the summary knows."
     raise ShapeError(message)
 
@@ -333,7 +334,8 @@ def checker_outcome_lines(search: dict[str, Any], day: str) -> list[str]:
             ),
         ]
     if outcome == "error":
-        return [f"- Outcome: error {code(search.get('kind'))}. {cell(search.get('error'))}"]
+        error = sentence(cell(search.get("error")))
+        return [f"- Outcome: error {code(search.get('kind'))}. {error}"]
     message = "A search's outcome is not one the summary knows."
     raise ShapeError(message)
 

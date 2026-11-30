@@ -634,88 +634,151 @@ async fn a_clock_before_1970_checks_nothing() {
 
 // The answer's JSON.
 
+/// Where `infra/tests/test_history_summary.py` and `infra.yml` read the checker's answer from.
+const CHECKER_ANSWER: &str = "../../infra/tests/data/checker-answer.json";
+
+/// A change on 2026-12-01 to the Celebrity Eclipse sailing departing on `departure`.
+fn eclipse_change(
+    departure: Date,
+    kind: ChangeKind,
+    before: Option<u32>,
+    after: Option<u32>,
+) -> Change {
+    Change {
+        day: day(1),
+        key: SailingKey {
+            cruise_line: CruiseLine::Celebrity,
+            ship: "Celebrity Eclipse".to_owned(),
+            departure,
+        },
+        kind,
+        before,
+        after,
+    }
+}
+
+/// An answer of five searches, one for each outcome the checker's JSON has: a read with its
+/// changes, a failed read (D9), each refusal and an error.
+fn every_outcome() -> CheckerResponse {
+    let searches = configured(&[
+        TERRY,
+        OTHER,
+        "https://www.celebritycruises.com/cruises?search=nights:7|visiting:CARI",
+        "https://www.celebritycruises.com/cruises?search=nights:8|visiting:CARI",
+        "https://www.celebritycruises.com/cruises?search=nights:9|visiting:CARI",
+    ])
+    .expect("Five searches")
+    .searches;
+    let january = |of_month| Date::new(2028, 1, of_month).expect("A real date");
+    let results = [
+        SearchResult::Checked {
+            check: CheckRecord {
+                day: day(1),
+                read_at: ten_am(1),
+                requests: 1,
+                result: CheckResult::Read { sailings: 6 },
+            },
+            changes: vec![
+                eclipse_change(january(5), ChangeKind::Removed, Some(1), None),
+                eclipse_change(january(8), ChangeKind::New, None, Some(1)),
+                eclipse_change(january(17), ChangeKind::Changed, Some(1), Some(2)),
+            ],
+        },
+        SearchResult::Checked {
+            check: CheckRecord {
+                day: day(1),
+                read_at: ten_am(1),
+                requests: 1,
+                result: CheckResult::Failed(sailing::Failure {
+                    reason: FailureReason::OtherMarket,
+                    detail: "The sailings read are priced in CAD, not only USD.".to_owned(),
+                }),
+            },
+            changes: Vec::new(),
+        },
+        SearchResult::AlreadyChecked,
+        SearchResult::NotAfterLastSuccess {
+            last_success: day(2),
+        },
+        SearchResult::Error {
+            kind: ErrorKind::Store,
+            error: "The store failed: DynamoDB failed: throttled".to_owned(),
+        },
+    ];
+    CheckerResponse {
+        day: day(1),
+        searches: searches
+            .into_iter()
+            .zip(results)
+            .map(|(search, result)| SearchOutcome {
+                search_url: search.url,
+                search_id: search.id,
+                result,
+            })
+            .collect(),
+    }
+}
+
+/// The answer is the shape the crate's rustdoc gives, and `scripts/history_summary.py` is tested
+/// on it as pinned in `infra/tests/data/checker-answer.json`, so that the two cannot drift without
+/// a test failing. `ITINERARYWATCH_WRITE_ANSWER=1` writes it again after a change to the answer's
+/// shape, which MUST then be reviewed with the renderer.
 #[test]
 fn the_answer_is_written_as_the_crate_documents_it() {
-    let id = SearchId::new(TERRY_ID).expect("An id");
-    let key = SailingKey {
-        cruise_line: CruiseLine::Celebrity,
-        ship: "Celebrity Eclipse".to_owned(),
-        departure: Date::new(2028, 1, 17).expect("A real date"),
-    };
-    let outcome = |result| SearchOutcome {
-        search_url: TERRY.to_owned(),
-        search_id: id.clone(),
-        result,
-    };
-    let response = CheckerResponse {
-        day: day(1),
-        searches: vec![
-            outcome(SearchResult::Checked {
-                check: CheckRecord {
-                    day: day(1),
-                    read_at: ten_am(1),
-                    requests: 1,
-                    result: CheckResult::Read { sailings: 6 },
-                },
-                changes: vec![Change {
-                    day: day(1),
-                    key,
-                    kind: ChangeKind::New,
-                    before: None,
-                    after: Some(1),
-                }],
-            }),
-            outcome(SearchResult::AlreadyChecked),
-            outcome(SearchResult::NotAfterLastSuccess {
-                last_success: day(2),
-            }),
-            outcome(SearchResult::Error {
-                kind: ErrorKind::Store,
-                error: "The store failed: DynamoDB failed: throttled".to_owned(),
-            }),
-        ],
-    };
-    let written = serde_json::to_value(&response).expect("The answer is JSON");
-    let changes = &written["searches"][0]["changes"];
-    assert_eq!(changes[0]["kind"], "new");
-    assert_eq!(changes[0]["before"], json!(null));
-    assert_eq!(changes[0]["after"], 1);
-    let mut written = written;
-    written["searches"][0]["changes"] = json!("checked above");
+    let answer = serde_json::to_value(every_outcome()).expect("The answer is JSON");
+    assert_eq!(answer["day"], "2026-12-01");
+    let outcomes: Vec<&str> = answer["searches"]
+        .as_array()
+        .expect("A list")
+        .iter()
+        .map(|search| search["outcome"].as_str().expect("A name"))
+        .collect();
     assert_eq!(
-        written,
+        outcomes,
+        [
+            "checked",
+            "checked",
+            "already_checked",
+            "not_after_last_success",
+            "error"
+        ]
+    );
+    let first = &answer["searches"][0];
+    assert_eq!(first["searchUrl"], TERRY);
+    assert_eq!(first["searchId"], TERRY_ID);
+    assert_eq!(
+        first["check"],
         json!({
             "day": "2026-12-01",
-            "searches": [
-                {
-                    "searchUrl": TERRY,
-                    "searchId": TERRY_ID,
-                    "outcome": "checked",
-                    "check": {
-                        "day": "2026-12-01",
-                        "readAt": ten_am(1).0,
-                        "requests": 1,
-                        "result": { "outcome": "read", "sailings": 6 }
-                    },
-                    "changes": "checked above"
-                },
-                { "searchUrl": TERRY, "searchId": TERRY_ID, "outcome": "already_checked" },
-                {
-                    "searchUrl": TERRY,
-                    "searchId": TERRY_ID,
-                    "outcome": "not_after_last_success",
-                    "lastSuccess": "2026-12-02"
-                },
-                {
-                    "searchUrl": TERRY,
-                    "searchId": TERRY_ID,
-                    "outcome": "error",
-                    "kind": "store",
-                    "error": "The store failed: DynamoDB failed: throttled"
-                }
-            ]
+            "readAt": ten_am(1).0,
+            "requests": 1,
+            "result": { "outcome": "read", "sailings": 6 }
         })
     );
+    assert_eq!(first["changes"][1]["kind"], "new");
+    assert_eq!(first["changes"][1]["before"], json!(null));
+    assert_eq!(first["changes"][1]["after"], 1);
+    assert_eq!(
+        answer["searches"][1]["check"]["result"],
+        json!({
+            "outcome": "failed",
+            "reason": "other_market",
+            "detail": "The sailings read are priced in CAD, not only USD."
+        })
+    );
+    assert_eq!(answer["searches"][3]["lastSuccess"], "2026-12-02");
+    assert_eq!(answer["searches"][4]["kind"], "store");
+
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(CHECKER_ANSWER);
+    if std::env::var_os("ITINERARYWATCH_WRITE_ANSWER").is_some() {
+        let text = serde_json::to_string_pretty(&answer).expect("It serialises") + "\n";
+        std::fs::write(&path, text).expect("The answer is written");
+    }
+    let stored: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display())),
+    )
+    .expect("The stored answer is JSON");
+    assert_eq!(stored, answer);
 }
 
 #[test]
