@@ -70,11 +70,11 @@ stale, `docs/decisions.md` and `git log` are right.
 | The design | D1 to D49. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
 | v0.1 | Aborted in T04 (D36). Its research and runs are in `docs/research/` and `docs/runs/`, and its Worker and secrets are gone |
 | The roadmap | v0.2 to v1.0, approved (D42), in [docs/roadmap.md](roadmap.md) |
-| v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17), T02 (#19, #20, #24) and T03 (#21, #22, #18) merged: the Rust workspace and CDK app, the client check, v0.1's teardown, the scoped policies, both readers (D50) and the deploy workflow. The first deploy through OIDC is green (run 46319824367, 2026-11-29), with an empty application stack. T04 (#23) started on Terry's word (D52), with the probe's own role (D51) |
+| v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17), T02 (#19, #20, #24) and T03 (#21, #22, #18) merged: the Rust workspace and CDK app, the client check, v0.1's teardown, the scoped policies, both readers (D50) and the deploy workflow. The first deploy through OIDC is green (run 46319824367, 2026-11-29), with an empty application stack. T04 (#23) merged on 2026-11-30 (PRs #28 to #30): the probe, its role (D51) and the AWS verdict, `docs/reach.md`. Only Terry's demo is left; epic #15 stays In Progress until it |
 | AWS | The Sixbucks account (D46) bootstrapped by Terry (D48): the scoped policies (D47), `CDKToolkit-itinwatch`, the OIDC role `itinerarywatch-github-deploy`, and the repository variables `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` |
 | The domain | `itinerarywatch.com` on Cloudflare Registrar and DNS, transfer-locked (D39) |
 | The host | T04 runs on `l` (D49); the architect's lease is held through every turn and released last (D25) |
-| SSH aliases | Each architect lease has had its own alias, which Terry adds as a desktop SSH environment. agentspace is building a stable alias per project's host (its decision D118; its card is #0284, after #0281), on Terry's word of 2026-11-29; once it lands, Terry adds it once, and it is his last for ItineraryWatch. T04's `l` lease uses one more per-lease alias meanwhile |
+| SSH aliases | agentspace's stable alias for this project's host (its D118, card #0284) is live as of 2026-11-30 and connects to this host; once Terry points the desktop SSH environment at it, a lease change no longer needs a new environment. Earlier, each architect lease had its own alias |
 
 ## T04, the next turn
 
