@@ -235,28 +235,36 @@ set in `cdk.json`'s `context` block or with `-c key=value`:
 **Synthesis MUST refuse, by raising before any template is written**:
 
 - **An empty list**, or a value that is not a list of strings.
-- **A URL no cruise line's adapter reads**: Celebrity has the only one until v0.5, so a Norwegian
-  URL is refused, and any other site's.
+- **A URL of no line with URL rules**: Celebrity and Norwegian have them (E0.5-T01-S02), so
+  any other site's URL is refused.
 - **A Celebrity URL the Celebrity adapter would refuse**: another scheme, host, port, user name or
   path; `search`, `sort`, `country` or `currency` given twice; another market than `USA` and `USD`;
   no `search` filters; a filter that is not `key:value` or is given twice; a `nights:` or
   `startDate:` filter the adapter cannot check; or a `sort` it cannot map.
+- **A Norwegian URL the Norwegian crate would refuse**: another scheme, host than `www.ncl.com`,
+  port, user name or path than `/vacations`; a missing, empty or repeated `destinations`, `dates`
+  or `durations`; an empty or repeated `sort`; a duration other than `1-4`, `5-8`, `9-14` and `15`;
+  or any other parameter but a tracking one, such as `utm_source` or `gclid`, which is ignored.
 - **Two URLs of one search**, by the adapter's canonical form, such as one with a tracking
   parameter and one without, since they share one id and one history.
 - **More than 4 searches**, whose timeout would pass 900 seconds, or searches whose JSON would pass
   Lambda's 4 KB of environment variables.
 - **A time that is not `HH:MM`**, such as `9:00`, `24:00` or `10:00Z`.
 
-**How synth knows what the Rust adapter refuses**: `itinerarywatch_infra/searches.py` mirrors the
-adapter's URL rules (`crates/celebrity/src/search.rs`) in Python and gives the same canonical form.
-**Where the two could differ, the Python check MUST be the stricter**: a URL it accepts, the
-adapter MUST accept with the same form, so that a deploy never carries a search the function
-refuses. It refuses any character that MUST be percent-encoded, such as a raw space, and anything
-only the WHATWG URL parser the adapter uses would make sense of, such as a dot segment in the path
-or a port written `0443`. **One table of cases, `fixtures/celebrity/search-urls.json`, is run by
-both sides**: `crates/celebrity/tests/search_urls.rs` through the adapter, and
-`tests/test_searches.py` through the Python check, so that the two cannot drift without a test
-failing. The function checks its configuration again as it starts.
+**How synth knows what the Rust adapters refuse**: `itinerarywatch_infra/searches.py` mirrors each
+line's URL rules (`crates/celebrity/src/search.rs`, `crates/norwegian/src/search.rs`) in Python
+and gives the same canonical form. **Where the two could differ, the Python check MUST be the
+stricter**: a URL it accepts, the adapter MUST accept with the same form, so that a deploy never
+carries a search the function refuses. It refuses any character that MUST be percent-encoded, such
+as a raw space, and anything only the WHATWG URL parser the adapters use would make sense of, such
+as a dot segment in the path, a port written `0443` or a query that is not UTF-8 once
+percent-decoded. **One table of cases for each line, `fixtures/celebrity/search-urls.json` and
+`fixtures/norwegian/search-urls.json`, is run by both sides**: by the line's crate's test through
+its `canonical_search`, and by `tests/test_searches.py` through the Python check, so that the two
+cannot drift without a test failing. **Until the checker reads Norwegian (E0.5-T03-S01),
+`checker_config` MUST refuse a Norwegian search**, though the URL check accepts it: the deployed
+function has only the Celebrity adapter, refuses its whole configuration as it starts if one is
+listed, and its timeout is sized for Celebrity's requests only. E0.5-T03-S01 removes the refusal.
 
 #### No policy change
 

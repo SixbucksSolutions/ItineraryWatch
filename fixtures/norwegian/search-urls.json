@@ -1,0 +1,931 @@
+{
+  "cases": [
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "Terry's search, the default"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "No sort"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_asc",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "Another sort"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=price_asc",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A third sort"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=recommended",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A fourth sort"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=anything_at_all",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A sort the site does not offer is still ignored"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration%5Fdesc",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "The sort percent-encoded"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?sort=duration_desc&destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "The sort first"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&sort=duration_desc&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "The sort between the others"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?durations=15,9-14&dates=Jan-2028&destinations=CARIBBEAN",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "The parameters in the reverse order"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?dates=Jan-2028&durations=15,9-14&destinations=CARIBBEAN&sort=duration_desc",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "The parameters in a third order"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?durations=15,9-14&destinations=CARIBBEAN&dates=Jan-2028",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "The parameters in a fourth order"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?dates=Jan-2028&destinations=CARIBBEAN&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "The parameters in a fifth order"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&durations=15,9-14&dates=Jan-2028",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "The parameters in a sixth order"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?utm_source=mail&destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&gclid=abc&fbclid=x#results",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "Tracking parameters and a fragment are ignored"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&UTM_Source=mail&Utm_Medium=x",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A tracking parameter's case does not matter"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&GCLID=abc&FbClId=x&MSCLKID=y",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "Other tracking parameters in capitals"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&utm_source=a&utm_source=b&utm_source=c",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A tracking parameter given again and again"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&utm_source=&gclid=&fbclid",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "Tracking parameters with an empty value or none"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&utm_=x",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A tracking prefix alone"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&utm_campaign=a%20b&utm_term=%20",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A tracking value is never read, whatever it holds"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&%75tm_source=x",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A tracking name percent-encoded"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&_ga=1&_gl=2&mc_cid=3&mc_eid=4&_hsenc=5&_hsmi=6",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "More tracking parameters"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&gbraid=1&wbraid=2&dclid=3&gclsrc=4&srsltid=5&igshid=6",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "Further tracking parameters"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&mkt_tok=1&yclid=2&ttclid=3&twclid=4&li_fat_id=5",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "The last tracking parameters"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?utm_source=a&gclid=b&destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "Tracking parameters first"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&utm_source=a&dates=Jan-2028&gclid=b&durations=15,9-14&fbclid=c&sort=duration_desc",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "Tracking parameters between the others"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14#",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "An empty fragment"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14#&ships=GEM&destinations=ALASKA",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A parameter in the fragment is not a parameter"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?&&destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&&",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "Empty pairs are ignored"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc#?dates=Feb-2028",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A query in the fragment is not read"
+    },
+    {
+      "url": "HTTPS://WWW.NCL.COM/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "The scheme's and the host's case"
+    },
+    {
+      "url": "https://WwW.nCl.CoM/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "The host in mixed case"
+    },
+    {
+      "url": "https://www.ncl.com:443/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "The default port"
+    },
+    {
+      "url": "HTTPS://WWW.Ncl.COM:443/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "The scheme's and the host's case, and the default port"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15%2C9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "An encoded comma in the durations"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15%2c9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "An encoded comma in lower-case hexadecimal"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan%2D2028&durations=15,9%2D14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "An encoded hyphen reads as a plain one"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=%43ARIBBEAN&dates=%4Aan-2028&durations=%31%35,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "Letters and digits percent-encoded"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?%64estinations=CARIBBEAN&%64ates=Jan-2028&%64urations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "The names percent-encoded"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN%2CALASKA&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN,ALASKA&dates=Jan-2028&durations=15,9-14",
+      "why": "Two destinations, the comma encoded"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN,ALASKA&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN,ALASKA&dates=Jan-2028&durations=15,9-14",
+      "why": "Two destinations"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=ALASKA,CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=ALASKA,CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "The destinations in another order are kept in it"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028,Feb-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028,Feb-2028&durations=15,9-14",
+      "why": "Two months"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Feb-2028,Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Feb-2028,Jan-2028&durations=15,9-14",
+      "why": "The months in another order are kept in it"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=caribbean&dates=jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=caribbean&dates=jan-2028&durations=15,9-14",
+      "why": "A value's case is kept"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028_Feb.2028~x&durations=15",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028_Feb.2028~x&durations=15",
+      "why": "The unreserved characters are kept"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A%20B&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%20B&dates=Jan-2028&durations=15",
+      "why": "An encoded space is encoded again"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A+B&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%20B&dates=Jan-2028&durations=15",
+      "why": "A plus is a space"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A%2BB&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%2BB&dates=Jan-2028&durations=15",
+      "why": "An encoded plus stays a plus, encoded"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A%26B&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%26B&dates=Jan-2028&durations=15",
+      "why": "An encoded ampersand"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A%3DB&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%3DB&dates=Jan-2028&durations=15",
+      "why": "An encoded equals sign"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A%2FB&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%2FB&dates=Jan-2028&durations=15",
+      "why": "An encoded slash"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A:B&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%3AB&dates=Jan-2028&durations=15",
+      "why": "A colon is escaped"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A*B!C&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%2AB%21C&dates=Jan-2028&durations=15",
+      "why": "An asterisk and an exclamation mark are escaped"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A(B)&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%28B%29&dates=Jan-2028&durations=15",
+      "why": "Parentheses are escaped"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A%7CB&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%7CB&dates=Jan-2028&durations=15",
+      "why": "An encoded bar is escaped"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A%25B&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%25B&dates=Jan-2028&durations=15",
+      "why": "An encoded percent sign is escaped"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A%zzB&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%25zzB&dates=Jan-2028&durations=15",
+      "why": "An escape that is not one is kept, its percent sign escaped"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A%C3%A9B&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%C3%A9B&dates=Jan-2028&durations=15",
+      "why": "A letter outside ASCII, as UTF-8 bytes"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A%c3%a9B&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%C3%A9B&dates=Jan-2028&durations=15",
+      "why": "The same in lower-case hexadecimal"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A'B&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%27B&dates=Jan-2028&durations=15",
+      "why": "A quote the URL parser encodes reads back the same"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A?B&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%3FB&dates=Jan-2028&durations=15",
+      "why": "A question mark in a value"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=1-4",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=1-4",
+      "why": "The 1-4 bucket"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=5-8",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=5-8",
+      "why": "The 5-8 bucket"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=9-14",
+      "why": "The 9-14 bucket"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15",
+      "why": "The 15 bucket"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=9-14,15",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=9-14,15",
+      "why": "The buckets in the site's order"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=1-4,5-8,9-14,15",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=1-4,5-8,9-14,15",
+      "why": "Every bucket"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,5-8,1-4,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,5-8,1-4,9-14",
+      "why": "Every bucket in another order"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,15",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,15",
+      "why": "A bucket twice is not merged"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=5-8%2C1-4",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=5-8,1-4",
+      "why": "Two buckets, the comma encoded"
+    },
+    {
+      "url": " https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A leading space, which the URL parser strips",
+      "synth": "refused"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14 ",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A trailing space, which the URL parser strips",
+      "synth": "refused"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A B&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%20B&dates=Jan-2028&durations=15",
+      "why": "A raw space, which the URL parser encodes",
+      "synth": "refused"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A\"B&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%22B&dates=Jan-2028&durations=15",
+      "why": "A raw double quote, which the URL parser encodes",
+      "synth": "refused"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=AéB&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%C3%A9B&dates=Jan-2028&durations=15",
+      "why": "A raw letter outside ASCII, which the URL parser encodes",
+      "synth": "refused"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=A%FFB&dates=Jan-2028&durations=15",
+      "canonical": "norwegian:destinations=A%EF%BF%BDB&dates=Jan-2028&durations=15",
+      "why": "A byte that is not UTF-8, which the adapter reads as a replacement character",
+      "synth": "refused"
+    },
+    {
+      "url": "https://www.ncl.com/./vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A dot segment, which the URL parser removes",
+      "synth": "refused"
+    },
+    {
+      "url": "https://www.ncl.com/x/../vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A dot-dot segment, which the URL parser removes",
+      "synth": "refused"
+    },
+    {
+      "url": "https://www.ncl.com:0443/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "The default port with a leading zero",
+      "synth": "refused"
+    },
+    {
+      "url": "https://www.ncl.com:/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "An empty port",
+      "synth": "refused"
+    },
+    {
+      "url": "https://@www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "An empty user name",
+      "synth": "refused"
+    },
+    {
+      "url": "https:///www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A third slash, which the URL parser skips",
+      "synth": "refused"
+    },
+    {
+      "url": "https:www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "No slashes after the scheme, which the URL parser allows",
+      "synth": "refused"
+    },
+    {
+      "url": "https:\\\\www.ncl.com\\vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "Backslashes for slashes, which the URL parser reads as slashes",
+      "synth": "refused"
+    },
+    {
+      "url": "https://www.ncl%2Ecom/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A percent-encoded host, which the URL parser decodes",
+      "synth": "refused"
+    },
+    {
+      "url": "https://www.ncl.com/vaca\ttions?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A tab in the path, which the URL parser removes",
+      "synth": "refused"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN\n&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "why": "A line break in the query, which the URL parser removes",
+      "synth": "refused"
+    },
+    {
+      "url": "not a url",
+      "canonical": null,
+      "why": "Not a URL"
+    },
+    {
+      "url": "",
+      "canonical": null,
+      "why": "Empty"
+    },
+    {
+      "url": "www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "No scheme"
+    },
+    {
+      "url": "//www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "No scheme, only the slashes"
+    },
+    {
+      "url": "/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "Only a path and a query"
+    },
+    {
+      "url": "http://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "Not https"
+    },
+    {
+      "url": "ftp://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "Another scheme"
+    },
+    {
+      "url": "https://ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "Norwegian's site without www"
+    },
+    {
+      "url": "https://www.ncl.co.uk/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "Norwegian's other site"
+    },
+    {
+      "url": "https://www.ncl.com.example.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "Another host that starts with Norwegian's"
+    },
+    {
+      "url": "https://www.ncl.com./vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "The host with a trailing dot"
+    },
+    {
+      "url": "https://m.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "Another subdomain"
+    },
+    {
+      "url": "https://xwww.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "A host that ends with Norwegian's"
+    },
+    {
+      "url": "https://www.celebritycruises.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "Celebrity's host with Norwegian's path and query"
+    },
+    {
+      "url": "https://www.royalcaribbean.com/cruises?search=nights:7",
+      "canonical": null,
+      "why": "Another line's site"
+    },
+    {
+      "url": "https://www.ncl.com:8443/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "Another port"
+    },
+    {
+      "url": "https://www.ncl.com:80/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "The http port on https"
+    },
+    {
+      "url": "https://www.ncl.com:444/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "A port next to the default"
+    },
+    {
+      "url": "https://user@www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "A user name"
+    },
+    {
+      "url": "https://user:pass@www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "A user name and a password"
+    },
+    {
+      "url": "https://www.ncl.com@example.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "A user name that looks like the host"
+    },
+    {
+      "url": "https://www.ncl.com/uk/en/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "Another path"
+    },
+    {
+      "url": "https://www.ncl.com/vacation?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "A path one letter short"
+    },
+    {
+      "url": "https://www.ncl.com/vacations/?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "A trailing slash"
+    },
+    {
+      "url": "https://www.ncl.com/vacations//?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "Two trailing slashes"
+    },
+    {
+      "url": "https://www.ncl.com/VACATIONS?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "The path's case"
+    },
+    {
+      "url": "https://www.ncl.com/%76acations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "The path percent-encoded"
+    },
+    {
+      "url": "https://www.ncl.com/vacations/cruises?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "A longer path"
+    },
+    {
+      "url": "https://www.ncl.com/api/v2/vacations/search?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "The search API's path"
+    },
+    {
+      "url": "https://www.ncl.com/?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "The root path"
+    },
+    {
+      "url": "https://www.ncl.com?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "No path"
+    },
+    {
+      "url": "https://www.ncl.com/vacations;x=1?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "A path parameter"
+    },
+    {
+      "url": "https://www.ncl.com/vacations",
+      "canonical": null,
+      "why": "No query"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?",
+      "canonical": null,
+      "why": "An empty query"
+    },
+    {
+      "url": "https://www.ncl.com/vacations#?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "The query in the fragment"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "No destinations"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&durations=15,9-14",
+      "canonical": null,
+      "why": "No dates"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028",
+      "canonical": null,
+      "why": "No durations"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN",
+      "canonical": null,
+      "why": "Only destinations"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?sort=duration_desc",
+      "canonical": null,
+      "why": "Only a sort"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?utm_source=x&gclid=y",
+      "canonical": null,
+      "why": "Only tracking parameters"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?dates=Jan-2028&durations=15,9-14&sort=duration_desc&utm_source=x",
+      "canonical": null,
+      "why": "No destinations, though a sort and a tracking parameter"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "An empty destinations"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=&durations=15,9-14",
+      "canonical": null,
+      "why": "An empty dates"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=",
+      "canonical": null,
+      "why": "An empty durations"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "A destinations with no equals sign"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=",
+      "canonical": null,
+      "why": "An empty sort"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort",
+      "canonical": null,
+      "why": "A sort with no equals sign"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=%20&dates=Jan-2028&durations=15,9-14",
+      "canonical": "norwegian:destinations=%20&dates=Jan-2028&durations=15,9-14",
+      "why": "A destinations of one space is not empty"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&destinations=ALASKA&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "Destinations twice"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "Destinations twice, even the same"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&dates=Feb-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "Dates twice"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&durations=15",
+      "canonical": null,
+      "why": "Durations twice"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc&sort=duration_asc",
+      "canonical": null,
+      "why": "Sort twice"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc&sort=duration_desc",
+      "canonical": null,
+      "why": "Sort twice, even the same"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&ships=GEM",
+      "canonical": null,
+      "why": "An unknown parameter"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?ships=GEM&destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "An unknown parameter first"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc&ships=GEM&utm_source=x",
+      "canonical": null,
+      "why": "An unknown parameter among a sort and tracking"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&page=2",
+      "canonical": null,
+      "why": "A paging parameter"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&limit=24&offset=0",
+      "canonical": null,
+      "why": "The search API's paging parameters"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&filterConfig=search-filters-configuration",
+      "canonical": null,
+      "why": "The search API's filter configuration"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&Sort=duration_desc",
+      "canonical": null,
+      "why": "A parameter's name in another case"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?Destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14",
+      "canonical": null,
+      "why": "A required name in another case"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?DESTINATIONS=CARIBBEAN&DATES=Jan-2028&DURATIONS=15",
+      "canonical": null,
+      "why": "Every required name in capitals"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&utm=x",
+      "canonical": null,
+      "why": "A name that is only part of a tracking prefix"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&gclid2=x",
+      "canonical": null,
+      "why": "A name that starts with a tracking name"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&xgclid=x",
+      "canonical": null,
+      "why": "A name that ends with a tracking name"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&=blank",
+      "canonical": null,
+      "why": "An empty parameter name"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&=",
+      "canonical": null,
+      "why": "An empty parameter name and value"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&%73hips=GEM",
+      "canonical": null,
+      "why": "An unknown name percent-encoded"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&ships=GEM#results",
+      "canonical": null,
+      "why": "An unknown parameter before a fragment"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=10-14",
+      "canonical": null,
+      "why": "A bucket the site does not offer"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=0",
+      "canonical": null,
+      "why": "A duration of zero"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=16",
+      "canonical": null,
+      "why": "A duration past the buckets"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=7",
+      "canonical": null,
+      "why": "A single number in a bucket"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=1-5",
+      "canonical": null,
+      "why": "A bucket that is not one of the four"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=9-15",
+      "canonical": null,
+      "why": "A bucket with the wrong end"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,",
+      "canonical": null,
+      "why": "A trailing comma"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=,15",
+      "canonical": null,
+      "why": "A leading comma"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,,9-14",
+      "canonical": null,
+      "why": "An empty duration between two"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=,",
+      "canonical": null,
+      "why": "A comma alone"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,10-14",
+      "canonical": null,
+      "why": "A good bucket and a bad one"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15+",
+      "canonical": null,
+      "why": "A plus sign after a bucket"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=%2015",
+      "canonical": null,
+      "why": "A space before a bucket"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15%20",
+      "canonical": null,
+      "why": "A space after a bucket"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15, 9-14",
+      "canonical": null,
+      "why": "A space after the comma"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=1-4%2C5-9",
+      "canonical": null,
+      "why": "A bad bucket after an encoded comma"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=9%2D14x",
+      "canonical": null,
+      "why": "A bucket with a letter after it"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15;9-14",
+      "canonical": null,
+      "why": "A semicolon for a comma"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15%7C9-14",
+      "canonical": null,
+      "why": "A bar for a comma"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=any",
+      "canonical": null,
+      "why": "A word"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15&sort=duration_desc&durations=9-14",
+      "canonical": null,
+      "why": "Two durations given separately, a sort between"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=10-14&utm_source=x",
+      "canonical": null,
+      "why": "A bad duration beside a tracking parameter"
+    }
+  ]
+}
