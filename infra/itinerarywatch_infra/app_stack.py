@@ -26,9 +26,23 @@ if TYPE_CHECKING:
 # it with `cargo lambda build --release --arm64 --bin probe --locked` (D35, D38).
 PROBE_MANIFEST = Path(__file__).resolve().parents[2] / "crates" / "probe" / "Cargo.toml"
 
-# The probe makes at most 4 requests in turn for Norwegian, each given up after 15 seconds by the
-# reader, so a minute and a half leaves room for the slowest run and the runtime's start.
-PROBE_TIMEOUT = Duration.seconds(90)
+# The probe's timeout is sized so that Lambda never cuts off a read before its own reader or adapter
+# gives up (E0.4-T01-S02). Each request is given up after 15 seconds by its transport, headers and
+# body (`celebrity` and `norwegian`, `src/transport.rs`). The two lines are read at once, each on
+# its own blocking thread (D50), so the slowest line sets the time, not their sum:
+#   Celebrity: at most 5 pages in turn (D57, `celebrity::MAX_PAGES`)   5 x 15 s = 75 s
+#   Norwegian: 1 search and at most 3 sailings requests in turn (D23)  4 x 15 s = 60 s
+#   The probe's reads: the slower of the two                                      75 s
+# One more request's time, 15 s, is left for the client's start, the runtime and the answer. The
+# crates' limits are pinned against these numbers in `tests/test_probe.py`.
+READER_REQUEST_TIMEOUT_SECONDS = 15
+CELEBRITY_MAX_REQUESTS = 5
+NORWEGIAN_MAX_REQUESTS = 4
+PROBE_READS_SECONDS = (
+    max(CELEBRITY_MAX_REQUESTS, NORWEGIAN_MAX_REQUESTS) * READER_REQUEST_TIMEOUT_SECONDS
+)
+PROBE_HEADROOM_SECONDS = 15
+PROBE_TIMEOUT = Duration.seconds(PROBE_READS_SECONDS + PROBE_HEADROOM_SECONDS)
 PROBE_MEMORY_MIB = 256
 PROBE_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
 
