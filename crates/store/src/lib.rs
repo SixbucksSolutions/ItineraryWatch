@@ -1,19 +1,69 @@
-//! The history's store over one `DynamoDB` table (E0.4-T02-S01; D37, D66, D75), in
-//! docs/history-table.md's layout.
+//! The history's store over one `DynamoDB` table (E0.4-T02-S01; D37, D66, D75): the `history`
+//! crate's [`Store`] in docs/history-table.md's layout, with the AWS SDK for Rust.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
-//! Skeleton: the bodies follow.
+//! The crate does not build its client: the caller does, with its own credentials and endpoint,
+//! so that it never reaches AWS by itself, and its tests reach `DynamoDB` Local only.
+//!
+//! # What the store MUST do
+//!
+//! - **Every read is strongly consistent** (`ConsistentRead`), through one helper for `GetItem`
+//!   and one for `Query`. The `history` crate requires it of a search's state, its checks and the
+//!   versions ([`Store`] says why); the other reads use it too, since it costs nothing at this
+//!   scale and leaves no read to get wrong.
+//! - **Every `Query` reads every page**, through the SDK's paginator, except a sailing's latest
+//!   version, which is the first item read newest first.
+//! - **Each write is one call, in the order [`history::record_check`] gives them**: a version is
+//!   put on the condition that no version is stored under its number or the one stored holds the
+//!   same record, so that a number is never reused for another record; a listing and a change are
+//!   put whole; a retraction is a delete with no condition; and the check is put only if none is
+//!   stored for its day, through [`Store::put_check_if_absent`] only.
+//! - **Every list comes back in the `history` crate's order**, as [`history::MemoryStore`]'s does,
+//!   so that the two stores return equal values for one history: the table's order of an encoded
+//!   sailing key is not [`SailingKey`]'s own (docs/history-table.md), so the lists are sorted after
+//!   they are read.
+//! - **A sailing key is written and parsed by [`encode_sailing_key`] and [`decode_sailing_key`]
+//!   only**, each one pass, and a key over 900 bytes is refused before any call.
+//!
+//! # The items' attributes
+//!
+//! Each item holds `pk` and `sk`, and its type's fields as top-level attributes under their serde
+//! JSON names, converted from JSON to `DynamoDB`'s own types by one function each way. A version's
+//! `sailing` is the one exception: one string holding the `sailing` crate's JSON of the record, so
+//! that its condition compares the record exactly. docs/history-table.md lists them item by item.
+//! **Every field is stored, the key's too**, and a read refuses an item whose fields do not give
+//! back its own `pk` and `sk`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
+use std::fmt::Write as _;
 
-use history::{Change, CheckRecord, SearchId, SearchState, Version, Write};
+use aws_sdk_dynamodb::Client;
+use aws_sdk_dynamodb::error::{DisplayErrorContext, SdkError};
+use aws_sdk_dynamodb::operation::put_item::PutItemError;
+use aws_sdk_dynamodb::types::AttributeValue;
+use history::{
+    Change, CheckRecord, CheckResult, Listing, SearchId, SearchState, Store, Version, Write,
+};
 use sailing::{CruiseLine, Date, SailingKey};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Number, Value};
 
-/// The history's [`history::Store`] over one `DynamoDB` table in docs/history-table.md's layout.
+/// One item, as the SDK holds it.
+type Item = HashMap<String, AttributeValue>;
+
+/// The longest a sailing key's text MAY be, in bytes, well inside `DynamoDB`'s 1,024 for a sort
+/// key (docs/history-table.md).
+const MAX_KEY_BYTES: usize = 900;
+
+/// The highest version's number that `V#<nnnnnn>` holds.
+const MAX_VERSION: u32 = 999_999;
+
+/// The history's [`Store`] over one `DynamoDB` table in docs/history-table.md's layout.
 pub struct DynamoStore {
-    client: aws_sdk_dynamodb::Client,
+    client: Client,
     table: String,
     runtime: tokio::runtime::Handle,
 }
@@ -25,11 +75,7 @@ impl DynamoStore {
     /// called from a thread outside the runtime's async context, such as `spawn_blocking`'s or a
     /// test's own thread.
     #[must_use]
-    pub fn new(
-        client: aws_sdk_dynamodb::Client,
-        table: impl Into<String>,
-        runtime: tokio::runtime::Handle,
-    ) -> Self {
+    pub fn new(client: Client, table: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
             client,
             table: table.into(),
@@ -48,9 +94,17 @@ impl DynamoStore {
         cruise_line: CruiseLine,
         search_url: &str,
     ) -> Result<(), StoreError> {
-        let _ = (&self.client, &self.table, &self.runtime);
-        let _ = (search, cruise_line, search_url);
-        unimplemented!()
+        let mut item = keyed(search_pk(search), META.to_owned());
+        item.insert(
+            "cruiseLine".to_owned(),
+            AttributeValue::S(cruise_line_name(cruise_line)),
+        );
+        item.insert(
+            "searchUrl".to_owned(),
+            AttributeValue::S(search_url.to_owned()),
+        );
+        self.put_item(item, None)?;
+        Ok(())
     }
 
     /// The search's `META` item, read consistently, if stored: its cruise line and search URL.
@@ -59,40 +113,225 @@ impl DynamoStore {
     ///
     /// When `DynamoDB` fails, or the item cannot be read.
     pub fn search(&self, search: &SearchId) -> Result<Option<(CruiseLine, String)>, StoreError> {
-        let _ = search;
-        unimplemented!()
+        let (pk, sk) = (search_pk(search), META.to_owned());
+        let Some(item) = self.get_item(&pk, &sk)? else {
+            return Ok(None);
+        };
+        let unreadable = |why: String| StoreError::Unreadable {
+            pk: pk.clone(),
+            sk: sk.clone(),
+            why,
+        };
+        let text = |name: &str| match item.get(name) {
+            Some(AttributeValue::S(text)) => Ok(text.clone()),
+            _ => Err(unreadable(format!("It has no string attribute `{name}`"))),
+        };
+        let cruise_line = serde_json::from_value(Value::String(text("cruiseLine")?))
+            .map_err(|error| unreadable(format!("Its cruise line is not one: {error}")))?;
+        Ok(Some((cruise_line, text("searchUrl")?)))
+    }
+
+    /// Runs one of the SDK's futures to its end.
+    fn block_on<F: Future>(&self, future: F) -> F::Output {
+        self.runtime.block_on(future)
+    }
+
+    /// One item, read consistently, if it is stored.
+    fn get_item(&self, pk: &str, sk: &str) -> Result<Option<Item>, StoreError> {
+        let output = self
+            .block_on(
+                self.client
+                    .get_item()
+                    .table_name(&self.table)
+                    .key("pk", AttributeValue::S(pk.to_owned()))
+                    .key("sk", AttributeValue::S(sk.to_owned()))
+                    .consistent_read(true)
+                    .send(),
+            )
+            .map_err(|error| dynamo(&error))?;
+        Ok(output.item)
+    }
+
+    /// Every item under `pk` whose `sk` begins with `prefix`, read consistently, every page, in
+    /// the table's order of `sk`.
+    fn query_all(&self, pk: &str, prefix: &str) -> Result<Vec<Item>, StoreError> {
+        let stream = self
+            .client
+            .query()
+            .table_name(&self.table)
+            .key_condition_expression("pk = :pk AND begins_with(sk, :prefix)")
+            .expression_attribute_values(":pk", AttributeValue::S(pk.to_owned()))
+            .expression_attribute_values(":prefix", AttributeValue::S(prefix.to_owned()))
+            .consistent_read(true)
+            .into_paginator()
+            .items()
+            .send();
+        let items: Result<Vec<Item>, _> = self.block_on(stream.collect());
+        items.map_err(|error| dynamo(&error))
+    }
+
+    /// Puts one item whole, on `condition` if one is given: `Ok(false)`, writing nothing, when the
+    /// condition fails.
+    fn put_item(&self, item: Item, condition: Option<Condition>) -> Result<bool, StoreError> {
+        let mut request = self
+            .client
+            .put_item()
+            .table_name(&self.table)
+            .set_item(Some(item));
+        if let Some(condition) = condition {
+            request = request.condition_expression(condition.expression);
+            for (name, attribute) in condition.names {
+                request = request.expression_attribute_names(name, attribute);
+            }
+            for (name, value) in condition.values {
+                request = request.expression_attribute_values(name, value);
+            }
+        }
+        match self.block_on(request.send()) {
+            Ok(_) => Ok(true),
+            Err(error)
+                if error
+                    .as_service_error()
+                    .is_some_and(PutItemError::is_conditional_check_failed_exception) =>
+            {
+                Ok(false)
+            }
+            Err(error) => Err(dynamo(&error)),
+        }
+    }
+
+    /// Deletes one item, with no condition: deleting one that is not there does nothing.
+    fn delete_item(&self, pk: String, sk: String) -> Result<(), StoreError> {
+        self.block_on(
+            self.client
+                .delete_item()
+                .table_name(&self.table)
+                .key("pk", AttributeValue::S(pk))
+                .key("sk", AttributeValue::S(sk))
+                .send(),
+        )
+        .map_err(|error| dynamo(&error))?;
+        Ok(())
+    }
+
+    /// Puts a version on the condition that no version is stored under its number, or the one
+    /// stored holds the same record.
+    fn put_version(&self, version: &Version) -> Result<(), StoreError> {
+        let key = version.sailing.key();
+        let item = version_item(version)?;
+        let record = item
+            .get("sailing")
+            .cloned()
+            .ok_or_else(|| StoreError::Dynamo("A version's record was not written".to_owned()))?;
+        let condition = Condition {
+            expression: "attribute_not_exists(pk) OR #sailing = :sailing",
+            names: vec![("#sailing", "sailing")],
+            values: vec![(":sailing", record)],
+        };
+        if self.put_item(item, Some(condition))? {
+            Ok(())
+        } else {
+            Err(StoreError::VersionTaken {
+                key,
+                number: version.number,
+            })
+        }
     }
 }
 
-impl history::Store for DynamoStore {
+/// A condition on a put: its expression, and the names and values it uses.
+struct Condition {
+    expression: &'static str,
+    names: Vec<(&'static str, &'static str)>,
+    values: Vec<(&'static str, AttributeValue)>,
+}
+
+impl Store for DynamoStore {
     type Error = StoreError;
 
     fn search_state(&self, search: &SearchId) -> Result<SearchState, StoreError> {
-        let _ = search;
-        unimplemented!()
+        let last_success = self
+            .checks(search)?
+            .into_iter()
+            .filter(|check| matches!(check.result, CheckResult::Read { .. }))
+            .map(|check| check.day)
+            .max();
+        let pk = search_pk(search);
+        let mut listings = BTreeMap::new();
+        for item in self.query_all(&pk, LISTED)? {
+            let listing: Listing = from_item(item, |listing: &Listing| {
+                Ok((pk.clone(), listed_sk(&listing.key)?))
+            })?;
+            listings.insert(listing.key.clone(), listing);
+        }
+        Ok(SearchState {
+            last_success,
+            listings,
+        })
     }
 
     fn latest_versions(
         &self,
         keys: &[SailingKey],
     ) -> Result<BTreeMap<SailingKey, Version>, StoreError> {
-        let _ = keys;
-        unimplemented!()
+        let mut latest = BTreeMap::new();
+        for key in keys {
+            let pk = sailing_pk(key)?;
+            let output = self
+                .block_on(
+                    self.client
+                        .query()
+                        .table_name(&self.table)
+                        .key_condition_expression("pk = :pk AND begins_with(sk, :prefix)")
+                        .expression_attribute_values(":pk", AttributeValue::S(pk))
+                        .expression_attribute_values(":prefix", AttributeValue::S(V.to_owned()))
+                        .consistent_read(true)
+                        .scan_index_forward(false)
+                        .limit(1)
+                        .send(),
+                )
+                .map_err(|error| dynamo(&error))?;
+            if let Some(item) = output.items.unwrap_or_default().into_iter().next() {
+                let version = version_from_item(item)?;
+                latest.insert(key.clone(), version);
+            }
+        }
+        Ok(latest)
     }
 
     fn version(&self, key: &SailingKey, number: u32) -> Result<Option<Version>, StoreError> {
-        let _ = (key, number);
-        unimplemented!()
+        let pk = sailing_pk(key)?;
+        if number > MAX_VERSION {
+            return Ok(None);
+        }
+        self.get_item(&pk, &version_sk(number))?
+            .map(version_from_item)
+            .transpose()
     }
 
     fn check(&self, search: &SearchId, day: Date) -> Result<Option<CheckRecord>, StoreError> {
-        let _ = (search, day);
-        unimplemented!()
+        let pk = search_pk(search);
+        self.get_item(&pk, &check_sk(day))?
+            .map(|item| check_from_item(&pk, item))
+            .transpose()
     }
 
     fn put(&mut self, search: &SearchId, write: &Write) -> Result<(), StoreError> {
-        let _ = (search, write);
-        unimplemented!()
+        let pk = search_pk(search);
+        match write {
+            Write::Version(version) => self.put_version(version),
+            Write::Listing(listing) => {
+                let item = to_item(listing, pk, listed_sk(&listing.key)?)?;
+                self.put_item(item, None).map(drop)
+            }
+            Write::Change(change) => {
+                let item = to_item(change, pk, change_sk(change.day, &change.key)?)?;
+                self.put_item(item, None).map(drop)
+            }
+            Write::RetractChange { day, key } => self.delete_item(pk, change_sk(*day, key)?),
+            Write::RetractListing(key) => self.delete_item(pk, listed_sk(key)?),
+            Write::Check(_) => Err(StoreError::CheckThroughPut),
+        }
     }
 
     fn put_check_if_absent(
@@ -100,24 +339,289 @@ impl history::Store for DynamoStore {
         search: &SearchId,
         check: &CheckRecord,
     ) -> Result<bool, StoreError> {
-        let _ = (search, check);
-        unimplemented!()
+        let item = to_item(check, search_pk(search), check_sk(check.day))?;
+        self.put_item(
+            item,
+            Some(Condition {
+                expression: "attribute_not_exists(pk)",
+                names: Vec::new(),
+                values: Vec::new(),
+            }),
+        )
     }
 
     fn checks(&self, search: &SearchId) -> Result<Vec<CheckRecord>, StoreError> {
-        let _ = search;
-        unimplemented!()
+        let pk = search_pk(search);
+        let mut checks = self
+            .query_all(&pk, CHECK)?
+            .into_iter()
+            .map(|item| check_from_item(&pk, item))
+            .collect::<Result<Vec<_>, _>>()?;
+        checks.sort_by_key(|check| check.day);
+        Ok(checks)
     }
 
     fn changes(&self, search: &SearchId) -> Result<Vec<Change>, StoreError> {
-        let _ = search;
-        unimplemented!()
+        let pk = search_pk(search);
+        let mut changes = self
+            .query_all(&pk, CHANGE)?
+            .into_iter()
+            .map(|item| {
+                from_item(item, |change: &Change| {
+                    Ok((pk.clone(), change_sk(change.day, &change.key)?))
+                })
+            })
+            .collect::<Result<Vec<Change>, _>>()?;
+        changes.sort_by(|a, b| (a.day, &a.key).cmp(&(b.day, &b.key)));
+        Ok(changes)
     }
 
     fn versions(&self, key: &SailingKey) -> Result<Vec<Version>, StoreError> {
-        let _ = key;
-        unimplemented!()
+        let pk = sailing_pk(key)?;
+        let mut versions = self
+            .query_all(&pk, V)?
+            .into_iter()
+            .map(version_from_item)
+            .collect::<Result<Vec<_>, _>>()?;
+        versions.sort_by_key(|version| version.number);
+        Ok(versions)
     }
+}
+
+/// The search's `META` item's sort key.
+const META: &str = "META";
+/// The prefix of a check's sort key.
+const CHECK: &str = "CHECK#";
+/// The prefix of a listing's sort key.
+const LISTED: &str = "LISTED#";
+/// The prefix of a change's sort key.
+const CHANGE: &str = "CHANGE#";
+/// The prefix of a version's sort key.
+const V: &str = "V#";
+
+/// A search's partition key, `SEARCH#<id>`.
+fn search_pk(search: &SearchId) -> String {
+    format!("SEARCH#{}", search.as_str())
+}
+
+/// The sailing key's text, refused when it is over [`MAX_KEY_BYTES`] or its ship is empty.
+fn key_text(key: &SailingKey) -> Result<String, StoreError> {
+    if key.ship.is_empty() {
+        return Err(StoreError::EmptyShip { key: key.clone() });
+    }
+    let text = encode_sailing_key(key);
+    if text.len() > MAX_KEY_BYTES {
+        return Err(StoreError::KeyTooLong { key: key.clone() });
+    }
+    Ok(text)
+}
+
+/// A sailing's partition key, `SAILING#<sailing key>`.
+fn sailing_pk(key: &SailingKey) -> Result<String, StoreError> {
+    Ok(format!("SAILING#{}", key_text(key)?))
+}
+
+/// A check's sort key, `CHECK#<YYYY-MM-DD>`.
+fn check_sk(day: Date) -> String {
+    format!("{CHECK}{day}")
+}
+
+/// A listing's sort key, `LISTED#<sailing key>`.
+fn listed_sk(key: &SailingKey) -> Result<String, StoreError> {
+    Ok(format!("{LISTED}{}", key_text(key)?))
+}
+
+/// A change's sort key, `CHANGE#<YYYY-MM-DD>#<sailing key>`.
+fn change_sk(day: Date, key: &SailingKey) -> Result<String, StoreError> {
+    Ok(format!("{CHANGE}{day}#{}", key_text(key)?))
+}
+
+/// A version's sort key, `V#<nnnnnn>`, for a number no higher than [`MAX_VERSION`].
+fn version_sk(number: u32) -> String {
+    format!("{V}{number:06}")
+}
+
+/// The cruise line's name in the `sailing` crate's JSON, such as `celebrity`.
+fn cruise_line_name(line: CruiseLine) -> String {
+    match serde_json::to_value(line) {
+        Ok(Value::String(name)) => name,
+        // A cruise line is a unit variant, which serde writes as a string.
+        _ => unreachable!("A cruise line is written as a string"),
+    }
+}
+
+/// An item holding only its keys.
+fn keyed(pk: String, sk: String) -> Item {
+    HashMap::from([
+        ("pk".to_owned(), AttributeValue::S(pk)),
+        ("sk".to_owned(), AttributeValue::S(sk)),
+    ])
+}
+
+/// The item for `value`: its keys, and each of its JSON fields as an attribute.
+fn to_item<T: Serialize>(value: &T, pk: String, sk: String) -> Result<Item, StoreError> {
+    let Value::Object(fields) = serde_json::to_value(value).map_err(|error| {
+        StoreError::Dynamo(format!("An item could not be written as JSON: {error}"))
+    })?
+    else {
+        return Err(StoreError::Dynamo(
+            "An item was not written as a JSON object".to_owned(),
+        ));
+    };
+    let mut item = keyed(pk, sk);
+    item.extend(
+        fields
+            .into_iter()
+            .map(|(name, value)| (name, to_attribute(value))),
+    );
+    Ok(item)
+}
+
+/// The value an item holds, read from its attributes but its keys, and refused unless `keys`
+/// gives back the item's own `pk` and `sk` from it.
+fn from_item<T: DeserializeOwned>(
+    mut item: Item,
+    keys: impl FnOnce(&T) -> Result<(String, String), StoreError>,
+) -> Result<T, StoreError> {
+    let pk = take_key(&mut item, "pk");
+    let sk = take_key(&mut item, "sk");
+    let unreadable = |why: String| StoreError::Unreadable {
+        pk: pk.clone(),
+        sk: sk.clone(),
+        why,
+    };
+    let fields = item
+        .into_iter()
+        .map(|(name, attribute)| {
+            from_attribute(attribute)
+                .map(|value| (name.clone(), value))
+                .map_err(|why| unreadable(format!("Its attribute `{name}` {why}")))
+        })
+        .collect::<Result<Map<String, Value>, _>>()?;
+    let value: T = serde_json::from_value(Value::Object(fields))
+        .map_err(|error| unreadable(format!("Its attributes are not its type's: {error}")))?;
+    let own = keys(&value).map_err(|error| unreadable(error.to_string()))?;
+    if own != (pk.clone(), sk.clone()) {
+        return Err(unreadable(format!(
+            "Its attributes give the keys {} and {}",
+            own.0, own.1
+        )));
+    }
+    Ok(value)
+}
+
+/// Takes a key out of an item: its text, or an empty string when it has none.
+fn take_key(item: &mut Item, name: &str) -> String {
+    match item.remove(name) {
+        Some(AttributeValue::S(text)) => text,
+        _ => String::new(),
+    }
+}
+
+/// A check read back from its item.
+fn check_from_item(pk: &str, item: Item) -> Result<CheckRecord, StoreError> {
+    from_item(item, |check: &CheckRecord| {
+        Ok((pk.to_owned(), check_sk(check.day)))
+    })
+}
+
+/// A version's item: its fields, with its `sailing` one string holding the record's JSON.
+fn version_item(version: &Version) -> Result<Item, StoreError> {
+    let key = version.sailing.key();
+    if version.number > MAX_VERSION {
+        return Err(StoreError::VersionTooHigh {
+            key,
+            number: version.number,
+        });
+    }
+    let record = serde_json::to_string(&version.sailing).map_err(|error| {
+        StoreError::Dynamo(format!("A version's record could not be written: {error}"))
+    })?;
+    let mut item = to_item(version, sailing_pk(&key)?, version_sk(version.number))?;
+    item.insert("sailing".to_owned(), AttributeValue::S(record));
+    Ok(item)
+}
+
+/// A version read back from its item, its `sailing` string read as the record's JSON.
+fn version_from_item(mut item: Item) -> Result<Version, StoreError> {
+    if let Some(AttributeValue::S(record)) = item.get("sailing") {
+        let parsed = serde_json::from_str::<Value>(record).map_err(|error| {
+            let pk = item.get("pk").and_then(|pk| pk.as_s().ok()).cloned();
+            let sk = item.get("sk").and_then(|sk| sk.as_s().ok()).cloned();
+            StoreError::Unreadable {
+                pk: pk.unwrap_or_default(),
+                sk: sk.unwrap_or_default(),
+                why: format!("Its record is not JSON: {error}"),
+            }
+        })?;
+        item.insert("sailing".to_owned(), to_attribute(parsed));
+    }
+    from_item(item, |version: &Version| {
+        if version.number > MAX_VERSION {
+            return Err(StoreError::VersionTooHigh {
+                key: version.sailing.key(),
+                number: version.number,
+            });
+        }
+        Ok((
+            sailing_pk(&version.sailing.key())?,
+            version_sk(version.number),
+        ))
+    })
+}
+
+/// A JSON value as `DynamoDB`'s own type: a string `S`, a number `N`, a boolean `BOOL`, a null
+/// `NULL`, a list `L` or a map `M`.
+fn to_attribute(value: Value) -> AttributeValue {
+    match value {
+        Value::Null => AttributeValue::Null(true),
+        Value::Bool(flag) => AttributeValue::Bool(flag),
+        Value::Number(number) => AttributeValue::N(number.to_string()),
+        Value::String(text) => AttributeValue::S(text),
+        Value::Array(values) => AttributeValue::L(values.into_iter().map(to_attribute).collect()),
+        Value::Object(fields) => AttributeValue::M(
+            fields
+                .into_iter()
+                .map(|(name, value)| (name, to_attribute(value)))
+                .collect(),
+        ),
+    }
+}
+
+/// The reverse of [`to_attribute`]: the JSON value of an attribute of one of its six types, or
+/// why it is none, as the end of a sentence.
+fn from_attribute(attribute: AttributeValue) -> Result<Value, String> {
+    Ok(match attribute {
+        AttributeValue::Null(_) => Value::Null,
+        AttributeValue::Bool(flag) => Value::Bool(flag),
+        AttributeValue::N(text) => Value::Number(
+            serde_json::from_str::<Number>(&text)
+                .map_err(|_| format!("holds the number {text:?}, which JSON cannot"))?,
+        ),
+        AttributeValue::S(text) => Value::String(text),
+        AttributeValue::L(values) => Value::Array(
+            values
+                .into_iter()
+                .map(from_attribute)
+                .collect::<Result<_, _>>()?,
+        ),
+        AttributeValue::M(fields) => Value::Object(
+            fields
+                .into_iter()
+                .map(|(name, value)| from_attribute(value).map(|value| (name, value)))
+                .collect::<Result<_, _>>()?,
+        ),
+        _ => return Err("is of a type the store never writes".to_owned()),
+    })
+}
+
+/// A `DynamoDB` or SDK failure as a [`StoreError::Dynamo`], with the SDK's whole account of it.
+fn dynamo<E, R>(error: &SdkError<E, R>) -> StoreError
+where
+    E: std::error::Error + 'static,
+    R: fmt::Debug,
+{
+    StoreError::Dynamo(DisplayErrorContext(error).to_string())
 }
 
 /// Why a read or a write failed. Its text is a sentence for a person, and holds no secret.
@@ -145,6 +649,11 @@ pub enum StoreError {
         /// The sailing.
         key: SailingKey,
     },
+    /// A sailing key whose ship's name is empty, which a table key MUST NOT hold.
+    EmptyShip {
+        /// The sailing.
+        key: SailingKey,
+    },
     /// `put` was given a [`Write::Check`], which goes through `put_check_if_absent` only.
     CheckThroughPut,
     /// A stored item that cannot be read back as its type.
@@ -153,15 +662,42 @@ pub enum StoreError {
         pk: String,
         /// The item's sort key.
         sk: String,
-        /// Why it cannot be read.
+        /// Why it cannot be read, as a sentence.
         why: String,
     },
 }
 
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let _ = f;
-        unimplemented!()
+        match self {
+            Self::Dynamo(detail) => write!(f, "DynamoDB failed: {detail}"),
+            Self::VersionTaken { key, number } => write!(
+                f,
+                "Version {number} of {} is stored with another record",
+                encode_sailing_key(key)
+            ),
+            Self::VersionTooHigh { key, number } => write!(
+                f,
+                "Version {number} of {} is past {MAX_VERSION}, the highest a table key holds",
+                encode_sailing_key(key)
+            ),
+            Self::KeyTooLong { key } => write!(
+                f,
+                "The sailing key {} is over {MAX_KEY_BYTES} bytes",
+                encode_sailing_key(key)
+            ),
+            Self::EmptyShip { key } => write!(
+                f,
+                "The sailing key {} has an empty ship's name",
+                encode_sailing_key(key)
+            ),
+            Self::CheckThroughPut => {
+                f.write_str("A check is written only if absent, never through put")
+            }
+            Self::Unreadable { pk, sk, why } => {
+                write!(f, "The item {pk:?}, {sk:?} cannot be read: {why}")
+            }
+        }
     }
 }
 
@@ -171,18 +707,67 @@ impl std::error::Error for StoreError {}
 /// with `%`, `#` and `|` percent-encoded in the ship, in one pass.
 #[must_use]
 pub fn encode_sailing_key(key: &SailingKey) -> String {
-    let _ = key;
-    unimplemented!()
+    let mut text = cruise_line_name(key.cruise_line);
+    text.push('|');
+    for character in key.ship.chars() {
+        match character {
+            '%' => text.push_str("%25"),
+            '#' => text.push_str("%23"),
+            '|' => text.push_str("%7C"),
+            other => text.push(other),
+        }
+    }
+    // Writing to a String cannot fail.
+    let _ = write!(text, "|{}", key.departure);
+    text
 }
 
-/// The reverse of [`encode_sailing_key`], in one pass.
+/// The reverse of [`encode_sailing_key`], in one pass, left to right.
+///
+/// It refuses text that [`encode_sailing_key`] would not write: one that is not three parts, an
+/// unknown cruise line, an empty ship's name, a raw `#` in it, a `%` not followed by `25`, `23` or
+/// `7C`, or a date not written `YYYY-MM-DD`.
 ///
 /// # Errors
 ///
 /// A [`SailingKeyError`] when `text` is not a sailing key.
 pub fn decode_sailing_key(text: &str) -> Result<SailingKey, SailingKeyError> {
-    let _ = text;
-    unimplemented!()
+    let refuse =
+        |why: &str| SailingKeyError(format!("The text {text:?} is not a sailing key: {why}"));
+    let mut parts = text.split('|');
+    let (Some(line), Some(ship), Some(date), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(refuse("it is not three parts separated by '|'"));
+    };
+    let cruise_line: CruiseLine = serde_json::from_value(Value::String(line.to_owned()))
+        .map_err(|_| refuse("its cruise line is not one"))?;
+    if ship.is_empty() {
+        return Err(refuse("its ship's name is empty"));
+    }
+    let mut decoded = String::with_capacity(ship.len());
+    let mut rest = ship;
+    while let Some(at) = rest.find(['%', '#']) {
+        decoded.push_str(&rest[..at]);
+        let escape = rest.get(at..at + 3);
+        decoded.push(match escape {
+            Some("%25") => '%',
+            Some("%23") => '#',
+            Some("%7C") => '|',
+            _ if rest[at..].starts_with('#') => return Err(refuse("its ship's name holds a '#'")),
+            _ => return Err(refuse("a '%' is not followed by 25, 23 or 7C")),
+        });
+        rest = &rest[at + 3..];
+    }
+    decoded.push_str(rest);
+    let departure: Date = date
+        .parse()
+        .map_err(|_| refuse("its date is not a real one written YYYY-MM-DD"))?;
+    Ok(SailingKey {
+        cruise_line,
+        ship: decoded,
+        departure,
+    })
 }
 
 /// Why text is not a sailing key. Its text is a sentence for a person.
@@ -196,3 +781,364 @@ impl fmt::Display for SailingKeyError {
 }
 
 impl std::error::Error for SailingKeyError {}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use aws_sdk_dynamodb::types::AttributeValue;
+    use history::{
+        Change, ChangeKind, CheckRecord, CheckResult, Listing, Span, UtcSeconds, Version,
+    };
+    use sailing::{
+        CruiseLine, Date, Day, Failure, FailureReason, Itinerary, Port, Sailing, SailingKey,
+    };
+    use serde_json::json;
+
+    use super::{
+        Item, StoreError, check_from_item, check_sk, decode_sailing_key, encode_sailing_key,
+        from_attribute, from_item, key_text, listed_sk, to_attribute, to_item, version_from_item,
+        version_item, version_sk,
+    };
+
+    fn date(text: &str) -> Date {
+        text.parse().expect("A real date")
+    }
+
+    fn key(line: CruiseLine, ship: &str, departure: &str) -> SailingKey {
+        SailingKey {
+            cruise_line: line,
+            ship: ship.to_owned(),
+            departure: date(departure),
+        }
+    }
+
+    fn sailing(ship: &str, port: &str) -> Sailing {
+        let departure = date("2028-01-17");
+        Sailing {
+            cruise_line: CruiseLine::Celebrity,
+            ship: ship.to_owned(),
+            departure,
+            itinerary: Itinerary {
+                code: "EC12D059".to_owned(),
+                title: "12 Night Ultimate Southern Caribbean".to_owned(),
+            },
+            days: vec![Day::port(
+                departure,
+                Port {
+                    name: port.to_owned(),
+                    arrival: None,
+                    departure: None,
+                },
+            )],
+        }
+    }
+
+    fn text(attribute: Option<&AttributeValue>) -> &str {
+        attribute
+            .and_then(|attribute| attribute.as_s().ok())
+            .expect("A string attribute")
+    }
+
+    #[test]
+    fn the_documents_examples_are_encoded_and_decoded() {
+        let examples = [
+            (
+                key(CruiseLine::Celebrity, "Celebrity Eclipse", "2028-01-17"),
+                "celebrity|Celebrity Eclipse|2028-01-17",
+            ),
+            (
+                key(CruiseLine::Celebrity, "Ship #1", "2028-01-17"),
+                "celebrity|Ship %231|2028-01-17",
+            ),
+            (
+                key(CruiseLine::Celebrity, "Ship %23", "2028-01-17"),
+                "celebrity|Ship %2523|2028-01-17",
+            ),
+            (
+                key(CruiseLine::Norwegian, "A|B", "2027-12-01"),
+                "norwegian|A%7CB|2027-12-01",
+            ),
+            (
+                key(CruiseLine::Celebrity, "%#|", "2028-01-17"),
+                "celebrity|%25%23%7C|2028-01-17",
+            ),
+        ];
+        for (sailing_key, written) in examples {
+            assert_eq!(encode_sailing_key(&sailing_key), written);
+            assert_eq!(decode_sailing_key(written), Ok(sailing_key));
+        }
+    }
+
+    #[test]
+    fn decoding_is_one_pass_so_an_escaped_percent_is_never_read_again() {
+        let decoded = decode_sailing_key("celebrity|Ship %2523|2028-01-17").expect("A key");
+        assert_eq!(decoded.ship, "Ship %23");
+        assert_ne!(decoded.ship, "Ship #");
+    }
+
+    #[test]
+    fn text_that_is_not_a_sailing_key_is_refused() {
+        for text in [
+            "celebrity|Ship %24|2028-01-17",
+            "celebrity|Ship %7c|2028-01-17",
+            "celebrity|Ship %2|2028-01-17",
+            "celebrity|Ship %|2028-01-17",
+            "celebrity|Ship #1|2028-01-17",
+            "celebrity|Ship|With|Bar|2028-01-17",
+            "celebrity|Celebrity Eclipse",
+            "celebrity||2028-01-17",
+            "carnival|Ship|2028-01-17",
+            "Celebrity|Ship|2028-01-17",
+            "celebrity|Ship|2028-1-17",
+            "celebrity|Ship|2028-02-30",
+            "",
+        ] {
+            let error = decode_sailing_key(text).expect_err(text);
+            assert!(error.to_string().starts_with("The text "), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_key_too_long_or_with_no_ship_is_refused_before_any_call() {
+        let long = key(CruiseLine::Celebrity, &"x".repeat(900), "2028-01-17");
+        assert!(matches!(
+            key_text(&long),
+            Err(StoreError::KeyTooLong { .. })
+        ));
+        assert!(matches!(
+            listed_sk(&long),
+            Err(StoreError::KeyTooLong { .. })
+        ));
+        let fits = key(CruiseLine::Celebrity, &"x".repeat(870), "2028-01-17");
+        assert_eq!(key_text(&fits).expect("It fits").len(), 891);
+        let empty = key(CruiseLine::Celebrity, "", "2028-01-17");
+        assert!(matches!(
+            key_text(&empty),
+            Err(StoreError::EmptyShip { .. })
+        ));
+    }
+
+    #[test]
+    fn a_version_number_is_six_digits_and_one_past_them_is_refused() {
+        assert_eq!(version_sk(1), "V#000001");
+        assert_eq!(version_sk(999_999), "V#999999");
+        let version = Version {
+            number: 1_000_000,
+            sailing: sailing("Celebrity Eclipse", "A"),
+            first_read: UtcSeconds(1),
+            last_read: UtcSeconds(2),
+        };
+        assert!(matches!(
+            version_item(&version),
+            Err(StoreError::VersionTooHigh {
+                number: 1_000_000,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn json_is_converted_to_attributes_and_back() {
+        let value = json!({
+            "text": "a", "empty": "", "flag": true, "nothing": null,
+            "numbers": [0, -7, 1_796_000_000, u64::MAX, 1.5],
+            "nested": { "list": [], "map": {}, "deep": [{ "x": [null, false] }] },
+        });
+        let attribute = to_attribute(value.clone());
+        assert_eq!(from_attribute(attribute), Ok(value));
+        assert_eq!(to_attribute(json!(null)), AttributeValue::Null(true));
+        assert_eq!(to_attribute(json!(true)), AttributeValue::Bool(true));
+        assert_eq!(to_attribute(json!(42)), AttributeValue::N("42".to_owned()));
+        assert_eq!(to_attribute(json!("s")), AttributeValue::S("s".to_owned()));
+        assert_eq!(
+            to_attribute(json!([1])),
+            AttributeValue::L(vec![AttributeValue::N("1".to_owned())])
+        );
+        assert_eq!(
+            to_attribute(json!({ "a": "b" })),
+            AttributeValue::M(HashMap::from([(
+                "a".to_owned(),
+                AttributeValue::S("b".to_owned())
+            )]))
+        );
+    }
+
+    #[test]
+    fn an_attribute_of_another_type_or_a_number_json_cannot_hold_is_refused() {
+        assert!(from_attribute(AttributeValue::Ss(vec!["a".to_owned()])).is_err());
+        assert!(from_attribute(AttributeValue::Ns(vec!["1".to_owned()])).is_err());
+        assert!(from_attribute(AttributeValue::N("NaN".to_owned())).is_err());
+        assert!(from_attribute(AttributeValue::L(vec![AttributeValue::Bs(Vec::new())])).is_err());
+        assert_eq!(
+            from_attribute(AttributeValue::N("1E+2".to_owned())),
+            Ok(json!(100.0))
+        );
+    }
+
+    #[test]
+    fn a_version_is_stored_with_its_record_as_one_string() {
+        let version = Version {
+            number: 3,
+            sailing: sailing("Ship #1", "Nassau"),
+            first_read: UtcSeconds(1_796_000_000),
+            last_read: UtcSeconds(1_796_086_400),
+        };
+        let item = version_item(&version).expect("A version's item");
+        assert_eq!(
+            text(item.get("pk")),
+            "SAILING#celebrity|Ship %231|2028-01-17"
+        );
+        assert_eq!(text(item.get("sk")), "V#000003");
+        assert_eq!(
+            text(item.get("sailing")),
+            serde_json::to_string(&version.sailing).expect("JSON")
+        );
+        assert_eq!(item.get("number"), Some(&AttributeValue::N("3".to_owned())));
+        assert_eq!(
+            item.get("firstRead"),
+            Some(&AttributeValue::N("1796000000".to_owned()))
+        );
+        assert_eq!(
+            item.get("lastRead"),
+            Some(&AttributeValue::N("1796086400".to_owned()))
+        );
+        assert_eq!(item.len(), 6);
+        assert_eq!(version_from_item(item).expect("It reads back"), version);
+    }
+
+    #[test]
+    fn a_check_is_stored_with_its_result_as_a_map() {
+        let pk = "SEARCH#abc";
+        for result in [
+            CheckResult::Read { sailings: 3 },
+            CheckResult::Failed(Failure {
+                reason: FailureReason::Unreachable,
+                detail: "The site could not be reached".to_owned(),
+            }),
+        ] {
+            let check = CheckRecord {
+                day: date("2026-12-01"),
+                read_at: UtcSeconds(1_796_000_000),
+                requests: 2,
+                result,
+            };
+            let item = to_item(&check, pk.to_owned(), check_sk(check.day)).expect("An item");
+            assert_eq!(text(item.get("sk")), "CHECK#2026-12-01");
+            assert_eq!(text(item.get("day")), "2026-12-01");
+            let Some(AttributeValue::M(result)) = item.get("result") else {
+                panic!("The result is a map");
+            };
+            assert!(result.contains_key("outcome"));
+            assert_eq!(check_from_item(pk, item).expect("It reads back"), check);
+        }
+    }
+
+    #[test]
+    fn a_listing_and_a_change_are_stored_field_by_field_and_read_back() {
+        let sailing_key = key(CruiseLine::Celebrity, "Celebrity Eclipse", "2028-01-17");
+        let change = Change {
+            day: date("2026-12-11"),
+            key: sailing_key.clone(),
+            kind: ChangeKind::New,
+            before: None,
+            after: Some(2),
+        };
+        let listing = Listing {
+            key: sailing_key.clone(),
+            version_seen: 2,
+            spans: vec![
+                Span {
+                    first: date("2026-12-01"),
+                    last: date("2026-12-01"),
+                },
+                Span {
+                    first: date("2026-12-11"),
+                    last: date("2026-12-11"),
+                },
+            ],
+            listed: true,
+            last_change: Some(change.clone()),
+        };
+        let pk = "SEARCH#abc".to_owned();
+        let sk = listed_sk(&sailing_key).expect("A key");
+        let item = to_item(&listing, pk.clone(), sk.clone()).expect("An item");
+        assert_eq!(
+            text(item.get("sk")),
+            "LISTED#celebrity|Celebrity Eclipse|2028-01-17"
+        );
+        assert_eq!(item.get("listed"), Some(&AttributeValue::Bool(true)));
+        let Some(AttributeValue::L(spans)) = item.get("spans") else {
+            panic!("The spans are a list");
+        };
+        assert_eq!(spans.len(), 2);
+        let read: Listing = from_item(item, |listing: &Listing| {
+            Ok((pk.clone(), listed_sk(&listing.key)?))
+        })
+        .expect("It reads back");
+        assert_eq!(read, listing);
+
+        let item = to_item(&change, pk.clone(), "CHANGE#x".to_owned()).expect("An item");
+        assert_eq!(item.get("before"), Some(&AttributeValue::Null(true)));
+        assert_eq!(text(item.get("kind")), "new");
+        let read: Change = from_item(item, |_: &Change| Ok((pk.clone(), "CHANGE#x".to_owned())))
+            .expect("It reads back");
+        assert_eq!(read, change);
+    }
+
+    #[test]
+    fn an_item_whose_fields_disagree_with_its_keys_is_unreadable() {
+        let check = CheckRecord {
+            day: date("2026-12-01"),
+            read_at: UtcSeconds(1),
+            requests: 1,
+            result: CheckResult::Read { sailings: 0 },
+        };
+        let item = to_item(
+            &check,
+            "SEARCH#abc".to_owned(),
+            check_sk(date("2026-12-02")),
+        )
+        .expect("An item");
+        let error = check_from_item("SEARCH#abc", item).expect_err("Its day disagrees");
+        assert!(matches!(error, StoreError::Unreadable { .. }), "{error}");
+        assert!(error.to_string().starts_with("The item "), "{error}");
+
+        let mut item: Item =
+            to_item(&check, "SEARCH#abc".to_owned(), check_sk(check.day)).expect("An item");
+        item.insert("requests".to_owned(), AttributeValue::S("one".to_owned()));
+        assert!(matches!(
+            check_from_item("SEARCH#abc", item),
+            Err(StoreError::Unreadable { .. })
+        ));
+    }
+
+    #[test]
+    fn every_error_reads_as_a_sentence() {
+        let sailing_key = key(CruiseLine::Celebrity, "Celebrity Eclipse", "2028-01-17");
+        for error in [
+            StoreError::Dynamo("service error".to_owned()),
+            StoreError::VersionTaken {
+                key: sailing_key.clone(),
+                number: 2,
+            },
+            StoreError::VersionTooHigh {
+                key: sailing_key.clone(),
+                number: 1_000_000,
+            },
+            StoreError::KeyTooLong {
+                key: sailing_key.clone(),
+            },
+            StoreError::EmptyShip { key: sailing_key },
+            StoreError::CheckThroughPut,
+            StoreError::Unreadable {
+                pk: "p".to_owned(),
+                sk: "s".to_owned(),
+                why: "It is broken".to_owned(),
+            },
+        ] {
+            let text = error.to_string();
+            assert!(text.starts_with(char::is_uppercase), "{text}");
+        }
+    }
+}
