@@ -1,0 +1,31 @@
+[package]
+name = "rehearsal-lambda"
+description = "The rehearsal Lambda function: one of four steps checked through the check routine from recorded responses, with no request, into the rehearsal's table (E0.4-T03-S02)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+# The DynamoDB client, built with the checker's bounded configuration (`checker_lambda::dynamodb_config`).
+aws-sdk-dynamodb.workspace = true
+celebrity = { path = "../celebrity" }
+checker = { path = "../checker" }
+# The checker function's library: its one-search check, its outcome's JSON and its client's bounds.
+checker-lambda = { path = "../checker-lambda" }
+history = { path = "../history" }
+history-view = { path = "../history-view" }
+# The recorded responses are served as `http` responses, as the adapter's `Fetch` returns them.
+http.workspace = true
+lambda_runtime = "1.5.0"
+sailing = { path = "../sailing" }
+serde.workspace = true
+serde_json.workspace = true
+store = { path = "../store" }
+# The step runs on the runtime's blocking pool, and the store's calls on its handle.
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

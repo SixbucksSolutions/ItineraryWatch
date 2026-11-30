@@ -913,6 +913,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "history-lambda"
+version = "0.2.0"
+dependencies = [
+ "aws-sdk-dynamodb",
+ "checker-lambda",
+ "history",
+ "history-view",
+ "lambda_runtime",
+ "sailing",
+ "serde",
+ "serde_json",
+ "store",
+ "tokio",
+]
+
+[[package]]
+name = "history-view"
+version = "0.2.0"
+dependencies = [
+ "history",
+ "sailing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "hmac"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1677,6 +1703,25 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+
+[[package]]
+name = "rehearsal-lambda"
+version = "0.2.0"
+dependencies = [
+ "aws-sdk-dynamodb",
+ "celebrity",
+ "checker",
+ "checker-lambda",
+ "history",
+ "history-view",
+ "http",
+ "lambda_runtime",
+ "sailing",
+ "serde",
+ "serde_json",
+ "store",
+ "tokio",
+]
 
 [[package]]
 name = "report"
