@@ -2,27 +2,28 @@
 
 use std::collections::HashSet;
 
-use sailing::{CruiseLine, Sailing, SailingKey, Stop};
+use sailing::{CruiseLine, Day, Sailing, SailingKey, Stop};
 
-use crate::common::{bare, date, eclipse, port_of, time};
+use crate::common::{bare, canal_day, change_port, date, eclipse, port_of, time};
 
 /// Proves D5's example is built as 13 days of 8 ports and 5 days at sea, with its end times.
 #[test]
 fn the_d5_example_has_thirteen_days() {
-    let mut sailing = eclipse();
+    let sailing = eclipse();
     assert_eq!(sailing.days.len(), 13);
     let at_sea = sailing
         .days
         .iter()
-        .filter(|day| day.stop == Stop::AtSea)
+        .filter(|day| day.stops() == [Stop::AtSea])
         .count();
     assert_eq!(at_sea, 5);
-    assert_eq!(sailing.days[0].date, sailing.departure);
-    assert_eq!(sailing.days[12].date, date(2028, 1, 29));
-    assert_eq!(port_of(&mut sailing, 0).arrival, None);
-    assert_eq!(port_of(&mut sailing, 0).departure, Some(time(16, 0)));
-    assert_eq!(port_of(&mut sailing, 12).arrival, Some(time(7, 0)));
-    assert_eq!(port_of(&mut sailing, 12).departure, None);
+    assert!(sailing.days.iter().all(|day| day.stops().len() == 1));
+    assert_eq!(sailing.days[0].date(), sailing.departure);
+    assert_eq!(sailing.days[12].date(), date(2028, 1, 29));
+    assert_eq!(port_of(&sailing, 0).arrival, None);
+    assert_eq!(port_of(&sailing, 0).departure, Some(time(16, 0)));
+    assert_eq!(port_of(&sailing, 12).arrival, Some(time(7, 0)));
+    assert_eq!(port_of(&sailing, 12).departure, None);
 }
 
 /// Proves two separately built records with the same days are equal (D10).
@@ -50,7 +51,7 @@ fn a_removed_port_makes_records_unequal() {
 #[test]
 fn a_changed_arrival_time_makes_records_unequal() {
     let mut changed = eclipse();
-    port_of(&mut changed, 3).arrival = Some(time(9, 0));
+    change_port(&mut changed, 3, |port| port.arrival = Some(time(9, 0)));
     assert_ne!(changed, eclipse());
 }
 
@@ -58,7 +59,7 @@ fn a_changed_arrival_time_makes_records_unequal() {
 #[test]
 fn a_changed_departure_time_makes_records_unequal() {
     let mut changed = eclipse();
-    port_of(&mut changed, 3).departure = Some(time(22, 30));
+    change_port(&mut changed, 3, |port| port.departure = Some(time(22, 30)));
     assert_ne!(changed, eclipse());
 }
 
@@ -66,7 +67,7 @@ fn a_changed_departure_time_makes_records_unequal() {
 #[test]
 fn an_arrival_time_becoming_absent_makes_records_unequal() {
     let mut changed = eclipse();
-    port_of(&mut changed, 3).arrival = None;
+    change_port(&mut changed, 3, |port| port.arrival = None);
     assert_ne!(changed, eclipse());
 }
 
@@ -74,7 +75,7 @@ fn an_arrival_time_becoming_absent_makes_records_unequal() {
 #[test]
 fn a_departure_time_becoming_absent_makes_records_unequal() {
     let mut changed = eclipse();
-    port_of(&mut changed, 3).departure = None;
+    change_port(&mut changed, 3, |port| port.departure = None);
     assert_ne!(changed, eclipse());
 }
 
@@ -82,7 +83,7 @@ fn a_departure_time_becoming_absent_makes_records_unequal() {
 #[test]
 fn a_time_becoming_present_makes_records_unequal() {
     let mut changed = eclipse();
-    port_of(&mut changed, 0).arrival = Some(time(15, 0));
+    change_port(&mut changed, 0, |port| port.arrival = Some(time(15, 0)));
     assert_ne!(changed, eclipse());
 }
 
@@ -90,7 +91,7 @@ fn a_time_becoming_present_makes_records_unequal() {
 #[test]
 fn a_port_becoming_a_sea_day_makes_records_unequal() {
     let mut changed = eclipse();
-    changed.days[3].stop = Stop::AtSea;
+    changed.days[3] = Day::at_sea(changed.days[3].date());
     assert_ne!(changed, eclipse());
 }
 
@@ -98,7 +99,7 @@ fn a_port_becoming_a_sea_day_makes_records_unequal() {
 #[test]
 fn a_sea_day_becoming_a_port_makes_records_unequal() {
     let mut changed = eclipse();
-    changed.days[1].stop = eclipse().days[3].stop.clone();
+    changed.days[1] = Day::port(changed.days[1].date(), port_of(&eclipse(), 3).clone());
     assert_ne!(changed, eclipse());
 }
 
@@ -106,7 +107,7 @@ fn a_sea_day_becoming_a_port_makes_records_unequal() {
 #[test]
 fn a_renamed_port_makes_records_unequal() {
     let mut changed = eclipse();
-    port_of(&mut changed, 5).name = "Kralendijk".to_owned();
+    change_port(&mut changed, 5, |port| port.name = "Kralendijk".to_owned());
     assert_ne!(changed, eclipse());
 }
 
@@ -124,6 +125,30 @@ fn an_added_day_makes_records_unequal() {
     let mut changed = eclipse();
     changed.days.push(eclipse().days[1].clone());
     assert_ne!(changed, eclipse());
+}
+
+/// Proves a day of one port that gains a stop, as on D59's canal day, makes two records unequal.
+#[test]
+fn a_day_gaining_a_stop_makes_records_unequal() {
+    let mut changed = eclipse();
+    let on = changed.days[5].date();
+    let kralendijk = Stop::Port(port_of(&changed, 5).clone());
+    let canal = canal_day().stops()[0].clone();
+    changed.days[5] =
+        Day::new(on, vec![canal, kralendijk]).expect("Scenic cruising and a port make a day");
+    assert_ne!(changed, eclipse());
+}
+
+/// Proves two records holding the same several-stop day are equal (D10, D59).
+#[test]
+fn records_with_the_same_several_stop_day_are_equal() {
+    let with_canal = || {
+        let mut sailing = eclipse();
+        sailing.days[6] = canal_day();
+        sailing
+    };
+    assert_eq!(with_canal(), with_canal());
+    assert_ne!(with_canal(), eclipse());
 }
 
 /// Proves a changed itinerary code makes two records unequal.
