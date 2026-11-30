@@ -15,8 +15,8 @@ sake, whether a plain request can get a fresh answer from Akamai's cache. It bui
 **Marking.** **Observed** means seen in a response during this check. **Inferred** means reasoned
 from what was observed, and may be wrong. **Not observed** means this check did not see it. Every
 time is UTC unless it says otherwise. No cookie value, token, account id or host address is
-recorded here. The raw bodies were kept in the session's scratchpad, not in the repository; the
-recording in the repository is the trimmed one,
+recorded here. The raw bodies were kept outside the repository only until the turn's cleanup, and
+are not kept; the recording in the repository is the trimmed one,
 [`recorded-2026-11-30-*`](../../fixtures/norwegian/README.md) in `fixtures/norwegian/`.
 
 ## The short answer
@@ -39,9 +39,12 @@ recording in the repository is the trimmed one,
 - **The market is on the response headers, not in the bodies (observed):** `x-nclh-country: us` on
   every `www.ncl.com` response, and `currencyCode: "USD"` on every sailings row and every
   itinerary. The events body states no market.
-- **No plain request got a fresh copy from Akamai (observed).** `Cache-Control: no-cache` and
-  `Pragma: no-cache`, with Akamai's debug pragmas, were all answered `HIT`. The limit is written
-  down below.
+- **No request header forced a fresh copy from Akamai (observed).** Every request sent
+  `Cache-Control: no-cache`, and request 7 added `Pragma: no-cache` and Akamai's debug pragmas;
+  requests 1, 6, 7 and 8 were still `HIT`. Requests 2, 3 and 5 came back `REVALIDATE`, which went to
+  Norwegian's origin and is read as fresh (inferred), when the edge chose to refresh, not because of
+  a header. **How old a `HIT` can be cannot be bounded in hours from these responses**, which state
+  no age or lifetime. The limit is written down below.
 - **Durations equal nights, and each of the 3 sailings checked departs in January 2028 (observed).**
   One of them returns in February.
 
@@ -93,8 +96,8 @@ drawer shows no times; the response holds them** (observed).
   is absent. **The last day is a single `ARRIVAL` with `isDisembarkation: true` (observed)**, so its
   departure is absent. Neither is a time Norwegian lists as `null`: the event does not exist.
 - **A day at sea is one `AT_SEA` event (observed)**, with `description: "AT SEA"`, no `title`, an
-  empty `portCode` and no images, and a `date` at `T00:00`. **That `00:00` is a placeholder and
-  MUST NOT be read as a time.** It is not a time of day Norwegian lists, since every real time here
+  empty `portCode` and no images, and a `date` at `T00:00`. **That `00:00` is a placeholder,
+  not a time.** It is not a time of day Norwegian lists, since every real time here
   falls between `07:00` and `20:00` (inferred).
 - **A date is the event's own (observed).** Each event's `date` carries its calendar date, so, unlike
   Celebrity's days, a day's date is listed, not computed from the sailing's start date. On the
@@ -105,7 +108,7 @@ drawer shows no times; the response holds them** (observed).
   as listed, with no zone.
 - **A day with several stops (D59) is possible and not observed.** In the one events response each
   day holds one port's pair or one `AT_SEA`. The script knows `SCENIC` and `LAND_TOUR` events and
-  an "Overnight" label, so a day MAY hold a `SCENIC` event beside a port, and an overnight would be
+  an "Overnight" label, so a day can hold a `SCENIC` event beside a port, and an overnight would be
   an `ARRIVAL` on one day and its `DEPARTURE` on the next (inferred). **No scenic cruising, land
   tour, tender or overnight is in the captured response.**
 
@@ -163,8 +166,8 @@ one stop, so each day's list has one entry. No day holds scenic cruising or seve
   inferred from the string, not observed in an events response.**
 - **The string alone cannot carry a sailing's days (inferred).** It has no times, no names and no
   dates, and `XXX2` reads the same for a port visited for a day and for an overnight, which would be
-  an arrival on one day and a departure on the next. It MAY serve as a check that the events belong
-  to the sailing.
+  an arrival on one day and a departure on the next. It could serve as a check that the events
+  belong to the sailing.
 - **The sailings call is per sailing (observed):** `pricingStateRooms[]` holds one row for each
   `sailId` and stateroom type (6 rows for each sailing, one per type), and every row of one
   `sailId` carries the same `sailingEventSequence`, `packageId` and dates.
@@ -175,12 +178,19 @@ one stop, so each day's list has one entry. No day holds scenic cruising or seve
   `packageId` equals the sailing rows' `packageId` (27216624 for Joy, 25389799 for Pearl), and the
   sailings call with no `dates` returned exactly one `sailId` for each itinerary asked (requests 6
   and 8). v0.1's Gem had one too ([`norwegian-search.md`](norwegian-search.md)).
+- **Whether `packageId` is one per itinerary or one per sailing is not settled.** The search
+  lists one `packageId` for each itinerary (13 of 13, request 1, observed), and the sailings call
+  carries a `packageId` on every sailing row (requests 2 and 8, observed), where it could differ
+  between two sailings of one itinerary. In every case seen, an itinerary had one sailing, and its rows'
+  `packageId` equalled the search's (observed on 3). **So one events call for each itinerary held in
+  every case seen.** If `packageId` is per sailing, a read needs one events call for each sailing,
+  not each itinerary, and the bound of 49 requests below does not hold (inferred).
 - **Whether two sailings of one itinerary can differ is not observed.** No itinerary with two
   sailings was found. If one itinerary ever lists two `sailId`s under one `packageId`, the events
-  call could give only one set of dated days. **A reader SHOULD check that the events' first and
-  last dates are the sailing's `sailStartDate` and `sailEndDate`, and that the events encode to the
-  sailing's `sailingEventSequence`, and SHOULD fail the read otherwise** (a recommendation; what the
-  adapter does is the architect's call).
+  call could give only one set of dated days (inferred). A reader could check that the events' first
+  and last dates are the sailing's `sailStartDate` and `sailEndDate`, and that the events encode to
+  the sailing's `sailingEventSequence`; whether the adapter does, and fails the read otherwise, is
+  the architect's call.
 
 ## Whether `dates` limits a sailings call to the search's month
 
@@ -198,9 +208,9 @@ one stop, so each day's list has one entry. No day holds scenic cruising or seve
 - **What this leaves open:** whether `dates` drops a sailing of another month. No itinerary
   with a sailing outside the search's month was asked. Carrying `dates`, as D86 says, did no harm in
   any case seen.
-- **A reader MUST check each sailing's departure date against the search's month itself, and
-  MUST NOT rely on `dates` to have done it.** That check is D86's own ("a read that holds one fails
-  as not the search"); this record only shows that `dates` cannot be trusted to do it.
+- **So, from what was seen, `dates` was not shown to keep out a sailing of another month
+  (inferred).** D86 already says that a read holding a sailing outside the search's months fails
+  as not the search; this record adds only that `dates` was not seen doing that check.
 
 ## The market on a sailings response
 
@@ -221,17 +231,20 @@ one stop, so each day's list has one entry. No day holds scenic cruising or seve
   (such as `/uk/en`) to every API path; on the US site there is no prefix. It adds no market
   header or parameter. Every request here carried `Cookie: ak_country=USA`, as v0.2's reader does
   (D33), and no other cookie.
-- **A read MAY therefore check `x-nclh-country` on the sailings and the events calls, and `USD` on
+- **A read can therefore check `x-nclh-country` on the sailings and the events calls, and `USD` on
   every sailings row and itinerary** (inferred from where the market is). Which of them the adapter
   checks is the architect's call.
 
 ## Whether a plain request can get a fresh answer from Akamai's cache
 
-**The answer: no plain request tried got a fresh copy, and the site's own app sends nothing that
-would (observed).**
+**The answer: no request header tried forced a fresh copy; the edge refreshed a copy only when it
+chose to, and the site's own app sends nothing that would (observed, except where marked inferred
+below).**
 
-- **`Cache-Control: no-cache` is ignored.** Requests 1, 6, 7 and 8 sent it and came back `HIT`.
-  Celebrity honours it (D61); Norwegian does not, as far as this check shows.
+- **`Cache-Control: no-cache` is ignored.** Every request sent it. Requests 1, 6, 7 and 8 came back
+  `HIT`; requests 2, 3 and 5 came back `REVALIDATE`. Request 7 sent it to request 2's URL 2 minutes
+  15 seconds after request 2 and got `HIT`, so the header did not cause request 2's refresh
+  (inferred). Celebrity honours it (D61); Norwegian does not, as far as this check shows.
 - **`Pragma: no-cache` is ignored.** Request 7 sent it, with `Cache-Control: no-cache`, to the URL
   request 2 had fetched 2 minutes 15 seconds earlier, and came back `HIT` with `edge; dur=1` and no
   `origin` entry.
@@ -242,6 +255,7 @@ would (observed).**
 - **No response states its age or lifetime.** No `www.ncl.com` response carried `age`,
   `cache-control`, `expires`, `etag`, `last-modified` or `x-cache`. Only the script on `cdn.ncl.com`
   (request 4) did, with `cache-control: max-age=79175`; it is Norwegian's static host, not the API.
+  **So how old a copy served `HIT` can be cannot be bounded in hours from these responses.**
 - **What `REVALIDATE` means here (inferred):** requests 2, 3 and 5 were `REVALIDATE`, and each carried
   `server-timing: origin; dur=...` (129, 62 and 51 ms), so the edge went to Norwegian's origin for
   them. A `HIT` carries no origin time, or `origin; dur=0` (request 8). **Inference:** `REVALIDATE`
@@ -250,8 +264,8 @@ would (observed).**
   `x-envoy-upstream-service-time`, 108, the origin's own time stored with the copy. **Request 6's
   `HIT` was a different copy** (that header was 65), so the cache key includes the query string, and
   someone else had asked for the no-`dates` URL before.
-- **The no-`dates` URLs were already cached when asked (observed):** requests 6 and 8 were `HIT`
-  on a URL this check had not asked before, so something else asks for them.
+- **The no-`dates` URLs were already cached when asked:** requests 6 and 8 were `HIT` on a URL
+  this check had not asked before (observed), so something else had asked for them (inferred).
 - **Norwegian's own app adds no cache-busting parameter (observed in the script):** the sailings
   call carries only the search's pricing-grid filters (`dates`, `guests`), and the events and
   search calls their own. The only `cache=` parameter in the script is on a signed-in user's account
@@ -259,13 +273,14 @@ would (observed).**
 - **Not tried:** a parameter of ItineraryWatch's own that makes a new cache key, such as a
   timestamp, which would probably be a `MISS` since the key includes the query string (inferred). It
   is not a parameter Norwegian uses, and whether to send one is the architect's call.
-- **The limit this leaves:** a read MAY be served a copy as old as Akamai's TTL for that URL, which
-  is not visible. Observed copies: a copy served `HIT` 2 minutes 15 seconds after it was stored (this
-  check); v0.2's runs 2 to 4 saw `HIT` on the same calls 10.5 and 21 minutes apart
+- **The limit this leaves:** a read can be served a copy as old as Akamai's TTL for that URL, which
+  is not visible, so its age cannot be bounded in hours. Observed copies: a copy served `HIT` 2
+  minutes 15 seconds after it was stored (this check); v0.2's runs 2 to 4 saw `HIT` on the same
+  calls 10.5 and 21 minutes apart
   ([`../runs/v0.2-probe.md`](../runs/v0.2-probe.md)); v0.3's runs saw `REVALIDATE` and then `HIT` 3
-  minutes later ([`../runs/v0.3-celebrity.md`](../runs/v0.3-celebrity.md)). **The adapter SHOULD
-  record `cdn-cache` (and `x-envoy-upstream-service-time`, which tells two copies apart) with each
-  response**, as the epic already says for failures.
+  minutes later ([`../runs/v0.3-celebrity.md`](../runs/v0.3-celebrity.md)). The epic already
+  records `cdn-cache` in failures' details; `x-envoy-upstream-service-time` would also tell two
+  copies apart (inferred). What a read records is the architect's call.
 
 ## Durations against nights, and departure dates against the month
 
@@ -278,8 +293,9 @@ would (observed).**
 - **In all three, `duration.days` equals the nights (observed).** Joy's `itineraryDetails.duration`
   is `{itinerary: 9, cruising: 9}`, and Pearl's `{itinerary: 12, cruising: 12}`. The events give 10
   `cruisingDay`s for 9 nights, so the days equal the nights plus 1.
-- **Each departs in January 2028, and Joy returns in February (observed).** A check on the month
-  MUST use the departure date, `sailStartDate`, and MUST NOT use the return date.
+- **Each departs in January 2028, and Joy returns in February (observed).** So a check on the
+  month by the return date would refuse Joy, which Norwegian lists for January; D86's check is by
+  the departure date, `sailStartDate`.
 - **The dates in a sailings row carry a `T00:00` placeholder (observed):** `2028-01-31T00:00`. The
   sailing's departure time, 4:00pm, is in the events, not in the sailings call.
 - **All 13 itineraries' `duration.days` fall in the `9-14` bucket (observed, request 1):** 12, 12,
@@ -291,8 +307,8 @@ would (observed).**
   `9-14`, and `duration_desc`.
 - **The filters' counts moved in a day (observed):** against v0.1's recording, 2026-11-29, many
   options' `count` values differ, and the `dates` filter no longer offers `Nov-2026` (it started
-  there the day before). The itineraries did not change. A reader MUST NOT compare filter counts to
-  detect a change in the search's results.
+  there the day before). The itineraries did not change, so the filters' counts are not evidence of
+  a change in the search's results (inferred).
 
 ## Requests made
 
@@ -304,23 +320,32 @@ Chrome/142.0.0.0 Safari/537.36`, `Cookie: ak_country=USA` and `Cache-Control: no
 requests sent `Accept: application/json, text/plain, */*`. Request 7 added one `Pragma` header (below).
 No other cookie was sent, and no cookie the site set was replayed. Every response was 200.
 
-Sizes are the bytes on the wire (brotli), then the decoded body. Time is the time sent.
+Sizes are the bytes on the wire (brotli), then the decoded body. Time is the time sent. **Edge and
+origin** are Akamai's `server-timing` `edge; dur` and `origin; dur`, in milliseconds, and
+**Envoy** is `x-envoy-upstream-service-time`, the origin's own time, in milliseconds, which
+Akamai stores with a copy; "None" is a header or entry the response did not carry. **These are
+the only times to answer that were measured**: the client's whole time for each request was not
+recorded.
 
-| # | Time (UTC) | Kind | Method and URL | Status | `cdn-cache` | Size |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-11-30 7:51:27pm UTC | API | GET `https://www.ncl.com/api/v2/vacations/search?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc&filterConfig=search-filters-configuration&limit=24&offset=0` | 200 | `HIT` | 15,404 / 120,649 |
-| 2 | 2026-11-30 7:51:43pm UTC | API | GET `https://www.ncl.com/api/vacations/sailings/JOY9MIANASCBRORJWILFMHMIA?dates=Jan-2028` | 200 | `REVALIDATE` | 2,489 / 43,972 |
-| 3 | 2026-11-30 7:52:04pm UTC | Page | GET `https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc`, with an HTML `Accept` | 200, no redirect | `REVALIDATE` | 18,940 / 115,739 |
-| 4 | 2026-11-30 7:52:21pm UTC | Script | GET `https://cdn.ncl.com/packages/wcl/2.4.7/ncl-vacations-app/iife.js`, with `Accept: */*` | 200 | `HIT` | 69,938 / 343,552 |
-| 5 | 2026-11-30 7:52:55pm UTC | API | GET `https://www.ncl.com/api/vacations/events/JOY9MIANASCBRORJWILFMHMIA/package/27216624` | 200 | `REVALIDATE` | 3,368 / 16,388 |
-| 6 | 2026-11-30 7:53:32pm UTC | API | GET `https://www.ncl.com/api/vacations/sailings/JOY9MIANASCBRORJWILFMHMIA`, with no query | 200 | `HIT` | 2,489 / 43,972 |
-| 7 | 2026-11-30 7:53:58pm UTC | API | GET request 2's URL, adding `Pragma: no-cache, akamai-x-cache-on, akamai-x-cache-remote-on, akamai-x-check-cacheable, akamai-x-get-cache-key, akamai-x-get-true-cache-key` | 200 | `HIT` | 2,489 / 43,972 |
-| 8 | 2026-11-30 7:54:46pm UTC | API | GET `https://www.ncl.com/api/vacations/sailings/PEARL12PHLPHISLUBGIANUSJUPOPPHL`, with no query | 200 | `HIT` | 2,528 / 44,089 |
+| # | Time (UTC) | Kind | Method and URL | Status | `cdn-cache` | Edge | Origin | Envoy | Size |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2026-11-30 7:51:27pm UTC | API | GET `https://www.ncl.com/api/v2/vacations/search?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc&filterConfig=search-filters-configuration&limit=24&offset=0` | 200 | `HIT` | 272 | None | 156 | 15,404 / 120,649 |
+| 2 | 2026-11-30 7:51:43pm UTC | API | GET `https://www.ncl.com/api/vacations/sailings/JOY9MIANASCBRORJWILFMHMIA?dates=Jan-2028` | 200 | `REVALIDATE` | 21 | 129 | 108 | 2,489 / 43,972 |
+| 3 | 2026-11-30 7:52:04pm UTC | Page | GET `https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc`, with an HTML `Accept` | 200, no redirect | `REVALIDATE` | 137 | 62 | 19 | 18,940 / 115,739 |
+| 4 | 2026-11-30 7:52:21pm UTC | Script | GET `https://cdn.ncl.com/packages/wcl/2.4.7/ncl-vacations-app/iife.js`, with `Accept: */*` | 200 | `HIT` | 1 | None | None | 69,938 / 343,552 |
+| 5 | 2026-11-30 7:52:55pm UTC | API | GET `https://www.ncl.com/api/vacations/events/JOY9MIANASCBRORJWILFMHMIA/package/27216624` | 200 | `REVALIDATE` | 67 | 51 | 29 | 3,368 / 16,388 |
+| 6 | 2026-11-30 7:53:32pm UTC | API | GET `https://www.ncl.com/api/vacations/sailings/JOY9MIANASCBRORJWILFMHMIA`, with no query | 200 | `HIT` | 1 | None | 65 | 2,489 / 43,972 |
+| 7 | 2026-11-30 7:53:58pm UTC | API | GET request 2's URL, adding `Pragma: no-cache, akamai-x-cache-on, akamai-x-cache-remote-on, akamai-x-check-cacheable, akamai-x-get-cache-key, akamai-x-get-true-cache-key` | 200 | `HIT` | 1 | None | 108 | 2,489 / 43,972 |
+| 8 | 2026-11-30 7:54:46pm UTC | API | GET `https://www.ncl.com/api/vacations/sailings/PEARL12PHLPHISLUBGIANUSJUPOPPHL`, with no query | 200 | `HIT` | 139 | 0 | 63 | 2,528 / 44,089 |
 
 - **Where each response is recorded:** requests 1, 2, 5 and 8 are the fixtures in
   [`fixtures/norwegian/`](../../fixtures/norwegian/README.md) (the trimmed bodies). Requests 3, 4, 6
   and 7 are not kept: request 6 and 7's bodies equal request 2's byte for byte, and the page and the
   script are not fixtures.
+- **The cache headers on each response:** none of the 7 `www.ncl.com` responses, the 6 API
+  responses and the page, carried `age`, `cache-control`, `expires`, `x-cache`, `etag` or
+  `last-modified`; their only cache evidence is `cdn-cache` and the times above. Only request 4, the
+  script, carried any of them.
 - **Every `www.ncl.com` response carried `content-type: application/json` (the page `text/html`),
   `server: istio-envoy` and `x-nclh-country: us`.** The script on `cdn.ncl.com` carried
   `content-type: application/x-javascript` and neither of the other two headers.
@@ -342,30 +367,34 @@ Sizes are the bytes on the wire (brotli), then the decoded body. Time is the tim
 
 - **A read needs a third call for each itinerary.** The days are in the events call, so a read makes
   the search (1), a sailings call for each itinerary (at most 24) and an events call for each
-  itinerary (at most 24): **at most 1 + 24 + 24 = 49 requests, not the epic's 25.** Whether the
+  itinerary (at most 24): **at most 1 + 24 + 24 = 49 requests, not the epic's 25**, if one events
+  call serves each itinerary, as it did in every case seen. Whether `packageId` is per itinerary or
+  per sailing is not settled (above); if it is per sailing, a read needs one events call for each
+  sailing, and the bound is higher. Whether the
   adapter still needs the sailings call, given the search's `packageId` and the events call, is the
   architect's call: the sailings call is where `sailId`, `sailStartDate`, `sailEndDate` and
   `sailingEventSequence` are, and the events call does not carry a `sailId`.
 - **The epic's timing does not hold at 49.** The epic sizes a read at 25 requests, each at two
   15-second windows, which is 750 seconds. At 49 requests the same figure is 49 x 30 = 1,470 seconds,
   which is more than the 900 seconds of Lambda's 15 minutes. Whether to size the windows differently,
-  split a read or change the design is the architect's call. **Observed times are far shorter**: the
-  edge's `dur` was 1 to 272 ms and the origin's 0 to 129 ms in this check.
+  split a read or change the design is the architect's call. **Observed times are far shorter**:
+  Akamai put the edge at 1 to 272 ms and the origin at 0 to 129 ms for each request (the table in
+  "Requests made"). The client's whole time for a request was not measured.
 - **The events call needs the itinerary's `code` and `packageId` from the search (observed)**, so the
   search's two fields already kept by the fixtures (`code` and `packageId`) are enough to build it.
-- **A plain request cannot get a fresh copy (observed), so a daily check MAY read a copy of unknown
-  age.** The record of the limit is above. The epic's plan to record `cdn-cache` in failures' details
-  stands, and the details MAY also hold `x-envoy-upstream-service-time`, which tells two copies of
-  one URL apart (inferred). Whether a reader sends a cache-busting parameter of its own is the
-  architect's call, and was not tried.
+- **No request header forced a fresh copy (observed), so a daily check can read a copy of unknown
+  age (inferred).** The record of the limit is above. The epic's plan to record `cdn-cache` in
+  failures' details stands, and the details could also hold `x-envoy-upstream-service-time`,
+  which tells two copies of one URL apart (inferred). Whether a reader sends a cache-busting
+  parameter of its own is the architect's call, and was not tried.
 - **How an adapter would build a day's stops from the events (D59, D57):**
   - **Group the events by `cruisingDay`**, in `eventOrder`. The days run from 1 to nights plus 1,
     and are contiguous (observed).
   - **A port is an `ARRIVAL` and a `DEPARTURE` with the same `portCode` on one `cruisingDay`:** its
     name is the event's `title`, its arrival time the `ARRIVAL`'s time of day and its departure time
     the `DEPARTURE`'s (observed).
-  - **A day at sea is an `AT_SEA` event**, which MUST be the day's only stop (D59), and its `T00:00`
-    MUST NOT be read as a time (observed as a placeholder).
+  - **A day at sea is an `AT_SEA` event**, the day's only stop in every case seen, as D59 has it,
+    and its `T00:00` is a placeholder, not a time (observed).
   - **The first day has a `DEPARTURE` and no `ARRIVAL`, and the last day an `ARRIVAL` and no
     `DEPARTURE`:** the absent time stays absent, never guessed (D57).
   - **A time is `HH:MM` with no zone**, kept as the local time of day as listed (D57), and shown as
@@ -373,8 +402,9 @@ Sizes are the bytes on the wire (brotli), then the decoded body. Time is the tim
   - **The title of a stop is Norwegian's, such as `Nassau, Bahamas`**, with its region in the same
     string. Whether the adapter splits it is the architect's call.
   - **A `SCENIC` or `LAND_TOUR` event, an `isTender` port or an overnight is not observed**, so how
-    the adapter reads them is unknown and is not settled here. A reader that meets an event it does
-    not know MUST NOT guess: whether it fails the read is the architect's call (D9).
+    the adapter reads them is unknown and is not settled here. D57 says a time the line does not
+    list is never guessed; whether a reader that meets an event it does not know fails the read is
+    the architect's call (D9).
 - **A sailing with no events is a sailing with no days (D9).** The epic already says the adapter MUST
   fail rather than store one. This check did not see an empty events response.
 - **The identity of a sailing comes from the search and the sailings call, not the events call
@@ -387,13 +417,16 @@ Sizes are the bytes on the wire (brotli), then the decoded body. Time is the tim
 
 ## What is unanswered
 
+- **Whether `packageId` is one per itinerary or one per sailing**, and so whether a read needs one
+  events call for each itinerary or for each sailing. Every itinerary seen had one sailing.
 - **Whether `dates` limits a sailings call to the search's month.** Both itineraries asked have one
   sailing.
 - **Whether two sailings of one itinerary can differ**, and what the events call returns then. No
   itinerary with two sailings was seen.
 - **What a scenic-cruising, land-tour, tender or overnight day looks like in the events.** None is in
   the one events response; only the app's event types and labels are known.
-- **Akamai's TTL for the API, and whether any plain request gets a `MISS`.**
+- **Akamai's TTL for the API, how old a `HIT` can be, and whether any plain request gets a
+  `MISS`.** No response stated an age or a lifetime.
 - **The nights of 10 of the 13 itineraries** against their `duration.days`.
 - **Whether an event's time is the port's local time or the ship's.** The API does not say.
 - **Whether the events and the page agree.** The captured sailing's days have not been compared with
