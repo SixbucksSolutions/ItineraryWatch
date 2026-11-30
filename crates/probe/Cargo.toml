@@ -1,6 +1,6 @@
 [package]
 name = "probe"
-description = "The probe Lambda: reads one fixed Celebrity search and one fixed Norwegian search once each, and returns both reports (E0.2-T04-S01)."
+description = "The probe Lambda: reads one fixed Celebrity search through the Celebrity adapter and one fixed Norwegian search through its reader, once each, and returns both outcomes (E0.2-T04-S01, E0.3-T03-S01)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,9 +15,10 @@ celebrity = { path = "../celebrity" }
 lambda_runtime = "1.5.0"
 norwegian = { path = "../norwegian" }
 report = { path = "../report" }
+sailing = { path = "../sailing" }
 serde.workspace = true
 serde_json.workspace = true
-# The runtime lambda_runtime runs on; the blocking readers run on its blocking pool (D50).
+# The runtime lambda_runtime runs on; the blocking adapter and reader run on its blocking pool (D50).
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
 
 [lints]

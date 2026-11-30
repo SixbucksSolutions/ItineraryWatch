@@ -19,8 +19,8 @@
 //!   not declare to no field (inferred, from the GraphQL specification), so it can have an effect
 //!   only if Celebrity reads the request's variables outside GraphQL. **The statement MUST NOT be
 //!   relied on**: the check below is what makes a read trustworthy. The reader keeps this
-//!   statement, and sends no market header, until the probe switches to the adapter
-//!   (E0.3-T03-S01).
+//!   statement, and sends no market header; the probe no longer uses it, and has run the adapter
+//!   since E0.3-T03-S01.
 //! - **The check.** Each sailing has `stateroomClassPricing { price { currency { code } }
 //!   stateroomClass { id } }` (D24, Terry, 2026-11-29). The query MUST ask for those fields
 //!   ([`SAILING_FIELDS`]) and no price value. A read MUST fail with `other_market` unless every

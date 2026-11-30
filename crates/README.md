@@ -7,10 +7,10 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 | Crate | What it holds |
 |---|---|
-| `celebrity` | The Celebrity adapter (E0.3-T02-S01): a Celebrity search URL in, its `cruiseSearch` GraphQL query (D24) asked one page of 24 cruises after another, at most 5 pages (D57), with the search's sort and the market stated in headers (D33, D50), and every sailing out as a `sailing::Sailing` with its days and their stops (D59), or a failure with its reason (D9), with the market checked on every sailing. A search of more than 120 cruises is `incomplete`. It still holds the one-request reader the probe uses, which reads one page into a `report::ProbeReport`, until the probe switches to the adapter (E0.3-T03-S01). `examples/read_once.rs` reads one search through the adapter with one real request per page, and MUST NOT be run in a loop |
+| `celebrity` | The Celebrity adapter (E0.3-T02-S01): a Celebrity search URL in, its `cruiseSearch` GraphQL query (D24) asked one page of 24 cruises after another, at most 5 pages (D57), with the search's sort and the market stated in headers (D33, D50), and every sailing out as a `sailing::Sailing` with its days and their stops (D59), or a failure with its reason (D9), with the market checked on every sailing. A search of more than 120 cruises is `incomplete`. It still holds the one-request reader, which reads one page into a `report::ProbeReport`; the probe no longer uses it since it switched to the adapter (E0.3-T03-S01), and a later cleanup removes it. `examples/read_once.rs` reads one search through the adapter with one real request per page, and MUST NOT be run in a loop |
 | `http-check` | A binary of one-request checks of the Rust HTTP client (D35, E0.2-T02-S02): a TLS fingerprint echo, Akamai's echo, and one search per cruise line, each on a chosen TLS backend. Its record, with the client chosen and why: [`docs/research/rust-http-client.md`](../docs/research/rust-http-client.md) |
 | `norwegian` | Norwegian's reader (E0.2-T03-S02): a `/vacations` search URL in, its search API request out, and the response read into a report, with the market (D33) and the filters' echo checked and at most 3 sailings calls for departure dates (D23). `examples/read_once.rs` reads one search live |
-| `probe` | The probe Lambda function (E0.2-T04-S01): each invocation reads one fixed US-market Celebrity search and one fixed Norwegian search once each, with the two readers inside `spawn_blocking` (D50), and returns `{"reports": [...], "errors": [...]}`: a `report::ProbeReport` for each line read, failed reads included, and an error for a line with no report. The application stack deploys it as `itinerarywatch-probe`, and `.github/workflows/probe-run.yml` invokes it (D51) |
+| `probe` | The probe Lambda function (E0.2-T04-S01, E0.3-T03-S01): each invocation reads one fixed US-market Celebrity search through the Celebrity adapter and one fixed Norwegian search through its reader, once each, each inside `spawn_blocking` (D50), and returns `{"celebrity": {...}, "reports": [...], "errors": [...]}`: the adapter's sailings or failure, with its request count, in `celebrity`; Norwegian's `report::ProbeReport`, failed reads included, in `reports`; and an error for a line with no outcome. The application stack deploys it as `itinerarywatch-probe`, and `.github/workflows/probe-run.yml` invokes it (D51) |
 | `report` | The report every probe returns, ported from v0.1's `report.ts` (removed with v0.1's Worker in E0.2-T02-S03) with its JSON wire format unchanged |
 | `sailing` | The common sailing record and the adapter interface (E0.3-T01-S02, D57), in D5's terms and no cruise line's: a sailing's cruise line, ship, departure date, itinerary and days. Each day holds an ordered list of one or more stops (E0.3-T01-S03, D59): a port with its local arrival and departure times, scenic cruising with its local start and end times, each time absent when the line does not list it, or a day at sea, which MUST be the day's only stop and is refused beside another, on build and on read. Two records with the same days and stops, in the same order, compare equal (D10), a sailing is identified by its line, ship and departure date (D11), and an adapter returns every sailing of a search or a failure with its reason (D9). It holds no cruise line's code and makes no request |
 
@@ -53,11 +53,25 @@ cargo lambda build --release --arm64 --locked
   that no caller can make it read another URL. They are the searches T03's readers read live (D50),
   in the US market, for January 2028; **they MUST be moved to a later month before then**, or the
   probe reads searches with no sailings left.
-- **Each invocation reads each search once**, within its reader's limits: one request for
-  Celebrity, one search request and at most 3 sailings requests for Norwegian (D23), with no loop,
-  no retry and no redirect followed. The two run at once.
-- **A failed read is a report** with its reason (D9). `errors` holds only a line that has no report:
-  a search URL its reader refuses, an HTTP client that could not be built, or a read that panicked.
+- **Each invocation reads each search once**, within its adapter's or reader's limits: for
+  Celebrity, the adapter's pages, one request after another, at most 5 (D57), which is one request
+  for this search's one page of results; for Norwegian, one search request and at most 3 sailings
+  requests (D23). There is no loop, no retry and no redirect followed. The two run at once.
+- **Its answer is one JSON object with three keys**, and `probe/src/lib.rs` gives its full shape
+  with an example:
+  - `celebrity`: the search URL, when the read started (`readAt`, UTC), how many requests the
+    adapter made (`requests`), and `outcome`: `read` with `sailings`, each a `sailing::Sailing` in
+    the `sailing` crate's JSON, or `failed` with its D9 `reason` and `detail`. It is `null` when
+    Celebrity could not be read at all.
+  - `reports`: Norwegian's `report::ProbeReport`. Celebrity has no report.
+  - `errors`: each line that could not be read at all, Celebrity before Norwegian.
+- **A failed read is an outcome** with its reason (D9): Celebrity's `failed`, Norwegian's failed
+  report. `errors` holds only a line that has no outcome: a search URL its adapter or reader
+  refuses, an HTTP client that could not be built, or a read that panicked.
+- **`probe-run.yml`'s job summary shows each Celebrity sailing** with its ship, departure date and
+  itinerary, and a table of its days and their stops, or Celebrity's failure with its reason and
+  detail; then Norwegian's report. The job fails when a line has neither an outcome nor an error,
+  or when `errors` is not empty.
 - **It MUST NOT be invoked from the host**, or in a loop: a run is a live read of both cruise lines,
   made through `probe-run.yml` only.
 
