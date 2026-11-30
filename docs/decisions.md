@@ -937,3 +937,17 @@ Lambda function.
   `deploy.yml` and `probe-run.yml` print the `env:` block of a step that holds it, before their
   masking takes effect. **Before the repository is made public (D3), the account id SHOULD move from
   a repository variable to a repository secret**, which GitHub masks everywhere.
+
+## D54: Commits made on the host carry Terry's identity
+
+**Terry, 2026-11-29**: "Same as my merges", asked which name and email commits made on the host
+should carry. The host had no git identity, so its commits were authored as `ubuntu` at the host's
+private VPC hostname.
+
+- **Every commit made on the host MUST be authored and committed as `Terry Ott`, with the address
+  his squash merges carry**, set in the checkout's `.git/config` (`user.name`, `user.email`), which
+  every worktree of it shares. An agent MUST NOT commit on the host without it.
+- **The three commits made before it was set and not yet pushed were re-authored with it** before
+  their push.
+- **The 72 commits already pushed with the hostname keep it.** Rewriting them would force-push
+  `main`, which deploys (D50); that stays Terry's call, and none is planned.
