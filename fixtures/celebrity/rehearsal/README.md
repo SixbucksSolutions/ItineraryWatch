@@ -20,7 +20,7 @@ reads as, which is what each step MUST show below.
 
 ## The files
 
-| Step | File | Bytes | sha256 |
+| Step | File | Bytes | SHA-256 |
 |---|---|---|---|
 | 1 | `step-1-baseline.json` | 30151 | `3f386ca6c2a84033b885cc0afdf42631d9b0fb6d16b6e5c2f6cef2907c763688` |
 | 2 | `step-2-changed-added-removed.json` | 27013 | `26b1a10704c0e347a1c44b73b8a1fc37bccf5d75aadebf275e4bf6b964d0c5b2` |
@@ -65,7 +65,7 @@ It is step 1 with three edits, and `total` set to the cruises it then holds.
 - **What the step MUST show**, against step 1: **exactly one sailing changed**, Celebrity Eclipse
   2028-01-17 (`EC12D059`), whose Oranjestad, Aruba departure moved from 11:00pm to 10:00pm;
   **exactly one new**, Celebrity Eclipse 2028-01-08 (`EC09D138`); and **exactly one removed**,
-  Celebrity Eclipse 2028-01-05 (`EC12D058`). The 5 other sailings are the same, and the search
+  Celebrity Eclipse 2028-01-05 (`EC12D058`). The 4 other sailings are the same, and the search
   lists 6.
 
 ### Step 3: `step-3-other-market.json`
@@ -89,8 +89,8 @@ It is step 1 with three edits, and `total` set to the cruises it then holds.
 
 ## How they were made
 
-**A file here MUST be made again only with the script below**, which is kept outside the
-repository: run `python3 -I derive_rehearsal.py` from the repository's root. It writes this
+**A file here MUST be made again only with the script below**: save it outside the repository
+and run `python3 -I /path/to/derive_rehearsal.py` from the repository's root. It writes this
 folder's four files, replacing any that are there. Its steps are:
 
 1. Step 1 is a byte copy of the recorded file.

@@ -4,6 +4,7 @@
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 
+use std::cell::Cell;
 use std::path::PathBuf;
 
 use celebrity::{CelebrityAdapter, Fetch, FetchError, HttpRequest, HttpResponse};
@@ -12,16 +13,20 @@ use sailing::{Adapter, FailureReason, ReadError, Sailing, SailingKey, Stop, Time
 /// Terry's example search, as the rehearsal's search.
 const SEARCH_URL: &str = "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD";
 
-/// A fake transport that answers every request with one `200` JSON body.
-struct Serving(Vec<u8>);
+/// A fake transport that answers every request with one `200` JSON body, and counts them.
+struct Serving {
+    body: Vec<u8>,
+    requests: Cell<usize>,
+}
 
 impl Fetch for Serving {
     fn fetch(&self, _request: HttpRequest) -> Result<HttpResponse, FetchError> {
+        self.requests.set(self.requests.get() + 1);
         Ok(http::Response::builder()
             .status(200)
             .header("content-type", "application/json; charset=utf-8")
             .header("server", "istio-envoy")
-            .body(self.0.clone())
+            .body(self.body.clone())
             .expect("A valid response"))
     }
 }
@@ -34,10 +39,16 @@ fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|error| panic!("Cannot read {}: {error}", path.display()))
 }
 
-/// What the adapter reads from a fixture of the rehearsal folder.
+/// What the adapter reads from a fixture of the rehearsal folder. Every step is one page, so the
+/// adapter MUST make exactly one request for it.
 fn read(file: &str) -> Result<Vec<Sailing>, ReadError> {
-    let body = fixture(&format!("rehearsal/{file}"));
-    CelebrityAdapter.read(SEARCH_URL, &Serving(body))
+    let serving = Serving {
+        body: fixture(&format!("rehearsal/{file}")),
+        requests: Cell::new(0),
+    };
+    let result = CelebrityAdapter.read(SEARCH_URL, &serving);
+    assert_eq!(serving.requests.get(), 1, "{file} is read in one request");
+    result
 }
 
 fn read_ok(file: &str) -> Vec<Sailing> {
@@ -71,7 +82,19 @@ fn step_1_is_the_recorded_response_byte_for_byte_and_lists_six_sailings() {
         fixture("rehearsal/step-1-baseline.json"),
         fixture("recorded-graph-days-response.json")
     );
-    assert_eq!(read_ok("step-1-baseline.json").len(), 6);
+    let names: Vec<String> = read_ok("step-1-baseline.json").iter().map(named).collect();
+    // In the response's order, as the README lists them.
+    assert_eq!(
+        names,
+        [
+            "Celebrity Eclipse 2028-01-17",
+            "Celebrity Eclipse 2028-01-05",
+            "Celebrity Ascent 2028-01-24",
+            "Celebrity Ascent 2028-01-03",
+            "Celebrity Ascent 2028-01-14",
+            "Celebrity Eclipse 2028-01-29",
+        ]
+    );
 }
 
 #[test]
