@@ -40,8 +40,8 @@ cargo lambda build --release --arm64 --locked
 - **Every crate MUST take the workspace's lints**, with `[lints] workspace = true`.
 - **`cargo lambda build` packages the workspace's two binaries**: `probe`, as
   `target/lambda/probe/bootstrap`, which is the Lambda function the application stack deploys, and
-  `http-check`, as `target/lambda/http-check/bootstrap`. **`http-check` is a check run by hand, not a
-  Lambda function: it has no Lambda handler, and MUST NOT be deployed.** The deploy builds `probe`
+  `http-check`, as `target/lambda/http-check/bootstrap`. **`http-check` is a check run by hand, not
+  a Lambda function: it has no Lambda handler, and MUST NOT be deployed.** The deploy builds `probe`
   alone, through `cargo-lambda-cdk` (`infra/README.md`).
 - **On the agentspace host every build SHOULD share one target directory**,
   `CARGO_TARGET_DIR=/home/ubuntu/.cache/itinerarywatch-target` (AGENTS.md), and so SHOULD the

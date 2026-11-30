@@ -2,10 +2,10 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Status: the replanned roadmap, approved by Terry on 2026-11-29 (D42).** It replaces the roadmap D18 and D19 approved, after v0.1 was aborted (D36) and the
-backend moved to AWS in Rust (D34, D35, D37 to D40). D18's shape stands: one epic per version, each
-ending with a demo, at epic level only; **an epic's stories MUST NOT be laid out until Terry says
-so.**
+**Status: the replanned roadmap, approved by Terry on 2026-11-29 (D42).** It replaces the roadmap
+D18 and D19 approved, after v0.1 was aborted (D36) and the backend moved to AWS in Rust (D34, D35,
+D37 to D40). D18's shape stands: one epic per version, each ending with a demo, at epic level only;
+**an epic's stories MUST NOT be laid out until Terry says so.**
 
 ## How to read it
 

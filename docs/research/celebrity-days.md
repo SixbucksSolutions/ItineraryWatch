@@ -130,11 +130,12 @@ for them.
 
 - **Observed:** `AT11C026` (Celebrity Ascent, sailing 2028-01-03), day 7 is `type: "MULTI_PORT"`
   with two ports. The first is
-  `{"activity":"CRUISING","arrivalTime":"06:00:00","departureTime":"15:00:00","port":{"code":"PTY","name":"Panama Canal (Cruising)","region":null}}`;
+  `{"activity":"CRUISING","arrivalTime":"06:00:00","departureTime":"15:00:00","port":{"code":"PTY","name":"Panama
+  Canal (Cruising)","region":null}}`;
   the second is
   `{"activity":"DOCKED","arrivalTime":"17:00:00","departureTime":"21:00:00","port":{"code":"ONX","name":"Colon","region":"Panama"}}`.
-  So a `CRUISING` activity can carry times, and a day can hold more than one port. Only one such
-  day was seen, in the 72 port entries of the fixture.
+  So a `CRUISING` activity can carry times, and a day can hold more than one port. Only one such day
+  was seen, in the 72 port entries of the fixture.
 - **D57's record had, per day, one port or a day at sea**, which has no place for this day. **D59
   (Terry, 2026-11-30) settles it:** each day of a sailing holds an ordered list of one or more
   stops, in the line's order. A stop is a port (name, arrival and departure times), scenic

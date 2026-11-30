@@ -306,7 +306,8 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   named for the run) in `us-east-2`; sets up `uv` and Node as `infra.yml` does; runs
   `uv sync --locked`; installs the Rust toolchain and `cargo-lambda` as `rust.yml` does; and runs,
   from `infra/`,
-  `npx --yes aws-cdk@<pinned version> deploy itinerarywatch-app --exclusively --require-approval never --no-notices`.
+  `npx --yes aws-cdk@<pinned version> deploy itinerarywatch-app --exclusively --require-approval
+  never --no-notices`.
 - **Only `itinerarywatch-app` is deployed.** The job MUST NOT use `--all` and MUST NOT name
   `itinerarywatch-deploy-role`: that stack holds the role the job assumes, and CI MUST NOT change
   its own access. A change to it is Terry's, as in step 6 above.
@@ -702,8 +703,8 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
 - **The self-hoster's repository MUST have GitHub's immutable OIDC subject switched on**
   (`use_immutable_subject: true` in that call), since the trust policy names that form only.
 - **The values are checked at synthesis**: a repository, branch or qualifier that is not a plain
-  name, such as one holding `*`, or an id that is not a number, stops it, and so does a `githubOidcProviderExists` that is not
-  `true` or `false`.
+  name, such as one holding `*`, or an id that is not a number, stops it, and so does a
+  `githubOidcProviderExists` that is not `true` or `false`.
 - **`githubOidcProviderExists` MUST NOT be changed after the deploy-role stack is first deployed**:
   turning it on would delete the provider the stack created, and turning it off would try to create
   a second one.

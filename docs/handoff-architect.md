@@ -33,10 +33,10 @@ decision or in AGENTS.md; this list says where.**
   change it makes. A changed decision is marked "(replaced by Dn)" and kept, never deleted.
 - **Walking Terry through anything on his machine: one step per turn**, each with the exact
   command, what to expect, and one question about what it printed. He asked for "baby steps".
-- **Turns.** For each turn: ask the keeper, with `SendMessage` (D56), for its lease, milestone and card moves, wait for its
-  "GO-AHEAD", then start the dev lead with `start_session` (`fresh`, its own worktree) and a full
-  brief. The app refuses to start a session while Terry is on Remote Control; ask him to say
-  "start" from the desktop app.
+- **Turns.** For each turn: ask the keeper, with `SendMessage` (D56), for its lease, milestone and
+  card moves, wait for its "GO-AHEAD", then start the dev lead with `start_session` (`fresh`, its
+  own worktree) and a full brief. The app refuses to start a session while Terry is on Remote
+  Control; ask him to say "start" from the desktop app.
 - **A dev lead's brief MUST say**: read AGENTS.md, the decisions and the epic first; the stories and
   their cards; **run each story's subagents exactly as the plan block names them, strictly in its
   `after` order** (v0.1's T03 ran 7 agents against a plan of 4); under 3 hours a story; one branch
@@ -102,8 +102,8 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   one-request Celebrity reader, which nothing calls now. D61 lists two checks the adapter does not
   yet make.
 - **v0.4 History is proposed** in [docs/epics/v0.4.md](epics/v0.4.md) (D66), on Terry's "Yes, lay
-  them out" of 2026-11-30, and was approved the same day (D68): "Approve, start T01". The keeper makes its cards and
-  the `v0.4` milestone, then T01's lease, as for v0.3 (D58).
+  them out" of 2026-11-30, and was approved the same day (D68): "Approve, start T01". The keeper
+  makes its cards and the `v0.4` milestone, then T01's lease, as for v0.3 (D58).
 - **Dates and times in the web UI follow D67**: `YYYY-MM-DD`, `h:mmam`, and never a `T` separator.
 - **Carry in from v0.2:** Norwegian's sailings calls came back `REVALIDATE` in some runs and `HIT`
   in others (v0.2's run 5, v0.3's runs 1 and 2), so Akamai's cache on Norwegian MAY lag live

@@ -2,11 +2,12 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Status:** an independent investigator's report (Fable 5.2/high, a subagent of the architect, at Terry's request), written on 2026-11-29 between 2:14pm and 2:35pm EST from the
-agentspace host on AWS us-east-2 (public address in Columbus, Ohio). It makes no design call. Each
-statement is marked **observed** (seen today, by me or in the repository's run records),
-**documented** (a public source says so, cited by URL) or **inferred**. Nothing was deployed, the
-Worker was not changed, nothing was pushed and no probe route was called.
+**Status:** an independent investigator's report (Fable 5.2/high, a subagent of the architect, at
+Terry's request), written on 2026-11-29 between 2:14pm and 2:35pm EST from the agentspace host on
+AWS us-east-2 (public address in Columbus, Ohio). It makes no design call. Each statement is marked
+**observed** (seen today, by me or in the repository's run records), **documented** (a public source
+says so, cited by URL) or **inferred**. Nothing was deployed, the Worker was not changed, nothing
+was pushed and no probe route was called.
 
 ## The short answer
 
@@ -274,12 +275,12 @@ can they be omitted?
 **What we see.** Our Worker makes a plain `fetch()` GET to a third-party site that is served by
 Akamai, not Cloudflare (`www.ncl.com`, a CNAME to `edgekey.net`, IPv4 only). The origin answers
 `301` to its UK market path in five runs on 2026-11-29 (17:46Z, 18:24Z, 18:33Z, 18:41Z and one
-later that afternoon), although the Worker was called from a GitHub-hosted runner in Azure `westus2`. The same
-request from a US host outside Cloudflare gets `200`. We reproduced the `301` from that US host by
-adding only `X-Forwarded-For: 2a06:98c0:3600::103`, and Akamai's public tool
+later that afternoon), although the Worker was called from a GitHub-hosted runner in Azure
+`westus2`. The same request from a US host outside Cloudflare gets `200`. We reproduced the `301`
+from that US host by adding only `X-Forwarded-For: 2a06:98c0:3600::103`, and Akamai's public tool
 (`https://whatismyip.akamai.com/advanced`) places that address in London, GB. A page loaded through
-Browser Rendering on the same account reaches the same API and gets `200` in the US market. We
-will add the Worker's own readings of `request.cf.colo`, `https://whatismyip.akamai.com/advanced?debug`
+Browser Rendering on the same account reaches the same API and gets `200` in the US market. We will
+add the Worker's own readings of `request.cf.colo`, `https://whatismyip.akamai.com/advanced?debug`
 and `https://httpbin.org/anything` from our next run, with its `cf-ray`.
 
 **Questions.**
