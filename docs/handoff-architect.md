@@ -1,12 +1,13 @@
-# Handoff: to the next architect, after v0.2
+# Handoff: to the architect, between epics
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-> **Written 2026-11-29 by ItineraryWatch's first architect on the host**, before its session ended
-> for the host's resize to `l` (D49), and **updated 2026-11-30 by the next one** once v0.2's demo
-> was done (D55). It assumes you have read [AGENTS.md](../AGENTS.md). Where this
-> file and AGENTS.md or `docs/decisions.md` disagree, those win, and the disagreement is a bug to
-> fix here.
+> **Written 2026-11-29 by ItineraryWatch's first architect on the host, and kept up to date by each
+> architect since; last at the end of v0.3 on 2026-11-30 (D62).** One architect session works a full
+> day (D64), and Terry runs `/clear` on it between epics (D65), so this file is how the architect
+> starts each epic, in the same session or a new one. It assumes you have read
+> [AGENTS.md](../AGENTS.md). Where this file and AGENTS.md or `docs/decisions.md` disagree, those
+> win, and the disagreement is a bug to fix here.
 
 ## Start here
 
@@ -18,8 +19,9 @@ RFC 2119 keywords; the capitals are load-bearing.
    "ItineraryWatch agentspace keeper", starts each architect session and can message it by session
    id; reply to the `from` on its messages. If `ListAgents` does not show the keeper when you need to
    start a conversation, tell Terry, and MUST NOT fall back to the mailboxes.
-3. **Send the keeper one line with `SendMessage`** saying the new architect has started.
-4. **Then ask Terry whether to lay out v0.3's stories**: see [Next: v0.3](#next-v03).
+3. **Send the keeper one line with `SendMessage`** saying the architect has started, or, after a
+   `/clear`, that it is back with fresh context. The lease is still held (D63, D65).
+4. **Then ask Terry whether to lay out the next epic's stories**: see [Next](#next).
 
 ## How the work is run
 
@@ -45,6 +47,15 @@ decision or in AGENTS.md; this list says where.**
   instead. **A brief MUST say to work each story on a branch in the dev lead's own worktree**, one
   story at a time there, or in worktrees made inside it, and **MUST say that a subagent refused a
   tool MUST NOT go around it**, but hands its fix to the dev lead.
+- **Starting a dev lead:** the app refuses `start_session` on a turn that a peer's message began,
+  such as the keeper's GO-AHEAD. Propose it then (`own_initiative`, with the full brief), and Terry
+  starts it from the card; or keep the turn Terry's own words began busy until the GO-AHEAD lands.
+- **Archiving a dev lead (D60):** archive it as soon as its turn's PRs are merged and it has
+  cleaned up, then tell the keeper so it stops the turn's milestone.
+- **The keeper sends `scripts/milestones.json`** at each milestone change; commit it exactly as
+  sent, with the message it gives.
+- **Demos:** walk Terry through them one step per turn, each with what to click or run, what he
+  should see, and one question (v0.3's demo, D62).
 - **Merging.** Review each PR's diff yourself, wait for CI with `gh pr checks <n> --watch`, then
   `gh pr merge <n> --squash --subject "<story> <title> (#n)"` **without `--delete-branch`**, which
   deletes the local branch and has removed a live dev lead's worktree; delete only the remote branch
@@ -81,7 +92,7 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 | Git identity | Settled in D54: commits on the host are authored and committed as Terry Ott, with his merges' address, from the checkout's `.git/config`. The three commits held for it were re-authored and pushed, with D54, as `a9d142d`; nothing is held unpushed. The 72 older pushed commits keep the host's hostname, and rewriting them is Terry's call |
 | SSH aliases | agentspace's stable alias for this project's host (its D118, card #0284) is live as of 2026-11-30, and Terry's desktop preset "AgentSpace: ItineraryWatch" points at it, so a lease change no longer needs a new environment. Earlier, each architect lease had its own alias |
 
-## Next: v0.3
+## Next
 
 - **v0.2 is done** (D55). Its demo was Terry running `probe-run.yml` and reading
   [docs/reach.md](reach.md); his run is run 5 in [docs/runs/v0.2-probe.md](runs/v0.2-probe.md).
@@ -92,10 +103,10 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   yet make.
 - **v0.4 History is next** in [docs/roadmap.md](roadmap.md). Its stories MUST NOT be laid out until
   Terry says so (D18).
-- **Carry in from v0.2:** Celebrity's market headers are still unknown and a later epic SHOULD find
-  them (D50); and Norwegian's sailings calls came back `REVALIDATE` in run 5, where they were `HIT`
-  in runs 2 to 4, so Akamai's cache on Norwegian MAY lag live changes, which matters for v0.4's
-  history and v0.5's adapter.
+- **Carry in from v0.2:** Norwegian's sailings calls came back `REVALIDATE` in some runs and `HIT`
+  in others (v0.2's run 5, v0.3's runs 1 and 2), so Akamai's cache on Norwegian MAY lag live
+  changes, which matters for v0.4's history and v0.5's adapter. Celebrity's market headers, D50's
+  open point, were found and are sent (D61).
 
 ## Open questions
 

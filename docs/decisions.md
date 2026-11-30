@@ -1138,3 +1138,18 @@ D63's long-lived architect lives.
 - **A new architect session starts the next working day**, from
   [docs/handoff-architect.md](handoff-architect.md), which the outgoing architect MUST bring up to
   date before its lease is released.
+
+## D65: Terry clears the architect's context between epics, and the lease stays
+
+**Terry, 2026-11-30**: "I'll hit you with a `/clear` between epics so you start with a handoff doc
+and fresh context, but no need to drop the host/lease. That's my intended work flow". This adds to
+D63 and D64.
+
+- **Between epics, Terry runs `/clear` on the architect's session**, so that it starts the next
+  epic with fresh context, from [docs/handoff-architect.md](handoff-architect.md).
+- **Before an epic ends, the architect MUST bring `docs/handoff-architect.md` up to date and push
+  it**, since after `/clear` that file, AGENTS.md and the decisions are all it knows.
+- **The host and the architect's lease are kept across a `/clear`** (D63, D64): the keeper MUST NOT
+  release the lease for it.
+- **After a `/clear`, the architect starts from the handoff's "Start here"**, and tells the keeper it
+  is back.
