@@ -89,7 +89,7 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
 | --- | --- |
-| The design | D1 to D85. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
+| The design | D1 to D86. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
 | v0.1 | Aborted in T04 (D36). Its research and runs are in `docs/research/` and `docs/runs/`, and its Worker and secrets are gone |
 | The roadmap | v0.2 to v1.0, approved (D42), in [docs/roadmap.md](roadmap.md) |
 | v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17), T02 (#19, #20, #24) and T03 (#21, #22, #18) merged: the Rust workspace and CDK app, the client check, v0.1's teardown, the scoped policies, both readers (D50) and the deploy workflow. The first deploy through OIDC is green (run 46319824367, 2026-11-29), with an empty application stack. T04 (#23) merged on 2026-11-30 (PRs #28 to #30): the probe, its role (D51) and the AWS verdict, `docs/reach.md`. **Done (D55)**: Terry ran the probe himself on 2026-11-30 (run 5) and accepted the verdict; the keeper moves #15 to Ready For Review and stops the `v0.2` milestone, and completing #15 is Terry's |
@@ -113,10 +113,11 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   turn's close, bring this file up to date and push it, and wait for the keeper's word before it
   releases your lease. Expect to start again from "Start here".
 - **v0.2, v0.3 and v0.4 are done** (D55, D62, D85).
-- **v0.5 Norwegian is next** in [docs/roadmap.md](roadmap.md). Its stories MUST NOT be laid out
-  until Terry says so (D18). It adds Norwegian's adapter, feeding the same history; the checker,
-  the store and the schedule already take any line with an adapter, and `cdk synth` refuses a line
-  without one.
+- **v0.5 Norwegian is proposed** in [docs/epics/v0.5.md](epics/v0.5.md) (D86), on Terry's "Yes, lay
+  them out" of 2026-11-30, and awaits his approval. Once he approves it, record his words as the
+  next decision, mark the epic in progress, and ask the keeper to make its cards; the `v0.5`
+  milestone starts when its epic card enters In Progress (D84), and each turn's when its dev lead
+  is running (D82).
 - **Carry into v0.5:** Norwegian's sailings calls came back `REVALIDATE` in some runs and `HIT` in
   others (v0.2's run 5, v0.3's runs 1 and 2), so Akamai's cache on Norwegian MAY lag live changes;
   a daily check that reads a cached copy could miss or delay a change. Norwegian's market MUST be

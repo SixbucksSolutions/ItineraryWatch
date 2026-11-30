@@ -1505,3 +1505,25 @@ asked whether to accept it now or after the schedule's first check.
   Completing #26 and #47 stays Terry's.
 - **v0.5 (Norwegian) is next in [docs/roadmap.md](roadmap.md).** Its stories MUST NOT be laid out
   until Terry says so (D18, D42).
+
+## D86: Epic v0.5's stories, proposed
+
+**The architect, 2026-11-30**, on Terry's "Yes, lay them out".
+
+- **v0.5's description is in [docs/epics/v0.5.md](epics/v0.5.md)**: seven stories in four turns,
+  with its plan block, proposed and awaiting Terry's approval.
+- **The architect's design calls in it**, within the roadmap Terry approved (D42), each of which
+  Terry MAY overrule; the epic gives them in full:
+  - **A Norwegian read is one search request of at most 24 itineraries and one sailings call for
+    each**, one after another, at most 25 requests; a search of more is `incomplete` (D9, D50).
+  - **A sailing is a distinct `sailId`**, identified by `norwegian`, its ship and its
+    `sailStartDate` (D11). Its days come from where E0.5-T01-S01 finds them; a time Norwegian does
+    not list is absent (D57), and a sailing with no stops fails the read.
+  - **The durations and the market are checked on every read** (D33, D50).
+  - **The checker checks one search an invocation**, `{"search": n}`, with one schedule for each
+    configured search, since Norwegian's worst case and Celebrity's do not fit one Lambda
+    invocation. It refuses any other payload, so no caller can make it read another URL (D66).
+  - **Terry's Norwegian search for the same trip joins the configured searches**, and the probe's
+    Norwegian half runs the adapter, with v0.2's reader removed.
+- **Folded in:** D61's two Celebrity checks, as E0.5-T01-S03, and Norwegian's cache, in
+  E0.5-T01-S01's research.
