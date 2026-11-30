@@ -1215,3 +1215,19 @@ T01.
   keeper as Bot (D21), with the `v0.4` milestone (D31).
 - **T01's dev lead starts once the keeper has made T01's plan lease, told agentspace's architect
   (D1), added the `v0.4-T01` milestone and moved T01's four cards to In Progress**, and has said so.
+
+## D69: Markdown is linted, in v0.4's T01
+
+**Terry, 2026-11-30**: "If there are markdown linters, please install whichever you recommend with
+usual strict-but-sane only-if-rules-add-value bar". D30 chose `markdownlint-cli2` for Markdown, but
+its linter work was in v0.1's T04, which was never merged (D36), so the repository has no Markdown
+linter.
+
+- **The architect recommends `markdownlint-cli2`, as D30 chose**, held to D30's bar: its default rules
+  first, each rule turned off or changed listed in its configuration with a one-line reason, and a
+  finding failing CI.
+- **It is a new story, E0.4-T01-S05, in v0.4's T01**, added before T01's lease is made, so the plan
+  block sizes the turn with it. It MUST be merged last in T01, so that it lints the turn's new
+  documents too.
+- **While its PR is open, the architect SHOULD hold its own edits to `docs/` until it merges**, or
+  rebase it, since it touches every Markdown file.
