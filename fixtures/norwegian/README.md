@@ -75,6 +75,23 @@ the page's `limit=12` call answers, and the recorded search with every filter op
 `norwegian` crate MAY build such variants in its own tests, and MUST NOT save one into this folder
 without saying here that it is constructed.
 
+## Search URL cases
+
+**`search-urls.json` is constructed, not recorded**: a table of Norwegian search URLs, each with the
+canonical form `norwegian:destinations=...&dates=...&durations=...` that `canonical_search` gives it,
+or `null` where the reader refuses it, and a reason (E0.5-T01-S02). It holds no response, and **no
+cookie, token or key**; the check before a commit above covers it.
+
+- **Two tests run it, one on each side of `cdk synth`'s check of the checker's searches**:
+  `crates/norwegian/tests/search_urls.rs` through `canonical_search`, and
+  `infra/tests/test_searches.py` through `infra/itinerarywatch_infra/searches.py`, the Python
+  mirror of the reader's URL rules, so that the two cannot drift without a test failing.
+- **A case marked `"synth": "refused"` is one the reader reads and synth's check refuses**, since
+  that check MUST be the stricter of the two (`infra/README.md`, "The checker").
+- **A change to the reader's URL rules MUST add its cases here**, and change the Python mirror in
+  the same pull request. Unlike the recorded files, this file MAY be edited by hand, and its
+  reasons MUST NOT use the words the secret check above searches for.
+
 ## The script
 
 **The files here are the reference, and the script is kept as the record of how they were cut.**

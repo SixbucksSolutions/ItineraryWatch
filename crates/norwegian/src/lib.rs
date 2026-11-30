@@ -13,6 +13,12 @@
 //!
 //! The shape of this crate's public API is shared with the `celebrity` reader, so that the probe
 //! drives both the same way.
+//!
+//! [`canonical_search`] gives a search's canonical form (E0.5-T01-S02), which the Norwegian
+//! adapter's `Adapter::canonical_search` (E0.5-T02-S01) MUST return, and which
+//! `infra/itinerarywatch_infra/searches.py` mirrors for `cdk synth`. The shared table
+//! `fixtures/norwegian/search-urls.json` is run by both, so that the two cannot drift without a
+//! test failing.
 
 mod read;
 mod search;
@@ -81,6 +87,39 @@ impl std::error::Error for SearchUrlError {}
 /// names it.
 pub fn search_request(search_url: &str) -> Result<HttpRequest, SearchUrlError> {
     search::Search::parse(search_url)?.request()
+}
+
+/// The search's canonical form: text that two URLs share exactly when they are read as the same
+/// search. Nothing is fetched.
+///
+/// For `https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc`
+/// it is `norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14`.
+///
+/// RFC 2119 keywords; the capitals are load-bearing.
+///
+/// - **It is `norwegian:destinations=<D>&dates=<T>&durations=<U>`, in that order** whatever the
+///   URL's order. Its hash is the search's id (E0.4-T02-S02), so **its text for a given search
+///   MUST NOT change once ids are stored**: a change splits every stored search's history. The
+///   prefix `norwegian:` is this line's alone, so no two lines' searches share a form.
+/// - **It is built from the same parse as [`search_request`]**, and refuses exactly the URLs
+///   `search_request` refuses, so the two never disagree on what a URL means.
+/// - **Each value is the parameter's value as the URL gives it, percent-decoded, then encoded as
+///   the search request encodes it**: RFC 3986's unreserved characters and the comma kept, every
+///   other byte `%XX` in uppercase. So a value is in the form exactly when the request carries it.
+/// - **A value MUST NOT be reordered, split or have its case changed.** Nothing shows that
+///   Norwegian reads `durations=15,9-14` and `durations=9-14,15` as the same search, and a history
+///   split between two forms of one search is a smaller harm than one merged from two searches.
+/// - **It leaves out what does not decide the itineraries**: the tracking parameters the request
+///   ignores (`utm_*`, `gclid` and the like), the fragment, the case of the scheme and host, a
+///   default port, and the order of the URL's parameters; and the `sort`, which orders the results
+///   but cannot change the itineraries of a complete read, since a read of more than one page of
+///   them is `incomplete`.
+///
+/// # Errors
+///
+/// A `SearchUrlError` exactly when [`search_request`] refuses `search_url`.
+pub fn canonical_search(search_url: &str) -> Result<String, SearchUrlError> {
+    Ok(search::Search::parse(search_url)?.canonical())
 }
 
 /// Reads one search: makes its requests through `fetch` and reads them into a report. Every

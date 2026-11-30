@@ -167,7 +167,7 @@ fn searches_that_are_not_a_list_of_urls_are_refused() {
 #[test]
 fn a_url_the_celebrity_adapter_refuses_is_refused() {
     for url in [
-        // Norwegian has no adapter until v0.5, and no other line has one.
+        // The checker reads Norwegian only from E0.5-T03-S01, and no other line has an adapter.
         "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028",
         "https://www.royalcaribbean.com/cruises?search=nights:7",
         // Celebrity URLs the adapter refuses.
