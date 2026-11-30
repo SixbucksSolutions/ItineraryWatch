@@ -1238,3 +1238,18 @@ linter.
   documents too.
 - **While its PR is open, the architect SHOULD hold its own edits to `docs/` until it merges**, or
   rebase it, since it touches every Markdown file.
+
+## D70: agentspace releases every lease after 2 hours with no word from Terry
+
+**Terry, through agentspace's D122**, as the keeper relayed it on 2026-11-30. It is agentspace's
+rule, recorded here because it bounds D63's and D64's long-lived architect lease.
+
+- **Terry tells agentspace when his daily work sessions start and stop**, and leases are made and
+  released then.
+- **The backstop: if Terry types nothing for 2 hours, in any Claude session on the laptop or on the
+  host, agentspace's architect releases every ready or pending lease**, the architect's included, and
+  stops the host. It warns 15 minutes ahead, and a message from Terry in time cancels it.
+- **After it fires, no lease is made again until Terry says his next session starts.**
+- **So a turn that would run unattended for more than 2 hours MUST be raised with Terry before it
+  starts**, since he has to type now and then to keep it running. A turn cut off by the backstop
+  loses its uncommitted work with its host, so a dev lead SHOULD push its branches as it goes.
