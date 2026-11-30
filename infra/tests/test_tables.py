@@ -17,6 +17,10 @@ ACCOUNT = "123456789012"
 APP = "itinerarywatch-app"
 DATA = "itinerarywatch-data"
 REHEARSAL = "itinerarywatch-rehearsal"
+# The data table's logical id, from its construct id `DataTable`. Renaming the construct changes
+# it, and CloudFormation would then try to create a new table under the fixed name, fail the deploy,
+# and leave the old table, with the history, outside the stack.
+DATA_LOGICAL_ID = "DataTable447BC44E"
 PROJECT_TAG = {"Key": "project", "Value": "itinerarywatch"}
 # Both tables are keyed by two strings, `pk` and `sk`, and nothing else (D66).
 KEY_SCHEMA = [
@@ -96,25 +100,48 @@ def test_each_table_is_on_demand(name: str) -> None:
     assert "ProvisionedThroughput" not in properties
 
 
+def _sets_only_allowed_properties(properties: Mapping[str, object]) -> bool:
+    return set(properties) <= ALLOWED_PROPERTIES
+
+
 @pytest.mark.parametrize("name", [DATA, REHEARSAL])
 def test_each_table_has_no_index_and_nothing_else_set(name: str) -> None:
     """No index, stream, time to live or key of its own: only the properties the story sets."""
     properties = _table(_template(), name)["Properties"]
-    assert set(properties) <= ALLOWED_PROPERTIES
+    assert _sets_only_allowed_properties(properties)
     for index in ("GlobalSecondaryIndexes", "LocalSecondaryIndexes"):
         assert index not in properties
 
 
-def test_the_property_check_can_find_an_index() -> None:
-    """The check above finds an index when one is there, so its silence means something."""
-    assert "GlobalSecondaryIndexes" not in ALLOWED_PROPERTIES
-    assert "LocalSecondaryIndexes" not in ALLOWED_PROPERTIES
+def test_the_property_check_refuses_a_table_with_an_index() -> None:
+    """The check above refuses a synthesized table with an index, so its silence means something."""
+    stack = Stack(build({"aws:cdk:bundling-stacks": []}), "itinerarywatch-index-probe")
+    table = dynamodb.Table(
+        stack,
+        "Indexed",
+        partition_key=dynamodb.Attribute(name="pk", type=dynamodb.AttributeType.STRING),
+        billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
+    )
+    table.add_global_secondary_index(
+        index_name="byOther",
+        partition_key=dynamodb.Attribute(name="other", type=dynamodb.AttributeType.STRING),
+    )
+    resources = Template.from_stack(stack).find_resources("AWS::DynamoDB::Table").values()
+    properties = [resource["Properties"] for resource in resources]
+    assert len(properties) == 1
+    assert "GlobalSecondaryIndexes" in properties[0]
+    assert not _sets_only_allowed_properties(properties[0])
 
 
 @pytest.mark.parametrize("name", [DATA, REHEARSAL])
 def test_each_table_carries_the_project_tag(name: str) -> None:
     """The tag every resource carries (D46), which the execution policy's names stand beside."""
     assert _table(_template(), name)["Properties"]["Tags"] == [PROJECT_TAG]
+
+
+def test_the_data_tables_logical_id_is_pinned() -> None:
+    """Its logical id MUST NOT change, or a deploy fails and the history leaves the stack."""
+    assert _logical_id(_template(), DATA) == DATA_LOGICAL_ID
 
 
 def test_the_history_is_retained_when_the_stack_is_deleted_or_the_table_replaced() -> None:

@@ -644,7 +644,9 @@ def test_the_boundary_allows_what_the_probes_roles_use(action: str, resource: st
 DATA_TABLE = f"arn:aws:dynamodb:us-east-2:{ACCOUNT}:table/itinerarywatch-data"
 REHEARSAL_TABLE = f"arn:aws:dynamodb:us-east-2:{ACCOUNT}:table/itinerarywatch-rehearsal"
 # Every action the CloudFormation registry schema of `AWS::DynamoDB::Table` lists for its create,
-# read, update and delete handlers and its tagging, as of 2026-11-30 (E0.4-T01-S03).
+# read, update and delete handlers and its tagging, as of 2026-11-30 (E0.4-T01-S03). The list
+# handler's one action, `dynamodb:ListTables`, is left out: a deploy never calls it, and it takes
+# only Resource "*", which the execution policy MUST NOT be widened to.
 TABLE_HANDLER_ACTIONS = {
     "dynamodb:AssociateTableReplica",
     "dynamodb:BatchWriteItem",
