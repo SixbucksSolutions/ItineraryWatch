@@ -102,7 +102,7 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   one-request Celebrity reader, which nothing calls now. D61 lists two checks the adapter does not
   yet make.
 - **v0.4 History is proposed** in [docs/epics/v0.4.md](epics/v0.4.md) (D66), on Terry's "Yes, lay
-  them out" of 2026-11-30, and awaits his approval. Once approved, the keeper makes its cards and
+  them out" of 2026-11-30, and was approved the same day (D68): "Approve, start T01". The keeper makes its cards and
   the `v0.4` milestone, then T01's lease, as for v0.3 (D58).
 - **Dates and times in the web UI follow D67**: `YYYY-MM-DD`, `h:mmam`, and never a `T` separator.
 - **Carry in from v0.2:** Norwegian's sailings calls came back `REVALIDATE` in some runs and `HIT`

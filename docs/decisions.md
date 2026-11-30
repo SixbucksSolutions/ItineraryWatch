@@ -1203,3 +1203,15 @@ Date: ISO 8601 YYYY-MM-DD; Time: 12 hour, 1:34am, 12:56pm; Datetime: 2029-04-27 
   is shown in the same format, such as `4:00pm`.
 - **Open:** the time zone in which the web UI shows a time that has one, such as when a check ran,
   and whether the summaries' emails (v0.6) follow the same format. v0.8 and v0.6 MUST settle them.
+
+## D68: Epic v0.4 is approved and starts
+
+**Terry, 2026-11-30**: "Approve, start T01". This approves [docs/epics/v0.4.md](epics/v0.4.md) and
+its plan block as D66 proposed them, with D67's display format in its job summaries, and starts its
+T01.
+
+- **v0.4's epic card MUST be in In Progress with the epic's description and its one
+  `agentspace-plan` block, and its nine stories MUST have cards in Ready For Work**, made by the
+  keeper as Bot (D21), with the `v0.4` milestone (D31).
+- **T01's dev lead starts once the keeper has made T01's plan lease, told agentspace's architect
+  (D1), added the `v0.4-T01` milestone and moved T01's four cards to In Progress**, and has said so.
