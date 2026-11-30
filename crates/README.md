@@ -15,7 +15,19 @@ RFC 2119 keywords; the capitals are load-bearing.
 | `probe` | The probe Lambda function (E0.2-T04-S01, E0.3-T03-S01): each invocation reads one fixed US-market Celebrity search through the Celebrity adapter and one fixed Norwegian search through its reader, once each, each inside `spawn_blocking` (D50), and returns `{"celebrity": {...}, "reports": [...], "errors": [...]}`: the adapter's sailings or failure, with its request count, in `celebrity`; Norwegian's `report::ProbeReport`, failed reads included, in `reports`; and an error for a line with no outcome. The application stack deploys it as `itinerarywatch-probe`, and `.github/workflows/probe-run.yml` invokes it (D51) |
 | `report` | The report every probe returns, ported from v0.1's `report.ts` (removed with v0.1's Worker in E0.2-T02-S03) with its JSON wire format unchanged |
 | `sailing` | The common sailing record and the adapter interface (E0.3-T01-S02, D57), in D5's terms and no cruise line's: a sailing's cruise line, ship, departure date, itinerary and days. Each day holds an ordered list of one or more stops (E0.3-T01-S03, D59): a port with its local arrival and departure times, scenic cruising with its local start and end times, each time absent when the line does not list it, or a day at sea, which MUST be the day's only stop and is refused beside another, on build and on read. Two records with the same days and stops, in the same order, compare equal (D10), a sailing is identified by its line, ship and departure date (D11), and an adapter returns every sailing of a search or a failure with its reason (D9), and gives a search's canonical form, which two URLs share exactly when it reads them as the same search (E0.4-T02-S02). It holds no cruise line's code and makes no request |
+| `store` | The history's DynamoDB store (E0.4-T02-S01, D37, D66, D75): `DynamoStore`, the `history` crate's `Store` over one table in [`docs/history-table.md`](../docs/history-table.md)'s layout, through a client its caller builds, so that it holds no credential of its own and never builds one, and the search's `META` item. Every read is consistent and every query reads every page but the one for the latest version, which asks for one item; a version is put on the condition that its number holds no other record, and the check only if none is stored for its day. `encode_sailing_key` and `decode_sailing_key` write and parse a sailing key in a table key, one pass each. Its methods run the SDK on a Tokio runtime's handle, and MUST be called from outside that runtime's async context, such as from `spawn_blocking` |
 | `utc` | The one UTC formatter (E0.4-T01-S02): `utc::iso8601` writes a `SystemTime` as `YYYY-MM-DDTHH:MM:SSZ` in whole seconds, without a time crate, for the readers' `fetchedAt`, the probe's `readAt` and `http-check`'s request times. It depends on nothing, so any crate MAY use it |
+
+## `store`'s tests
+
+- **`store`'s tests in `store/tests/` run against DynamoDB Local only**, at the endpoint in
+  `ITINERARYWATCH_DYNAMODB_LOCAL`, which MUST be on `localhost` or `127.0.0.1`: a test refuses any
+  other, with static dummy credentials, so that it can never reach AWS. CI starts DynamoDB Local
+  as a service container (`.github/workflows/rust.yml`).
+- **Where the variable is not set, as on the agentspace host, which has no Docker, each such test
+  skips and says so** on stderr. **Under CI (`CI` set) a missing variable MUST fail the test**, so
+  that a broken service container is never read as a pass. The crate's unit tests in `store/src/`
+  need no DynamoDB, and run everywhere.
 
 ## The toolchain
 

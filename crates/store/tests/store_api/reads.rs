@@ -1,0 +1,459 @@
+//! The store's reads: a search's last success looks past failed checks, the latest versions give
+//! the highest number of each key that has one, checks, changes and versions come back in the
+//! order `history::MemoryStore` gives them, and one search's items do not leak into another's.
+//! These tests run against `DynamoDB` Local, and skip without it.
+
+use std::collections::BTreeMap;
+
+use history::{Change, ChangeKind, Store, Write};
+use sailing::{CruiseLine, FailureReason, SailingKey};
+use store::encode_sailing_key;
+
+use crate::common::{
+    change, date, day, failed_record, key, listing, read_record, sailing, search, span, version,
+};
+
+#[test]
+fn a_search_with_no_read_check_has_no_last_success() {
+    let harness = start!();
+    let mut store = harness.store();
+    let id = search("reads");
+    assert_eq!(
+        store
+            .search_state(&id)
+            .expect("The state reads")
+            .last_success,
+        None
+    );
+    for of_month in 1..=3 {
+        assert!(
+            store
+                .put_check_if_absent(
+                    &id,
+                    &failed_record(of_month, FailureReason::Refused, "Celebrity refused.")
+                )
+                .expect("The check is stored")
+        );
+    }
+    let state = store.search_state(&id).expect("The state reads");
+    assert_eq!(state.last_success, None, "Only failed checks are stored");
+    assert!(state.listings.is_empty());
+    assert!(!state.baselined());
+}
+
+#[test]
+fn the_last_success_is_the_latest_read_check_looking_past_failed_ones() {
+    let harness = start!();
+    let mut store = harness.store();
+    let id = search("reads");
+    // Put in an order other than the days': a failed check of day 9 before the read of day 4.
+    let checks = [
+        failed_record(
+            9,
+            FailureReason::Unreachable,
+            "Celebrity could not be reached.",
+        ),
+        read_record(2, 5),
+        read_record(4, 6),
+        failed_record(3, FailureReason::Refused, "Celebrity refused."),
+        failed_record(
+            5,
+            FailureReason::Challenge,
+            "Celebrity asked for a challenge.",
+        ),
+        failed_record(
+            6,
+            FailureReason::OtherMarket,
+            "Celebrity answered for another market.",
+        ),
+        failed_record(7, FailureReason::NotJson, "The body was not JSON."),
+        failed_record(8, FailureReason::HttpStatus, "Celebrity answered 503."),
+        failed_record(
+            10,
+            FailureReason::Incomplete,
+            "Celebrity held more results.",
+        ),
+        failed_record(
+            11,
+            FailureReason::UnexpectedShape,
+            "The body was an unexpected shape.",
+        ),
+        failed_record(
+            12,
+            FailureReason::MaintenancePage,
+            "Celebrity is under maintenance.",
+        ),
+    ];
+    for record in &checks {
+        store
+            .put_check_if_absent(&id, record)
+            .expect("The check is stored");
+    }
+    assert_eq!(
+        store
+            .search_state(&id)
+            .expect("The state reads")
+            .last_success,
+        Some(day(4)),
+        "Day 4's read is the latest, though eight failed checks follow it"
+    );
+    store
+        .put_check_if_absent(&id, &read_record(13, 6))
+        .expect("The check is stored");
+    store
+        .put_check_if_absent(
+            &id,
+            &failed_record(14, FailureReason::Refused, "Celebrity refused."),
+        )
+        .expect("The check is stored");
+    assert_eq!(
+        store
+            .search_state(&id)
+            .expect("The state reads")
+            .last_success,
+        Some(day(13))
+    );
+}
+
+#[test]
+fn a_search_state_holds_every_listing_of_its_search_by_sailing_key() {
+    let harness = start!();
+    let mut store = harness.store();
+    let id = search("reads");
+    let keys = [
+        key("Eclipse", 20),
+        key("Eclipse II", 5),
+        key("A#", 10),
+        key("A$", 11),
+        key("Celebrity Apex", 12),
+    ];
+    let listings: BTreeMap<SailingKey, _> = keys
+        .iter()
+        .map(|each| {
+            (
+                each.clone(),
+                listing(each, 1, vec![span(1, 2), span(5, 6)], true, None),
+            )
+        })
+        .collect();
+    for each in listings.values() {
+        store
+            .put(&id, &Write::Listing(each.clone()))
+            .expect("The listing is stored");
+    }
+    store
+        .put_check_if_absent(&id, &read_record(6, 5))
+        .expect("The check is stored");
+    let state = store.search_state(&id).expect("The state reads");
+    assert_eq!(state.last_success, Some(day(6)));
+    assert_eq!(state.listings, listings);
+}
+
+#[test]
+fn the_latest_versions_are_the_highest_number_of_each_key_that_has_one() {
+    let harness = start!();
+    let mut store = harness.store();
+    let id = search("reads");
+    let (a, b, c, d) = (
+        sailing("Celebrity Eclipse", 10),
+        sailing("Celebrity Apex", 12),
+        sailing("Celebrity Edge", 14),
+        sailing("Celebrity Beyond", 16),
+    );
+    // Version 3 of `a` is put between its first and second, and `d` has only a seventh.
+    let puts = [
+        version(&a, 1, 2),
+        version(&a, 3, 4),
+        version(&a, 2, 3),
+        version(&b, 1, 2),
+        version(&d, 7, 8),
+    ];
+    for each in &puts {
+        store
+            .put(&id, &Write::Version(each.clone()))
+            .expect("The version is stored");
+    }
+    let asked = [c.key(), a.key(), b.key(), d.key(), a.key()];
+    assert_eq!(
+        store
+            .latest_versions(&asked)
+            .expect("The latest versions read"),
+        BTreeMap::from([
+            (a.key(), version(&a, 3, 4)),
+            (b.key(), version(&b, 1, 2)),
+            (d.key(), version(&d, 7, 8)),
+        ]),
+        "Sailing c has no version, so it is left out"
+    );
+    assert_eq!(
+        store
+            .latest_versions(&[c.key()])
+            .expect("The latest versions read"),
+        BTreeMap::new()
+    );
+    assert_eq!(
+        store
+            .latest_versions(&[])
+            .expect("The latest versions read"),
+        BTreeMap::new()
+    );
+}
+
+#[test]
+fn the_latest_versions_of_a_hundred_and_thirty_keys_are_all_read() {
+    let harness = start!();
+    let mut store = harness.store();
+    let id = search("reads");
+    let mut asked = Vec::new();
+    let mut expected = BTreeMap::new();
+    for index in 0..130_u32 {
+        let ship = format!("Ship {index:03}");
+        let each = sailing(&ship, 10);
+        asked.push(each.key());
+        if index % 2 == 0 {
+            let stored = version(&each, 1 + index % 3, 2);
+            store
+                .put(&id, &Write::Version(stored.clone()))
+                .expect("The version is stored");
+            expected.insert(each.key(), stored);
+        }
+    }
+    assert_eq!(
+        store
+            .latest_versions(&asked)
+            .expect("The latest versions read"),
+        expected
+    );
+}
+
+#[test]
+fn versions_come_back_by_number_and_the_latest_is_the_highest_number() {
+    let harness = start!();
+    let mut store = harness.store();
+    let id = search("reads");
+    let eclipse = sailing("Celebrity Eclipse", 10);
+    // Nine and ten, and ninety-nine and a hundred, are in order as numbers and not as text.
+    let numbers = [10, 2, 9, 1, 100, 99, 11];
+    for number in numbers {
+        store
+            .put(&id, &Write::Version(version(&eclipse, number, 2)))
+            .expect("The version is stored");
+    }
+    let read = store.versions(&eclipse.key()).expect("The versions read");
+    assert_eq!(
+        read.iter().map(|each| each.number).collect::<Vec<_>>(),
+        vec![1, 2, 9, 10, 11, 99, 100]
+    );
+    assert_eq!(
+        store
+            .latest_versions(&[eclipse.key()])
+            .expect("The latest versions read")[&eclipse.key()]
+            .number,
+        100
+    );
+    for number in numbers {
+        assert_eq!(
+            store
+                .version(&eclipse.key(), number)
+                .expect("The version reads"),
+            Some(version(&eclipse, number, 2))
+        );
+    }
+}
+
+#[test]
+fn checks_come_back_oldest_day_first() {
+    let harness = start!();
+    let mut store = harness.store();
+    let id = search("reads");
+    let dates = [
+        date(2026, 12, 10),
+        date(2026, 12, 2),
+        date(2027, 1, 1),
+        date(2026, 12, 31),
+        date(2026, 12, 9),
+        date(2027, 1, 20),
+        date(2026, 11, 30),
+    ];
+    for on in dates {
+        let mut record = read_record(1, 1);
+        record.day = on;
+        assert!(
+            store
+                .put_check_if_absent(&id, &record)
+                .expect("The check is stored")
+        );
+    }
+    let mut expected = dates;
+    expected.sort();
+    assert_eq!(
+        store
+            .checks(&id)
+            .expect("The checks read")
+            .iter()
+            .map(|record| record.day)
+            .collect::<Vec<_>>(),
+        expected
+    );
+}
+
+#[test]
+fn changes_come_back_by_day_and_then_by_the_sailing_keys_own_order() {
+    let harness = start!();
+    let mut store = harness.store();
+    let id = search("reads");
+    let norwegian = SailingKey {
+        cruise_line: CruiseLine::Norwegian,
+        ship: "Norwegian Prima".to_owned(),
+        departure: date(2028, 1, 3),
+    };
+    // `Eclipse II` is written before `Eclipse`, and `A$` before `A#`: the texts' order is not the
+    // keys' own.
+    let keys = [
+        key("Eclipse", 20),
+        key("Eclipse II", 5),
+        key("A#", 10),
+        key("A$", 11),
+        key("A!", 12),
+        key("A%", 13),
+        norwegian,
+    ];
+    let mut by_text = keys.to_vec();
+    by_text.sort_by_key(encode_sailing_key);
+    let mut by_order = keys.to_vec();
+    by_order.sort();
+    assert_ne!(
+        by_text, by_order,
+        "The test's ships are ones whose texts sort apart from the keys' order"
+    );
+
+    let mut changes: Vec<Change> = Vec::new();
+    for each in &keys {
+        changes.push(change(3, each, ChangeKind::New, None, Some(1)));
+    }
+    for each in &keys[1..3] {
+        changes.push(change(2, each, ChangeKind::Removed, Some(1), None));
+    }
+    for each in &keys[3..] {
+        changes.push(Change {
+            day: date(2027, 1, 1),
+            ..change(1, each, ChangeKind::Changed, Some(1), Some(2))
+        });
+    }
+    let mut expected = changes.clone();
+    expected.sort_by(|a, b| (a.day, &a.key).cmp(&(b.day, &b.key)));
+    // Put in the opposite order.
+    for each in changes.iter().rev() {
+        store
+            .put(&id, &Write::Change(each.clone()))
+            .expect("The change is stored");
+    }
+    assert_eq!(store.changes(&id).expect("The changes read"), expected);
+}
+
+#[test]
+fn one_searchs_items_do_not_leak_into_another_searchs_reads() {
+    let harness = start!();
+    let mut store = harness.store();
+    let (one, ten) = (search("search-1"), search("search-10"));
+    let (a, b) = (key("Celebrity Eclipse", 10), key("Celebrity Apex", 12));
+    store
+        .put_search(&one, CruiseLine::Celebrity, "https://example.com/one")
+        .expect("The search is stored");
+    store
+        .put_check_if_absent(&one, &read_record(2, 1))
+        .expect("The check is stored");
+    store
+        .put(
+            &one,
+            &Write::Listing(listing(&a, 1, vec![span(2, 2)], true, None)),
+        )
+        .expect("The listing is stored");
+    store
+        .put(
+            &one,
+            &Write::Change(change(2, &a, ChangeKind::New, None, Some(1))),
+        )
+        .expect("The change is stored");
+
+    assert_eq!(store.search(&ten).expect("The search reads"), None);
+    assert_eq!(store.checks(&ten).expect("The checks read"), Vec::new());
+    assert_eq!(store.changes(&ten).expect("The changes read"), Vec::new());
+    assert_eq!(
+        store.search_state(&ten).expect("The state reads"),
+        history::SearchState::default()
+    );
+    assert_eq!(store.check(&ten, day(2)).expect("The check reads"), None);
+
+    store
+        .put_check_if_absent(
+            &ten,
+            &failed_record(2, FailureReason::Refused, "Celebrity refused."),
+        )
+        .expect("The check is stored");
+    store
+        .put(
+            &ten,
+            &Write::Listing(listing(&b, 1, vec![span(2, 2)], false, None)),
+        )
+        .expect("The listing is stored");
+    store
+        .put(
+            &ten,
+            &Write::Change(change(2, &b, ChangeKind::Removed, Some(1), None)),
+        )
+        .expect("The change is stored");
+
+    assert_eq!(
+        store.checks(&one).expect("The checks read"),
+        vec![read_record(2, 1)]
+    );
+    assert_eq!(
+        store.changes(&one).expect("The changes read"),
+        vec![change(2, &a, ChangeKind::New, None, Some(1))]
+    );
+    let state = store.search_state(&one).expect("The state reads");
+    assert_eq!(state.listings.keys().collect::<Vec<_>>(), vec![&a]);
+    assert_eq!(state.last_success, Some(day(2)));
+    let state = store.search_state(&ten).expect("The state reads");
+    assert_eq!(state.listings.keys().collect::<Vec<_>>(), vec![&b]);
+    assert_eq!(
+        state.last_success, None,
+        "Search 10 has only a failed check"
+    );
+}
+
+#[test]
+fn a_sailings_versions_are_shared_by_every_search_and_are_not_a_searchs_items() {
+    let harness = start!();
+    let mut store = harness.store();
+    let (one, two) = (search("search-1"), search("search-2"));
+    let eclipse = sailing("Celebrity Eclipse", 10);
+    let numbered = sailing("Celebrity Eclipse II", 10);
+    store
+        .put(&one, &Write::Version(version(&eclipse, 1, 2)))
+        .expect("The version is stored");
+    store
+        .put(&two, &Write::Version(version(&numbered, 1, 2)))
+        .expect("The version is stored");
+    for id in [&one, &two] {
+        assert_eq!(store.checks(id).expect("The checks read"), Vec::new());
+        assert_eq!(store.changes(id).expect("The changes read"), Vec::new());
+        assert!(
+            store
+                .search_state(id)
+                .expect("The state reads")
+                .listings
+                .is_empty()
+        );
+    }
+    assert_eq!(
+        store.versions(&eclipse.key()).expect("The versions read"),
+        vec![version(&eclipse, 1, 2)],
+        "Ship Eclipse does not read Eclipse II's version"
+    );
+    assert_eq!(
+        store.versions(&numbered.key()).expect("The versions read"),
+        vec![version(&numbered, 1, 2)]
+    );
+}

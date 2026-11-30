@@ -2,7 +2,7 @@
 
 [workspace]
 resolver = "3"
-members = ["celebrity", "checker", "history", "http-check", "norwegian", "probe", "report", "sailing", "utc"]
+members = ["celebrity", "checker", "history", "http-check", "norwegian", "probe", "report", "sailing", "store", "utc"]
 
 [workspace.package]
 version = "0.2.0"
@@ -13,6 +13,8 @@ publish = false
 repository = "https://github.com/SixbucksSolutions/ItineraryWatch"
 
 [workspace.dependencies]
+# The DynamoDB client (E0.4-T02-S01): its default HTTPS client is rustls on aws-lc-rs, for arm64.
+aws-sdk-dynamodb = { version = "1.141.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
 # The request and response types the readers' transports share (E0.2-T03), as reqwest uses them.
 http = "1.5.0"
 # Pinned exactly (E0.2-T02-S02). Its TLS backend is each crate's choice, so its defaults are off.
@@ -21,6 +23,8 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 # The search's id is the SHA-256 of its canonical form (E0.4-T02-S02).
 sha2 = "0.11.2"
+# The async runtime the AWS SDK's futures run on (E0.4-T02-S01); each crate adds the features it uses.
+tokio = { version = "1.54.1", default-features = false }
 url = "2.5.9"
 
 # CI runs Clippy with `-D warnings`, so each `warn` here fails CI too.
