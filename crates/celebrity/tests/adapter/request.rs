@@ -173,7 +173,7 @@ fn the_query_declares_its_variables_and_asks_for_the_days() {
         "cruiseSearch(filters:$filters,sort:$sort,pagination:$pagination)",
         "results{totalcruises{id",
         "masterSailing{itinerary{namecodesailingNightsship{codename}}}",
-        "sailings{idstartDateitinerary{days{numbertypeports{activityarrivalTimedepartureTimeport{codenameregion}}}}",
+        "sailings{idstartDateitinerary{codedays{numbertypeports{activityarrivalTimedepartureTimeport{codenameregion}}}}",
         "stateroomClassPricing{price{currency{code}}stateroomClass{id}}",
     ] {
         assert!(

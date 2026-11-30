@@ -21,6 +21,8 @@
 //! - **Each sailing's days MUST be read from the sailing's own itinerary**, each day an ordered
 //!   list of stops in Celebrity's order (D59), and a day not as the `days` module describes MUST
 //!   fail the read as `unexpected_shape`, never be guessed at.
+//! - **A sailing's own itinerary code MUST be its cruise's, and its cruise's nights MUST be its days
+//!   less one** (D61), or the read fails as `unexpected_shape`; `adapter.rs` says how.
 //! - **Every answer other than one positively recognised as the search's results MUST be a
 //!   failure** with its reason (D9); a 200 alone is not a read.
 //!

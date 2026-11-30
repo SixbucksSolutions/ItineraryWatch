@@ -78,6 +78,21 @@ pub(crate) fn days_mut(value: &mut Value, cruise: usize) -> &mut Vec<Value> {
         .expect("The sailing has its days")
 }
 
+/// Gives the `cruise`th cruise `nights` nights, and its first sailing the `nights + 1` days that
+/// go with them: the sailing's own days cut short, or each missing day added as a day at sea, a
+/// copy of the sailing's day 2 with its number.
+pub(crate) fn set_nights_and_days(value: &mut Value, cruise: usize, nights: u64) {
+    cruises_mut(value)[cruise]["masterSailing"]["itinerary"]["sailingNights"] = json!(nights);
+    let days = days_mut(value, cruise);
+    let wanted = usize::try_from(nights).expect("A small number") + 1;
+    days.truncate(wanted);
+    while days.len() < wanted {
+        let mut sea = days[1].clone();
+        sea["number"] = json!(days.len() + 1);
+        days.push(sea);
+    }
+}
+
 /// One day of the Eclipse cruise (the first), counted from 0: day 1 is `0`.
 pub(crate) fn eclipse_day_mut(value: &mut Value, index: usize) -> &mut Value {
     &mut days_mut(value, 0)[index]

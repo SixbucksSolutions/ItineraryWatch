@@ -17,12 +17,21 @@
 //!   a search with no results (`docs/research/celebrity-days.md`).
 //! - **Every page MUST pass every check, in this order**, and the first that fails ends the read:
 //!   no response; the response's status, body and GraphQL `errors`; the shape, ids, codes, names,
-//!   dates and `itinerary.days`; an empty later page; the page's `total` and its count; an empty
-//!   page 1; a ship that is not Celebrity's or a sailing outside the search's `nights:` or
-//!   `startDate:` filter; the market, on every sailing; each sailing's days; the same ship and
-//!   departure date twice in the read; a page with fewer cruises than expected; and last, on page
+//!   dates and `itinerary.days`, and each sailing's own `itinerary.code`; an empty later page; the
+//!   page's `total` and its count; an empty page 1; a ship that is not Celebrity's or a sailing
+//!   outside the search's `nights:` or `startDate:` filter; the market, on every sailing; then,
+//!   sailing by sailing, its days, its own itinerary code against its cruise's, and its cruise's
+//!   `sailingNights` against its number of days less one; the same ship and departure date twice
+//!   in the read; a page with fewer cruises than expected; and last, on page
 //!   1, a `total` over [`MAX_PAGES`] × [`PAGE_SIZE`].
 //!   **A failure MUST NOT be a short or empty list.**
+//! - **A sailing's own `itinerary.code` MUST equal its cruise's `masterSailing.itinerary.code`**,
+//!   and **its cruise's `masterSailing.itinerary.sailingNights` MUST equal the number of entries
+//!   of the sailing's own `itinerary.days`, less one** (D61). A sailing has no nights of its own in
+//!   the response (`docs/research/celebrity-days.md`), so the cruise's are the ones compared. A day
+//!   with several stops (D59) is one entry, so counts as one day. A sailing that fails either
+//!   check ends the read as `unexpected_shape`, since the response then holds a sailing that is
+//!   not the cruise's, or days that are not its nights.
 //! - **The request MUST NOT carry a cookie, `X-Session-Id` or any `Apollographql-*` header** (D33):
 //!   the first carries another session's identity, and the others pose as the site's own client.
 
@@ -96,15 +105,16 @@ impl Adapter for CelebrityAdapter {
 }
 
 /// The adapter's `cruiseSearch` query: each cruise's id, itinerary name, code, nights and ship,
-/// and each of its sailings' id, start date, own days and the currency of its prices. No price
-/// value is asked for, nor the sailing's own itinerary code, which the record does not use.
+/// and each of its sailings' id, start date, own itinerary code and days, and the currency of its
+/// prices. No price value is asked for. The sailing's own code is asked for only to be checked
+/// against its cruise's.
 fn query() -> String {
     format!(
         "query ItineraryWatchSearch($filters: String, $sort: CruiseSearchSort, \
          $pagination: CruiseSearchPagination) {{ cruiseSearch(filters: $filters, sort: $sort, \
          pagination: $pagination) {{ results {{ total cruises {{ id masterSailing {{ itinerary {{ \
          name code sailingNights ship {{ code name }} }} }} sailings {{ id startDate itinerary {{ \
-         days {{ number type ports {{ activity arrivalTime departureTime port {{ code name \
+         code days {{ number type ports {{ activity arrivalTime departureTime port {{ code name \
          region }} }} }} }} {} }} }} }} }} }}",
         market::SAILING_FIELDS
     )
@@ -250,6 +260,8 @@ struct CruiseExtra<'a> {
     ship: &'a str,
     /// The itinerary's code and name.
     itinerary: Itinerary,
+    /// The itinerary's `sailingNights`.
+    nights: u64,
     /// The cruise's sailings, in the response's order.
     sailings: Vec<SailingExtra<'a>>,
 }
@@ -260,6 +272,8 @@ struct SailingExtra<'a> {
     id: &'a str,
     /// The departure date, its `startDate`.
     departure: Date,
+    /// Its own `itinerary.code`, such as `EC12D059`.
+    itinerary_code: &'a str,
     /// Its own `itinerary.days`, unread.
     days: &'a [Value],
 }
@@ -309,6 +323,8 @@ fn read_extra<'a>(cruise: &'a Value, read: &Cruise) -> Result<CruiseExtra<'a>, &
                 .start_date
                 .parse()
                 .map_err(|_| "has a sailing whose `startDate` is not a real date.")?;
+            let itinerary_code = text(sailing, "/itinerary/code")
+                .ok_or("has a sailing with no `itinerary.code`.")?;
             let days = sailing
                 .pointer("/itinerary/days")
                 .and_then(Value::as_array)
@@ -316,6 +332,7 @@ fn read_extra<'a>(cruise: &'a Value, read: &Cruise) -> Result<CruiseExtra<'a>, &
             Ok(SailingExtra {
                 id,
                 departure,
+                itinerary_code,
                 days,
             })
         })
@@ -326,22 +343,50 @@ fn read_extra<'a>(cruise: &'a Value, read: &Cruise) -> Result<CruiseExtra<'a>, &
             code: read.itinerary_code.clone(),
             title: title.to_owned(),
         },
+        nights: read.nights,
         sailings,
     })
 }
 
 /// One record per sailing of a page, in the response's order, or a sentence on the first day that
-/// is not as described in the `days` module.
+/// is not as described in the `days` module, or on the first sailing whose own itinerary code is
+/// not its cruise's, or whose cruise's nights are not its days less one. Each sailing's days are
+/// read first, then its code, then its nights.
 fn records(cruises: &[CruiseExtra<'_>]) -> Result<Vec<Sailing>, String> {
     let mut records = Vec::new();
     for cruise in cruises {
         for sailing in &cruise.sailings {
+            let days = read_days(sailing.id, sailing.departure, sailing.days)?;
+            let whose = || {
+                format!(
+                    "{}'s sailing of {}",
+                    shorten(cruise.ship, 60),
+                    sailing.departure
+                )
+            };
+            if sailing.itinerary_code != cruise.itinerary.code {
+                return Err(format!(
+                    "{} has its own itinerary code {}, and its cruise's is {}.",
+                    whose(),
+                    shorten(sailing.itinerary_code, 40),
+                    shorten(&cruise.itinerary.code, 40)
+                ));
+            }
+            // `read_days` fails on no days, so `days` is never empty.
+            if days.len() as u64 != cruise.nights.saturating_add(1) {
+                return Err(format!(
+                    "{} lists {} days, and its cruise's {} nights are not its days less one.",
+                    whose(),
+                    days.len(),
+                    cruise.nights
+                ));
+            }
             records.push(Sailing {
                 cruise_line: CruiseLine::Celebrity,
                 ship: cruise.ship.to_owned(),
                 departure: sailing.departure,
                 itinerary: cruise.itinerary.clone(),
-                days: read_days(sailing.id, sailing.departure, sailing.days)?,
+                days,
             });
         }
     }
@@ -363,7 +408,7 @@ mod tests {
         for part in [
             "$sort: CruiseSearchSort",
             "$pagination: CruiseSearchPagination",
-            "cruiseSearch(filters: $filters, sort: $sort, pagination: $pagination) { results { total cruises { id masterSailing { itinerary { name code sailingNights ship { code name } } } sailings { id startDate itinerary { days { number type ports { activity arrivalTime departureTime port { code name region } } } } stateroomClassPricing { price { currency { code } } stateroomClass { id } } } } } } }",
+            "cruiseSearch(filters: $filters, sort: $sort, pagination: $pagination) { results { total cruises { id masterSailing { itinerary { name code sailingNights ship { code name } } } sailings { id startDate itinerary { code days { number type ports { activity arrivalTime departureTime port { code name region } } } } stateroomClassPricing { price { currency { code } } stateroomClass { id } } } } } } }",
         ] {
             assert!(query.contains(part), "The query holds {part}");
         }
