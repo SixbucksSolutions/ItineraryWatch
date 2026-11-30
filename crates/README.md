@@ -10,13 +10,16 @@ RFC 2119 keywords; the capitals are load-bearing.
 | `celebrity` | The Celebrity adapter (E0.3-T02-S01): a Celebrity search URL in, its `cruiseSearch` GraphQL query (D24) asked one page of 24 cruises after another, at most 5 pages (D57), with the search's sort and the market stated in headers (D33, D50), and every sailing out as a `sailing::Sailing` with its days and their stops (D59), or a failure with its reason (D9), with the market checked on every sailing. A search of more than 120 cruises is `incomplete`. A search's canonical form (E0.4-T02-S02) is `celebrity:country=USA&currency=USD&search=` and the filters as sent, from the same parse as the read: the `sort`, ignored parameters such as `utm_*`, and an absent market's spelling are left out, and the filters are never reordered. `examples/read_once.rs` reads one search through the adapter with one real request per page, and MUST NOT be run in a loop |
 | `checker` | The check routine (E0.4-T02-S02): `check_search` checks one search for a given UTC day, with the time from a `Clock` (`SystemClock` for the Lambda function), through its line's adapter and a `Fetch`, and records it with `history::record_check` in any `history::Store`. It is refused before any request when the day is already checked or is not after the last successful check; a failed read is recorded as a check (D9). `search_id` is the search's id, the SHA-256 of its adapter's canonical form in lowercase hex (`docs/history-table.md`). It makes no request of its own and reads no clock but the `Clock` it is given |
 | `checker-lambda` | The checker Lambda function (E0.4-T03-S01): each invocation checks every configured search once, one after another, each inside `spawn_blocking` (D50), through `checker::check_search` with the Celebrity adapter, its real `ReqwestFetch`, `checker::SystemClock` and `store::DynamoStore`, for the UTC day the clock reads as the invocation starts, after putting the search's `META` item; and returns `{"day": ..., "searches": [...]}`, each search `checked` with its check and changes, `already_checked`, `not_after_last_success` or an `error` with its kind and sentence. The searches and the table come from its environment, set by the application stack, and its payload is ignored. The stack deploys it as `itinerarywatch-checker`, and a daily EventBridge Scheduler schedule invokes it |
+| `history-lambda` | The history Lambda function (E0.4-T03-S02): each invocation reads every configured search's history with `history_view::history_of` from `store::DynamoStore` over the data table, on the blocking pool, and returns it in `history-view`'s JSON. Its searches and its table come from the checker's variables, read and checked by `checker_lambda::config_from`, and its payload is ignored. It writes nothing. The stack deploys it as `itinerarywatch-history`, and `.github/workflows/history-show.yml` invokes it |
+| `history-view` | The history as the rehearsal and the history function return it (E0.4-T03-S02): `history_of` reads, through four of `history::Store`'s methods only, each a `Query` over `DynamoDB`, each search's last successful day, checks, listings (with their first and last listed days, D76) and changes, and every sailing those searches listed, once, with its versions, in one JSON shape. It writes nothing, and its tests run over `history::MemoryStore` |
 | `history` | The sailing history and its comparison (E0.4-T01-S01, D10, D11, D66, D75): `compare`, a pure function from a search's state (the day of its last successful check and its listings, each with the version it last saw and the spans it was listed), the latest versions of the sailings a check read, the versions the search saw where they are not the latest, and the check's outcome, to the writes that record it: new versions, listings, changes `new`, `changed` or `removed`, and the check, last, which `check_record` builds for a caller that returns it. A sailing is `changed` for a search only when its record differs by content from the version that search saw (D75), and `compare` returns an error rather than guess when that version is missing. A search's first successful check is its baseline and reports nothing; a failed check stores only its check (D9). The `Store` trait holds the reads and writes, whose reads of a search's state and of versions MUST be strongly consistent; `MemoryStore` is the in-memory one, which a test can cut off after a given number of writes; and `record_check` refuses a day already checked, then writes in order, the check only if none exists for its day. Its rustdoc says how the writes' order and keys let the next check finish one cut off halfway, on the same UTC day or a later one, with no duplicate version or change. It makes no request and reads no clock |
 | `http-check` | A binary of one-request checks of the Rust HTTP client (D35, E0.2-T02-S02): a TLS fingerprint echo, Akamai's echo, and one search per cruise line, each on a chosen TLS backend. Its record, with the client chosen and why: [`docs/research/rust-http-client.md`](../docs/research/rust-http-client.md) |
 | `norwegian` | Norwegian's reader (E0.2-T03-S02): a `/vacations` search URL in, its search API request out, and the response read into a report, with the market (D33) and the filters' echo checked and at most 3 sailings calls for departure dates (D23). `examples/read_once.rs` reads one search live |
 | `probe` | The probe Lambda function (E0.2-T04-S01, E0.3-T03-S01): each invocation reads one fixed US-market Celebrity search through the Celebrity adapter and one fixed Norwegian search through its reader, once each, each inside `spawn_blocking` (D50), and returns `{"celebrity": {...}, "reports": [...], "errors": [...]}`: the adapter's sailings or failure, with its request count, in `celebrity`; Norwegian's `report::ProbeReport`, failed reads included, in `reports`; and an error for a line with no outcome. The application stack deploys it as `itinerarywatch-probe`, and `.github/workflows/probe-run.yml` invokes it (D51) |
+| `rehearsal-lambda` | The rehearsal Lambda function (E0.4-T03-S02): each invocation runs one step, `{"step": n}` with `n` from 1 to 4 and nothing else, as one check of the fixed rehearsal search (Terry's, D2) through `checker_lambda::check_one`, with a `Fetch` that answers the adapter's one request from the step's recorded response in `fixtures/celebrity/rehearsal/`, compiled into the binary, and never reaches the network, on a simulated UTC day (step `n` on 2026-12-0`n`, read at 10:00 UTC), into `itinerarywatch-rehearsal` only, fixed in code. Step 1 empties that table first. It returns the step, its day, how many items step 1 deleted, its outcome in the checker's JSON, and the search's history in `history-view`'s JSON. The stack deploys it as `itinerarywatch-rehearsal`, and `.github/workflows/rehearsal-run.yml` invokes it |
 | `report` | The report every probe returns, ported from v0.1's `report.ts` (removed with v0.1's Worker in E0.2-T02-S03) with its JSON wire format unchanged |
 | `sailing` | The common sailing record and the adapter interface (E0.3-T01-S02, D57), in D5's terms and no cruise line's: a sailing's cruise line, ship, departure date, itinerary and days. Each day holds an ordered list of one or more stops (E0.3-T01-S03, D59): a port with its local arrival and departure times, scenic cruising with its local start and end times, each time absent when the line does not list it, or a day at sea, which MUST be the day's only stop and is refused beside another, on build and on read. Two records with the same days and stops, in the same order, compare equal (D10), a sailing is identified by its line, ship and departure date (D11), and an adapter returns every sailing of a search or a failure with its reason (D9), and gives a search's canonical form, which two URLs share exactly when it reads them as the same search (E0.4-T02-S02). It holds no cruise line's code and makes no request |
-| `store` | The history's DynamoDB store (E0.4-T02-S01, D37, D66, D75): `DynamoStore`, the `history` crate's `Store` over one table in [`docs/history-table.md`](../docs/history-table.md)'s layout, through a client its caller builds, so that it holds no credential of its own and never builds one, and the search's `META` item. Every read is consistent and every query reads every page but the one for the latest version, which asks for one item; a version is put on the condition that its number holds no other record, and the check only if none is stored for its day. `encode_sailing_key` and `decode_sailing_key` write and parse a sailing key in a table key, one pass each. Its methods run the SDK on a Tokio runtime's handle, and MUST be called from outside that runtime's async context, such as from `spawn_blocking` |
+| `store` | The history's DynamoDB store (E0.4-T02-S01, D37, D66, D75): `DynamoStore`, the `history` crate's `Store` over one table in [`docs/history-table.md`](../docs/history-table.md)'s layout, through a client its caller builds, so that it holds no credential of its own and never builds one, and the search's `META` item, and `delete_every_item`, the one `Scan`, with which the rehearsal's step 1 empties its own table and which MUST NOT be called on another. Every read is consistent and every query reads every page but the one for the latest version, which asks for one item; a version is put on the condition that its number holds no other record, and the check only if none is stored for its day. `encode_sailing_key` and `decode_sailing_key` write and parse a sailing key in a table key, one pass each. Its methods run the SDK on a Tokio runtime's handle, and MUST be called from outside that runtime's async context, such as from `spawn_blocking` |
 | `utc` | The one UTC formatter (E0.4-T01-S02): `utc::iso8601` writes a `SystemTime` as `YYYY-MM-DDTHH:MM:SSZ` in whole seconds, without a time crate, for the readers' `fetchedAt`, the probe's `readAt` and `http-check`'s request times. It depends on nothing, so any crate MAY use it |
 
 ## `store`'s tests
@@ -54,13 +57,12 @@ cargo lambda build --release --arm64 --locked
   allowed only in `[workspace.lints]` in `Cargo.toml` with a one-line comment giving its reason, or
   in one place with an `#[expect]` whose comment names the lint and the reason** (D30).
 - **Every crate MUST take the workspace's lints**, with `[lints] workspace = true`.
-- **`cargo lambda build` packages the workspace's three binaries**: `probe`, as
-  `target/lambda/probe/bootstrap`, and `checker-lambda`, as
-  `target/lambda/checker-lambda/bootstrap`, which are the two Lambda functions the application
-  stack deploys, and `http-check`, as `target/lambda/http-check/bootstrap`. **`http-check` is a
-  check run by hand, not a Lambda function: it has no Lambda handler, and MUST NOT be deployed.**
-  The deploy builds `probe` and `checker-lambda`, each through `cargo-lambda-cdk` with its own
-  `--bin` (`infra/README.md`).
+- **`cargo lambda build` packages the workspace's five binaries**: `probe`, `checker-lambda`,
+  `rehearsal-lambda` and `history-lambda`, each as `target/lambda/<name>/bootstrap`, which are the
+  four Lambda functions the application stack deploys, and `http-check`, as
+  `target/lambda/http-check/bootstrap`. **`http-check` is a check run by hand, not a Lambda
+  function: it has no Lambda handler, and MUST NOT be deployed.** The deploy builds the four, each
+  through `cargo-lambda-cdk` with its own `--bin` (`infra/README.md`).
 - **On the agentspace host each worktree MUST build into its own target directory** (D73),
   such as `CARGO_TARGET_DIR=/home/ubuntu/.cache/itinerarywatch-target-<story>`, and so MUST the
   `cargo lambda build` that `cdk synth` runs. Two worktrees MUST NOT share one.
@@ -122,6 +124,46 @@ cargo lambda build --release --arm64 --locked
 - **Its tests run over `history::MemoryStore` and a fake `Fetch` serving the rehearsal's recorded
   responses**, so they make no request and reach no AWS. **It MUST NOT be invoked from the host**,
   or in a loop: an invocation is a live read of every configured search.
+
+## `rehearsal-lambda`
+
+- **Its payload MUST be `{"step": n}`, `n` a whole number from 1 to 4, and nothing else.** The
+  Lambda runtime reads it into `StepRequest` before the handler runs, so a payload with another
+  field, a repeated one, no step, a step of another type (`"2"`, `2.0`, `null`) or out of range is
+  a function error with its reason, and nothing is read or written.
+- **It MUST make no request.** `RecordedFetch` holds no HTTP client: it answers one request, a
+  `POST` to Celebrity's `/cruises/graph` for page 1 of the rehearsal search's filters, with the
+  step's recorded response, and refuses any other, such as a second page, which it has no
+  recording of. The adapter reads a refusal as a failed read, so it would be recorded as a failed
+  check (D9); the four recordings each fit on one page, so it never is.
+- **Each step is a check on its own simulated UTC day**, fixed so that every run shows the same
+  days and times: step `n` is checked for 2026-12-0`n`, read at 10:00 UTC that day.
+- **Step 1 empties `itinerarywatch-rehearsal` first**, every item, with
+  `store::DynamoStore::delete_every_item`, so the rehearsal MAY be run again from the start.
+- **A step is an ordinary check, so the check routine decides one run out of order or twice**, and
+  each returns the history as it then stands: a step run again is `already_checked`; a step whose
+  day has no check, run after a later step that read, is `not_after_last_success`; a step after a
+  skipped one is compared with the last successful check; and a later step on an empty table is
+  its baseline, or, for step 3, a failed check alone. Nothing is fetched or written for a refusal.
+  **The demo is steps 1 to 4 in order**: the baseline, one changed (a port's time), one new and one
+  removed, a failed read (another market) that adds nothing, and no change.
+- **Its tests run over `history::MemoryStore` and the recordings**, so they make no request and
+  reach no AWS. One of them pins step 4's answer, run in order, in
+  `infra/tests/data/rehearsal-step-4.json`, which `scripts/history_summary.py`'s tests render;
+  `ITINERARYWATCH_WRITE_ANSWER=1` writes it again after a change to the answer's shape. **It MUST
+  NOT be invoked from the host**: `rehearsal-run.yml` invokes it.
+
+## `history-lambda` and `history-view`
+
+- **The history function only reads**: `history_view::history_of` calls `search_state`, `checks`,
+  `changes` and `versions` and nothing else, each a `Query` over `DynamoDB`, which
+  `history-view`'s test pins, and the function's role holds `dynamodb:Query` alone.
+- **Its answer is `history-view`'s JSON**, the same shape the rehearsal returns as its `history`:
+  `searches`, each with its URL, id, last successful day, checks, listings and changes, and
+  `sailings`, each sailing any of them listed, once, with its versions. Its JSON keeps machine
+  formats (D67): days as `YYYY-MM-DD`, an instant as whole seconds since the epoch, UTC, and a
+  stop's time as `HH:MM`. `scripts/history_summary.py` formats them for a job summary.
+- **It MUST NOT be invoked from the host**: `history-show.yml` invokes it.
 
 ## `http-check`
 

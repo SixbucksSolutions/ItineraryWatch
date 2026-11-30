@@ -10,7 +10,7 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 
 | Stack | Holds |
 | --- | --- |
-| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51); and the checker (E0.4-T03-S01), which is the function `itinerarywatch-checker`, its log group, its execution role `itinerarywatch-checker-execution`, the schedule `itinerarywatch-checker-daily` that runs it once a day, and that schedule's role `itinerarywatch-checker-schedule` |
+| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51); and the checker (E0.4-T03-S01), which is the function `itinerarywatch-checker`, its log group, its execution role `itinerarywatch-checker-execution`, the schedule `itinerarywatch-checker-daily` that runs it once a day, and that schedule's role `itinerarywatch-checker-schedule`; and the rehearsal and the history function (E0.4-T03-S02), which are the functions `itinerarywatch-rehearsal` and `itinerarywatch-history`, their log groups, their execution roles `itinerarywatch-rehearsal-execution` and `itinerarywatch-history-execution`, and the role `itinerarywatch-github-history` that `rehearsal-run.yml`, `history-show.yml` and `check-run.yml` assume to invoke them and the checker |
 | `itinerarywatch-deploy-role` | GitHub's OIDC provider for `token.actions.githubusercontent.com`, and the role `itinerarywatch-github-deploy`, which only this repository's `main` branch MAY assume |
 
 - **The deploy role's trust policy** has one statement: it accepts
@@ -152,7 +152,8 @@ the stories that read and write them.
   `store::DynamoStore` makes, on `itinerarywatch-data` alone, and another
   `logs:CreateLogStream` and `logs:PutLogEvents` on its log group. No AWS managed policy is
   attached. `tests/test_checker.py` reads the store's source and checks that its calls are exactly
-  those four.
+  those four and the one `Scan`, which only the rehearsal makes, and that the checker's crate never
+  calls it.
 - **The schedule, `itinerarywatch-checker-daily`, is an EventBridge Scheduler schedule** in the
   `default` group that invokes the checker once a day, `cron(<minute> <hour> * * ? *)` in the time
   zone `UTC`, at 10:00 UTC unless `checkerScheduleTime` says otherwise. **It has no flexible
@@ -252,6 +253,78 @@ checker's resources and checks that the policy allows each one:
   `schedule/default/itinerarywatch-checker-daily`, under `Schedules`, and `iam:PassRole` of its
   role to `scheduler.amazonaws.com`, under `PassRoles`. Its list handler's `scheduler:ListSchedules`
   is never called by a deploy, and is left out, as the tables' `ListTables` is.
+
+### The rehearsal and the history function (E0.4-T03-S02, D66)
+
+- **`itinerarywatch-rehearsal` is a Rust Lambda function**, built from `crates/rehearsal-lambda`
+  with `cargo lambda build --release --arm64 --bin rehearsal-lambda --locked`, on `provided.al2023`
+  on arm64, with 256 MB and a 150-second timeout. **Its payload MUST be `{"step": n}`, `n` from 1
+  to 4**, and it refuses any other. Each step is one check of a fixed rehearsal search, read from a
+  recorded Celebrity response compiled into it, **with no request to any cruise line**, on a
+  simulated UTC day, into `itinerarywatch-rehearsal`; step 1 empties that table first.
+  `crates/README.md` says what it returns, and what a step run out of order or twice does.
+- **Its reserved concurrency is 1**, since two steps at once would race on its one table. **It has
+  no environment**: its table and its search are fixed in its crate.
+- **`rehearsal-run.yml` invokes it synchronously (`RequestResponse`)**, so Lambda never retries a
+  step; were it ever invoked asynchronously, its own two retries are off too
+  (`AWS::Lambda::EventInvokeConfig`, `MaximumRetryAttempts` 0), so that a step runs once a call.
+- **Its execution role, `itinerarywatch-rehearsal-execution`, MAY read, write and delete the
+  rehearsal table's items and write its own log group, and nothing else**: one inline policy
+  allows `dynamodb:DeleteItem`, `dynamodb:GetItem`, `dynamodb:PutItem`, `dynamodb:Query` and
+  `dynamodb:Scan`, every call `store::DynamoStore` makes, on `itinerarywatch-rehearsal` alone, and
+  another `logs:CreateLogStream` and `logs:PutLogEvents` on its log group. **It cannot reach the
+  data table.**
+- **`itinerarywatch-history` is a Rust Lambda function**, built from `crates/history-lambda` with
+  `--bin history-lambda`, with 256 MB and a 150-second timeout. **It only reads**: each configured
+  search's checks, listings and changes, and each listed sailing's versions, from
+  `itinerarywatch-data`. **Its environment is the checker's**, the same `ITINERARYWATCH_SEARCHES`
+  and `ITINERARYWATCH_TABLE` from the same `checkerSearches` context, so that it shows what the
+  checker checks, and its payload is ignored. It has no reserved concurrency, since two reads
+  cannot race, and `history-show.yml` invokes it synchronously.
+- **Its execution role, `itinerarywatch-history-execution`, MAY call `dynamodb:Query` on the data
+  table and write its own log group, and nothing else**: every read it makes is a `Query`, which
+  the `history-view` crate's test pins.
+- **Each has its own log group, `/aws/lambda/<name>`, made by the stack** with a 30-day retention,
+  and deleted with the stack.
+- **`itinerarywatch-github-history` is the role `rehearsal-run.yml`, `history-show.yml` and
+  `check-run.yml` assume.** Its trust policy is the probe invoker's exactly: GitHub's OIDC provider,
+  referenced and not created, main's immutable subject and `sts.amazonaws.com`, both with
+  `StringEquals`, no wildcard, and sessions of one hour at most. **Its one permission is
+  `lambda:InvokeFunction` on the checker's, the rehearsal's and the history function's ARNs, and
+  nothing else.** The probe's role is unchanged.
+- **All three roles carry `itinerarywatch-boundary`**, which already allows what each uses
+  (`TableData`, which holds `dynamodb:Scan`, `WriteLogs` and `InvokeFunctions`), and the tag
+  `project: itinerarywatch`. `tests/test_rehearsal_and_history.py` pins every statement.
+
+#### Their timeouts
+
+**Neither makes a request, so each timeout is its `DynamoDB` calls**, each bounded by the client
+`crates/checker-lambda` builds, 15 seconds a call with its retries (`app_stack.py` shows the sums):
+
+| Part | Rehearsal | History |
+| --- | --- | --- |
+| Step 1 empties the table: one `Scan` page and a `DeleteItem` for each of its about 25 items | 30 | Not done |
+| The step's check, as the checker's store budget for one search | 60 | Not done |
+| A search's history: 3 queries and one for each sailing it listed | 30 | 30 for each of at most 4 searches |
+| Once: the start, the client and the answer | 30 | 30 |
+| In all | 150 | 150 |
+
+- **Each 30 seconds holds two calls at their full 15**, and hundreds at the tens of milliseconds a
+  call takes within the region. Running out costs a step its answer, never the history: a check cut
+  off is finished by the next (D66), and step 1 MAY be run again.
+- **The history function's timeout is sized for the most searches synthesis allows**, so that it is
+  one constant whatever the context lists, and **each workflow's read timeout, 180 seconds, MUST be
+  longer than its function's**, which `tests/test_rehearsal_and_history.py` checks in the workflow
+  files.
+
+#### No policy change for them
+
+**The execution policy and the boundary needed no widening.** Every resource is of a kind the probe
+and the checker already have: functions with a reserved concurrency and an asynchronous
+invocation's settings (`Functions`), log groups (`LogGroups`), and roles with inline policies and
+the boundary (`RolesWithBoundary`, `Roles`), all named `itinerarywatch-*`. At run time the boundary's
+`TableData` allows `dynamodb:Scan` on `table/itinerarywatch-*`, and its `InvokeFunctions` allows
+`lambda:InvokeFunction` on `function:itinerarywatch-*`.
 
 ## The execution policy and the boundary (D47)
 
@@ -541,10 +614,10 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
 **Run these from `infra/`.** CI runs the same on each pull request (`.github/workflows/infra.yml`),
 and a finding MUST fail it (D30).
 
-**`cdk synth` builds the probe and the checker**, so it needs the Rust toolchain that
-`crates/rust-toolchain.toml` pins and `cargo-lambda` 1.9.2 on the `PATH` (`crates/README.md` says
-how to install them). **On the agentspace host it MUST run with the worktree's own
-`CARGO_TARGET_DIR`** (D73, AGENTS.md), such as
+**`cdk synth` builds the probe, the checker, the rehearsal and the history function**, so it
+needs the Rust toolchain that `crates/rust-toolchain.toml` pins and `cargo-lambda` 1.9.2 on the
+`PATH` (`crates/README.md` says how to install them). **On the agentspace host it MUST run with
+the worktree's own `CARGO_TARGET_DIR`** (D73, AGENTS.md), such as
 `/home/ubuntu/.cache/itinerarywatch-target-<story>`, which `cargo lambda build` reads from the
 environment like `cargo`.
 
