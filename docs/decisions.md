@@ -1440,3 +1440,24 @@ turn milestone starts.
 - **The architect MUST tell the keeper as soon as the dev lead is running**, and the keeper then adds
   the turn's milestone and moves the turn's cards to In Progress, in the same step, as D31 has them.
 - **The milestone still ends when the architect archives the dev lead** (D31, D60, D79).
+
+## D83: The API's responses are per user, and cached by the browser until the next check
+
+**Terry, 2026-11-30**, on caching for the API (v0.7) and the web app (v0.8): "This deploy will have
+exactly two users who hit the site maybe once a month", "cache responses at the _API_ level. I
+think caching at the browser level is fine, but may want to put the Lambda behind CF CDN to cache
+at the network level in case a user is hitting the site from multiple devices?", and "API
+responses MUST be user-specific as the API is behind Clerk auth."
+
+- **Every API response that needs a signed-in user MUST be specific to that user** (D17), and MUST
+  NOT be served to anyone else.
+- **Data only changes when a check runs**, once a UTC day at a known time (D66), so a response's
+  freshness is known exactly: it is good until the next scheduled check.
+- **The architect's recommendation, for v0.7 to decide**: such a response is sent with
+  `Cache-Control: private` and a `max-age` that ends at the next scheduled check, so each browser
+  caches it, and **no shared cache, a CDN's included, MAY store it.** A CDN would have to key its
+  cache on the user's identity to stay per user, and Clerk's session tokens are short-lived, so it
+  would rarely hit for two users, while a mistake in its key would serve one user's watches to
+  another.
+- **Open, for v0.7:** whether a CDN in front of the API is worth it for anything that is not per
+  user, such as the API's static responses, and Terry's call on the recommendation above.
