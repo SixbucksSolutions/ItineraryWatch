@@ -92,8 +92,14 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/cargo-lambda-venv"
           "$RUNNER_TEMP/cargo-lambda-venv/bin/pip" install --disable-pip-version-check \
             --only-binary=:all: "cargo-lambda==$CARGO_LAMBDA_VERSION" "ziglang==$ZIGLANG_VERSION"
+          # cargo-lambda finds Zig as `zig` on the PATH or as `python3 -m ziglang`, and `uv run`
+          # puts infra/'s own Python first, which has no ziglang; so the wheel's binary is linked
+          # into this venv's bin as `zig`.
+          zig_dir="$("$RUNNER_TEMP/cargo-lambda-venv/bin/python" -I -c 'import importlib.util as u; print(u.find_spec("ziglang").submodule_search_locations[0])')"
+          ln -s "$zig_dir/zig" "$RUNNER_TEMP/cargo-lambda-venv/bin/zig"
           echo "$RUNNER_TEMP/cargo-lambda-venv/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/cargo-lambda-venv/bin/cargo-lambda" lambda --version
+          "$RUNNER_TEMP/cargo-lambda-venv/bin/zig" version
 
       # Synthesis needs no credential and no account: with none, the templates use CloudFormation's
       # own account pseudo parameter. It builds the probe with `cargo lambda build --release --arm64
