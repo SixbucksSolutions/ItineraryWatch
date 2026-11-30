@@ -1280,3 +1280,22 @@ like all agents named in the future". This replaces D71's name for the keeper.
   the keeper names the sessions it starts the same way.
 - **D71 stands in one part**: an agent SHOULD reach a session by its session id, or by replying to
   the `from` on its messages, rather than by a name a document records, since the names are Terry's.
+
+## D73: Each worktree on the host builds into its own target directory
+
+**The architect, 2026-11-30**, on a finding by v0.4 T01's dev lead. This replaces AGENTS.md's rule,
+from 2026-11-29, that every Rust build on the host SHOULD share one target directory.
+
+- **What went wrong:** in S01's worktree, `cargo clippy --all-targets` failed on `celebrity::read`,
+  which S01's sources still had and S02's worktree had just removed, both building into the shared
+  directory. Cargo names a workspace member's build by its path relative to the workspace root, the
+  same in every worktree of one repository, and judges it fresh by file times, so a build from one
+  worktree's sources is reused by another. **A check on the host could pass or fail on another
+  worktree's code, with nothing to show it.** CI, with its own target directory, was not affected.
+- **Each worktree on the host MUST build into its own target directory**, outside the worktree,
+  named for its story, such as `/home/ubuntu/.cache/itinerarywatch-target-e0.4-t01-s02`, and **two
+  worktrees MUST NOT share one.** The main checkout keeps `/home/ubuntu/.cache/itinerarywatch-target`.
+- **Each story's directory MUST be deleted once its PR is merged** (AGENTS.md), since each holds its
+  own copy of the dependencies, about 1 to 2.5 GiB. The shared directory's 5.4 GiB is deleted at T01's
+  cleanup, by the dev lead, once nothing builds into it.
+- **A check a dev lead reports MUST have been run in its story's own directory.**

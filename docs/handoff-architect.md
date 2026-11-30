@@ -40,7 +40,7 @@ decision or in AGENTS.md; this list says where.**
 - **A dev lead's brief MUST say**: read AGENTS.md, the decisions and the epic first; the stories and
   their cards; **run each story's subagents exactly as the plan block names them, strictly in its
   `after` order** (v0.1's T03 ran 7 agents against a plan of 4); under 3 hours a story; one branch
-  and one PR per story; no credential on the host (D43, D45); the shared Cargo target dir; no secret,
+  and one PR per story; no credential on the host (D43, D45); its own Cargo target dir per worktree (D73); no secret,
   account id or host address in anything; it cannot write the board; times as `h:mmam`.
 - **A dev lead's edit tools are fenced to its own worktree** (v0.3 T01, 2026-11-30): its subagents
   could not edit the story worktrees it made beside it, and one wrote a file with a shell heredoc
@@ -73,8 +73,9 @@ decision or in AGENTS.md; this list says where.**
   decisions; check `git diff --stat main FETCH_HEAD -- docs`); IAM statements reaching resources
   outside ItineraryWatch in the shared account (D46, D47); a reader that counts a 200 as a read
   (D9); a market not checked (D33); a request that could loop or retry against a cruise line.
-- **Disk:** agentspace grows the root past 80%. Rust `target/` dirs grew fastest; AGENTS.md's
-  "Building on the host" keeps one shared target dir.
+- **Disk:** agentspace grows the root past 80%. Rust `target/` dirs grew fastest; each worktree
+  builds into its own, deleted once its story merges (D73), since a shared one mixed worktrees'
+  sources.
 
 ## Where it stands
 
@@ -83,7 +84,7 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
 |---|---|
-| The design | D1 to D72. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
+| The design | D1 to D73. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
 | v0.1 | Aborted in T04 (D36). Its research and runs are in `docs/research/` and `docs/runs/`, and its Worker and secrets are gone |
 | The roadmap | v0.2 to v1.0, approved (D42), in [docs/roadmap.md](roadmap.md) |
 | v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17), T02 (#19, #20, #24) and T03 (#21, #22, #18) merged: the Rust workspace and CDK app, the client check, v0.1's teardown, the scoped policies, both readers (D50) and the deploy workflow. The first deploy through OIDC is green (run 46319824367, 2026-11-29), with an empty application stack. T04 (#23) merged on 2026-11-30 (PRs #28 to #30): the probe, its role (D51) and the AWS verdict, `docs/reach.md`. **Done (D55)**: Terry ran the probe himself on 2026-11-30 (run 5) and accepted the verdict; the keeper moves #15 to Ready For Review and stops the `v0.2` milestone, and completing #15 is Terry's |

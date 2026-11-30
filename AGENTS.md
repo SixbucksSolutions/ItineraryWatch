@@ -71,10 +71,11 @@ design calls (D2).
 
 ## Building on the host
 
-- **Every Rust build on the agentspace host SHOULD share one target directory**, by setting
-  `CARGO_TARGET_DIR=/home/ubuntu/.cache/itinerarywatch-target`, so that worktrees do not each
-  compile their own copy of the dependencies and fill the host's disk (2026-11-29: one worktree's
-  `target/` reached 2.5 GiB).
+- **Each worktree on the agentspace host MUST build into its own target directory** (D73), outside
+  the worktree, such as `CARGO_TARGET_DIR=/home/ubuntu/.cache/itinerarywatch-target-<story>`, and
+  **two worktrees MUST NOT share one**: Cargo names a workspace member's build by its path inside
+  the workspace, so a shared directory can check one worktree's sources against another's, silently.
+  The main checkout uses `/home/ubuntu/.cache/itinerarywatch-target`.
 - **A dev lead MUST clear its stories' build output and scratch once their PRs are merged**: the
   host's disk is shared by every turn.
 - **No document MAY hold the host's public address**; write "the host's address" instead.
