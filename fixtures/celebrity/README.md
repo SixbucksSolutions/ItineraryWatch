@@ -16,6 +16,9 @@ TypeScript tests that used them were removed with its Worker (E0.2-T02-S03).
 | File | What it is |
 |---|---|
 | `recorded-graph-response.json` | The body of one real response from Celebrity's search API (D24) |
+| `recorded-graph-days-response.json` | The body of one real response from the same search with each sailing's days (E0.3-T01-S01) |
+
+### `recorded-graph-response.json`
 
 - **When and from where:** one `POST https://www.celebritycruises.com/cruises/graph` made at
   2026-11-29T16:01:01Z (11:01am EST) from ItineraryWatch's agentspace host (AWS us-east-2), by the
@@ -41,6 +44,34 @@ TypeScript tests that used them were removed with its Worker (E0.2-T02-S03).
 - **Ship names:** the response carries ship codes only. v0.1's tests expected "Celebrity Eclipse"
   for `EC` and "Celebrity Ascent" for `AT`, the labels the Celebrity search page gave those codes in
   `docs/research/celebrity-search.md`.
+
+### `recorded-graph-days-response.json`
+
+- **When and from where:** one `POST https://www.celebritycruises.com/cruises/graph` made at
+  2026-11-30T08:30:20Z (3:30am EST) from ItineraryWatch's agentspace host (AWS us-east-2), by the
+  E0.3-T01-S01 researcher with `curl`, with the same desktop Chrome `User-Agent` and `Brand: C`,
+  `Accept: application/json` and `Content-Type: application/json`, and no cookie and no market
+  header. The request body was `{"query": "query ItineraryWatchSearch(...) { cruiseSearch(filters:
+  ..., sort: ..., pagination: ...) { ... } }", "variables": {"filters":
+  "nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI", "sort": {"by": "NIGHTS",
+  "order": "DESC"}, "pagination": {"count": 24, "skip": 0}, "currency": "USD"}}`, Terry's example
+  search again. The exact query text is in `docs/research/celebrity-days.md`.
+- **The response:** HTTP 200, `content-type: application/json; charset=utf-8`, `server:
+  istio-envoy`, `content-encoding: br`, `cache-control: public, max-age=900`. The body is the
+  decompressed 30,151 bytes, ending in one newline as served.
+- **What it holds:** 6 cruises and `total` 6 in `NIGHTS` `DESC` order, one sailing each, every
+  currency `USD`. Each cruise has its itinerary's name, code, nights, ship (code and name),
+  departure port and port sequence, and its `days`, both under `masterSailing.itinerary` and under
+  the sailing's own `itinerary`. Each day has a `number`, a `type` (`PORT`, `CRUISING` or
+  `MULTI_PORT`) and its `ports`, each with an `activity`, an `arrivalTime`, a `departureTime` and
+  a `port` (code, name and region). It holds 26 days at sea, 2 tendered ports and one `MULTI_PORT`
+  day (`AT11C026`, day 7). Its Celebrity Eclipse `EC12D059` sailing starts on 2028-01-17, D5's
+  example.
+- **Trimming:** none. The file is the response body byte for byte (checked with `cmp` against the
+  saved body, 30,151 bytes, sha256
+  `3f386ca6c2a84033b885cc0afdf42631d9b0fb6d16b6e5c2f6cef2907c763688`), and holds no secret: a
+  search of it for `key`, `token`, `cookie`, `secret`, `auth` and `bearer` found nothing, after the
+  same search was shown to match a line holding one of them.
 
 ## Constructed
 
