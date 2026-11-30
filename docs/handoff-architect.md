@@ -1,4 +1,4 @@
-# Handoff: to the next architect, at v0.2's T04
+# Handoff: to the next architect, at v0.2's demo
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -19,7 +19,7 @@ RFC 2119 keywords; the capitals are load-bearing.
    queue blip; a `read failed` that stays means the lease's port forward is down.
 3. **Send the keeper one line on `arch_to_keeper`** saying the new architect has started
    (`scripts/mailbox.sh send arch_to_keeper "<text>"`).
-4. **Then T04**, on Terry's word: see [Where it stands](#where-it-stands).
+4. **Then v0.2's demo**, when Terry says he is ready: see [v0.2's demo, the next step](#v02s-demo-the-next-step).
 
 ## How the work is run
 
@@ -62,39 +62,33 @@ decision or in AGENTS.md; this list says where.**
 
 ## Where it stands
 
-**As of 2026-11-29, 5:55pm EST, with T03 merged and before the switch to `l`.** If a line here is
+**As of 2026-11-29, 8:48pm EST, with T04 merged and the host stopped for the night on Terry's
+word.** If a line here is
 stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
 |---|---|
-| The design | D1 to D49. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
+| The design | D1 to D54. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
 | v0.1 | Aborted in T04 (D36). Its research and runs are in `docs/research/` and `docs/runs/`, and its Worker and secrets are gone |
 | The roadmap | v0.2 to v1.0, approved (D42), in [docs/roadmap.md](roadmap.md) |
 | v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17), T02 (#19, #20, #24) and T03 (#21, #22, #18) merged: the Rust workspace and CDK app, the client check, v0.1's teardown, the scoped policies, both readers (D50) and the deploy workflow. The first deploy through OIDC is green (run 46319824367, 2026-11-29), with an empty application stack. T04 (#23) merged on 2026-11-30 (PRs #28 to #30): the probe, its role (D51) and the AWS verdict, `docs/reach.md`. Only Terry's demo is left; epic #15 stays In Progress until it |
 | AWS | The Sixbucks account (D46) bootstrapped by Terry (D48): the scoped policies (D47), `CDKToolkit-itinwatch`, the OIDC role `itinerarywatch-github-deploy`, and the repository variables `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` |
 | The domain | `itinerarywatch.com` on Cloudflare Registrar and DNS, transfer-locked (D39) |
-| The host | T04 runs on `l` (D49); the architect's lease is held through every turn and released last (D25) |
-| SSH aliases | agentspace's stable alias for this project's host (its D118, card #0284) is live as of 2026-11-30 and connects to this host; once Terry points the desktop SSH environment at it, a lease change no longer needs a new environment. Earlier, each architect lease had its own alias |
+| The host | `l` (D49). On 2026-11-29 Terry had the architect stop and agentspace stop every EC2 host for the night; the keeper released the architect's lease last (D25). The host's disk survives the stop. The next architect starts once the keeper has a new lease |
+| Git identity | Settled in D54: commits on the host are authored and committed as Terry Ott, with his merges' address, from the checkout's `.git/config`. The three commits held for it were re-authored and pushed, with D54, as `a9d142d`; nothing is held unpushed. The 72 older pushed commits keep the host's hostname, and rewriting them is Terry's call |
+| SSH aliases | agentspace's stable alias for this project's host (its D118, card #0284) is live as of 2026-11-30, and Terry's desktop preset "AgentSpace: ItineraryWatch" points at it, so a lease change no longer needs a new environment. Earlier, each architect lease had its own alias |
 
-## T04, the next turn
+## v0.2's demo, the next step
 
-- **Its one story is E0.2-T04-S01, "The probe and the demo"** (card #23): a `probe` Lambda that runs
-  both readers once, deployed by CDK; a run-only `probe-run.yml` that invokes it and writes its
-  reports to the job summary; a handful of runs recorded in `docs/runs/v0.2-probe.md`; and
-  `docs/reach.md`, the short verdict for AWS. Its demo is Terry running the probe and seeing both
-  lines' US sailings.
-- **A design point to settle in its brief: who may invoke the probe.** The deploy role (D43) can
-  only assume CDK's bootstrap roles, so it cannot invoke a Lambda function. The architect's
-  recommendation: the application stack creates a second role, `itinerarywatch-github-probe`,
-  trusting GitHub's OIDC for `main` only, carrying the `itinerarywatch-boundary` (D47), and allowed
-  only `lambda:InvokeFunction` on the probe. CI creates it, within the scoped policy, so Terry has
-  nothing to redeploy by hand.
-- **Size:** T04's plan says `s`; it runs on the `l` host (D49).
-- **For the probe's deploy:** `deploy.yml` builds no Rust yet; its header says which steps the first
-  `RustFunction` MUST add. The readers are blocking; run them in `spawn_blocking` (D50). The
-  application stack's first resources are the scoped execution policy's first real use (D47): an
-  `AccessDenied` in the deploy names what it lacks. Every push to `main` deploys, documents
-  included.
+- **v0.2's demo is Terry running the probe himself** and seeing both lines' US sailings: he runs
+  `probe-run.yml` (`workflow_dispatch` on `main`, D51) and reads its job summary, then reads the
+  verdict, [docs/reach.md](reach.md). **Walk him through it one step per turn**, with the exact
+  command or click, what to expect, and one question about what it showed.
+- **Epic card #15 MUST stay In Progress until the demo is done**, and the `v0.2` milestone lasts as
+  long (D31). After it, the keeper moves #15 on Terry's word, stops the `v0.2` milestone, and
+  releases the architect's lease last (D25), so agentspace can watch its guard stop the host
+  (agentspace's v1.0 check). **Push everything before telling the keeper**, since that release ends
+  the session.
 
 ## Open questions
 
