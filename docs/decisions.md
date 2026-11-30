@@ -1384,7 +1384,7 @@ needs to archive what she creates". This adds to D60, whose timing stands.
 
 ## D80: The architect's lease is size s between turns, and a turn's boundary restarts the host (set aside for 2026-11-30 only by D81)
 
-**Terry, through agentspace's D127** ("Yes, all three", about 10:25am EST on 2026-11-30), as the
+**Terry, through agentspace's D127** ("Yes, all three", 10:15am EST on 2026-11-30), as the
 keeper relayed it. It changes the size D63 keeps the architect's lease at; D63's rule that the lease
 is held across turns and epics stands. The keeper is raising with Terry how it fits D64's full-day
 architect session.
