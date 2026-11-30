@@ -8,6 +8,7 @@ use crate::common::{
     FakeFetch, Reply, assert_fails, assert_fails_after, assert_variant_fails, cruises_mut,
     expect_failure, fixture, fixture_text, json_200, json_200_text, page_of, read_body,
     read_terrys_search, recorded_days, remove_at, response, sailing_mut, set_at,
+    set_nights_and_days,
 };
 
 const HTML_TYPE: (&str, &str) = ("content-type", "text/html");
@@ -239,6 +240,15 @@ fn a_missing_or_ill_typed_field_is_an_unexpected_shape() {
             Some(json!("soon")),
         ),
         (format!("{cruise}/sailings/0/itinerary"), None),
+        (format!("{cruise}/sailings/0/itinerary/code"), None),
+        (
+            format!("{cruise}/sailings/0/itinerary/code"),
+            Some(json!("")),
+        ),
+        (
+            format!("{cruise}/sailings/0/itinerary/code"),
+            Some(json!(12)),
+        ),
         (format!("{cruise}/sailings/0/itinerary/days"), None),
         (
             format!("{cruise}/sailings/0/itinerary/days"),
@@ -318,8 +328,8 @@ fn an_itinerary_outside_the_nights_filter_is_not_the_searchs_echo() {
 #[test]
 fn an_itinerary_inside_the_nights_filter_is_accepted() {
     let mut value = recorded_days();
-    cruises_mut(&mut value)[0]["masterSailing"]["itinerary"]["sailingNights"] = json!(9);
-    cruises_mut(&mut value)[1]["masterSailing"]["itinerary"]["sailingNights"] = json!(21);
+    set_nights_and_days(&mut value, 0, 9);
+    set_nights_and_days(&mut value, 1, 21);
     assert_eq!(read_body(&value).len(), 6);
 }
 
