@@ -109,6 +109,20 @@ fn the_500_page_is_an_http_status_failure() {
 }
 
 #[test]
+fn a_503_is_an_http_status_failure_with_any_body() {
+    assert_fails(
+        &html(503, "istio-envoy", "Service unavailable"),
+        FailureReason::HttpStatus,
+    );
+    let json = FakeFetch::replying(response(
+        503,
+        &[JSON_TYPE],
+        r#"{"message":"Service unavailable"}"#,
+    ));
+    assert_fails(&json, FailureReason::HttpStatus);
+}
+
+#[test]
 fn a_404_and_a_redirect_are_http_status_failures() {
     assert_fails(
         &html(404, "istio-envoy", "Not found"),
@@ -323,18 +337,31 @@ fn a_sailing_priced_in_another_currency_is_another_market() {
 }
 
 #[test]
-fn a_sailing_priced_in_dollars_and_another_currency_is_another_market() {
+fn a_currency_code_that_is_not_exactly_usd_is_another_market() {
     assert_variant_fails(
         |value| {
-            let pricing = sailing_mut(value, 2)["stateroomClassPricing"]
-                .as_array_mut()
-                .expect("The pricing");
-            let mut other = pricing[0].clone();
-            other["price"]["currency"]["code"] = json!("EUR");
-            pricing.push(other);
+            sailing_mut(value, 2)["stateroomClassPricing"][0]["price"]["currency"]["code"] =
+                json!("usd");
         },
         FailureReason::OtherMarket,
     );
+}
+
+#[test]
+fn a_sailing_priced_in_dollars_and_another_currency_is_another_market() {
+    for code in ["EUR", "GBP"] {
+        assert_variant_fails(
+            |value| {
+                let pricing = sailing_mut(value, 2)["stateroomClassPricing"]
+                    .as_array_mut()
+                    .expect("The pricing");
+                let mut other = pricing[0].clone();
+                other["price"]["currency"]["code"] = json!(code);
+                pricing.push(other);
+            },
+            FailureReason::OtherMarket,
+        );
+    }
 }
 
 #[test]
