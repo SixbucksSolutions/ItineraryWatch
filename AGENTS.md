@@ -27,7 +27,8 @@ design calls (D2).
   through Terry or `SendMessage`.
 - **How agents talk** (D56): **the architect, the keeper and agentspace's architect MUST reach one
   another with `SendMessage`**, Claude Code's cross-session messaging. The keeper is the laptop
-  session "ItineraryWatch agentspace keeper"; the architect replies to the `from` on its messages.
+  session Terry names "AgentSpace beach head" (D71); the architect replies to the `from` on its
+  messages, and starts a conversation with it by its session id, which the architect's start gives.
   **The webdis mailboxes on the laptop's message queue MUST NOT be used between agents**, and no
   agent MAY arm a mailbox watcher. If `ListAgents` does not show a session an agent needs to start
   a conversation with, it MUST tell Terry rather than fall back to the mailboxes.

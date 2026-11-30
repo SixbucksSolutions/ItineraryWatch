@@ -969,7 +969,7 @@ whether v0.2's demo is done, after he ran the probe himself.
 - **v0.3 (Celebrity) is next in [docs/roadmap.md](roadmap.md).** Its stories MUST NOT be laid out
   until Terry says so (D18, D42).
 
-## D56: Agents talk through cross-session messaging, not the mailboxes
+## D56: Agents talk through cross-session messaging, not the mailboxes (the keeper's name changed by D71)
 
 **Terry, 2026-11-30**, as the keeper relayed it: "replace all references to webdis comms between
 agents to use cross-session messaging instead". This replaces D22's pair of mailboxes and the
@@ -1253,3 +1253,14 @@ rule, recorded here because it bounds D63's and D64's long-lived architect lease
 - **So a turn that would run unattended for more than 2 hours MUST be raised with Terry before it
   starts**, since he has to type now and then to keep it running. A turn cut off by the backstop
   loses its uncommitted work with its host, so a dev lead SHOULD push its branches as it goes.
+
+## D71: The keeper's session is named "AgentSpace beach head"
+
+**Terry, 2026-11-30**: "yes, I've renamed agents to suit me better long term. :)", asked about the
+keeper's session showing a new name. This changes the name D56 gives the keeper; the rest of D56
+stands.
+
+- **The keeper is the laptop session Terry names "AgentSpace beach head"**, which was "ItineraryWatch
+  agentspace keeper". Its session id and its jobs (D8, D56) are unchanged.
+- **A session's name is Terry's to change.** An agent SHOULD reach the keeper by its session id, or by
+  replying to the `from` on its messages, rather than by a name a document records.
