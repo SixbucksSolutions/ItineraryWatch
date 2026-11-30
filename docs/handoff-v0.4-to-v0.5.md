@@ -16,9 +16,8 @@ RFC 2119 keywords; the capitals are load-bearing.
   (5:00am EST), keeps every version of each sailing in DynamoDB, and records per search which
   sailings were new, changed or removed. **Its first scheduled check is due 2026-12-01 10:00am
   UTC, and Terry accepted the demo before it ran**: checking it is your first job.
-- **v0.5 Norwegian is proposed and not yet approved** (D86), in
-  [docs/epics/v0.5.md](epics/v0.5.md): seven stories in four turns. Nothing of it has started: no
-  cards, no milestone, no lease.
+- **v0.5 Norwegian is approved and its T01 is starting** (D87, on Terry's "Approve, start T01" of
+  2026-11-30), in [docs/epics/v0.5.md](epics/v0.5.md): seven stories in four turns.
 - **No dev lead, no turn lease and no milestone is open.** The milestone file is empty, and the
   keeper has stopped the reporter until v0.5's epic card enters In Progress (D84).
 - **From 2026-12-01, the architect's session ends at each turn's close** (D80, D81): its lease is

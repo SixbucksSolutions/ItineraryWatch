@@ -115,11 +115,9 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   turn's close, bring this file up to date and push it, and wait for the keeper's word before it
   releases your lease. Expect to start again from "Start here".
 - **v0.2, v0.3 and v0.4 are done** (D55, D62, D85).
-- **v0.5 Norwegian is proposed** in [docs/epics/v0.5.md](epics/v0.5.md) (D86), on Terry's "Yes, lay
-  them out" of 2026-11-30, and awaits his approval. Once he approves it, record his words as the
-  next decision, mark the epic in progress, and ask the keeper to make its cards; the `v0.5`
-  milestone starts when its epic card enters In Progress (D84), and each turn's when its dev lead
-  is running (D82).
+- **v0.5 Norwegian is approved and in progress** (D87, Terry's "Approve, start T01" of
+  2026-11-30), in [docs/epics/v0.5.md](epics/v0.5.md). The `v0.5` milestone starts when its epic
+  card enters In Progress (D84), and each turn's when its dev lead is running (D82).
 - **Carry into v0.5:** Norwegian's sailings calls came back `REVALIDATE` in some runs and `HIT` in
   others (v0.2's run 5, v0.3's runs 1 and 2), so Akamai's cache on Norwegian MAY lag live changes;
   a daily check that reads a cached copy could miss or delay a change. Norwegian's market MUST be

@@ -1506,7 +1506,7 @@ asked whether to accept it now or after the schedule's first check.
 - **v0.5 (Norwegian) is next in [docs/roadmap.md](roadmap.md).** Its stories MUST NOT be laid out
   until Terry says so (D18, D42).
 
-## D86: Epic v0.5's stories, proposed
+## D86: Epic v0.5's stories, proposed (approved by D87)
 
 **The architect, 2026-11-30**, on Terry's "Yes, lay them out".
 
@@ -1527,3 +1527,19 @@ asked whether to accept it now or after the schedule's first check.
     Norwegian half runs the adapter, with v0.2's reader removed.
 - **Folded in:** D61's two Celebrity checks, as E0.5-T01-S03, and Norwegian's cache, in
   E0.5-T01-S01's research.
+
+## D87: Epic v0.5 is approved and starts
+
+**Terry, 2026-11-30**: "Approve, start T01". This approves [docs/epics/v0.5.md](epics/v0.5.md) and
+its plan block as D86 proposed them, with every design call in it, and starts its T01.
+
+- **v0.5's epic card MUST be in In Progress with the epic's description and its one
+  `agentspace-plan` block, and its seven stories MUST have cards in Ready For Work**, made by the
+  keeper as Bot (D21). **The `v0.5` milestone starts when the epic card enters In Progress** (D84):
+  the architect adds it to `scripts/milestones.json` once the keeper gives the cards' numbers.
+- **T01's dev lead starts once the keeper has made T01's plan lease and told agentspace's architect
+  (D1)**, and has said so with its GO-AHEAD. **The `v0.5-T01` milestone is added, and T01's three
+  cards move to In Progress, only once the dev lead is running** (D82, D84).
+- **T01 is the first turn under D80's boundary rules**, which D81 set aside for 2026-11-30 only. A
+  turn that starts on 2026-11-30 runs as that day's turns did, and the keeper settles with Terry how
+  its close is handled if it runs past the day's end.
