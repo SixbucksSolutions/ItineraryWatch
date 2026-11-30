@@ -99,6 +99,10 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 ## Next
 
+- **From 2026-12-01, an architect's session ends at each turn's close** (D80; D81 kept the
+  architect on `m` for 2026-11-30 only). Between turns its lease is `s`, and the host is resized at
+  each boundary. Before every turn's close, bring this file up to date and push it, and wait for the
+  keeper's word before it releases your lease. Expect to start again from "Start here".
 - **v0.2 is done** (D55). Its demo was Terry running `probe-run.yml` and reading
   [docs/reach.md](reach.md); his run is run 5 in [docs/runs/v0.2-probe.md](runs/v0.2-probe.md).
 - **v0.3 Celebrity is done** (D62).

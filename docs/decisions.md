@@ -1380,7 +1380,7 @@ needs to archive what she creates". This adds to D60, whose timing stands.
 - **The keeper still stops the turn's milestone when the architect says the dev lead is archived**
   (D31).
 
-## D80: The architect's lease is size s between turns, and a turn's boundary restarts the host (replaced by D81)
+## D80: The architect's lease is size s between turns, and a turn's boundary restarts the host (set aside for 2026-11-30 only by D81)
 
 **Terry, through agentspace's D127** ("Yes, all three", about 10:25am EST on 2026-11-30), as the
 keeper relayed it. It changes the size D63 keeps the architect's lease at; D63's rule that the lease
@@ -1402,15 +1402,22 @@ architect session.
 - **Whether the architect's session resumes on its own over the stable alias, or needs Terry to
   reopen it, is not yet known**; v0.4's T02 close is the first test.
 
-## D81: The architect stays on `m` all day
+## D81: The architect stays on `m` all day on 2026-11-30 only
 
 **Terry, 2026-11-30**, asked through the keeper whether to apply agentspace's D127 at v0.4's T02
-close: "Keep the architect on m". This replaces D80 for ItineraryWatch.
+close: "Keep the architect on m", and then, clarifying it: "That's for today. Tomorrow when you
+fire up the EC2, size it per approved plan. Today we're grandfathering". This sets D80 aside for
+2026-11-30 only.
 
-- **The architect's lease MUST stay size `m` for the whole day** (D63, D64), and **no turn's
-  boundary MAY release or resize it.** A turn's close releases only that turn's plan lease, once
-  agentspace has its record.
-- **D64 stands**: one architect session works a full day of epics and turns.
-- **D80's other rules lapse with it**: the host is not restarted between turns, so the architect
-  need not treat a turn's close as a boundary for its own session. A dev lead is still archived as
-  soon as D60 and D79 allow.
+- **On 2026-11-30, the architect's lease MUST stay size `m` for the whole day** (D63, D64), and
+  **no turn's boundary MAY release or resize it.** A turn's close releases only that turn's plan
+  lease, once agentspace has its record.
+- **D64 stands for that day**: one architect session works the day's epics and turns.
+- **D80's other rules are set aside with it, for that day**: the host is not restarted between
+  turns, so the architect need not treat a turn's close as a boundary for its own session. A dev
+  lead is still archived as soon as D60 and D79 allow.
+- **From the next working day on, D80 applies again**: the architect's lease is size `s` between
+  turns and the host is resized at each turn's boundary, in agentspace's D127 order, which ends the
+  architect's session. **So from then on an architect MUST expect its session to end at each turn's
+  close**, and MUST bring the handoff up to date and push it before the keeper releases its lease
+  (D80). How that fits D64's full-day session is the keeper's to settle with Terry.
