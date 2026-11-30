@@ -128,6 +128,10 @@ impl Store for MemoryStore {
             .collect())
     }
 
+    fn version(&self, key: &SailingKey, number: u32) -> Result<Option<Version>, Self::Error> {
+        Ok(self.versions.get(&(key.clone(), number)).cloned())
+    }
+
     fn check(&self, search: &SearchId, day: Date) -> Result<Option<CheckRecord>, Self::Error> {
         Ok(self.checks.get(&(search.clone(), day)).cloned())
     }

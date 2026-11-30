@@ -5,8 +5,9 @@
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
 //! The crate makes no request, uses no AWS SDK and reads no clock: every day and instant comes in
-//! as input. [`compare`] is pure; [`record_check`] runs it over a [`Store`], of which
-//! [`MemoryStore`] is the in-memory one and T02's `DynamoDB` store the other.
+//! as input. [`compare_with_seen`] is pure; [`record_check`] runs it over a [`Store`], of which
+//! [`MemoryStore`] is the in-memory one and T02's `DynamoDB` store the other. **A store's reads of
+//! a search's state and of versions MUST be strongly consistent** ([`Store`] says why).
 //!
 //! # The design calls (docs/epics/v0.4.md)
 //!
@@ -16,6 +17,11 @@
 //! - **Change is judged per search, against the version that search last saw**
 //!   ([`Listing::version_seen`]), not against the latest version alone. Two searches listing one
 //!   sailing each report its change once, whichever read it first.
+//! - **A sailing is changed for a search only when its record differs, by content, from the
+//!   version that search last saw** (D75). A record that goes A, B, then A again is three
+//!   versions, but a search that saw A and reads A reports no change, and its listing moves to the
+//!   version read without one. [`record_check`] reads the seen version, where it is not the
+//!   latest, for [`compare_with_seen`]; [`compare`] without it judges by number alone.
 //! - **A search's first successful check is its baseline**: its sailings' versions and listings
 //!   are stored, and no change is reported.
 //! - **A sailing listed, then not, then listed again is [`ChangeKind::New`] again** (D6), and its
@@ -43,7 +49,10 @@
 //!
 //! **2. A change is the net change from the committed state to this check's read, and the listing
 //! carries it.** `before` is the version the search had seen if it listed the sailing at its last
-//! successful check, and `after` the version it reads now if it lists it now. A change whose
+//! successful check, and `after` the version it reads now if it lists it now; a listed sailing is
+//! changed only when the two records differ (D75). A listing that moves to a version with the same
+//! record as the committed one, with no change, MAY be read back as committed by a later retry:
+//! judging against either gives the same answer, since their records are equal. A change whose
 //! listing's `last_change` is dated after `last_success` is pending: some check wrote it and was
 //! cut off. Rule 1 already measures from before it, so the net change replaces it rather than
 //! adding to it.
@@ -54,8 +63,8 @@
 //! a [`Write::RetractListing`]; and last its [`Write::Change`]. The [`Write::Check`] follows every
 //! sailing's writes.** Each is a whole put or a delete, by a key the check's facts fix:
 //!
-//! - **The version.** A new version's number is one more than the latest, and it is written only
-//!   when the record differs from the latest. Cut off after it, the next check finds that version
+//! - **The version.** A new version's number is one more than the latest, read consistently, and
+//!   it is written only when the record differs from the latest. Cut off after it, the next check finds that version
 //!   latest and equal to its read, and only moves its `last_read`: never a second version for one
 //!   record. Two records read on two attempts are two versions, as they are two records.
 //! - **The retraction.** Cut off after it, the listing still names the pending change, so the next
@@ -85,7 +94,7 @@ mod memory;
 mod store;
 mod types;
 
-pub use compare::compare;
+pub use compare::{compare, compare_with_seen, seen_versions_to_read};
 pub use memory::{MemoryError, MemoryStore};
 pub use store::{RecordError, Store, record_check};
 pub use types::{

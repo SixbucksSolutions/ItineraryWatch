@@ -12,9 +12,33 @@ use crate::{
 /// Compares one check of a search with what is stored, and returns the writes that record it, in
 /// the order they MUST be applied, the check last.
 ///
-/// `latest` holds the latest stored version of each sailing the check read; a sailing with none
-/// yet is absent. `check.day` MUST be later than `state.last_success`;
-/// [`record_check`](crate::record_check) refuses any other.
+/// It is [`compare_with_seen`] with no seen versions: a search whose seen version is not the
+/// latest is then judged by version number alone, which reports a record read back to the one
+/// the search saw (A, then B, then A again) as changed, against D75. **A caller that stores the
+/// writes MUST use [`compare_with_seen`]**, as [`record_check`](crate::record_check) does.
+#[must_use]
+pub fn compare(
+    search: &SearchId,
+    state: &SearchState,
+    latest: &BTreeMap<SailingKey, Version>,
+    check: &Check,
+) -> Vec<Write> {
+    compare_with_seen(search, state, latest, &BTreeMap::new(), check)
+}
+
+/// Compares one check of a search with what is stored, and returns the writes that record it, in
+/// the order they MUST be applied, the check last.
+///
+/// - `latest` holds the latest stored version of each sailing the check read; a sailing with none
+///   yet is absent.
+/// - `seen` holds the version the search saw at its last successful check of each sailing that
+///   [`seen_versions_to_read`] names: those it listed then and reads now, where that version is
+///   not the latest. **A sailing is changed for the search only when its record differs, by the
+///   `sailing` crate's equality, from the version the search saw** (D75), so a record read back
+///   to the one the search saw is no change, and its listing silently moves to the version read.
+///   A seen version missing from `seen` is judged by number alone.
+/// - `check.day` MUST be later than `state.last_success`; [`record_check`](crate::record_check)
+///   refuses any other.
 ///
 /// A failed check gives its [`Write::Check`] alone. A read that lists one sailing twice is
 /// compared by the first of the two.
@@ -22,10 +46,11 @@ use crate::{
 /// The crate's documentation says what each write is for and why their order and keys make a
 /// check cut off halfway safe to finish.
 #[must_use]
-pub fn compare(
+pub fn compare_with_seen(
     search: &SearchId,
     state: &SearchState,
     latest: &BTreeMap<SailingKey, Version>,
+    seen: &BTreeMap<SailingKey, Version>,
     check: &Check,
 ) -> Vec<Write> {
     // The search's id is part of every write's key, which the store adds; the writes themselves
@@ -40,10 +65,7 @@ pub fn compare(
         }
         Outcome::Read(sailings) => sailings,
     };
-    let mut read: BTreeMap<SailingKey, &Sailing> = BTreeMap::new();
-    for sailing in sailings {
-        read.entry(sailing.key()).or_insert(sailing);
-    }
+    let read = by_key(sailings);
     let keys: BTreeSet<&SailingKey> = state.listings.keys().chain(read.keys()).collect();
     let mut writes = Vec::new();
     for key in keys {
@@ -51,11 +73,15 @@ pub fn compare(
             .get(key)
             .map(|sailing| version_for(sailing, latest.get(key), check));
         compare_one(
-            key,
-            state.listings.get(key),
-            state.last_success,
-            today.as_ref(),
-            check.day,
+            &Inputs {
+                key,
+                stored: state.listings.get(key),
+                last_success: state.last_success,
+                latest: latest.get(key),
+                seen: seen.get(key),
+                today: today.as_ref(),
+                day: check.day,
+            },
             &mut writes,
         );
     }
@@ -65,6 +91,47 @@ pub fn compare(
         CheckResult::Read { sailings: count },
     )));
     writes
+}
+
+/// The versions [`compare_with_seen`] needs in its `seen`: for each sailing the check reads that
+/// the search listed at its last successful check, the version it saw then, where that is not the
+/// sailing's latest. Empty for a failed check or a baseline.
+#[must_use]
+pub fn seen_versions_to_read(
+    state: &SearchState,
+    latest: &BTreeMap<SailingKey, Version>,
+    check: &Check,
+) -> Vec<(SailingKey, u32)> {
+    let Outcome::Read(sailings) = &check.outcome else {
+        return Vec::new();
+    };
+    by_key(sailings)
+        .into_keys()
+        .filter_map(|key| {
+            let stored = state.listings.get(&key);
+            let pending = pending_of(stored, state.last_success);
+            let seen = committed(stored, pending, state.last_success).listed?;
+            let is_latest = latest.get(&key).is_some_and(|v| v.number == seen);
+            (!is_latest).then_some((key, seen))
+        })
+        .collect()
+}
+
+/// The sailings read, by key, each the first read under its key.
+fn by_key(sailings: &[Sailing]) -> BTreeMap<SailingKey, &Sailing> {
+    let mut read: BTreeMap<SailingKey, &Sailing> = BTreeMap::new();
+    for sailing in sailings {
+        read.entry(sailing.key()).or_insert(sailing);
+    }
+    read
+}
+
+/// The listing's pending change: one dated after the last successful check, which a check cut off
+/// halfway wrote.
+fn pending_of(stored: Option<&Listing>, last_success: Option<Date>) -> Option<&Change> {
+    stored
+        .and_then(|listing| listing.last_change.as_ref())
+        .filter(|change| last_success.is_none_or(|last| change.day > last))
 }
 
 /// The stored check for `check`, with `result`.
@@ -143,35 +210,65 @@ fn committed(
     }
 }
 
-/// The change from `before` to `after`, the versions the search saw at its last successful check
-/// and sees now, each `None` when the sailing is not listed.
-fn change_kind(before: Option<u32>, after: Option<u32>) -> Option<ChangeKind> {
-    match (before, after) {
-        (None, Some(_)) => Some(ChangeKind::New),
-        (Some(_), None) => Some(ChangeKind::Removed),
-        (Some(was), Some(now)) if was != now => Some(ChangeKind::Changed),
-        _ => None,
+/// What [`compare_one`] compares for one sailing.
+struct Inputs<'a> {
+    /// The sailing.
+    key: &'a SailingKey,
+    /// The search's listing of it, as stored.
+    stored: Option<&'a Listing>,
+    /// The day of the search's last successful check.
+    last_success: Option<Date>,
+    /// The sailing's latest version before this check.
+    latest: Option<&'a Version>,
+    /// The version the search saw at its last successful check, when it is not the latest.
+    seen: Option<&'a Version>,
+    /// The version this check reads, if it lists the sailing.
+    today: Option<&'a Version>,
+    /// The check's day.
+    day: Date,
+}
+
+impl Inputs<'_> {
+    /// The change from the version the search saw at its last successful check, `before`, to the
+    /// one it reads now, each `None` when the sailing is not listed. A listed sailing is changed
+    /// only when its record differs from the one the search saw (D75); when that record is not at
+    /// hand, only when the versions' numbers differ.
+    fn change_kind(&self, before: Option<u32>) -> Option<ChangeKind> {
+        match (before, self.today) {
+            (None, Some(_)) => Some(ChangeKind::New),
+            (Some(_), None) => Some(ChangeKind::Removed),
+            (Some(was), Some(now)) if was != now.number => {
+                let record = [self.latest, self.seen]
+                    .into_iter()
+                    .flatten()
+                    .find(|version| version.number == was)
+                    .map(|version| &version.sailing);
+                record
+                    .is_none_or(|record| *record != now.sailing)
+                    .then_some(ChangeKind::Changed)
+            }
+            _ => None,
+        }
     }
 }
 
 /// Appends one sailing's writes, in the crate's rule 3 order: its version, the retraction of a
 /// pending change, its listing, and its change.
-fn compare_one(
-    key: &SailingKey,
-    stored: Option<&Listing>,
-    last_success: Option<Date>,
-    today: Option<&Version>,
-    day: Date,
-    writes: &mut Vec<Write>,
-) {
-    let pending = stored
-        .and_then(|listing| listing.last_change.as_ref())
-        .filter(|change| last_success.is_none_or(|last| change.day > last));
+fn compare_one(inputs: &Inputs<'_>, writes: &mut Vec<Write>) {
+    let &Inputs {
+        key,
+        stored,
+        last_success,
+        today,
+        day,
+        ..
+    } = inputs;
+    let pending = pending_of(stored, last_success);
     let was = committed(stored, pending, last_success);
     let now = today.map(|version| version.number);
     // A baseline reports nothing (D66).
     let change = last_success
-        .and(change_kind(was.listed, now))
+        .and(inputs.change_kind(was.listed))
         .map(|kind| Change {
             day,
             key: key.clone(),

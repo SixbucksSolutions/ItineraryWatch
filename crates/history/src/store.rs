@@ -5,15 +5,34 @@ use std::fmt;
 
 use sailing::{Date, Sailing, SailingKey};
 
-use crate::{Change, Check, CheckRecord, Outcome, SearchId, SearchState, Version, Write, compare};
+use crate::{
+    Change, Check, CheckRecord, Outcome, SearchId, SearchState, Version, Write, compare_with_seen,
+    seen_versions_to_read,
+};
 
 /// Where the history is kept: the in-memory [`MemoryStore`](crate::MemoryStore) here, and T02's
 /// `DynamoDB` table.
+///
+/// RFC 2119 keywords; the capitals are load-bearing.
+///
+/// - **[`Store::search_state`], [`Store::latest_versions`], [`Store::version`] and [`Store::check`]
+///   MUST be strongly consistent reads** (for `DynamoDB`, `ConsistentRead`). A check finishes one
+///   cut off halfway only by reading back that one's writes: a stale `latest_versions` would reuse
+///   a version's number and overwrite a stored version, and a stale `search_state` would report a
+///   change twice. The history's other reads MAY be eventually consistent.
+/// - **A store SHOULD put a [`Write::Version`] on the condition that no version is stored under its
+///   number or the one stored holds the same record**, and fail otherwise, so that a version's
+///   number is never reused for another record. A repeated write passes the condition: a retry
+///   finds the version it wrote latest and equal to its read, and only moves its `last_read`.
+/// - The text form of a sailing key in a table key (D75) is the store's, not this crate's.
 pub trait Store {
     /// Why a read or a write failed.
     type Error: std::error::Error;
 
     /// The search's state: the day of its last successful check, and every listing it has.
+    ///
+    /// The last successful check is the latest check whose result is a read, which MAY be older
+    /// than the latest check: a store MUST look past failed checks to find it.
     ///
     /// # Errors
     ///
@@ -29,6 +48,13 @@ pub trait Store {
         &self,
         keys: &[SailingKey],
     ) -> Result<BTreeMap<SailingKey, Version>, Self::Error>;
+
+    /// One version of the sailing, if it is stored.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read.
+    fn version(&self, key: &SailingKey, number: u32) -> Result<Option<Version>, Self::Error>;
 
     /// The search's check for `day`, if one is stored.
     ///
@@ -81,7 +107,9 @@ pub trait Store {
 /// Why [`record_check`] stored nothing, or did not finish.
 #[derive(Debug)]
 pub enum RecordError<E> {
-    /// The search already has a check for the day. Nothing was written.
+    /// The search already has a check for the day. Found before the comparison, nothing was
+    /// written; found by [`Store::put_check_if_absent`], the check's other writes were stored, as
+    /// a check cut off halfway's are, though that cannot happen while two checks never overlap.
     AlreadyChecked {
         /// The day.
         day: Date,
@@ -119,15 +147,18 @@ impl<E: std::error::Error + 'static> std::error::Error for RecordError<E> {
     }
 }
 
-/// Records one check of a search: reads its state, compares, and writes in order, the check last
-/// and only if none exists for its day. Returns the changes it reported, which are none for a
+/// Records one check of a search: reads its state, the latest versions of the sailings it read and
+/// the versions the search saw where they are not the latest, compares with
+/// [`compare_with_seen`], and writes in order, the check last and only if none exists for its day. Returns the changes it reported, which are none for a
 /// baseline or a failed check.
 ///
 /// # Errors
 ///
 /// [`RecordError::AlreadyChecked`] when the search has a check for the day, and
 /// [`RecordError::NotAfterLastSuccess`] when the day is not after its last successful check, each
-/// before anything is written; [`RecordError::Store`] when a read or a write fails.
+/// found before anything is written; [`RecordError::AlreadyChecked`] also when the conditional
+/// write of the check finds one, after the other writes; [`RecordError::Store`] when a read or a
+/// write fails.
 pub fn record_check<S: Store>(
     store: &mut S,
     search: &SearchId,
@@ -158,8 +189,14 @@ pub fn record_check<S: Store>(
     } else {
         store.latest_versions(&keys).map_err(RecordError::Store)?
     };
+    let mut seen = BTreeMap::new();
+    for (key, number) in seen_versions_to_read(&state, &latest, check) {
+        if let Some(version) = store.version(&key, number).map_err(RecordError::Store)? {
+            seen.insert(key, version);
+        }
+    }
     let mut changes = Vec::new();
-    for write in compare(search, &state, &latest, check) {
+    for write in compare_with_seen(search, &state, &latest, &seen, check) {
         match &write {
             Write::Check(record) => {
                 if !store
@@ -420,6 +457,84 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    fn check_of(on: Date, sailings: Vec<Sailing>) -> Check {
+        Check {
+            day: on,
+            read_at: UtcSeconds(500),
+            requests: 1,
+            outcome: Outcome::Read(sailings),
+        }
+    }
+
+    /// A store with the baseline (A and B) and, cut off after `cut` writes, a check on day 11 that
+    /// reads A changed; and how many writes that check takes whole.
+    fn changed_then_cut_off(cut: usize) -> (MemoryStore, usize) {
+        let mut store = MemoryStore::new();
+        record_check(&mut store, &id(), &read(0, day(1))).expect("Stored");
+        let changed = check_of(day(11), vec![sailing(1, "A2"), sailing(2, "B1")]);
+        let mut whole = store.clone();
+        let before = whole.writes();
+        record_check(&mut whole, &id(), &changed).expect("Stored");
+        store.cut_off_after(cut);
+        assert!(matches!(
+            record_check(&mut store, &id(), &changed),
+            Err(RecordError::Store(MemoryError::CutOff))
+        ));
+        store.reconnect();
+        (store, whole.writes() - before)
+    }
+
+    #[test]
+    fn a_same_day_retry_reading_another_record_reports_one_change_from_the_seen_version() {
+        let total = changed_then_cut_off(0).1;
+        for cut in 0..total {
+            let (mut store, _) = changed_then_cut_off(cut);
+            let again = check_of(day(11), vec![sailing(1, "A3"), sailing(2, "B1")]);
+            let reported = record_check(&mut store, &id(), &again).expect("Stored");
+            // A2 is version 2 once the cut-off check stored it, its first write; A3 comes after.
+            let a3 = if cut == 0 { 2 } else { 3 };
+            let expected = vec![Change {
+                day: day(11),
+                key: sailing(1, "").key(),
+                kind: ChangeKind::Changed,
+                before: Some(1),
+                after: Some(a3),
+            }];
+            assert_eq!(reported, expected, "Cut after {cut}");
+            assert_eq!(store.changes(&id()).expect("Readable"), expected);
+            let versions = store.versions(&sailing(1, "").key()).expect("Readable");
+            let numbers: Vec<u32> = versions.iter().map(|version| version.number).collect();
+            assert_eq!(numbers, (1..=a3).collect::<Vec<u32>>(), "Cut after {cut}");
+            assert_eq!(versions.last().map(|v| &v.sailing), Some(&sailing(1, "A3")));
+            let state = store.search_state(&id()).expect("Readable");
+            assert_eq!(state.listings[&sailing(1, "").key()].version_seen, a3);
+        }
+    }
+
+    #[test]
+    fn a_later_day_retry_turns_a_pending_change_into_a_removal() {
+        let total = changed_then_cut_off(0).1;
+        for cut in 0..total {
+            let (mut store, _) = changed_then_cut_off(cut);
+            let later = check_of(day(12), vec![sailing(2, "B1")]);
+            let reported = record_check(&mut store, &id(), &later).expect("Stored");
+            let expected = vec![Change {
+                day: day(12),
+                key: sailing(1, "").key(),
+                kind: ChangeKind::Removed,
+                before: Some(1),
+                after: None,
+            }];
+            assert_eq!(reported, expected, "Cut after {cut}");
+            assert_eq!(store.changes(&id()).expect("Readable"), expected);
+            let state = store.search_state(&id()).expect("Readable");
+            let listing = &state.listings[&sailing(1, "").key()];
+            assert!(!listing.listed);
+            assert_eq!(listing.version_seen, 1, "Cut after {cut}");
+            assert_eq!(listing.last_listed(), Some(day(1)));
         }
     }
 
