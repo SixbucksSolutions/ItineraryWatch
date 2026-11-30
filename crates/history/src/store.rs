@@ -179,3 +179,263 @@ pub fn record_check<S: Store>(
     }
     Ok(changes)
 }
+
+#[cfg(test)]
+mod tests {
+    use sailing::{
+        CruiseLine, Date, Day, Failure, FailureReason, Itinerary, Port, Sailing, SailingKey,
+    };
+
+    use super::{RecordError, Store, record_check};
+    use crate::{
+        Change, ChangeKind, Check, CheckRecord, MemoryError, MemoryStore, Outcome, SearchId,
+        SearchState, UtcSeconds, Version,
+    };
+
+    fn sailing(departure: u8, port: &str) -> Sailing {
+        let departure = Date::new(2028, 1, departure).expect("A real date");
+        Sailing {
+            cruise_line: CruiseLine::Celebrity,
+            ship: "Celebrity Eclipse".to_owned(),
+            departure,
+            itinerary: Itinerary {
+                code: "EC12D059".to_owned(),
+                title: "12 Night Ultimate Southern Caribbean".to_owned(),
+            },
+            days: vec![Day::port(
+                departure,
+                Port {
+                    name: port.to_owned(),
+                    arrival: None,
+                    departure: None,
+                },
+            )],
+        }
+    }
+
+    /// Three reads: the baseline; A changed, B removed and C new; B listed again and C changed.
+    fn reads() -> Vec<Vec<Sailing>> {
+        vec![
+            vec![sailing(1, "A1"), sailing(2, "B1")],
+            vec![sailing(1, "A2"), sailing(3, "C1")],
+            vec![sailing(1, "A2"), sailing(2, "B1"), sailing(3, "C2")],
+        ]
+    }
+
+    fn keys() -> Vec<SailingKey> {
+        vec![
+            sailing(1, "").key(),
+            sailing(2, "").key(),
+            sailing(3, "").key(),
+        ]
+    }
+
+    fn day(day: u8) -> Date {
+        Date::new(2026, 12, day).expect("A real date")
+    }
+
+    /// Read `index`, checked on `on`. Every attempt at one read has the same `read_at`, so that a
+    /// finished check stores exactly what an uninterrupted one does.
+    fn read(index: usize, on: Date) -> Check {
+        Check {
+            day: on,
+            read_at: UtcSeconds(i64::try_from(index).expect("Small") * 1000),
+            requests: 1,
+            outcome: Outcome::Read(reads()[index].clone()),
+        }
+    }
+
+    fn failed(on: Date) -> Check {
+        Check {
+            day: on,
+            read_at: UtcSeconds(99),
+            requests: 1,
+            outcome: Outcome::Failed(Failure {
+                reason: FailureReason::Unreachable,
+                detail: "The site could not be reached".to_owned(),
+            }),
+        }
+    }
+
+    fn id() -> SearchId {
+        SearchId::new("search").expect("A real id")
+    }
+
+    #[derive(Debug, PartialEq)]
+    struct Snapshot {
+        checks: Vec<CheckRecord>,
+        changes: Vec<Change>,
+        state: SearchState,
+        versions: Vec<Vec<Version>>,
+    }
+
+    fn snapshot(store: &MemoryStore) -> Snapshot {
+        Snapshot {
+            checks: store.checks(&id()).expect("Readable"),
+            changes: store.changes(&id()).expect("Readable"),
+            state: store.search_state(&id()).expect("Readable"),
+            versions: keys()
+                .iter()
+                .map(|key| store.versions(key).expect("Readable"))
+                .collect(),
+        }
+    }
+
+    /// The day check `index` is made on, `attempt` days after its first.
+    fn day_of(index: usize, attempt: u8) -> Date {
+        day(1 + 10 * u8::try_from(index).expect("Small") + attempt)
+    }
+
+    /// Records every read in order, each on its first day but `index`, made by `steps` instead.
+    fn run(store: &mut MemoryStore, index: usize, steps: &[(Check, Option<usize>)]) {
+        for each in 0..reads().len() {
+            if each != index {
+                record_check(store, &id(), &read(each, day_of(each, 0))).expect("Stored");
+                continue;
+            }
+            for (check, cut) in steps {
+                if let Some(writes) = cut {
+                    store.cut_off_after(*writes);
+                }
+                let outcome = record_check(store, &id(), check);
+                store.reconnect();
+                match (cut, outcome) {
+                    (Some(_), Err(RecordError::Store(MemoryError::CutOff)) | Ok(_))
+                    | (None, Ok(_)) => {}
+                    (_, other) => panic!("Unexpected outcome {other:?}"),
+                }
+            }
+        }
+    }
+
+    /// The writes check `index` takes when nothing cuts it off.
+    fn writes_of(index: usize) -> usize {
+        let mut store = MemoryStore::new();
+        for each in 0..index {
+            record_check(&mut store, &id(), &read(each, day_of(each, 0))).expect("Stored");
+        }
+        let before = store.writes();
+        record_check(&mut store, &id(), &read(index, day_of(index, 0))).expect("Stored");
+        store.writes() - before
+    }
+
+    /// The store after every read, check `index` made by `steps`.
+    fn outcome(index: usize, steps: &[(Check, Option<usize>)]) -> Snapshot {
+        let mut store = MemoryStore::new();
+        run(&mut store, index, steps);
+        snapshot(&store)
+    }
+
+    #[test]
+    fn the_reference_reports_each_change_once() {
+        let changes = outcome(usize::MAX, &[]).changes;
+        let kinds: Vec<(Date, ChangeKind)> = changes.iter().map(|c| (c.day, c.kind)).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                (day(11), ChangeKind::Changed),
+                (day(11), ChangeKind::Removed),
+                (day(11), ChangeKind::New),
+                (day(21), ChangeKind::New),
+                (day(21), ChangeKind::Changed),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_check_cut_off_anywhere_is_finished_the_same_day() {
+        for index in 0..reads().len() {
+            let expected = outcome(index, &[(read(index, day_of(index, 0)), None)]);
+            for cut in 0..writes_of(index) {
+                let got = outcome(
+                    index,
+                    &[
+                        (read(index, day_of(index, 0)), Some(cut)),
+                        (read(index, day_of(index, 0)), None),
+                    ],
+                );
+                assert_eq!(got, expected, "Check {index} cut after {cut} writes");
+            }
+        }
+    }
+
+    #[test]
+    fn a_check_cut_off_anywhere_is_finished_on_a_later_day() {
+        for index in 0..reads().len() {
+            let expected = outcome(index, &[(read(index, day_of(index, 1)), None)]);
+            for cut in 0..writes_of(index) {
+                let got = outcome(
+                    index,
+                    &[
+                        (read(index, day_of(index, 0)), Some(cut)),
+                        (read(index, day_of(index, 1)), None),
+                    ],
+                );
+                assert_eq!(got, expected, "Check {index} cut after {cut} writes");
+            }
+        }
+    }
+
+    #[test]
+    fn a_failed_check_after_a_cut_off_one_leaves_it_to_the_next() {
+        for index in 0..reads().len() {
+            let expected = outcome(
+                index,
+                &[
+                    (failed(day_of(index, 0)), None),
+                    (read(index, day_of(index, 1)), None),
+                ],
+            );
+            for cut in 0..writes_of(index) {
+                let got = outcome(
+                    index,
+                    &[
+                        (read(index, day_of(index, 0)), Some(cut)),
+                        (failed(day_of(index, 0)), None),
+                        (read(index, day_of(index, 1)), None),
+                    ],
+                );
+                assert_eq!(got, expected, "Check {index} cut after {cut} writes");
+            }
+        }
+    }
+
+    #[test]
+    fn a_check_cut_off_twice_is_finished_by_the_third() {
+        for index in 0..reads().len() {
+            let expected = outcome(index, &[(read(index, day_of(index, 2)), None)]);
+            for first in 0..writes_of(index) {
+                for second in 0..writes_of(index) {
+                    let got = outcome(
+                        index,
+                        &[
+                            (read(index, day_of(index, 0)), Some(first)),
+                            (read(index, day_of(index, 1)), Some(second)),
+                            (read(index, day_of(index, 2)), None),
+                        ],
+                    );
+                    assert_eq!(
+                        got, expected,
+                        "Check {index} cut after {first}, then {second} writes"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_day_checked_or_before_the_last_success_is_refused_unwritten() {
+        let mut store = MemoryStore::new();
+        record_check(&mut store, &id(), &read(0, day(5))).expect("Stored");
+        let writes = store.writes();
+        assert!(matches!(
+            record_check(&mut store, &id(), &read(1, day(5))),
+            Err(RecordError::AlreadyChecked { day: on }) if on == day(5)
+        ));
+        assert!(matches!(
+            record_check(&mut store, &id(), &read(1, day(4))),
+            Err(RecordError::NotAfterLastSuccess { .. })
+        ));
+        assert_eq!(store.writes(), writes);
+    }
+}
