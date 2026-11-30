@@ -17,8 +17,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 2. **Arm no mailbox watcher** (D56): the webdis mailboxes are retired for agents. **The keeper and
    agentspace's architect are reached with `SendMessage`.** The keeper, the laptop session
    "ItineraryWatch Agentspace keeper (laptop)" (D78), starts each architect session and can message
-   it by session id; reply to the `from` on its messages. If `ListAgents` does not show the keeper when you need to
-   start a conversation, tell Terry, and MUST NOT fall back to the mailboxes.
+   it by session id; reply to the `from` on its messages. If `ListAgents` does not show the keeper
+   when you need to start a conversation, tell Terry, and MUST NOT fall back to the mailboxes.
 3. **Send the keeper one line with `SendMessage`** saying the architect has started, or, after a
    `/clear`, that it is back with fresh context. The lease is still held (D63, D65).
 4. **Then ask Terry whether to lay out the next epic's stories**: see [Next](#next).
