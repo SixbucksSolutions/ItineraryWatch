@@ -1,11 +1,14 @@
 """Settings an instance's owner MAY change, read from CDK context (D3)."""
 
+import json
 import os
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from aws_cdk import Environment
+
+from itinerarywatch_infra.searches import SearchUrlError, canonical_search
 
 if TYPE_CHECKING:
     from constructs import Construct
@@ -58,6 +61,27 @@ REHEARSAL_TABLE_NAME = f"{NAME_PREFIX}-rehearsal"
 TABLE_PARTITION_KEY = "pk"
 TABLE_SORT_KEY = "sk"
 
+# The checker (E0.4-T03-S01): its function, its execution role, and the daily schedule that invokes
+# it through a role of its own, which MAY invoke the checker and nothing else.
+CHECKER_FUNCTION_NAME = f"{NAME_PREFIX}-checker"
+CHECKER_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-checker-execution"
+CHECKER_SCHEDULE_NAME = f"{NAME_PREFIX}-checker-daily"
+CHECKER_SCHEDULE_ROLE_NAME = f"{NAME_PREFIX}-checker-schedule"
+# The function's environment variables, which `crates/checker-lambda` reads: the searches as a
+# JSON list of URLs, and the table's name.
+CHECKER_SEARCHES_VARIABLE = "ITINERARYWATCH_SEARCHES"
+CHECKER_TABLE_VARIABLE = "ITINERARYWATCH_TABLE"
+# The searches the checker reads are configuration until v0.7 (D3, D66). Terry's instance reads his
+# Jan 2028 Caribbean search (D2), which MUST be moved to a later month before January 2028.
+DEFAULT_CHECKER_SEARCHES = (
+    (
+        "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~"
+        "2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD"
+    ),
+)
+# When the schedule runs the checker each day, as `HH:MM` in UTC (D66).
+DEFAULT_CHECKER_SCHEDULE_TIME = "10:00"
+
 CONTEXT_GITHUB_REPOSITORY = "githubRepository"
 CONTEXT_GITHUB_BRANCH = "githubBranch"
 CONTEXT_GITHUB_OWNER_ID = "githubOwnerId"
@@ -67,11 +91,14 @@ CONTEXT_BOOTSTRAP_QUALIFIER = "@aws-cdk/core:bootstrapQualifier"
 # CDK's own key too: each stack applies the boundary it names to every IAM role in it.
 CONTEXT_PERMISSIONS_BOUNDARY = "@aws-cdk/core:permissionsBoundary"
 CONTEXT_OIDC_PROVIDER_EXISTS = "githubOidcProviderExists"
+CONTEXT_CHECKER_SEARCHES = "checkerSearches"
+CONTEXT_CHECKER_SCHEDULE_TIME = "checkerScheduleTime"
 
 _REPOSITORY_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _BRANCH_PATTERN = re.compile(r"[A-Za-z0-9_./-]+")
 _ID_PATTERN = re.compile(r"[1-9][0-9]{0,19}")
 _QUALIFIER_PATTERN = re.compile(r"[A-Za-z0-9]{1,10}")
+_SCHEDULE_TIME_PATTERN = re.compile(r"(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9])")
 
 
 @dataclass(frozen=True)
@@ -98,6 +125,24 @@ class DeployRoleConfig:
             f"repo:{owner}@{self.github_owner_id}/{name}@{self.github_repository_id}"
             f":ref:refs/heads/{self.github_branch}"
         )
+
+
+@dataclass(frozen=True)
+class CheckerConfig:
+    """What the checker needs to know about an instance: its searches and when to run."""
+
+    searches: tuple[str, ...]
+    schedule_hour: int
+    schedule_minute: int
+
+    @property
+    def schedule_expression(self) -> str:
+        """EventBridge Scheduler's cron expression for once a day at the configured time.
+
+        Its fields are minutes, hours, day of month, month, day of week and year; the schedule's
+        time zone, UTC, is set beside it.
+        """
+        return f"cron({self.schedule_minute} {self.schedule_hour} * * ? *)"
 
 
 def environment() -> Environment:
@@ -187,4 +232,58 @@ def deploy_role_config(scope: Construct) -> DeployRoleConfig:
         ),
         bootstrap_qualifier=bootstrap_qualifier(scope),
         oidc_provider_exists=_context_flag(scope, CONTEXT_OIDC_PROVIDER_EXISTS),
+    )
+
+
+def _invalid(key: str, why: str) -> ValueError:
+    return ValueError(f"Context value {key} is not valid: {why}")
+
+
+def _context_searches(scope: Construct) -> list[str]:
+    # cdk.json MAY give a JSON list; `-c checkerSearches='[...]'` on the command line gives a string
+    # holding one.
+    value = scope.node.try_get_context(CONTEXT_CHECKER_SEARCHES)
+    if value is None:
+        return list(DEFAULT_CHECKER_SEARCHES)
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            raise _invalid(CONTEXT_CHECKER_SEARCHES, "it is not a JSON list.") from None
+    if not isinstance(value, list) or not all(isinstance(url, str) for url in value):
+        raise _invalid(CONTEXT_CHECKER_SEARCHES, "it MUST be a list of search URLs.")
+    return value
+
+
+def checker_config(scope: Construct) -> CheckerConfig:
+    """Read and check the checker's searches and schedule time from the app's context.
+
+    Synthesis stops on an empty list, a URL no adapter reads (Celebrity only until v0.5), a URL the
+    Celebrity adapter would refuse, two URLs of one search, or a time that is not `HH:MM`. The
+    stack refuses too many searches for Lambda's longest timeout.
+    """
+    urls = _context_searches(scope)
+    if not urls:
+        raise _invalid(CONTEXT_CHECKER_SEARCHES, "it lists no search.")
+    canonical_forms: list[str] = []
+    for number, url in enumerate(urls, start=1):
+        try:
+            canonical = canonical_search(url)
+        except SearchUrlError as error:
+            raise _invalid(CONTEXT_CHECKER_SEARCHES, f"search {number}: {error}") from None
+        if canonical in canonical_forms:
+            first = canonical_forms.index(canonical) + 1
+            why = f"search {number} is the same search as search {first}."
+            raise _invalid(CONTEXT_CHECKER_SEARCHES, why)
+        canonical_forms.append(canonical)
+    time = _context_text(scope, CONTEXT_CHECKER_SCHEDULE_TIME, DEFAULT_CHECKER_SCHEDULE_TIME)
+    match = _SCHEDULE_TIME_PATTERN.fullmatch(time)
+    if match is None:
+        raise _invalid(
+            CONTEXT_CHECKER_SCHEDULE_TIME, f"{time!r} is not HH:MM, from 00:00 to 23:59."
+        )
+    return CheckerConfig(
+        searches=tuple(urls),
+        schedule_hour=int(match["hour"]),
+        schedule_minute=int(match["minute"]),
     )

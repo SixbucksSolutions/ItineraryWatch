@@ -1,5 +1,6 @@
-"""The application stack: the tables (E0.4-T01-S03) and the probe and its invoker (E0.2-T04-S01)."""
+"""The application stack: the tables, the probe, and the checker with its schedule."""
 
+import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -8,9 +9,17 @@ from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
+from aws_cdk import aws_scheduler as scheduler
 from cargo_lambda_cdk import BundlingOptions, RustFunction
 
 from itinerarywatch_infra.config import (
+    CHECKER_EXECUTION_ROLE_NAME,
+    CHECKER_FUNCTION_NAME,
+    CHECKER_SCHEDULE_NAME,
+    CHECKER_SCHEDULE_ROLE_NAME,
+    CHECKER_SEARCHES_VARIABLE,
+    CHECKER_TABLE_VARIABLE,
+    CONTEXT_CHECKER_SEARCHES,
     DATA_TABLE_NAME,
     GITHUB_OIDC_AUDIENCE,
     GITHUB_OIDC_HOST,
@@ -22,10 +31,13 @@ from itinerarywatch_infra.config import (
     REHEARSAL_TABLE_NAME,
     TABLE_PARTITION_KEY,
     TABLE_SORT_KEY,
+    checker_config,
 )
 
 if TYPE_CHECKING:
     from constructs import Construct
+
+    from itinerarywatch_infra.config import CheckerConfig
 
 # The probe crate's manifest, in the Cargo workspace beside this folder. cargo-lambda-cdk builds
 # it with `cargo lambda build --release --arm64 --bin probe --locked` (D35, D38).
@@ -57,6 +69,74 @@ PROBE_TIMEOUT = Duration.seconds(PROBE_READS_SECONDS + PROBE_HEADROOM_SECONDS)
 PROBE_MEMORY_MIB = 256
 PROBE_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
 
+# The checker crate's manifest (E0.4-T03-S01), built as the probe is, with `--bin checker-lambda`.
+CHECKER_MANIFEST = Path(__file__).resolve().parents[2] / "crates" / "checker-lambda" / "Cargo.toml"
+CHECKER_BINARY = "checker-lambda"
+
+# The checker's timeout is sized from its searches, which it checks one after another, never at
+# once (D66), so that Lambda never cuts off a search's read before the adapter itself gives up:
+#   Celebrity's read: at most 5 pages in turn (D57), each two 15 s windows, as the probe's
+#                                                                    5 x 2 x 15 s = 150 s
+#   The store's calls for that search                                              60 s
+#   One search                                                                    210 s
+# and once for the invocation, 30 s for the start, the clients and the answer:
+#   n searches: n x 210 s + 30 s; Terry's one search is 240 s.
+# Lambda's longest timeout is 900 s, so at most 4 searches MAY be listed (4 x 210 + 30 = 870 s);
+# synthesis refuses more.
+#
+# The store's 60 s: a check makes a few calls for the search (its META item, its check read
+# twice, its state) and about four for each sailing read (its latest version, at most one seen
+# version, its version and its listing written), plus a change for each one new, changed or
+# removed. Each call is bounded by the DynamoDB client's own configuration in
+# `crates/checker-lambda` (`DYNAMODB_CALL_TIMEOUT`): 5 s an attempt, at most 3 attempts, 15 s a call
+# in all, every wait included. A call within the region takes tens of milliseconds, so 60 s holds
+# about a thousand of them, and still holds four calls at their full 15 s. It is not sized for
+# every call at its worst: a check cut off in its writes is finished by the next one, since its
+# check item is written last and is the commit point (D66), so running out costs that search its
+# check for the day, never a duplicate or a lost version. The crates' limits are pinned against
+# these numbers in `tests/test_checker.py`.
+CHECKER_READS_SECONDS_PER_SEARCH = (
+    CELEBRITY_MAX_REQUESTS * REQUEST_WINDOWS * READER_REQUEST_TIMEOUT_SECONDS
+)
+DYNAMODB_CALL_TIMEOUT_SECONDS = 15
+CHECKER_STORE_SECONDS_PER_SEARCH = 60
+CHECKER_SECONDS_PER_SEARCH = CHECKER_READS_SECONDS_PER_SEARCH + CHECKER_STORE_SECONDS_PER_SEARCH
+CHECKER_HEADROOM_SECONDS = 30
+LAMBDA_MAX_TIMEOUT_SECONDS = 900
+CHECKER_MAX_SEARCHES = (LAMBDA_MAX_TIMEOUT_SECONDS - CHECKER_HEADROOM_SECONDS) // (
+    CHECKER_SECONDS_PER_SEARCH
+)
+CHECKER_MEMORY_MIB = 256
+# One invocation at a time, so that two checks never overlap (D66).
+CHECKER_RESERVED_CONCURRENCY = 1
+CHECKER_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
+# Lambda's limit on a function's environment variables, names and values together, in bytes.
+LAMBDA_ENVIRONMENT_LIMIT_BYTES = 4096
+# The DynamoDB actions `store::DynamoStore` calls, and no other: `GetItem` and `Query` to read,
+# `PutItem` and `DeleteItem` to write, each on the data table alone.
+CHECKER_TABLE_ACTIONS = (
+    "dynamodb:DeleteItem",
+    "dynamodb:GetItem",
+    "dynamodb:PutItem",
+    "dynamodb:Query",
+)
+
+
+def checker_timeout_seconds(searches: int) -> int:
+    """Return the checker's timeout for `searches` searches, checked one after another.
+
+    Raises `ValueError` when it would pass Lambda's longest timeout, 900 s.
+    """
+    seconds = searches * CHECKER_SECONDS_PER_SEARCH + CHECKER_HEADROOM_SECONDS
+    if seconds > LAMBDA_MAX_TIMEOUT_SECONDS:
+        message = (
+            f"Context value {CONTEXT_CHECKER_SEARCHES} is not valid: {searches} searches need a"
+            f" {seconds}-second timeout, past Lambda's {LAMBDA_MAX_TIMEOUT_SECONDS}; at most"
+            f" {CHECKER_MAX_SEARCHES} MAY be listed."
+        )
+        raise ValueError(message)
+    return seconds
+
 
 class AppStack(Stack):
     """ItineraryWatch's application stack.
@@ -65,8 +145,10 @@ class AppStack(Stack):
     retained (D10, D37), and `itinerarywatch-rehearsal`, in the same layout, which goes with the
     stack. It holds the probe (E0.2-T04-S01) too: a Rust Lambda function that reads one fixed
     Celebrity search and one fixed Norwegian search, its log group, and the role `probe-run.yml`
-    assumes to invoke it (D51). Later stories add the checker, the scheduler and the rest of the
-    backend (D34).
+    assumes to invoke it (D51). And it holds the checker (E0.4-T03-S01): a Rust Lambda function
+    that checks each configured search once into the data table, its log group, and the
+    EventBridge Scheduler schedule that runs it once a day, with the schedule's own role. Later
+    stories add the rest of the backend (D34).
 
     `data_table` and `rehearsal_table` are the two tables, for the functions that later stories
     grant access to them.
@@ -84,7 +166,11 @@ class AppStack(Stack):
         synthesizer: IStackSynthesizer,
         github_subject: str,
     ) -> None:
-        """Create the stack in `env`, with the probe role trusting `github_subject` only."""
+        """Create the stack in `env`, with the probe role trusting `github_subject` only.
+
+        The checker's searches and schedule time are read from the app's context and checked
+        (`config.checker_config`), so that synthesis stops on a bad one.
+        """
         super().__init__(
             scope,
             construct_id,
@@ -96,6 +182,8 @@ class AppStack(Stack):
         self.rehearsal_table = self._rehearsal_table()
         probe = self._probe()
         self._probe_invoker(probe, github_subject)
+        checker = checker_config(self)
+        self._checker_schedule(self._checker(checker), checker)
 
     def _data_table(self) -> dynamodb.Table:
         # The history MUST NOT be discarded (D10): the table is kept when the stack is deleted or
@@ -221,4 +309,120 @@ class AppStack(Stack):
                     ],
                 ),
             },
+        )
+
+    def _checker(self, config: CheckerConfig) -> lambda_.IFunction:
+        timeout = checker_timeout_seconds(len(config.searches))
+        environment = {
+            CHECKER_SEARCHES_VARIABLE: json.dumps(list(config.searches), separators=(",", ":")),
+            CHECKER_TABLE_VARIABLE: DATA_TABLE_NAME,
+        }
+        size = sum(len(name.encode()) + len(value.encode()) for name, value in environment.items())
+        if size > LAMBDA_ENVIRONMENT_LIMIT_BYTES:
+            message = (
+                f"Context value {CONTEXT_CHECKER_SEARCHES} is not valid: the searches take"
+                f" {size} bytes of the function's environment, past Lambda's"
+                f" {LAMBDA_ENVIRONMENT_LIMIT_BYTES}."
+            )
+            raise ValueError(message)
+        # Made here, as the probe's is, so that it has a retention and the role needs no right to
+        # create one.
+        log_group = logs.LogGroup(
+            self,
+            "CheckerLogGroup",
+            log_group_name=f"/aws/lambda/{CHECKER_FUNCTION_NAME}",
+            retention=CHECKER_LOG_RETENTION,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        # Its own role, with no AWS managed policy: it MAY read and write the data table's items
+        # with the four calls the store makes, write its own log group, and nothing else.
+        role = iam.Role(
+            self,
+            "CheckerExecutionRole",
+            role_name=CHECKER_EXECUTION_ROLE_NAME,
+            description="The checker's execution role: the data table's items and its own logs.",
+            assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
+            inline_policies={
+                "ReadWriteHistory": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=list(CHECKER_TABLE_ACTIONS),
+                            resources=[self.data_table.table_arn],
+                        ),
+                    ],
+                ),
+                "WriteOwnLogs": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=["logs:CreateLogStream", "logs:PutLogEvents"],
+                            resources=[log_group.log_group_arn],
+                        ),
+                    ],
+                ),
+            },
+        )
+        return RustFunction(
+            self,
+            "Checker",
+            manifest_path=str(CHECKER_MANIFEST),
+            binary_name=CHECKER_BINARY,
+            function_name=CHECKER_FUNCTION_NAME,
+            description="Checks each configured search once a UTC day (E0.4-T03-S01).",
+            runtime="provided.al2023",
+            architecture=lambda_.Architecture.ARM_64,
+            bundling=BundlingOptions(
+                architecture=lambda_.Architecture.ARM_64,
+                cargo_lambda_flags=["--locked"],
+            ),
+            memory_size=CHECKER_MEMORY_MIB,
+            timeout=Duration.seconds(timeout),
+            reserved_concurrent_executions=CHECKER_RESERVED_CONCURRENCY,
+            # The schedule's invocation is asynchronous, and Lambda retries a failed one twice by
+            # default: none here, so that a check cut off by the timeout is not read again (D57).
+            retry_attempts=0,
+            environment=environment,
+            role=role,
+            log_group=log_group,
+        )
+
+    def _checker_schedule(self, checker: lambda_.IFunction, config: CheckerConfig) -> None:
+        # The schedule's role MAY invoke the checker and nothing else, and only EventBridge
+        # Scheduler in this account MAY assume it.
+        role = iam.Role(
+            self,
+            "CheckerScheduleRole",
+            role_name=CHECKER_SCHEDULE_ROLE_NAME,
+            description="Assumed by the checker's daily schedule to invoke the checker (D66).",
+            assumed_by=iam.ServicePrincipal(
+                "scheduler.amazonaws.com",
+                conditions={"StringEquals": {"aws:SourceAccount": self.account}},
+            ),
+            inline_policies={
+                "InvokeChecker": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=["lambda:InvokeFunction"],
+                            resources=[checker.function_arn],
+                        ),
+                    ],
+                ),
+            },
+        )
+        # Once a day at the configured UTC time, with no retry and no flexible window (D66). The
+        # input is a constant: the checker ignores its payload, so it names nothing.
+        scheduler.CfnSchedule(
+            self,
+            "CheckerSchedule",
+            name=CHECKER_SCHEDULE_NAME,
+            description="Runs the checker once a day at the configured UTC time (E0.4-T03-S01).",
+            schedule_expression=config.schedule_expression,
+            schedule_expression_timezone="UTC",
+            flexible_time_window=scheduler.CfnSchedule.FlexibleTimeWindowProperty(mode="OFF"),
+            state="ENABLED",
+            target=scheduler.CfnSchedule.TargetProperty(
+                arn=checker.function_arn,
+                role_arn=role.role_arn,
+                input="{}",
+                retry_policy=scheduler.CfnSchedule.RetryPolicyProperty(maximum_retry_attempts=0),
+            ),
         )
