@@ -1126,7 +1126,7 @@ last", and the releases D55 and D62 planned at their epics' ends. The rest of D2
 - **The 25-minute hold after v0.3, for agentspace to watch its guard stop the host, does not
   happen.** Stopping the host is now Terry's call, when he has the architect's lease released.
 
-## D64: One architect session lasts a full day of epics and turns
+## D64: One architect session lasts a full day of epics and turns (read as the role from 2026-12-01, D81)
 
 **Terry, 2026-11-30**: "The architect will last for a full day of epics/turns". This sets how long
 D63's long-lived architect lives.
@@ -1379,3 +1379,50 @@ needs to archive what she creates". This adds to D60, whose timing stands.
   refusal, and the keeper takes it to Terry as an app problem, not as a task for him.
 - **The keeper still stops the turn's milestone when the architect says the dev lead is archived**
   (D31).
+
+## D80: The architect's lease is size s between turns, and a turn's boundary restarts the host (set aside for 2026-11-30 only by D81)
+
+**Terry, through agentspace's D127** ("Yes, all three", about 10:25am EST on 2026-11-30), as the
+keeper relayed it. It changes the size D63 keeps the architect's lease at; D63's rule that the lease
+is held across turns and epics stands. The keeper is raising with Terry how it fits D64's full-day
+architect session.
+
+- **Between turns the architect's lease MUST be size `s`**, not `m`; a turn's plan lease still
+  sizes the host for that turn. The keeper MUST NOT change the architect's lease during a turn.
+- **At a turn's boundary the host is resized**, which stops and starts it and ends every session on
+  it, the architect's included. After a turn, the keeper releases the turn's lease, then remakes the
+  architect's lease at `s`. Before the next turn, it releases the architect's lease, makes the
+  turn's plan lease, then remakes the architect's at `s`. When one turn follows straight on from
+  another, only the "before" order applies.
+- **The keeper MUST tell the architect before it releases the architect's lease**, and **the
+  architect MUST bring [docs/handoff-architect.md](handoff-architect.md) up to date and push it
+  first**, with the turn's state and what it is holding, since its session may not survive.
+- **So a turn's dev lead MUST be archived, and its work merged and cleaned up, before the boundary**
+  (D60, D79): nothing on the host is kept running across it.
+- **Whether the architect's session resumes on its own over the stable alias, or needs Terry to
+  reopen it, is not yet known**; v0.4's T02 close is the first test.
+
+## D81: The architect stays on `m` all day on 2026-11-30 only
+
+**Terry, 2026-11-30**, asked through the keeper whether to apply agentspace's D127 at v0.4's T02
+close: "Keep the architect on m", and then, clarifying it: "That's for today. Tomorrow when you
+fire up the EC2, size it per approved plan. Today we're grandfathering". This sets D80 aside for
+2026-11-30 only.
+
+- **On 2026-11-30, the architect's lease MUST stay size `m` for the whole day** (D63, D64), and
+  **no turn's boundary MAY release or resize it.** A turn's close releases only that turn's plan
+  lease, once agentspace has its record.
+- **D64 stands for that day**: one architect session works the day's epics and turns.
+- **D80's other rules are set aside with it, for that day**: the host is not restarted between
+  turns, so the architect need not treat a turn's close as a boundary for its own session. A dev
+  lead is still archived as soon as D60 and D79 allow.
+- **From the next working day on, D80 applies again**: the architect's lease is size `s` between
+  turns and the host is resized at each turn's boundary, in agentspace's D127 order, which ends the
+  architect's session. **So from then on an architect MUST expect its session to end at each turn's
+  close**, and MUST bring the handoff up to date and push it before the keeper releases its lease
+  (D80).
+- **From then on, D64's "full day" is the architect's role, not one unbroken session.** Terry chose
+  "size it per approved plan" knowing, from the keeper's question, that each resize ends the
+  architect's session. So the role lasts the working day, carried from one session to the next by
+  [docs/handoff-architect.md](handoff-architect.md), and a session ending at a turn's close is not a
+  breach of D64.

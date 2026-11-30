@@ -491,6 +491,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "checker"
+version = "0.2.0"
+dependencies = [
+ "celebrity",
+ "history",
+ "http",
+ "sailing",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "cmake"
 version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"

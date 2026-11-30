@@ -86,7 +86,7 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
 | --- | --- |
-| The design | D1 to D79. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
+| The design | D1 to D81. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
 | v0.1 | Aborted in T04 (D36). Its research and runs are in `docs/research/` and `docs/runs/`, and its Worker and secrets are gone |
 | The roadmap | v0.2 to v1.0, approved (D42), in [docs/roadmap.md](roadmap.md) |
 | v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17), T02 (#19, #20, #24) and T03 (#21, #22, #18) merged: the Rust workspace and CDK app, the client check, v0.1's teardown, the scoped policies, both readers (D50) and the deploy workflow. The first deploy through OIDC is green (run 46319824367, 2026-11-29), with an empty application stack. T04 (#23) merged on 2026-11-30 (PRs #28 to #30): the probe, its role (D51) and the AWS verdict, `docs/reach.md`. **Done (D55)**: Terry ran the probe himself on 2026-11-30 (run 5) and accepted the verdict; the keeper moves #15 to Ready For Review and stops the `v0.2` milestone, and completing #15 is Terry's |
@@ -99,6 +99,10 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 ## Next
 
+- **From 2026-12-01, an architect's session ends at each turn's close** (D80; D81 kept the
+  architect on `m` for 2026-11-30 only). Between turns its lease is `s`, and the host is resized at
+  each boundary. Before every turn's close, bring this file up to date and push it, and wait for the
+  keeper's word before it releases your lease. Expect to start again from "Start here".
 - **v0.2 is done** (D55). Its demo was Terry running `probe-run.yml` and reading
   [docs/reach.md](reach.md); his run is run 5 in [docs/runs/v0.2-probe.md](runs/v0.2-probe.md).
 - **v0.3 Celebrity is done** (D62).

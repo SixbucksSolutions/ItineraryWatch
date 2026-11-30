@@ -25,9 +25,25 @@ E0.4-T02-S01's store and E0.4-T03's functions. The table itself is made by the a
 | A change | `SEARCH#<id>` | `CHANGE#<YYYY-MM-DD>#<sailing key>` | `new`, `changed` or `removed`, with the versions before and after, for v0.6's summary |
 | A version | `SAILING#<sailing key>` | `V#<nnnnnn>` | One version of the sailing's record (D57, D59) in the `sailing` crate's JSON, when it was first and last read |
 
-- **`<id>` is the search's id**: a hash of the search's canonical form, which its adapter gives
-  (E0.4-T02-S02). It MUST hold no `#`; its exact text is E0.4-T02-S02's to set, and that story
-  MUST write it here.
+- **`<id>` is the search's id: the SHA-256 of its canonical form's UTF-8 bytes, written as 64
+  lowercase hexadecimal digits** (E0.4-T02-S02), which the `checker` crate's `search_id` computes.
+  It holds no `#`. The canonical form is text that two search URLs share exactly when their
+  adapter reads them as the same search, and the adapter gives it (`canonical_search`), starting
+  with a prefix that is its cruise line's alone, so that two lines' searches never share an id. **A
+  canonical form's text for a given search MUST NOT change once ids are stored**, or that search's
+  history is split under two ids.
+  - **Celebrity's is `celebrity:country=USA&currency=USD&search=` followed by the search's
+    filters**: the `search=` value after percent-decoding, as the adapter sends it to
+    `cruiseSearch`, never reordered or rewritten. An absent `country` or `currency` is the US
+    market the adapter assumes. The `sort`, the fragment, the case of the scheme and host, and
+    every parameter the adapter ignores, such as `utm_source`, are left out. The adapter's rustdoc
+    gives the rules in full.
+  - **Terry's search (D2)**, `https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD`,
+    has the canonical form
+    `celebrity:country=USA&currency=USD&search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI`
+    and the id `3068bd7776131a9fe07cfb37be2865921697776327d1ca81d1fdc859016defd4`, so its check of
+    2026-12-01 is `SEARCH#3068bd7776131a9fe07cfb37be2865921697776327d1ca81d1fdc859016defd4`,
+    `CHECK#2026-12-01`.
 - **`<YYYY-MM-DD>` is a UTC day**, written as ISO 8601's date, so that the days sort in order.
 - **`<nnnnnn>` is a version's number**: the first version of a sailing is 1, and each new one is
   the latest plus 1. It MUST be written in decimal, zero-padded to 6 digits, so that the versions

@@ -1,0 +1,22 @@
+[package]
+name = "checker"
+description = "The check routine: one check of one search, read through its adapter and recorded in the history (E0.4-T02-S02)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+history = { path = "../history" }
+sailing = { path = "../sailing" }
+sha2.workspace = true
+
+[dev-dependencies]
+celebrity = { path = "../celebrity" }
+http.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
