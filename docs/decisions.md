@@ -1062,3 +1062,31 @@ replaces D27's timing, which waited for the turn's lease to be released as well.
   uncommitted is lost with its worktree.
 - **The turn's milestone still ends with its dev lead** (D31): the architect tells the keeper when it
   archives the dev lead, and the keeper stops the milestone.
+
+## D61: What the Celebrity adapter settled
+
+**The architect, 2026-11-30**, from E0.3-T02-S01 (PR #34) and its dev lead's calls, within the epic
+Terry approved (D58).
+
+- **A read requests its pages one after another, at most 5 of 24 cruises** (D57), and stops once
+  page 1's `total` cruises are held. A page 1 with no cruises is `empty_unconfirmed`, since nothing
+  shows what Celebrity answers for a search with no results (D9). A later page with no cruises is
+  `incomplete`, whatever its `total`, since Celebrity answers a page past the end with `total` 0.
+  A page shorter than expected is `incomplete`, with no further request. A later page whose
+  `total` differs from page 1's, or the same ship and departure date listed twice, is
+  `unexpected_shape`.
+- **A day's stops come from each sailing's own `itinerary.days`**, not `masterSailing`'s, since the
+  site says a sailing's ports and times may vary by sail date. Celebrity's placeholder `ASE`
+  "Cruising" is a day at sea and never a port. A `CRUISING` entry at any other port is scenic
+  cruising, under Celebrity's own name, such as "Panama Canal (Cruising)". A port is named
+  "<name>, <region>", or by its name alone when it has no region, in Celebrity's spelling.
+- **The request states the market in the headers Celebrity's own site sends** (`Country: USA`,
+  `Currency: USD`, `Language: en`, `Office: MIA`, beside `Brand: C`), and drops the `currency`
+  GraphQL variable, which the query never declared (D50). Every sailing's currency is still
+  checked (D33). It MUST NOT send `X-Session-Id`, any `Apollographql-*` header or a cookie.
+- **The request sends `Cache-Control: no-cache`**, so that a check reads the search as it stands,
+  not a copy up to 15 minutes old from Celebrity's cache.
+- **A malformed `sort` in a search URL is a URL the user must fix** (`NotASearch`), and a URL with
+  no `sort` is sorted `RECOMMENDED`, as the site does.
+- **Not yet compared:** a sailing's own itinerary code with its cruise's, and the nights with the
+  number of days. A later epic MAY add them.
