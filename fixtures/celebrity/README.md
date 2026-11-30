@@ -92,6 +92,22 @@ changing one thing, and was named `constructed` there. The `celebrity` crate MAY
 variants in its own tests the same way, and MUST NOT save one into this folder without saying here
 that it is constructed.
 
+## Search URL cases
+
+**`search-urls.json` is constructed, not recorded**: a table of Celebrity search URLs, each with
+the Celebrity adapter's canonical form or `null` where the adapter refuses it, and a reason
+(E0.4-T03-S01). It holds no response.
+
+- **Two tests run it, one on each side of `cdk synth`'s check of the checker's searches**:
+  `crates/celebrity/tests/search_urls.rs` through the adapter's `canonical_search`, and
+  `infra/tests/test_searches.py` through `infra/itinerarywatch_infra/searches.py`, the Python
+  mirror of the adapter's URL rules, so that the two cannot drift without a test failing.
+- **A case marked `"synth": "refused"` is one the adapter reads and synth's check refuses**, since
+  that check MUST be the stricter of the two (`infra/README.md`, "The checker").
+- **A change to the adapter's URL rules MUST add its cases here**, and change the Python mirror in
+  the same pull request. Unlike the recorded files, this file MAY be edited by hand, and its
+  reasons MUST NOT use the words the secret check above searches for.
+
 ## Derived
 
 **Derived from a recorded file, not recorded and not constructed from the research.** The

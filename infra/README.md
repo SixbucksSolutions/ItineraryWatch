@@ -10,7 +10,7 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 
 | Stack | Holds |
 | --- | --- |
-| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51). Later stories add the checker and the scheduler (D34) |
+| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51); and the checker (E0.4-T03-S01), which is the function `itinerarywatch-checker`, its log group, its execution role `itinerarywatch-checker-execution`, the schedule `itinerarywatch-checker-daily` that runs it once a day, and that schedule's role `itinerarywatch-checker-schedule` |
 | `itinerarywatch-deploy-role` | GitHub's OIDC provider for `token.actions.githubusercontent.com`, and the role `itinerarywatch-github-deploy`, which only this repository's `main` branch MAY assume |
 
 - **The deploy role's trust policy** has one statement: it accepts
@@ -132,6 +132,131 @@ the stories that read and write them.
   the setting each is for: item reads and writes, a Kinesis stream, a customer-managed key, an
   import from S3, and replicas, none of which the tables use. **A table that starts to use one MUST
   widen the policy and the boundary first** (D47).
+
+### The checker (E0.4-T03-S01, D66)
+
+- **`itinerarywatch-checker` is a Rust Lambda function**, built from `crates/checker-lambda` by
+  `RustFunction` with `cargo lambda build --release --arm64 --bin checker-lambda --locked`, on
+  `provided.al2023` on arm64, with 256 MB, as the probe is. Each invocation checks every
+  configured search once, one after another, into `itinerarywatch-data`; `crates/README.md` says
+  what it returns. **Its payload is ignored**, and it MUST NOT be invoked from the host.
+- **Its reserved concurrency is 1**, so that two checks never overlap (D66).
+  **The account's Lambda concurrency limit MUST leave room for it**: Lambda refuses a reservation
+  that would leave less than its minimum unreserved, so on an account whose limit is still the
+  new-account default of 10 the deploy fails. `aws lambda get-account-settings`, run with the
+  owner's own credentials, shows the limit in `AccountLimit.ConcurrentExecutions`; a low one is
+  raised through Service Quotas before the first deploy (D3).
+- **Its environment holds the searches and the table, and nothing else**: `ITINERARYWATCH_SEARCHES`,
+  the searches as a JSON list of URLs, and `ITINERARYWATCH_TABLE`, `itinerarywatch-data`. The
+  function refuses to check anything when either is missing or malformed.
+- **Its log group, `/aws/lambda/itinerarywatch-checker`, is made by the stack** with a 30-day
+  retention, and is deleted with the stack.
+- **Its execution role, `itinerarywatch-checker-execution`, MAY read and write the data table's
+  items and write its own log group, and nothing else**: one inline policy allows
+  `dynamodb:GetItem`, `dynamodb:Query`, `dynamodb:PutItem` and `dynamodb:DeleteItem`, the four calls
+  `store::DynamoStore` makes, on `itinerarywatch-data` alone, and another
+  `logs:CreateLogStream` and `logs:PutLogEvents` on its log group. No AWS managed policy is
+  attached. `tests/test_checker.py` reads the store's source and checks that its calls are exactly
+  those four.
+- **The schedule, `itinerarywatch-checker-daily`, is an EventBridge Scheduler schedule** in the
+  `default` group that invokes the checker once a day, `cron(<minute> <hour> * * ? *)` in the time
+  zone `UTC`, at 10:00 UTC unless `checkerScheduleTime` says otherwise. **It has no flexible
+  window (`OFF`) and no retry (`MaximumRetryAttempts` 0)**, and its input is the constant `{}`.
+- **The schedule invokes the function asynchronously, and Lambda retries a failed asynchronous
+  invocation twice by default, so the function's own retries are turned off too**
+  (`AWS::Lambda::EventInvokeConfig`, `MaximumRetryAttempts` 0): an invocation cut off by its
+  timeout MUST NOT read Celebrity again (D57).
+- **The schedule's role, `itinerarywatch-checker-schedule`, MAY invoke the checker and nothing
+  else**: one inline policy allows `lambda:InvokeFunction` on the checker function's ARN. Only
+  `scheduler.amazonaws.com` MAY assume it, on the condition that `aws:SourceAccount` is the stack's
+  own account.
+- **Both roles carry `itinerarywatch-boundary`**, which already allows what each uses (`TableData`,
+  `WriteLogs` and `InvokeFunctions`), and the tag `project: itinerarywatch`. The schedule takes no
+  tags, since `AWS::Scheduler::Schedule` has none; its name carries the prefix.
+
+#### Its timeout
+
+**The function's timeout is sized from the number of searches, since it checks them one after
+another**, so that Lambda never cuts off a read before the adapter itself gives up
+(`app_stack.py` shows the sum):
+
+| Part | Seconds |
+| --- | --- |
+| Celebrity's read of one search: at most 5 pages in turn (D57), each up to two 15-second windows, as the probe's | 150 |
+| The store's calls for that search | 60 |
+| One search | 210 |
+| Once for the invocation: the start, the clients and the answer | 30 |
+
+- **So `n` searches get `n × 210 + 30` seconds**: Terry's one search gets 240, and 4 searches get
+  870. **Lambda's longest timeout is 900 seconds, so at most 4 searches MAY be listed**, and
+  synthesis refuses a fifth.
+- **The store's 60 seconds**: a check makes a few calls for its search and about four for each
+  sailing it reads, plus one for each change. **Every call is bounded by the client the function
+  builds**: it connects within 3 seconds, an attempt takes at most 5, and a call at most 15 with
+  at most 3 attempts, the SDK's standard retry, waits included. A call within the region takes
+  tens of milliseconds, so 60 seconds holds about a thousand calls, and still four at their full
+  15. **It is not sized for every call at its worst**: the check item is written last and is the
+  commit point (D66), so a check cut off in its writes is finished by the next one, and running
+  out costs that search its check for the day, never a duplicate or a lost version.
+- **`tests/test_checker.py` pins the arithmetic against the crates' own constants**: the transport's
+  15-second timeout and `MAX_PAGES` in `celebrity`, and `DYNAMODB_CALL_TIMEOUT` in
+  `checker-lambda`. A change to any of them fails the tests until the sum here is changed too.
+
+#### Its searches, in context
+
+**The searches the checker reads are configuration until v0.7 (D3, D66)**, in two context keys,
+set in `cdk.json`'s `context` block or with `-c key=value`:
+
+| Context key | Default | Holds |
+| --- | --- | --- |
+| `checkerSearches` | Terry's Jan 2028 Caribbean search (D2) | The search URLs, as a JSON list; with `-c`, a string holding that list |
+| `checkerScheduleTime` | `10:00` | The UTC time of day the schedule runs the checker, as `HH:MM`, from `00:00` to `23:59` |
+
+**Synthesis MUST refuse, by raising before any template is written**:
+
+- **An empty list**, or a value that is not a list of strings.
+- **A URL no cruise line's adapter reads**: Celebrity has the only one until v0.5, so a Norwegian
+  URL is refused, and any other site's.
+- **A Celebrity URL the Celebrity adapter would refuse**: another scheme, host, port, user name or
+  path; `search`, `sort`, `country` or `currency` given twice; another market than `USA` and `USD`;
+  no `search` filters; a filter that is not `key:value` or is given twice; a `nights:` or
+  `startDate:` filter the adapter cannot check; or a `sort` it cannot map.
+- **Two URLs of one search**, by the adapter's canonical form, such as one with a tracking
+  parameter and one without, since they share one id and one history.
+- **More than 4 searches**, whose timeout would pass 900 seconds, or searches whose JSON would pass
+  Lambda's 4 KB of environment variables.
+- **A time that is not `HH:MM`**, such as `9:00`, `24:00` or `10:00Z`.
+
+**How synth knows what the Rust adapter refuses**: `itinerarywatch_infra/searches.py` mirrors the
+adapter's URL rules (`crates/celebrity/src/search.rs`) in Python and gives the same canonical form.
+**Where the two could differ, the Python check MUST be the stricter**: a URL it accepts, the
+adapter MUST accept with the same form, so that a deploy never carries a search the function
+refuses. It refuses any character that MUST be percent-encoded, such as a raw space, and anything
+only the WHATWG URL parser the adapter uses would make sense of, such as a dot segment in the path
+or a port written `0443`. **One table of cases, `fixtures/celebrity/search-urls.json`, is run by
+both sides**: `crates/celebrity/tests/search_urls.rs` through the adapter, and
+`tests/test_searches.py` through the Python check, so that the two cannot drift without a test
+failing. The function checks its configuration again as it starts.
+
+#### No policy change
+
+**The execution policy and the boundary needed no widening for the checker.**
+`tests/test_policies.py` lists every call CloudFormation makes to create, update and delete the
+checker's resources and checks that the policy allows each one:
+
+- **The function**, as the probe's, with `lambda:PutFunctionConcurrency`,
+  `lambda:GetFunctionConcurrency` and `lambda:DeleteFunctionConcurrency` for its reserved
+  concurrency, all under `Functions`' `lambda:Put*`, `lambda:Get*` and `lambda:Delete*`. Its
+  environment variables are encrypted with Lambda's own key, so no KMS permission is needed.
+- **Its asynchronous invocation's settings**: `lambda:PutFunctionEventInvokeConfig`, and its `Get`,
+  `Update` and `Delete`, on the function, under `Functions` too.
+- **The log group and both roles with their inline policies**, under `LogGroups`,
+  `RolesWithBoundary` and `Roles`, as the probe's.
+- **The schedule**: `scheduler:CreateSchedule`, `scheduler:GetSchedule`,
+  `scheduler:UpdateSchedule` and `scheduler:DeleteSchedule` on
+  `schedule/default/itinerarywatch-checker-daily`, under `Schedules`, and `iam:PassRole` of its
+  role to `scheduler.amazonaws.com`, under `PassRoles`. Its list handler's `scheduler:ListSchedules`
+  is never called by a deploy, and is left out, as the tables' `ListTables` is.
 
 ## The execution policy and the boundary (D47)
 
@@ -421,10 +546,12 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
 **Run these from `infra/`.** CI runs the same on each pull request (`.github/workflows/infra.yml`),
 and a finding MUST fail it (D30).
 
-**`cdk synth` builds the probe**, so it needs the Rust toolchain that `crates/rust-toolchain.toml`
-pins and `cargo-lambda` 1.9.2 on the `PATH` (`crates/README.md` says how to install them). **On the
-agentspace host it SHOULD run with `CARGO_TARGET_DIR=/home/ubuntu/.cache/itinerarywatch-target`**
-(AGENTS.md), which `cargo lambda build` reads from the environment like `cargo`.
+**`cdk synth` builds the probe and the checker**, so it needs the Rust toolchain that
+`crates/rust-toolchain.toml` pins and `cargo-lambda` 1.9.2 on the `PATH` (`crates/README.md` says
+how to install them). **On the agentspace host it MUST run with the worktree's own
+`CARGO_TARGET_DIR`** (D73, AGENTS.md), such as
+`/home/ubuntu/.cache/itinerarywatch-target-<story>`, which `cargo lambda build` reads from the
+environment like `cargo`.
 
 **On an agent's machine they MUST run with `AWS_EC2_METADATA_DISABLED=true` and with no AWS
 credential in the environment (D45)**, so that the CDK app, its tests and the CDK CLI cannot reach
@@ -743,6 +870,8 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
 | `githubBranch` | `main` | The one branch allowed to deploy |
 | `@aws-cdk/core:bootstrapQualifier` | `itinwatch` | The qualifier given to `cdk bootstrap --qualifier`, if it was another one |
 | `githubOidcProviderExists` | `false` | `true` if the account already has GitHub's OIDC provider: an account holds one provider per URL, so the stack then uses it instead of creating a second |
+| `checkerSearches` | Terry's Jan 2028 Caribbean search (D2) | The instance's own Celebrity search URLs, at most 4 ("The checker") |
+| `checkerScheduleTime` | `10:00` | The UTC time of day the checker runs, as `HH:MM` |
 
 - **The self-hoster's repository MUST have GitHub's immutable OIDC subject switched on**
   (`use_immutable_subject: true` in that call), since the trust policy names that form only.

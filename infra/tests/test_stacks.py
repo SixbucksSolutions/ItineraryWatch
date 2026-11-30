@@ -295,9 +295,9 @@ def test_every_role_in_every_stack_carries_the_boundary(exists: object) -> None:
             roles += 1
             boundary = _resolved(role["Properties"]["PermissionsBoundary"])
             assert boundary == BOUNDARY_ARN
-    # The deploy role and the application stack's two roles are there in both cases, so the loop
+    # The deploy role and the application stack's four roles are there in both cases, so the loop
     # above has checked something.
-    assert roles == 3  # noqa: PLR2004 - The deploy role, the probe's role and the probe invoker.
+    assert roles == 5  # noqa: PLR2004 - The deploy role, and the probe's and the checker's two each.
 
 
 def test_a_role_a_later_story_adds_carries_the_boundary_too() -> None:

@@ -1,0 +1,462 @@
+{
+  "cases": [
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI",
+      "why": "Terry's search (D2), the default"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&country=USA&currency=USD",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI",
+      "why": "No sort"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:PRICE|order:ASC",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI",
+      "why": "Another sort, and no market: the US market"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?sort=by:RECOMMENDED&currency=USD&search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI",
+      "why": "The sort first, and the currency alone"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&country=USA",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI",
+      "why": "The country alone"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?utm_source=mail&search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&gclid=abc&fbclid=x#results",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI",
+      "why": "Tracking parameters and a fragment are ignored"
+    },
+    {
+      "url": "HTTPS://WWW.CelebrityCruises.COM:443/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI",
+      "why": "The scheme's and the host's case, and the default port"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights%3A9~11%2Cgte12%7CstartDate%3A2028-01-01~2028-01-31%7Cvisiting%3ACARI",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI",
+      "why": "The filters percent-encoded"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?%73earch=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI",
+      "why": "The parameter's name percent-encoded"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&sort=by:NIGHTS",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:7",
+      "why": "A sort with no order"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&sort=order:ASC|by:PRICE",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:7",
+      "why": "A sort's order first"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&sort=by:RECOMMENDED|order:DESC",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:7",
+      "why": "The recommended sort with an order"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&sort=by%3ANIGHTS%7Corder%3AASC",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:7",
+      "why": "The sort percent-encoded"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=visiting:CARI%26x|ship:A+B",
+      "canonical": "celebrity:country=USA&currency=USD&search=visiting:CARI&x|ship:A B",
+      "why": "A `+` is a space and a `%26` an `&`, as the request sends them"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?utm_source=mail&search=nights:7&gclid=a&utm_source=b&=c&fbclid=d&&",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:7",
+      "why": "Other parameters, an empty name and empty pairs are ignored"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=visiting:CARI|nights:9~11,gte12|startDate:2028-01-01~2028-01-31",
+      "canonical": "celebrity:country=USA&currency=USD&search=visiting:CARI|nights:9~11,gte12|startDate:2028-01-01~2028-01-31",
+      "why": "The filters are kept in their order, never sorted"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:10",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:10",
+      "why": "Exactly 10 nights"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:0~0,gte0,18446744073709551615",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:0~0,gte0,18446744073709551615",
+      "why": "The largest number the adapter reads, and zero"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=startDate:2028-01-31~2028-01-31",
+      "canonical": "celebrity:country=USA&currency=USD&search=startDate:2028-01-31~2028-01-31",
+      "why": "A start date range of one day"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=startDate:2028-02-31~2028-02-31",
+      "canonical": "celebrity:country=USA&currency=USD&search=startDate:2028-02-31~2028-02-31",
+      "why": "A day up to 31 in any month, as the adapter checks"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=ship:EC|visiting:CARI",
+      "canonical": "celebrity:country=USA&currency=USD&search=ship:EC|visiting:CARI",
+      "why": "Filters the adapter does not check are sent as they are"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=visiting:CARI:ALAS",
+      "canonical": "celebrity:country=USA&currency=USD&search=visiting:CARI:ALAS",
+      "why": "A value MAY hold a colon"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7#&country=GBR",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:7",
+      "why": "A parameter in the fragment is not a parameter"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=it's:x",
+      "canonical": "celebrity:country=USA&currency=USD&search=it's:x",
+      "why": "A quote the URL parser encodes reads back the same"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=a%zz:b",
+      "canonical": "celebrity:country=USA&currency=USD&search=a%zz:b",
+      "why": "An escape that is not one is kept as it is"
+    },
+    {
+      "url": "not a url",
+      "canonical": null,
+      "why": "Not a URL"
+    },
+    {
+      "url": "",
+      "canonical": null,
+      "why": "Empty"
+    },
+    {
+      "url": "http://www.celebritycruises.com/cruises?search=nights:7",
+      "canonical": null,
+      "why": "Not https"
+    },
+    {
+      "url": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc",
+      "canonical": null,
+      "why": "Norwegian: no adapter until v0.5"
+    },
+    {
+      "url": "https://ncl.com/vacations?destinations=CARIBBEAN",
+      "canonical": null,
+      "why": "Norwegian without www"
+    },
+    {
+      "url": "https://www.royalcaribbean.com/cruises?search=nights:7",
+      "canonical": null,
+      "why": "Another line's site"
+    },
+    {
+      "url": "https://celebritycruises.com/cruises?search=nights:7",
+      "canonical": null,
+      "why": "Celebrity's site without www"
+    },
+    {
+      "url": "https://www.celebritycruises.com.example.com/cruises?search=nights:7",
+      "canonical": null,
+      "why": "Another host that starts with Celebrity's"
+    },
+    {
+      "url": "https://www.celebritycruises.com./cruises?search=nights:7",
+      "canonical": null,
+      "why": "The host with a trailing dot"
+    },
+    {
+      "url": "https://www.celebritycruises.com:8443/cruises?search=nights:7",
+      "canonical": null,
+      "why": "Another port"
+    },
+    {
+      "url": "https://user@www.celebritycruises.com/cruises?search=nights:7",
+      "canonical": null,
+      "why": "A user name"
+    },
+    {
+      "url": "https://user:pass@www.celebritycruises.com/cruises?search=nights:7",
+      "canonical": null,
+      "why": "A user name and password"
+    },
+    {
+      "url": "https://www.celebritycruises.com/gb/cruises?search=nights:7",
+      "canonical": null,
+      "why": "Another path"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruise?search=nights:7",
+      "canonical": null,
+      "why": "Another path"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises/?search=nights:7",
+      "canonical": null,
+      "why": "A trailing slash"
+    },
+    {
+      "url": "https://www.celebritycruises.com/CRUISES?search=nights:7",
+      "canonical": null,
+      "why": "The path's case"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises",
+      "canonical": null,
+      "why": "No query"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises#?search=nights:7",
+      "canonical": null,
+      "why": "The query in the fragment"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=",
+      "canonical": null,
+      "why": "An empty search"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search",
+      "canonical": null,
+      "why": "A search with no value"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?utm_source=x&gclid=y",
+      "canonical": null,
+      "why": "Only tracking parameters"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&country=GBR",
+      "canonical": null,
+      "why": "Another country"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&currency=GBP",
+      "canonical": null,
+      "why": "Another currency"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&country=usa",
+      "canonical": null,
+      "why": "The country's case"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&country=",
+      "canonical": null,
+      "why": "An empty country"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&search=nights:8",
+      "canonical": null,
+      "why": "Search twice"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&currency=USD&currency=USD",
+      "canonical": null,
+      "why": "Currency twice, even the same"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&sort=by:NIGHTS&sort=by:NIGHTS",
+      "canonical": null,
+      "why": "Sort twice"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&utm_source=x&currency=GBP",
+      "canonical": null,
+      "why": "Another currency after a tracking parameter"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights",
+      "canonical": null,
+      "why": "A filter with no colon"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=:7",
+      "canonical": null,
+      "why": "A filter with an empty name"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:",
+      "canonical": null,
+      "why": "A filter with an empty value"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7|",
+      "canonical": null,
+      "why": "An empty filter after a separator"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7|nights:8",
+      "canonical": null,
+      "why": "A filter twice"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:lte7",
+      "canonical": null,
+      "why": "A nights alternative the adapter cannot check"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:9~7",
+      "canonical": null,
+      "why": "A nights range backwards"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:gte",
+      "canonical": null,
+      "why": "A gte with no number"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7,",
+      "canonical": null,
+      "why": "An empty nights alternative"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:1~2~3",
+      "canonical": null,
+      "why": "A nights range of three"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:+7",
+      "canonical": null,
+      "why": "A sign is not a digit"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:18446744073709551616",
+      "canonical": null,
+      "why": "A number past the largest the adapter reads"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=startDate:2028-01",
+      "canonical": null,
+      "why": "A start date with no range"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=startDate:2028-01-31~2028-01-01",
+      "canonical": null,
+      "why": "A start date range backwards"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=startDate:2028-13-01~2028-13-02",
+      "canonical": null,
+      "why": "A thirteenth month"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=startDate:2028-01-32~2028-01-32",
+      "canonical": null,
+      "why": "A thirty-second day"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=startDate:2028-1-01~2028-1-02",
+      "canonical": null,
+      "why": "A month of one digit"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=startDate:2028-01-01T00:00~2028-01-02",
+      "canonical": null,
+      "why": "A time in a start date"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&sort=",
+      "canonical": null,
+      "why": "An empty sort"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&sort=NIGHTS",
+      "canonical": null,
+      "why": "A sort with no colon"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&sort=by",
+      "canonical": null,
+      "why": "A sort's by with no value"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&sort=by:",
+      "canonical": null,
+      "why": "A sort's by with an empty value"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&sort=:NIGHTS",
+      "canonical": null,
+      "why": "A sort with an empty name"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&sort=order:DESC",
+      "canonical": null,
+      "why": "A sort with no by"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&sort=by:NIGHTS|",
+      "canonical": null,
+      "why": "A sort's empty part"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&sort=by:NIGHTS|order:",
+      "canonical": null,
+      "why": "A sort's empty order"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&sort=by:NIGHTS|order:DESC|by:PRICE",
+      "canonical": null,
+      "why": "A sort's by twice"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=nights:7&sort=by:NIGHTS|direction:DESC",
+      "canonical": null,
+      "why": "A sort's part named neither by nor order"
+    },
+    {
+      "url": " https://www.celebritycruises.com/cruises?search=nights:7",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:7",
+      "synth": "refused",
+      "why": "A leading space, which the URL parser strips; synth refuses it, as the stricter side"
+    },
+    {
+      "url": "https://www.celebritycruises.com/cruises?search=ship:A B",
+      "canonical": "celebrity:country=USA&currency=USD&search=ship:A B",
+      "synth": "refused",
+      "why": "A raw space, which the URL parser encodes; synth refuses it, as the stricter side"
+    },
+    {
+      "url": "https://www.celebritycruises.com/./cruises?search=nights:7",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:7",
+      "synth": "refused",
+      "why": "A dot segment, which the URL parser removes; synth refuses it, as the stricter side"
+    },
+    {
+      "url": "https://www.celebritycruises.com:0443/cruises?search=nights:7",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:7",
+      "synth": "refused",
+      "why": "The default port with a leading zero; synth refuses it, as the stricter side"
+    },
+    {
+      "url": "https://www.celebritycruises.com:/cruises?search=nights:7",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:7",
+      "synth": "refused",
+      "why": "An empty port; synth refuses it, as the stricter side"
+    },
+    {
+      "url": "https://@www.celebritycruises.com/cruises?search=nights:7",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:7",
+      "synth": "refused",
+      "why": "An empty user name; synth refuses it, as the stricter side"
+    },
+    {
+      "url": "https:///www.celebritycruises.com/cruises?search=nights:7",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:7",
+      "synth": "refused",
+      "why": "A third slash, which the URL parser skips; synth refuses it, as the stricter side"
+    },
+    {
+      "url": "https://www.celebritycruises%2Ecom/cruises?search=nights:7",
+      "canonical": "celebrity:country=USA&currency=USD&search=nights:7",
+      "synth": "refused",
+      "why": "A percent-encoded host, which the URL parser decodes; synth refuses it, as the stricter side"
+    }
+  ]
+}

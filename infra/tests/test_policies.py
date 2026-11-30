@@ -797,3 +797,135 @@ def test_the_execution_policy_reaches_no_other_table(action: str, resource: str)
 def test_the_boundary_allows_what_the_tables_users_need(action: str, table: str) -> None:
     """A role under the boundary MAY read and write both tables' items, so no widening is needed."""
     assert _allows(PERMISSIONS_BOUNDARY_NAME, action, table)
+
+
+CHECKER_FUNCTION = f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:itinerarywatch-checker"
+CHECKER_LOG_GROUP = f"arn:aws:logs:us-east-2:{ACCOUNT}:log-group:/aws/lambda/itinerarywatch-checker"
+CHECKER_EXECUTION_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-checker-execution"
+CHECKER_SCHEDULE_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-checker-schedule"
+# A schedule with no group named is in the `default` group, and its ARN names the group.
+CHECKER_SCHEDULE = (
+    f"arn:aws:scheduler:us-east-2:{ACCOUNT}:schedule/default/itinerarywatch-checker-daily"
+)
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        # AWS::Lambda::Function, as the probe's, with reserved concurrency and environment
+        # variables, which Lambda encrypts with its own key, so that no KMS permission is needed.
+        ("lambda:CreateFunction", CHECKER_FUNCTION),
+        ("lambda:GetFunction", CHECKER_FUNCTION),
+        ("lambda:GetFunctionCodeSigningConfig", CHECKER_FUNCTION),
+        ("lambda:GetFunctionRecursionConfig", CHECKER_FUNCTION),
+        ("lambda:GetRuntimeManagementConfig", CHECKER_FUNCTION),
+        ("lambda:GetFunctionScalingConfig", CHECKER_FUNCTION),
+        ("lambda:PutFunctionRecursionConfig", CHECKER_FUNCTION),
+        ("lambda:PutRuntimeManagementConfig", CHECKER_FUNCTION),
+        ("lambda:PutFunctionConcurrency", CHECKER_FUNCTION),
+        ("lambda:GetFunctionConcurrency", CHECKER_FUNCTION),
+        ("lambda:DeleteFunctionConcurrency", CHECKER_FUNCTION),
+        ("lambda:TagResource", CHECKER_FUNCTION),
+        ("lambda:UntagResource", CHECKER_FUNCTION),
+        ("lambda:ListTags", CHECKER_FUNCTION),
+        ("lambda:UpdateFunctionCode", CHECKER_FUNCTION),
+        ("lambda:UpdateFunctionConfiguration", CHECKER_FUNCTION),
+        ("lambda:DeleteFunction", CHECKER_FUNCTION),
+        ("iam:PassRole", CHECKER_EXECUTION_ROLE),
+        # AWS::Lambda::EventInvokeConfig, which turns off the retries of an asynchronous invoke,
+        # on the function's `$LATEST`.
+        ("lambda:PutFunctionEventInvokeConfig", f"{CHECKER_FUNCTION}:$LATEST"),
+        ("lambda:GetFunctionEventInvokeConfig", f"{CHECKER_FUNCTION}:$LATEST"),
+        ("lambda:UpdateFunctionEventInvokeConfig", f"{CHECKER_FUNCTION}:$LATEST"),
+        ("lambda:DeleteFunctionEventInvokeConfig", f"{CHECKER_FUNCTION}:$LATEST"),
+        ("lambda:PutFunctionEventInvokeConfig", CHECKER_FUNCTION),
+        ("lambda:DeleteFunctionEventInvokeConfig", CHECKER_FUNCTION),
+        # AWS::Logs::LogGroup, as the probe's.
+        ("logs:CreateLogGroup", CHECKER_LOG_GROUP),
+        ("logs:PutRetentionPolicy", CHECKER_LOG_GROUP),
+        ("logs:DeleteRetentionPolicy", CHECKER_LOG_GROUP),
+        ("logs:TagResource", f"{CHECKER_LOG_GROUP}:*"),
+        ("logs:UntagResource", f"{CHECKER_LOG_GROUP}:*"),
+        ("logs:ListTagsForResource", f"{CHECKER_LOG_GROUP}:*"),
+        ("logs:GetDataProtectionPolicy", CHECKER_LOG_GROUP),
+        ("logs:DeleteLogGroup", CHECKER_LOG_GROUP),
+        # AWS::IAM::Role, for both of the checker's roles, with inline policies and tags.
+        ("iam:CreateRole", CHECKER_EXECUTION_ROLE),
+        ("iam:CreateRole", CHECKER_SCHEDULE_ROLE),
+        ("iam:PutRolePolicy", CHECKER_EXECUTION_ROLE),
+        ("iam:PutRolePolicy", CHECKER_SCHEDULE_ROLE),
+        ("iam:DeleteRolePolicy", CHECKER_SCHEDULE_ROLE),
+        ("iam:GetRole", CHECKER_SCHEDULE_ROLE),
+        ("iam:GetRolePolicy", CHECKER_SCHEDULE_ROLE),
+        ("iam:ListRolePolicies", CHECKER_SCHEDULE_ROLE),
+        ("iam:ListAttachedRolePolicies", CHECKER_SCHEDULE_ROLE),
+        ("iam:TagRole", CHECKER_SCHEDULE_ROLE),
+        ("iam:UntagRole", CHECKER_SCHEDULE_ROLE),
+        ("iam:UpdateRole", CHECKER_SCHEDULE_ROLE),
+        ("iam:UpdateRoleDescription", CHECKER_SCHEDULE_ROLE),
+        ("iam:UpdateAssumeRolePolicy", CHECKER_SCHEDULE_ROLE),
+        ("iam:DeleteRole", CHECKER_SCHEDULE_ROLE),
+        # AWS::Scheduler::Schedule: its create, read, update and delete handlers, and the role
+        # passed to it. Its list handler's `scheduler:ListSchedules` is left out, as the tables'
+        # `ListTables` is: a deploy never calls it.
+        ("scheduler:CreateSchedule", CHECKER_SCHEDULE),
+        ("scheduler:GetSchedule", CHECKER_SCHEDULE),
+        ("scheduler:UpdateSchedule", CHECKER_SCHEDULE),
+        ("scheduler:DeleteSchedule", CHECKER_SCHEDULE),
+        ("iam:PassRole", CHECKER_SCHEDULE_ROLE),
+    ],
+)
+def test_the_execution_policy_allows_the_checkers_deploy(action: str, resource: str) -> None:
+    """Each call CloudFormation makes for the checker's seven resources is allowed (E0.4-T03-S01).
+
+    The actions are those the CloudFormation registry schemas of the five resource types list for
+    their handlers, less those for settings the checker does not use: so no widening is needed.
+    """
+    assert _allows(EXECUTION, action, resource)
+
+
+@pytest.mark.parametrize("role", [CHECKER_EXECUTION_ROLE, CHECKER_SCHEDULE_ROLE])
+def test_the_checkers_roles_are_created_only_with_the_boundary(role: str) -> None:
+    """Creating either checker role, or putting its policy, needs the boundary condition (D47)."""
+    for action in ("iam:CreateRole", "iam:PutRolePolicy"):
+        assert _conditions(EXECUTION, action, role) == [
+            {"StringEquals": {"iam:PermissionsBoundary": BOUNDARY_ARN}},
+        ]
+
+
+@pytest.mark.parametrize(
+    ("role", "service"),
+    [
+        (CHECKER_EXECUTION_ROLE, "lambda.amazonaws.com"),
+        (CHECKER_SCHEDULE_ROLE, "scheduler.amazonaws.com"),
+    ],
+)
+def test_the_checkers_roles_are_passed_only_to_named_services(role: str, service: str) -> None:
+    """Each checker role MAY be passed to its service, which the condition names."""
+    passing = _allows(EXECUTION, "iam:PassRole", role)
+    assert len(passing) == 1
+    assert service in passing[0]["Condition"]["StringEquals"]["iam:PassedToService"]
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        # The schedule role's one permission.
+        ("lambda:InvokeFunction", CHECKER_FUNCTION),
+        # The function's own role: the store's four calls on the data table, and its logs.
+        ("dynamodb:GetItem", DATA_TABLE),
+        ("dynamodb:Query", DATA_TABLE),
+        ("dynamodb:PutItem", DATA_TABLE),
+        ("dynamodb:DeleteItem", DATA_TABLE),
+        ("logs:CreateLogStream", f"{CHECKER_LOG_GROUP}:log-stream:2026/12/01/[$LATEST]abc"),
+        ("logs:PutLogEvents", f"{CHECKER_LOG_GROUP}:log-stream:2026/12/01/[$LATEST]abc"),
+    ],
+)
+def test_the_boundary_allows_what_the_checkers_roles_use(action: str, resource: str) -> None:
+    """The boundary does not cut down either checker role's permissions (D47)."""
+    assert _allows(PERMISSIONS_BOUNDARY_NAME, action, resource)
+
+
+def test_the_execution_policy_still_cannot_invoke_the_checker() -> None:
+    """CloudFormation creates and changes the checker, and never invokes it."""
+    assert not _allows(EXECUTION, "lambda:InvokeFunction", CHECKER_FUNCTION)

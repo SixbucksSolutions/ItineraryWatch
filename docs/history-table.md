@@ -19,7 +19,7 @@ E0.4-T02-S01's store and E0.4-T03's functions. The table itself is made by the a
 
 | Item | `pk` | `sk` | Holds |
 | --- | --- | --- | --- |
-| A search | `SEARCH#<id>` | `META` | Its cruise line and its search URL |
+| A search | `SEARCH#<id>` | `META` | Its cruise line and its search URL, put by the checker before each check (E0.4-T03-S01) |
 | A check | `SEARCH#<id>` | `CHECK#<YYYY-MM-DD>` | The UTC day, when it was read, how many requests, and `read` with the count of sailings, or `failed` with its D9 reason and detail |
 | A listing | `SEARCH#<id>` | `LISTED#<sailing key>` | When the search first and last listed the sailing, the version it last saw, and each span it was listed, so a sailing removed and listed again keeps both |
 | A change | `SEARCH#<id>` | `CHANGE#<YYYY-MM-DD>#<sailing key>` | `new`, `changed` or `removed`, with the versions before and after, for v0.6's summary |

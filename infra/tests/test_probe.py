@@ -55,12 +55,23 @@ def _template(context: Mapping[str, object] | None = None) -> Template:
     return Template.from_stack(stack)
 
 
-def _only(template: Template, kind: str) -> tuple[str, dict[str, Any]]:
-    resources = template.find_resources(kind)
-    assert len(resources) == 1, kind
-    logical_id, resource = next(iter(resources.items()))
-    properties: dict[str, Any] = resource["Properties"]
-    return logical_id, properties
+def _named(template: Template, kind: str, key: str, name: str) -> tuple[str, dict[str, Any]]:
+    """The one resource of `kind` whose property `key` is `name`: the stack holds others."""
+    found = [
+        (logical_id, resource["Properties"])
+        for logical_id, resource in template.find_resources(kind).items()
+        if resource["Properties"].get(key) == name
+    ]
+    assert len(found) == 1, (kind, name)
+    return found[0]
+
+
+def _probe_function(template: Template) -> tuple[str, dict[str, Any]]:
+    return _named(template, "AWS::Lambda::Function", "FunctionName", FUNCTION)
+
+
+def _probe_log_group(template: Template) -> tuple[str, dict[str, Any]]:
+    return _named(template, "AWS::Logs::LogGroup", "LogGroupName", LOG_GROUP)
 
 
 def _role(template: Template, name: str) -> tuple[str, dict[str, Any]]:
@@ -85,10 +96,12 @@ def _resolved(value: object) -> str:
     return str(separator).join(_resolved(part) for part in parts)
 
 
-def test_the_stack_holds_the_probe_and_nothing_else() -> None:
-    """The function, its log group, its role and the invoker role, and no OIDC provider (D51).
+def test_the_stack_holds_the_probe_the_checker_and_nothing_else() -> None:
+    """The probe's function, log group, role and invoker role, and no OIDC provider (D51).
 
-    Beside them are the two tables (E0.4-T01-S03), which `test_tables.py` checks.
+    Beside them are the two tables (E0.4-T01-S03), which `test_tables.py` checks, and the checker's
+    function, its asynchronous invocation's settings, its log group, its role, its schedule and
+    the schedule's role (E0.4-T03-S01), which `test_checker.py` checks.
     """
     resources = _template().to_json()["Resources"].values()
     assert sorted(resource["Type"] for resource in resources) == [
@@ -96,8 +109,14 @@ def test_the_stack_holds_the_probe_and_nothing_else() -> None:
         "AWS::DynamoDB::Table",
         "AWS::IAM::Role",
         "AWS::IAM::Role",
+        "AWS::IAM::Role",
+        "AWS::IAM::Role",
+        "AWS::Lambda::EventInvokeConfig",
+        "AWS::Lambda::Function",
         "AWS::Lambda::Function",
         "AWS::Logs::LogGroup",
+        "AWS::Logs::LogGroup",
+        "AWS::Scheduler::Schedule",
     ]
 
 
@@ -146,7 +165,7 @@ def test_the_timeout_outlasts_the_slower_line_with_headroom() -> None:
 
 def test_the_function_is_a_rust_function_on_arm64() -> None:
     """The probe runs on `provided.al2023` on arm64, by its fixed name (D35, D46)."""
-    _, function = _only(_template(), "AWS::Lambda::Function")
+    _, function = _probe_function(_template())
     assert function["FunctionName"] == FUNCTION
     assert function["Runtime"] == "provided.al2023"
     assert function["Architectures"] == ["arm64"]
@@ -161,16 +180,16 @@ def test_the_function_is_a_rust_function_on_arm64() -> None:
 def test_the_function_runs_as_its_own_role_and_logs_to_its_own_group() -> None:
     """The function's role is the execution role, and its log group the one made beside it."""
     template = _template()
-    _, function = _only(template, "AWS::Lambda::Function")
+    _, function = _probe_function(template)
     role_id, _ = _role(template, EXECUTION_ROLE)
-    log_group_id, _ = _only(template, "AWS::Logs::LogGroup")
+    log_group_id, _ = _probe_log_group(template)
     assert function["Role"] == {"Fn::GetAtt": [role_id, "Arn"]}
     assert function["LoggingConfig"] == {"LogGroup": {"Ref": log_group_id}}
 
 
 def test_the_log_group_is_named_for_the_function_and_has_a_retention() -> None:
     """The log group carries the prefix, a retention and the project's tag (D46)."""
-    _, log_group = _only(_template(), "AWS::Logs::LogGroup")
+    _, log_group = _probe_log_group(_template())
     assert log_group["LogGroupName"] == LOG_GROUP
     assert log_group["RetentionInDays"] == RETENTION_DAYS
     assert PROJECT_TAG in log_group["Tags"]
@@ -180,7 +199,7 @@ def test_the_execution_role_may_only_write_its_own_logs() -> None:
     """The function's role is Lambda's alone, with one inline policy on its log group."""
     template = _template()
     _, role = _role(template, EXECUTION_ROLE)
-    log_group_id, _ = _only(template, "AWS::Logs::LogGroup")
+    log_group_id, _ = _probe_log_group(template)
     assert role["AssumeRolePolicyDocument"]["Statement"] == [
         {
             "Action": "sts:AssumeRole",
@@ -245,7 +264,7 @@ def test_the_invoker_may_only_invoke_the_probe() -> None:
     """The invoker's one permission is `lambda:InvokeFunction` on the probe function alone (D51)."""
     template = _template()
     _, role = _role(template, INVOKER_ROLE)
-    function_id, _ = _only(template, "AWS::Lambda::Function")
+    function_id, _ = _probe_function(template)
     assert "ManagedPolicyArns" not in role
     assert [policy["PolicyName"] for policy in role["Policies"]] == ["InvokeProbe"]
     assert role["Policies"][0]["PolicyDocument"]["Statement"] == [
@@ -260,13 +279,13 @@ def test_the_invoker_may_only_invoke_the_probe() -> None:
 def test_every_name_the_probe_sets_has_the_project_prefix() -> None:
     """The function, the log group and both roles are named with `itinerarywatch` (D46, D47)."""
     template = _template()
-    _, function = _only(template, "AWS::Lambda::Function")
-    _, log_group = _only(template, "AWS::Logs::LogGroup")
-    roles = template.find_resources("AWS::IAM::Role").values()
+    _, function = _probe_function(template)
+    _, log_group = _probe_log_group(template)
     names = [
         function["FunctionName"],
         log_group["LogGroupName"].removeprefix("/aws/lambda/"),
-        *(role["Properties"]["RoleName"] for role in roles),
+        _role(template, EXECUTION_ROLE)[1]["RoleName"],
+        _role(template, INVOKER_ROLE)[1]["RoleName"],
     ]
     assert sorted(names) == sorted([FUNCTION, FUNCTION, EXECUTION_ROLE, INVOKER_ROLE])
     assert all(name.startswith("itinerarywatch-") for name in names)
