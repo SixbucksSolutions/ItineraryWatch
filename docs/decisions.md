@@ -69,7 +69,7 @@ replacement says what it replaces.
   service such as scheduling, a database or sending email, the design names what it needs, and
   the provider is chosen later.
 
-## D5: An itinerary and its sailings
+## D5: An itinerary and its sailings (a day's stops refined by D59)
 
 **Terry, 2026-11-29, in the cruise lines' own terms.** These two words MUST be used with these
 meanings throughout ItineraryWatch's documents, code and emails.
@@ -1025,3 +1025,27 @@ its plan block as D57 proposed them, and starts its T01.
   keeper as Bot (D21), with the `v0.3` milestone (D31).
 - **T01's dev lead starts once the keeper has made T01's plan lease, told agentspace's architect
   (D1), added the `v0.3-T01` milestone and moved T01's two cards to In Progress**, and has said so.
+
+## D59: A day of a sailing holds one or more stops
+
+**Terry, 2026-11-30**: "Yes, several stops", on the architect's recommendation, after E0.3-T01-S01
+found that Celebrity lists `MULTI_PORT` days. On itinerary `AT11C026`, day 7 holds "Panama Canal
+(Cruising)", cruising from 06:00 to 15:00, and then Colón, docked from 17:00 to 21:00. This refines
+D5's "each day of a sailing has a port, or is a day at sea", and D57's record.
+
+- **Each day of a sailing MUST hold an ordered list of one or more stops**, in the order the line
+  lists them. A stop is:
+  - **A port**, with its name and its arrival and departure times (D5).
+  - **Scenic cruising**, such as a canal transit or a glacier, with its name and the times it starts
+    and ends, each absent when the line does not list it.
+  - **A day at sea**, which MUST be the day's only stop.
+- **Times stay as D57 set them**: the local time of day as the line lists it, with no time zone,
+  absent when not listed, never guessed.
+- **A changed stop, a stop added or removed, or a change in their order is a change to the sailing's
+  days** (D6, D10).
+- **The change is a new story, E0.3-T01-S03, in T01**, after S01's researcher, so T01 still has at
+  most 4 agents at once. **It is an exception to D20's rule that a story's requirements are done in
+  an earlier turn**, proposed with the story and approved by Terry's answer: the story it needs,
+  E0.3-T01-S02, was merged (PR #31) before it starts.
+- **Every Panama Canal sailing stays readable**: the adapter MUST NOT fail a sailing for having a
+  day with several stops.
