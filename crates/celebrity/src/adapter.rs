@@ -16,12 +16,12 @@
 //!   cruises is `empty_unconfirmed`, whatever its `total`: nothing shows what Celebrity answers for
 //!   a search with no results (`docs/research/celebrity-days.md`).
 //! - **Every page MUST pass every check, in this order**, and the first that fails ends the read:
-//!   no response; the response's status, body and GraphQL `errors` (shared with the one-request
-//!   reader); the shape, ids, codes, names, dates and `itinerary.days`; an empty later page; the
-//!   page's `total` and its count; an empty page 1; a ship that is not Celebrity's or a sailing
-//!   outside the search's `nights:` or `startDate:` filter; the market, on every sailing; each
-//!   sailing's days; the same ship and departure date twice in the read; a page with fewer cruises
-//!   than expected; and last, on page 1, a `total` over [`MAX_PAGES`] × [`PAGE_SIZE`].
+//!   no response; the response's status, body and GraphQL `errors`; the shape, ids, codes, names,
+//!   dates and `itinerary.days`; an empty later page; the page's `total` and its count; an empty
+//!   page 1; a ship that is not Celebrity's or a sailing outside the search's `nights:` or
+//!   `startDate:` filter; the market, on every sailing; each sailing's days; the same ship and
+//!   departure date twice in the read; a page with fewer cruises than expected; and last, on page
+//!   1, a `total` over [`MAX_PAGES`] × [`PAGE_SIZE`].
 //!   **A failure MUST NOT be a short or empty list.**
 //! - **The request MUST NOT carry a cookie, `X-Session-Id` or any `Apollographql-*` header** (D33):
 //!   the first carries another session's identity, and the others pose as the site's own client.
@@ -34,8 +34,8 @@ use sailing::{
 };
 use serde_json::{Value, json};
 
+use crate::checks::{self, Cruise, another_market, not_the_search};
 use crate::days::read_days;
-use crate::reader::{self, Cruise, another_market, not_the_search};
 use crate::search::{self, Search, shorten};
 use crate::{BROWSER_USER_AGENT, GRAPH_URL, MAX_PAGES, PAGE_SIZE, market};
 
@@ -115,8 +115,8 @@ fn read_pages(search: &Search, sort: &Value, fetch: &dyn Fetch) -> Result<Vec<Sa
         let page = index + 1;
         let response = fetch
             .fetch(page_request(search, sort, index))
-            .map_err(|error| failed(FailureReason::Unreachable, reader::no_response(&error)))?;
-        let body = reader::json_body(GRAPH_URL, &response)
+            .map_err(|error| failed(FailureReason::Unreachable, checks::no_response(&error)))?;
+        let body = checks::json_body(GRAPH_URL, &response)
             .map_err(|(reason, detail)| failed(reason, detail))?;
         let (page_total, cruises, extras) = read_page(&body, page)
             .map_err(|detail| failed(FailureReason::UnexpectedShape, detail))?;
@@ -206,7 +206,7 @@ fn read_pages(search: &Search, sort: &Value, fetch: &dyn Fetch) -> Result<Vec<Sa
     ))
 }
 
-/// What a cruise of a page holds beyond the one-request reader's [`Cruise`].
+/// What a cruise of a page holds beyond its [`Cruise`].
 struct CruiseExtra<'a> {
     /// The ship's name, such as "Celebrity Eclipse".
     ship: &'a str,
@@ -216,7 +216,7 @@ struct CruiseExtra<'a> {
     sailings: Vec<SailingExtra<'a>>,
 }
 
-/// What a sailing of a page holds beyond the one-request reader's.
+/// What a sailing of a page holds beyond its [`Sailing`](crate::checks::Sailing).
 struct SailingExtra<'a> {
     /// The sailing's id, such as `EC12D059_2028-01-17`.
     id: &'a str,
@@ -226,15 +226,15 @@ struct SailingExtra<'a> {
     days: &'a [Value],
 }
 
-/// A page's `total`, its cruises as the one-request reader reads them, and what the adapter reads
+/// A page's `total`, its cruises as the shared checks read them, and what the adapter reads
 /// beyond that, or a sentence on what is not as asked for.
 fn read_page(body: &Value, page: u32) -> Result<(u64, Vec<Cruise>, Vec<CruiseExtra<'_>>), String> {
-    let (total, listed) = reader::results(body)?;
+    let (total, listed) = checks::results(body)?;
     let mut cruises = Vec::with_capacity(listed.len());
     let mut extras = Vec::with_capacity(listed.len());
     for (index, cruise) in listed.iter().enumerate() {
         let in_place = |what: String| format!("Cruise {} of page {page} {what}", index + 1);
-        let read = reader::read_cruise(cruise).map_err(in_place)?;
+        let read = checks::read_cruise(cruise).map_err(in_place)?;
         extras.push(read_extra(cruise, &read).map_err(|what| in_place(what.to_owned()))?);
         cruises.push(read);
     }

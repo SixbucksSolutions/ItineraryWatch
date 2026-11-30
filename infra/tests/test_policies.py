@@ -639,3 +639,161 @@ def test_the_probes_execution_role_is_passed_only_to_lambda() -> None:
 def test_the_boundary_allows_what_the_probes_roles_use(action: str, resource: str) -> None:
     """The boundary does not cut down either probe role's permissions (D47, D51)."""
     assert _allows(PERMISSIONS_BOUNDARY_NAME, action, resource)
+
+
+DATA_TABLE = f"arn:aws:dynamodb:us-east-2:{ACCOUNT}:table/itinerarywatch-data"
+REHEARSAL_TABLE = f"arn:aws:dynamodb:us-east-2:{ACCOUNT}:table/itinerarywatch-rehearsal"
+# Every action the CloudFormation registry schema of `AWS::DynamoDB::Table` lists for its create,
+# read, update and delete handlers and its tagging, as of 2026-11-30 (E0.4-T01-S03). The list
+# handler's one action, `dynamodb:ListTables`, is left out: a deploy never calls it, and it takes
+# only Resource "*", which the execution policy MUST NOT be widened to.
+TABLE_HANDLER_ACTIONS = {
+    "dynamodb:AssociateTableReplica",
+    "dynamodb:BatchWriteItem",
+    "dynamodb:CreateTable",
+    "dynamodb:CreateTableReplica",
+    "dynamodb:DeleteItem",
+    "dynamodb:DeleteResourcePolicy",
+    "dynamodb:DeleteTable",
+    "dynamodb:DescribeContinuousBackups",
+    "dynamodb:DescribeContributorInsights",
+    "dynamodb:DescribeImport",
+    "dynamodb:DescribeKinesisStreamingDestination",
+    "dynamodb:DescribeTable",
+    "dynamodb:DescribeTimeToLive",
+    "dynamodb:DisableKinesisStreamingDestination",
+    "dynamodb:EnableKinesisStreamingDestination",
+    "dynamodb:GetItem",
+    "dynamodb:GetResourcePolicy",
+    "dynamodb:ImportTable",
+    "dynamodb:ListTagsOfResource",
+    "dynamodb:PutItem",
+    "dynamodb:PutResourcePolicy",
+    "dynamodb:Query",
+    "dynamodb:Scan",
+    "dynamodb:TagResource",
+    "dynamodb:UntagResource",
+    "dynamodb:UpdateContinuousBackups",
+    "dynamodb:UpdateContributorInsights",
+    "dynamodb:UpdateItem",
+    "dynamodb:UpdateKinesisStreamingDestination",
+    "dynamodb:UpdateTable",
+    "dynamodb:UpdateTimeToLive",
+    "iam:CreateServiceLinkedRole",
+    "kinesis:DescribeStream",
+    "kinesis:PutRecords",
+    "kms:CreateGrant",
+    "kms:Decrypt",
+    "kms:DescribeKey",
+    "kms:Encrypt",
+    "kms:ListAliases",
+    "kms:RevokeGrant",
+    "logs:CreateLogGroup",
+    "logs:CreateLogStream",
+    "logs:DescribeLogGroups",
+    "logs:DescribeLogStreams",
+    "logs:PutLogEvents",
+    "logs:PutRetentionPolicy",
+    "s3:GetObject",
+    "s3:GetObjectMetadata",
+    "s3:ListBucket",
+}
+# The handler actions the execution policy does not allow on the tables, each for a setting the
+# tables do not use. A table that starts to use one MUST first widen the policy and the boundary.
+TABLE_ACTIONS_NOT_USED = {
+    "dynamodb:BatchWriteItem": "Item writes: CloudFormation writes no item to a plain table",
+    "dynamodb:DeleteItem": "Item writes: the same",
+    "dynamodb:GetItem": "Item reads: the same",
+    "dynamodb:PutItem": "Item writes: the same",
+    "dynamodb:Query": "Item reads: the same",
+    "dynamodb:Scan": "Item reads: the same",
+    "dynamodb:UpdateItem": "Item writes: the same",
+    "dynamodb:DisableKinesisStreamingDestination": "A Kinesis stream: none is set",
+    "dynamodb:EnableKinesisStreamingDestination": "A Kinesis stream: none is set",
+    "dynamodb:UpdateKinesisStreamingDestination": "A Kinesis stream: none is set",
+    "kinesis:DescribeStream": "A Kinesis stream: none is set",
+    "kinesis:PutRecords": "A Kinesis stream: none is set",
+    "iam:CreateServiceLinkedRole": "Replicas and auto scaling: neither is used",
+    "kms:CreateGrant": "A customer-managed key: the tables use DynamoDB's own key",
+    "kms:Decrypt": "A customer-managed key: the same",
+    "kms:DescribeKey": "A customer-managed key: the same",
+    "kms:Encrypt": "A customer-managed key: the same",
+    "kms:ListAliases": "A customer-managed key: the same",
+    "kms:RevokeGrant": "A customer-managed key: the same",
+    "logs:CreateLogGroup": "An import from S3, which logs its errors: none is made",
+    "logs:CreateLogStream": "An import from S3: the same",
+    "logs:DescribeLogGroups": "An import from S3: the same",
+    "logs:DescribeLogStreams": "An import from S3: the same",
+    "logs:PutLogEvents": "An import from S3: the same",
+    "logs:PutRetentionPolicy": "An import from S3: the same",
+    "s3:GetObject": "An import from S3: the same",
+    "s3:GetObjectMetadata": "An import from S3: the same",
+    "s3:ListBucket": "An import from S3: the same",
+}
+
+
+def test_the_table_handler_actions_are_each_allowed_or_not_used() -> None:
+    """Each handler action is in exactly one of the two sets the tests below check."""
+    assert set(TABLE_ACTIONS_NOT_USED) <= TABLE_HANDLER_ACTIONS
+    assert all(reason[0].isupper() for reason in TABLE_ACTIONS_NOT_USED.values())
+
+
+@pytest.mark.parametrize("table", [DATA_TABLE, REHEARSAL_TABLE])
+@pytest.mark.parametrize(
+    "action",
+    sorted(TABLE_HANDLER_ACTIONS - set(TABLE_ACTIONS_NOT_USED)),
+)
+def test_the_execution_policy_allows_the_tables_deploy(action: str, table: str) -> None:
+    """Each call CloudFormation makes to create, tag, read, update and delete a table is allowed.
+
+    That covers deletion protection (`UpdateTable`) and point-in-time recovery
+    (`UpdateContinuousBackups`, `DescribeContinuousBackups`), with no widening (E0.4-T01-S03).
+    """
+    assert _allows(EXECUTION, action, table)
+
+
+@pytest.mark.parametrize("table", [DATA_TABLE, REHEARSAL_TABLE])
+@pytest.mark.parametrize(
+    "action",
+    sorted(action for action in TABLE_ACTIONS_NOT_USED if action.startswith("dynamodb:")),
+)
+def test_the_execution_policy_allows_no_unused_table_action(action: str, table: str) -> None:
+    """The DynamoDB actions the tables do not use are not allowed on them, so the list is exact."""
+    assert not _allows(EXECUTION, action, table)
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        ("dynamodb:DeleteTable", f"arn:aws:dynamodb:us-east-2:{ACCOUNT}:table/agentspace-table"),
+        ("dynamodb:UpdateTable", f"arn:aws:dynamodb:us-west-2:{ACCOUNT}:table/itinerarywatch-data"),
+        ("dynamodb:CreateTable", f"arn:aws:dynamodb:us-east-1:{ACCOUNT}:table/itinerarywatch-data"),
+    ],
+)
+def test_the_execution_policy_reaches_no_other_table(action: str, resource: str) -> None:
+    """Another project's table, or one in another region, is out of reach (D39, D46)."""
+    assert not _allows(EXECUTION, action, resource)
+
+
+@pytest.mark.parametrize("table", [DATA_TABLE, REHEARSAL_TABLE])
+@pytest.mark.parametrize(
+    "action",
+    [
+        # What CDK's `grant_read_write_data` gives a later story's function (E0.4-T03-S01, S02).
+        "dynamodb:BatchGetItem",
+        "dynamodb:BatchWriteItem",
+        "dynamodb:ConditionCheckItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:DescribeTable",
+        "dynamodb:GetItem",
+        "dynamodb:GetRecords",
+        "dynamodb:GetShardIterator",
+        "dynamodb:PutItem",
+        "dynamodb:Query",
+        "dynamodb:Scan",
+        "dynamodb:UpdateItem",
+    ],
+)
+def test_the_boundary_allows_what_the_tables_users_need(action: str, table: str) -> None:
+    """A role under the boundary MAY read and write both tables' items, so no widening is needed."""
+    assert _allows(PERMISSIONS_BOUNDARY_NAME, action, table)

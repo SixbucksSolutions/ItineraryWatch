@@ -16,7 +16,7 @@ RFC 2119 keywords; the capitals are load-bearing.
    stands.
 2. **Arm no mailbox watcher** (D56): the webdis mailboxes are retired for agents. **The keeper and
    agentspace's architect are reached with `SendMessage`.** The keeper, the laptop session
-   "ItineraryWatch agentspace keeper", starts each architect session and can message it by session
+   "Agentspace keeper (laptop)" (D72), starts each architect session and can message it by session
    id; reply to the `from` on its messages. If `ListAgents` does not show the keeper when you need to
    start a conversation, tell Terry, and MUST NOT fall back to the mailboxes.
 3. **Send the keeper one line with `SendMessage`** saying the architect has started, or, after a
@@ -40,13 +40,15 @@ decision or in AGENTS.md; this list says where.**
 - **A dev lead's brief MUST say**: read AGENTS.md, the decisions and the epic first; the stories and
   their cards; **run each story's subagents exactly as the plan block names them, strictly in its
   `after` order** (v0.1's T03 ran 7 agents against a plan of 4); under 3 hours a story; one branch
-  and one PR per story; no credential on the host (D43, D45); the shared Cargo target dir; no secret,
+  and one PR per story; no credential on the host (D43, D45); its own Cargo target dir per worktree (D73); no secret,
   account id or host address in anything; it cannot write the board; times as `h:mmam`.
 - **A dev lead's edit tools are fenced to its own worktree** (v0.3 T01, 2026-11-30): its subagents
   could not edit the story worktrees it made beside it, and one wrote a file with a shell heredoc
   instead. **A brief MUST say to work each story on a branch in the dev lead's own worktree**, one
   story at a time there, or in worktrees made inside it, and **MUST say that a subagent refused a
   tool MUST NOT go around it**, but hands its fix to the dev lead.
+- **Naming a dev lead (D72, D74):** its `start_session` title MUST be `v<epic> T<nn> dev lead (EC2)`,
+  such as "v0.4 T02 dev lead (EC2)".
 - **Starting a dev lead:** the app refuses `start_session` on a turn that a peer's message began,
   such as the keeper's GO-AHEAD. Propose it then (`own_initiative`, with the full brief), and Terry
   starts it from the card; or keep the turn Terry's own words began busy until the GO-AHEAD lands.
@@ -71,8 +73,9 @@ decision or in AGENTS.md; this list says where.**
   decisions; check `git diff --stat main FETCH_HEAD -- docs`); IAM statements reaching resources
   outside ItineraryWatch in the shared account (D46, D47); a reader that counts a 200 as a read
   (D9); a market not checked (D33); a request that could loop or retry against a cruise line.
-- **Disk:** agentspace grows the root past 80%. Rust `target/` dirs grew fastest; AGENTS.md's
-  "Building on the host" keeps one shared target dir.
+- **Disk:** agentspace grows the root past 80%. Rust `target/` dirs grew fastest; each worktree
+  builds into its own, deleted once its story merges (D73), since a shared one mixed worktrees'
+  sources.
 
 ## Where it stands
 
@@ -81,14 +84,14 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
 | --- | --- |
-| The design | D1 to D67. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
+| The design | D1 to D74. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
 | v0.1 | Aborted in T04 (D36). Its research and runs are in `docs/research/` and `docs/runs/`, and its Worker and secrets are gone |
 | The roadmap | v0.2 to v1.0, approved (D42), in [docs/roadmap.md](roadmap.md) |
 | v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17), T02 (#19, #20, #24) and T03 (#21, #22, #18) merged: the Rust workspace and CDK app, the client check, v0.1's teardown, the scoped policies, both readers (D50) and the deploy workflow. The first deploy through OIDC is green (run 46319824367, 2026-11-29), with an empty application stack. T04 (#23) merged on 2026-11-30 (PRs #28 to #30): the probe, its role (D51) and the AWS verdict, `docs/reach.md`. **Done (D55)**: Terry ran the probe himself on 2026-11-30 (run 5) and accepted the verdict; the keeper moves #15 to Ready For Review and stops the `v0.2` milestone, and completing #15 is Terry's |
 | v0.3 Celebrity | Epic card #25, [docs/epics/v0.3.md](epics/v0.3.md) (D57 to D59). T01 (#33, #34, #37; PRs #31 to #33): the research on Celebrity's days, the `sailing` crate, and days with several stops (D59). T02 (#35; PR #34): the Celebrity adapter (D61). T03 (#36; PRs #35, #36): the probe runs the adapter, and two runs are recorded in `docs/runs/v0.3-celebrity.md`, the Eclipse sailing matching its page on all 13 days. **Done (D62)**: Terry ran the probe himself (run 17) and checked the Eclipse sailing and the Panama Canal day; the keeper moves #25 to Ready For Review and stops `v0.3`, and completing #25 and #36 is Terry's. The architect's lease is kept (D63) |
 | AWS | The Sixbucks account (D46) bootstrapped by Terry (D48): the scoped policies (D47), `CDKToolkit-itinwatch`, the OIDC role `itinerarywatch-github-deploy`, and the repository variables `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` |
 | The domain | `itinerarywatch.com` on Cloudflare Registrar and DNS, transfer-locked (D39) |
-| The host | `m`, the architect's lease, kept across turns and epics for a full day and released only on Terry's word (D63, D64); each turn's lease is sized from its plan and released once its work is merged. The host's disk survives a stop |
+| The host | `m`, the architect's lease, kept across turns and epics for a full day and released only on Terry's word (D63, D64), or by agentspace's backstop after 2 hours with nothing typed by Terry (D70); each turn's lease is sized from its plan and released once its work is merged. The host's disk survives a stop |
 | Git identity | Settled in D54: commits on the host are authored and committed as Terry Ott, with his merges' address, from the checkout's `.git/config`. The three commits held for it were re-authored and pushed, with D54, as `a9d142d`; nothing is held unpushed. The 72 older pushed commits keep the host's hostname, and rewriting them is Terry's call |
 | SSH aliases | agentspace's stable alias for this project's host (its D118, card #0284) is live as of 2026-11-30, and Terry's desktop preset "AgentSpace: ItineraryWatch" points at it, so a lease change no longer needs a new environment. Earlier, each architect lease had its own alias |
 

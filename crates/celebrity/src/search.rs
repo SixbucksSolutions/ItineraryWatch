@@ -1,25 +1,23 @@
-//! A user's Celebrity search URL, read into the filters the reader sends and checks.
+//! A user's Celebrity search URL, read into the filters the adapter sends and checks.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
 //! - A search URL MUST be `https://www.celebritycruises.com/cruises` with a non-empty `search=`,
 //!   and MAY carry `sort`, `country` and `currency`. Each of those four MUST NOT be given twice,
-//!   since the reader cannot tell which value is meant.
+//!   since the adapter cannot tell which value is meant.
 //! - **Every other parameter is ignored**, such as a browser's tracking parameters (`utm_*`,
 //!   `gclid`, `fbclid`), which users' pasted URLs carry: Celebrity keeps every filter inside
-//!   `search=`, so ignoring them cannot broaden the search (the architect, 2026-11-29). The report
-//!   notes their names, never their values.
+//!   `search=`, so ignoring them cannot broaden the search (the architect, 2026-11-29).
 //! - `country` and `currency`, when present, MUST be `USA` and `USD`; absent, they mean the US
 //!   market in US dollars (D33). Another value is a [`SearchUrlError`] the user sees, never a
 //!   silent switch of market.
-//! - A `nights:` or `startDate:` filter the reader cannot parse is refused rather than sent
-//!   unchecked, since the reader checks every result against both.
+//! - A `nights:` or `startDate:` filter the adapter cannot parse is refused rather than sent
+//!   unchecked, since the adapter checks every result against both.
 //! - **The adapter maps `sort` as Celebrity's own search page does** ([`sort_variable`]):
 //!   `by:X|order:Y` is `{"by": "X", "order": "Y"}`, `by:X` is `{"by": "X"}`, and `by:RECOMMENDED`,
 //!   with or without an order, or no `sort`, is `{"by": "RECOMMENDED"}`
 //!   (`docs/research/celebrity-days.md`). **Any other `sort` MUST be refused** before anything is
-//!   fetched, since the adapter cannot tell what order it asks for. The one-request reader does
-//!   not send a sort, and does not refuse one.
+//!   fetched, since the adapter cannot tell what order it asks for.
 
 use serde_json::{Map, Value};
 use url::Url;
@@ -31,9 +29,6 @@ const HOST: &str = "www.celebritycruises.com";
 
 /// The only path a search URL MAY name.
 const PATH: &str = "/cruises";
-
-/// The most ignored parameter names a search keeps for its note.
-const MAX_IGNORED: usize = 8;
 
 /// The country a search MUST be for, as the search URL names it (D33).
 const COUNTRY: &str = "USA";
@@ -50,15 +45,9 @@ pub(crate) struct Search {
     pub(crate) nights: Option<Vec<Nights>>,
     /// The `startDate:` filter's first and last days, inclusive, or `None` when it has none.
     pub(crate) start_dates: Option<(String, String)>,
-    /// The keys of the filters the response does not echo, such as `visiting`, in their order.
-    pub(crate) unchecked: Vec<String>,
     /// The search URL's `sort` value as given, such as `by:NIGHTS|order:DESC`, or `None` when it
-    /// has none. The adapter maps it with [`sort_variable`]; the one-request reader does not send
-    /// it.
+    /// has none. The adapter maps it with [`sort_variable`].
     pub(crate) sort: Option<String>,
-    /// The names of the parameters the reader ignored, such as `utm_source`, each once, in their
-    /// order.
-    pub(crate) ignored: Vec<String>,
 }
 
 /// One alternative of a `nights:` filter.
@@ -117,20 +106,13 @@ pub(crate) fn parse(search_url: &str) -> Result<Search, SearchUrlError> {
     let mut sort = None;
     let mut country = None;
     let mut currency = None;
-    let mut ignored: Vec<String> = Vec::new();
     for (name, value) in url.query_pairs() {
         let slot = match name.as_ref() {
             "search" => &mut search,
             "sort" => &mut sort,
             "country" => &mut country,
             "currency" => &mut currency,
-            other => {
-                let other = shorten(other, 40);
-                if !other.is_empty() && !ignored.contains(&other) && ignored.len() < MAX_IGNORED {
-                    ignored.push(other);
-                }
-                continue;
-            }
+            _ => continue,
         };
         if slot.is_some() {
             return Err(SearchUrlError::new(format!(
@@ -142,13 +124,13 @@ pub(crate) fn parse(search_url: &str) -> Result<Search, SearchUrlError> {
 
     if let Some(country) = country.filter(|country| country != COUNTRY) {
         return Err(SearchUrlError::new(format!(
-            "The search is for country `{}`, and this reader reads only `{COUNTRY}`.",
+            "The search is for country `{}`, and ItineraryWatch reads only `{COUNTRY}`.",
             shorten(&country, 20)
         )));
     }
     if let Some(currency) = currency.filter(|currency| currency != CURRENCY) {
         return Err(SearchUrlError::new(format!(
-            "The search is in currency `{}`, and this reader reads only `{CURRENCY}`.",
+            "The search is in currency `{}`, and ItineraryWatch reads only `{CURRENCY}`.",
             shorten(&currency, 20)
         )));
     }
@@ -157,7 +139,6 @@ pub(crate) fn parse(search_url: &str) -> Result<Search, SearchUrlError> {
         .ok_or_else(|| SearchUrlError::new("The search URL has no `search=` filters."))?;
     let mut search = read_filters(filters)?;
     search.sort = sort;
-    search.ignored = ignored;
     Ok(search)
 }
 
@@ -165,7 +146,6 @@ pub(crate) fn parse(search_url: &str) -> Result<Search, SearchUrlError> {
 fn read_filters(filters: String) -> Result<Search, SearchUrlError> {
     let mut nights = None;
     let mut start_dates = None;
-    let mut unchecked: Vec<String> = Vec::new();
     let mut seen: Vec<&str> = Vec::new();
     for part in filters.split('|') {
         let Some((key, value)) = part.split_once(':') else {
@@ -188,16 +168,14 @@ fn read_filters(filters: String) -> Result<Search, SearchUrlError> {
         match key {
             "nights" => nights = Some(read_nights(value)?),
             "startDate" => start_dates = Some(read_start_dates(value)?),
-            other => unchecked.push(other.to_owned()),
+            _ => {}
         }
     }
     Ok(Search {
         filters,
         nights,
         start_dates,
-        unchecked,
         sort: None,
-        ignored: Vec::new(),
     })
 }
 
@@ -218,7 +196,7 @@ fn read_nights(value: &str) -> Result<Vec<Nights>, SearchUrlError> {
             }
             .ok_or_else(|| {
                 SearchUrlError::new(format!(
-                    "The search's `nights:` filter `{}` is not one this reader can check.",
+                    "The search's `nights:` filter `{}` is not one ItineraryWatch can check.",
                     shorten(value, 40)
                 ))
             })
@@ -233,7 +211,7 @@ fn read_start_dates(value: &str) -> Result<(String, String), SearchUrlError> {
             Ok((first.to_owned(), last.to_owned()))
         }
         _ => Err(SearchUrlError::new(format!(
-            "The search's `startDate:` filter `{}` is not one this reader can check.",
+            "The search's `startDate:` filter `{}` is not one ItineraryWatch can check.",
             shorten(value, 40)
         ))),
     }
@@ -348,7 +326,6 @@ mod tests {
             search.start_dates,
             Some(("2028-01-01".to_owned(), "2028-01-31".to_owned()))
         );
-        assert_eq!(search.unchecked, vec!["visiting".to_owned()]);
         assert_eq!(search.sort.as_deref(), Some("by:NIGHTS|order:DESC"));
     }
 
@@ -392,13 +369,12 @@ mod tests {
     }
 
     #[test]
-    fn other_parameters_are_ignored_and_named() {
+    fn other_parameters_are_ignored() {
         let search = parse(
             "https://www.celebritycruises.com/cruises?utm_source=mail&search=nights:7&gclid=a&utm_source=b&=c&fbclid=d",
         )
         .expect("Tracking parameters do not stop a search");
         assert_eq!(search.filters, "nights:7");
-        assert_eq!(search.ignored, vec!["utm_source", "gclid", "fbclid"]);
     }
 
     #[test]
@@ -406,7 +382,6 @@ mod tests {
         let search = parse("https://www.celebritycruises.com/cruises?search=nights:7")
             .expect("A search with no market named is a US search");
         assert_eq!(search.nights, Some(vec![Nights::Exactly(7)]));
-        assert_eq!(search.unchecked, Vec::<String>::new());
     }
 
     #[test]
@@ -474,7 +449,7 @@ mod tests {
         .expect("A sorted search is a search");
         assert_eq!(search.sort.as_deref(), Some("by:NIGHTS|order:ASC"));
         let search = parse("https://www.celebritycruises.com/cruises?search=nights:7&sort=bogus")
-            .expect("The one-request reader does not refuse a sort");
+            .expect("Parsing does not refuse a sort; the adapter maps it");
         assert_eq!(search.sort.as_deref(), Some("bogus"));
     }
 
