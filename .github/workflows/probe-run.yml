@@ -1,7 +1,7 @@
 # RFC 2119 keywords; the capitals are load-bearing.
 #
 # Invokes the probe Lambda function, itinerarywatch-probe, once, and writes its reports to the job
-# summary (E0.2-T04-S01, D51). The probe reads one fixed Celebrity search and one fixed Norwegian
+# summary and, as one line of JSON, to the log (E0.2-T04-S01, D51). The probe reads one fixed Celebrity search and one fixed Norwegian
 # search, once each, and returns a report for each line (crates/probe).
 #
 # Its rules:
@@ -18,7 +18,8 @@
 #   hand, which is a new read.
 # - It MUST NOT print the account id, the role's ARN or a credential. The account id is masked in
 #   the log from the first step on; GitHub masks nothing for a variable by itself, so nothing echoes
-#   it. The job summary holds only the probe's reports, which hold no secret.
+#   it. The job summary and the log's one `Probe response:` line hold only the probe's reports,
+#   which hold no secret.
 # - Two runs never overlap, and one in progress is never cancelled.
 #
 # A failed read is a report, not a failure of the job: the job fails only when the role cannot be
@@ -93,6 +94,19 @@ jobs:
             "$RUNNER_TEMP/probe-response.json" > "$RUNNER_TEMP/probe-invoke.json"
           status="$(jq -r '.StatusCode // "none"' "$RUNNER_TEMP/probe-invoke.json")"
           echo "Invoked the probe: status $status."
+
+      # Prints the function's answer to the log as one line of compact JSON, so that an agent can read
+      # it with `gh run view --log`: GitHub's API does not serve a job summary. The answer holds only
+      # the probe's reports, which hold no secret. One line of jq's compact output starts with `{`,
+      # `[` or `"`, never `::`, so nothing in a cruise line's answer can be read as a workflow command.
+      # An answer that is not JSON is not printed.
+      - name: Print the reports to the log
+        run: |
+          if ! answer="$(jq -c . "$RUNNER_TEMP/probe-response.json")"; then
+            echo "The probe's answer is not JSON, so it is not printed."
+            exit 0
+          fi
+          printf 'Probe response: %s\n' "$answer"
 
       # Writes each line's report as Markdown: its verdict, count, market, the first few sailings by
       # ship and departure date, its subrequests and notes, then the raw JSON, collapsed.
