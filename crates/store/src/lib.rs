@@ -25,6 +25,9 @@
 //!   they are read.
 //! - **A sailing key is written and parsed by [`encode_sailing_key`] and [`decode_sailing_key`]
 //!   only**, each one pass, and a key over 900 bytes is refused before any call.
+//! - **[`DynamoStore::delete_every_item`] empties the table, and MUST be called on the rehearsal's
+//!   table only** (E0.4-T03-S02): it is the one `Scan` the store makes, and the rehearsal's step 1
+//!   its one caller. The data table's history MUST NOT be discarded (D10).
 //!
 //! # The items' attributes
 //!
@@ -131,6 +134,46 @@ impl DynamoStore {
         let cruise_line = serde_json::from_value(Value::String(text("cruiseLine")?))
             .map_err(|error| unreadable(format!("Its cruise line is not one: {error}")))?;
         Ok(Some((cruise_line, text("searchUrl")?)))
+    }
+
+    /// Deletes every item in the table, and returns how many it deleted (E0.4-T03-S02).
+    ///
+    /// **It MUST be called on the rehearsal's table only** (`itinerarywatch-rehearsal`), whose
+    /// step 1 empties it: the history in the data table MUST NOT be discarded (D10), and the
+    /// checker and the history function never call it, nor does their role allow the `Scan` it
+    /// makes. It reads every page of a consistent `Scan` of the items' keys alone, then deletes
+    /// each item with one `DeleteItem`, with no condition, so that it is safe to repeat: a call
+    /// cut off halfway is finished by the next.
+    ///
+    /// # Errors
+    ///
+    /// When `DynamoDB` fails, or an item has no string `pk` or `sk`. Items deleted before the
+    /// failure stay deleted.
+    pub fn delete_every_item(&mut self) -> Result<usize, StoreError> {
+        let stream = self
+            .client
+            .scan()
+            .table_name(&self.table)
+            .projection_expression("pk, sk")
+            .consistent_read(true)
+            .into_paginator()
+            .items()
+            .send();
+        let items: Result<Vec<Item>, _> = self.block_on(stream.collect());
+        let items = items.map_err(|error| dynamo(&error))?;
+        let mut deleted = 0;
+        for mut item in items {
+            let (Some(AttributeValue::S(pk)), Some(AttributeValue::S(sk))) =
+                (item.remove("pk"), item.remove("sk"))
+            else {
+                return Err(StoreError::Dynamo(
+                    "A scanned item has no string pk or sk".to_owned(),
+                ));
+            };
+            self.delete_item(pk, sk)?;
+            deleted += 1;
+        }
+        Ok(deleted)
     }
 
     /// Runs one of the SDK's futures to its end.
