@@ -1153,3 +1153,53 @@ D63 and D64.
   release the lease for it.
 - **After a `/clear`, the architect starts from the handoff's "Start here"**, and tells the keeper it
   is back.
+
+## D66: Epic v0.4's stories, proposed
+
+**The architect, 2026-11-30**, on Terry's "Yes, lay them out".
+
+- **v0.4's description is in [docs/epics/v0.4.md](epics/v0.4.md)**: nine stories in four turns,
+  with its plan block, proposed and awaiting Terry's approval.
+- **The architect's design calls in it**, within the roadmap Terry approved (D42), each of which
+  Terry MAY overrule; the epic gives them in full:
+  - **One table, `itinerarywatch-data`** (D37), keyed `pk` and `sk`, holding searches, their checks,
+    listings and changes, and each sailing's versions, retained with deletion protection and
+    point-in-time recovery (D10).
+  - **A search's id is a hash of its canonical form**, which its adapter gives, and **the searches
+    checked are configuration until v0.7** (D3): Celebrity only until v0.5.
+  - **Change is judged per search, against the version that search last saw**, so a sailing two
+    searches list reports its change once to each. **A search's first successful check is its
+    baseline**, reporting nothing as new. **A sailing listed again after its removal is new again.**
+  - **A failed check records the check and its reason, and nothing else** (D9, D10).
+  - **At most one check per search per UTC day**, its check item written last and conditionally as
+    the commit point, every earlier write safe to repeat.
+  - **EventBridge Scheduler runs the checker once a day** at a configured UTC time, with no retry,
+    and the checker reads its searches one after another, with a reserved concurrency of 1.
+  - **The demo's change kinds are shown by a rehearsal**: recorded Celebrity responses, compiled
+    into a function, run through the real check routine on simulated days into a table of its own,
+    `itinerarywatch-rehearsal`, with no request to a cruise line. The real history is shown beside
+    it.
+  - **One GitHub role, `itinerarywatch-github-history`**, MAY invoke the checker, the rehearsal and
+    a read-only history function, each from its own workflow on main (D50, D51).
+- **v0.3's T03 cleanups are folded in as E0.4-T01-S02.** D61's two adapter checks and Norwegian's
+  cache stay for a later epic.
+
+## D67: Dates and times in the web UI are `YYYY-MM-DD` and `h:mmam`, never with a `T`
+
+**Terry, 2026-11-30**: "For date/time formats, project standard format _when displayed in web UI_:
+Date: ISO 8601 YYYY-MM-DD; Time: 12 hour, 1:34am, 12:56pm; Datetime: 2029-04-27 1:34am,
+2031-11-07 12:56pm", and "I hate the T separator".
+
+- **A date shown in the web UI MUST be ISO 8601's `YYYY-MM-DD`**, such as `2029-04-27`.
+- **A time shown in the web UI MUST be on the 12-hour clock, as `h:mm` and then `am` or `pm`, with
+  no leading zero and no space**, such as `1:34am` and `12:56pm`.
+- **A date and time shown together MUST be the date, one space, then the time**, such as
+  `2029-04-27 1:34am` and `2031-11-07 12:56pm`. **A displayed date and time MUST NOT use ISO 8601's
+  `T` separator.**
+- **Machine-readable values are not displayed, and keep their own formats**: the JSON the backend
+  stores and returns, and the `sailing` crate's `YYYY-MM-DD` and `HH:MM` (D57), as Terry's global
+  instructions exempt them. The web UI formats them for display.
+- **A port's or a scenic cruising's time is the local time the line lists, with no zone (D57)**, and
+  is shown in the same format, such as `4:00pm`.
+- **Open:** the time zone in which the web UI shows a time that has one, such as when a check ran,
+  and whether the summaries' emails (v0.6) follow the same format. v0.8 and v0.6 MUST settle them.

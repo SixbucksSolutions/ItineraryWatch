@@ -81,7 +81,7 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
 |---|---|
-| The design | D1 to D62. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
+| The design | D1 to D67. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
 | v0.1 | Aborted in T04 (D36). Its research and runs are in `docs/research/` and `docs/runs/`, and its Worker and secrets are gone |
 | The roadmap | v0.2 to v1.0, approved (D42), in [docs/roadmap.md](roadmap.md) |
 | v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17), T02 (#19, #20, #24) and T03 (#21, #22, #18) merged: the Rust workspace and CDK app, the client check, v0.1's teardown, the scoped policies, both readers (D50) and the deploy workflow. The first deploy through OIDC is green (run 46319824367, 2026-11-29), with an empty application stack. T04 (#23) merged on 2026-11-30 (PRs #28 to #30): the probe, its role (D51) and the AWS verdict, `docs/reach.md`. **Done (D55)**: Terry ran the probe himself on 2026-11-30 (run 5) and accepted the verdict; the keeper moves #15 to Ready For Review and stops the `v0.2` milestone, and completing #15 is Terry's |
@@ -101,8 +101,10 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   copies; `infra/` sizing the probe's timeout from Celebrity's 5 pages too; and removing v0.2's
   one-request Celebrity reader, which nothing calls now. D61 lists two checks the adapter does not
   yet make.
-- **v0.4 History is next** in [docs/roadmap.md](roadmap.md). Its stories MUST NOT be laid out until
-  Terry says so (D18).
+- **v0.4 History is proposed** in [docs/epics/v0.4.md](epics/v0.4.md) (D66), on Terry's "Yes, lay
+  them out" of 2026-11-30, and awaits his approval. Once approved, the keeper makes its cards and
+  the `v0.4` milestone, then T01's lease, as for v0.3 (D58).
+- **Dates and times in the web UI follow D67**: `YYYY-MM-DD`, `h:mmam`, and never a `T` separator.
 - **Carry in from v0.2:** Norwegian's sailings calls came back `REVALIDATE` in some runs and `HIT`
   in others (v0.2's run 5, v0.3's runs 1 and 2), so Akamai's cache on Norwegian MAY lag live
   changes, which matters for v0.4's history and v0.5's adapter. Celebrity's market headers, D50's
