@@ -604,10 +604,11 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
 
 - **`AWS_ACCOUNT_ID` is not needed to deploy**: the role's ARN already holds the account, and the CDK
   CLI takes the account from the credentials. **Each workflow that invokes a function builds its
-  role's ARN from it**, `arn:aws:iam::<account>:role/<role>`, and masks it in its log first: the
-  role is `itinerarywatch-github-probe` for `probe-run.yml`, and `itinerarywatch-github-history`
-  for `check-run.yml`, `rehearsal-run.yml` and `history-show.yml`. It MUST NOT be used to put an
-  account into the CDK app's environment.
+  role's ARN from it**, `arn:aws:iam::<account>:role/<role>`. The first step's `env:` header shows
+  it, and the step masks it in the rest of the log, as D53 accepts while the repository is
+  private. The role is `itinerarywatch-github-probe` for `probe-run.yml`, and
+  `itinerarywatch-github-history` for `check-run.yml`, `rehearsal-run.yml` and `history-show.yml`.
+  It MUST NOT be used to put an account into the CDK app's environment.
 - **Both are variables, not secrets** (step 8). An empty `AWS_DEPLOY_ROLE_ARN` fails the job's
   check step, before any AWS step, with a message that says so.
 

@@ -17,8 +17,10 @@
 # The role is read from the repository variable AWS_DEPLOY_ROLE_ARN, which Terry set. The account is
 # not set here: the CDK CLI reads it from the role's credentials (CDK_DEFAULT_ACCOUNT).
 # The step that checks it prints `AWS_DEPLOY_ROLE_ARN`, which holds the account id, in its `env:`
-# header, which GitHub prints before the step runs and never masks for a variable, so the account
-# id MAY appear in this job's log while the repository is private (D53).
+# header, and the step that assumes the role prints `with: role-to-assume:`, the full ARN, the same
+# way. GitHub prints a step's inputs before it runs and never masks a repository variable, and this
+# job masks nothing, so the account id MAY appear in clear in this job's log while the repository
+# is private (D53).
 # An AccessDenied in this job's log means the execution policy lacks an action: see "Deploys" in
 # infra/README.md (D47).
 #
