@@ -1110,7 +1110,7 @@ both its stops and whether he accepts v0.3's demo as done, after walking through
 - **v0.4 (History) is next in [docs/roadmap.md](roadmap.md).** Its stories MUST NOT be laid out
   until Terry says so (D18, D42).
 
-## D63: The architect is long-lived, and its lease is kept across epics
+## D63: The architect is long-lived, and its lease is kept across epics (its span set by D64)
 
 **Terry, 2026-11-30**: "This architect is long lived -- don't release your lease every turn", after
 D62 had the keeper release the architect's lease at v0.3's end. This replaces D25's "released
@@ -1125,3 +1125,16 @@ last", and the releases D55 and D62 planned at their epics' ends. The rest of D2
 - **D1's rule that a lease MUST NOT be held with nothing running is met**: the architect is running.
 - **The 25-minute hold after v0.3, for agentspace to watch its guard stop the host, does not
   happen.** Stopping the host is now Terry's call, when he has the architect's lease released.
+
+## D64: One architect session lasts a full day of epics and turns
+
+**Terry, 2026-11-30**: "The architect will last for a full day of epics/turns". This sets how long
+D63's long-lived architect lives.
+
+- **One architect session MUST work a full day's epics and turns**, one after another, and MUST NOT
+  be replaced by a new session at an epic's end.
+- **Its lease is held and renewed through that day** (D63), and released only on Terry's word, as
+  at the day's end.
+- **A new architect session starts the next working day**, from
+  [docs/handoff-architect.md](handoff-architect.md), which the outgoing architect MUST bring up to
+  date before its lease is released.
