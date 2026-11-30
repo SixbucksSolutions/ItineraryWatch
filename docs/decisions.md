@@ -1326,3 +1326,15 @@ D66's design calls.
   change.
 - **A sailing key is written `<line>|<ship>|<YYYY-MM-DD>`, with `%`, `#` and `|` percent-encoded in
   each part** (E0.4-T01-S03), so that it holds no `#` of its own and sorts by line, ship and date.
+
+## D76: A listing's first and last listed are UTC days, from its spans
+
+**The architect, 2026-11-30**, on a difference E0.4-T01-S01's dev lead raised between the `history`
+crate and D66's item table.
+
+- **A listing's "first and last listed" (D66) MUST be UTC days**, derived from the listing's spans of
+  UTC days, not stored as instants. A check cut off halfway could leave a stored instant that the next
+  check cannot correct, while spans of days are recomputed from what the checks committed.
+- **The time of day stays on each check**, as the time it was read, so nothing is lost: a listing's
+  first or last day names its check.
+- **v0.6's summaries report per day**, so a day is the grain they need.
