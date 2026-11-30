@@ -4,6 +4,10 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 This folder holds the records of the probe's runs:
 
+- [`v0.4-history.md`](v0.4-history.md): the demo of v0.4's sailing history, in 8 runs on
+  2026-11-30 UTC: the history function before and after, the rehearsal's four steps from recorded
+  responses, and the checker run twice, with its one live read of Celebrity and its refusal as
+  already checked (E0.4-T04-S01, [docs/epics/v0.4.md](../epics/v0.4.md)).
 - [`v0.3-celebrity.md`](v0.3-celebrity.md): two runs of the probe with Celebrity read through the
   Celebrity adapter, and the Eclipse sailing of 2028-01-17 checked day by day against its page on
   Celebrity's site (E0.3-T03-S01, [docs/epics/v0.3.md](../epics/v0.3.md)).
