@@ -7,6 +7,10 @@ These are the responses v0.1 recorded or constructed for its Norwegian probe, ke
 removed with its Worker (E0.2-T02-S03). No test MAY reach ncl.com or any other cruise line: the
 crate's tests MUST serve each response from a fake HTTP client.
 
+**There are two recordings, each its own set of files with its own date:** v0.1's, of 2026-11-29,
+whose files are named `recorded-search.json` and the like, and E0.5-T01-S01's, of 2026-11-30,
+whose files are named `recorded-2026-11-30-...` and add the days.
+
 **A fixture's bytes MUST NOT change.** Each file is kept byte for byte as it was recorded (and
 trimmed) or constructed, and no formatter MAY be run over this folder. v0.1 formatted these files
 with Prettier once, when it made them, and that formatting is part of the bytes now.
@@ -46,6 +50,51 @@ NOT cut them from a deny list. The recorded headers also carry cookies and a mon
 **a fixture MUST NOT hold a cookie, token or key value.** The check before a commit is
 `grep -rniE 'key|token|cookie|secret' fixtures/norwegian --include='*.json' --include='*.html'`,
 which MUST find nothing (this README names the words, so it is left out).
+
+## Recorded on 2026-11-30
+
+**Recorded by the E0.5-T01-S01 researcher on 2026-11-30, from 7:51pm UTC to 7:54pm UTC, from an
+agentspace host on AWS us-east-2**, with plain GETs, a desktop Chrome `User-Agent` and
+`Cookie: ak_country=USA`, as [docs/research/norwegian-days.md](../../docs/research/norwegian-days.md)
+records, with its time for each request. The raw bodies were then trimmed by
+`trim-norwegian-days-fixtures.py` (kept outside the repository, in the session's scratchpad; its text
+is reproduced at the end of this file) so that every file is a subset of what the site sent. The raw
+bodies were not kept. **These files are new; no file of v0.1's recording changed.**
+
+| File | From | What it holds |
+| --- | --- | --- |
+| `recorded-2026-11-30-search.json` | `https://www.ncl.com/api/v2/vacations/search?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc&filterConfig=search-filters-configuration&limit=24&offset=0`, 200 (request 1) | All 13 itineraries, with `code` and `packageId` for the events call, `total` 13, `offset` 0, `limit` 24 |
+| `recorded-2026-11-30-search.meta.json` | The same response | Its status and 4 headers |
+| `recorded-2026-11-30-sailings-JOY9MIANASCBRORJWILFMHMIA.json` | `https://www.ncl.com/api/vacations/sailings/JOY9MIANASCBRORJWILFMHMIA?dates=Jan-2028`, 200 (request 2) | 6 rows, all `sailId` 63721 (2028-01-31 to 2028-02-09), with `packageId` and `sailingEventSequence` |
+| `recorded-2026-11-30-sailings-JOY9MIANASCBRORJWILFMHMIA.meta.json` | The same response | Its status and 4 headers |
+| `recorded-2026-11-30-events-JOY9MIANASCBRORJWILFMHMIA-27216624.json` | `https://www.ncl.com/api/vacations/events/JOY9MIANASCBRORJWILFMHMIA/package/27216624`, 200 (request 5) | **The days**: all 15 events of the 10 days of `sailId` 63721, each with every field but `images` |
+| `recorded-2026-11-30-events-JOY9MIANASCBRORJWILFMHMIA-27216624.meta.json` | The same response | Its status and 4 headers |
+| `recorded-2026-11-30-sailings-PEARL12PHLPHISLUBGIANUSJUPOPPHL.json` | `https://www.ncl.com/api/vacations/sailings/PEARL12PHLPHISLUBGIANUSJUPOPPHL`, with no query, 200 (request 8) | 6 rows, all `sailId` 61908 (2028-01-15 to 2028-01-27), whose sequence has `ATSEA3` and `ATSEA2`; **it was asked with no `dates`** |
+| `recorded-2026-11-30-sailings-PEARL12PHLPHISLUBGIANUSJUPOPPHL.meta.json` | The same response | Its status and 4 headers |
+
+**What was cut from the search:** the same as v0.1's (above). The itineraries and the four filters
+are the same fields, so the file differs from `recorded-search.json` only in the filters' option
+counts, which moved in a day, and in the `dates` filter, which no longer offers `Nov-2026`.
+
+**What was cut from the sailings:** each row keeps `sailId`, `packageId`, `sailingEventSequence`,
+`sailStartDate`, `sailEndDate`, `stateroomType`, `status` and `currencyCode`. The top level keeps
+`itineraryCode` and an `itineraryDetails` of `code`, `title`, `ship` and `duration`. The rest of
+`itineraryDetails`, the other row fields, and the prices and offers, are cut. `sailStartDate` and
+`sailEndDate` carry a `T00:00` placeholder, as the site sends it.
+
+**What was cut from the events:** the top level keeps `itineraryCode`, `packageId` and an
+`itineraryDetails` of `code`, `bundleType`, `title`, `ship`, `duration`, `startingLocation`,
+`embarkationPort`, `disembarkationPort`, `portsOfCall` and `destinations`; the itinerary's
+`description`, `descriptionHeader`, `heroImage`, `images`, `mapImage` and `weight` are cut. **Every
+event keeps every field the site sent except `images`**, so that the days are whole: `eventOrder`,
+`date`, `relativeCalendarDay`, `cruisingDay`, `event`, `title`, `description`, `portCode`,
+`portTag`, `isTender`, `isEmbarkation`, `isDisembarkation` and `isIdlCrossing`. **An `AT_SEA` event
+has no `title`, as the site sent it**, and its `date` ends in the placeholder `T00:00`.
+
+**The `.meta.json` files** hold only the status and the headers `content-type`, `server` and
+`x-nclh-country`, and the `cdn-cache` entry of `server-timing`, copied whole as the site sent it
+(`cdn-cache; desc=HIT`). The same rule as above holds: a script MUST copy headers from an allow
+list. **No field was dropped to pass the secret check**: it found nothing in these files.
 
 ## Constructed
 
@@ -217,4 +266,146 @@ write(
     "<!doctype html>\n<html><head><title>Server Error</title></head>\n"
     "<body><h1>Server Error</h1><p>Try again later.</p></body></html>\n"
 )
+```
+
+## The script for the 2026-11-30 recording
+
+**It is kept as the record of how those files were cut**, and its output was not formatted by
+anything else, so a rerun on the same captures reproduces the bytes. A rerun's output MUST NOT
+replace a file here, and a new recording MUST be new files with its own date, as above.
+
+```python
+"""Trims the Norwegian responses recorded on 2026-11-30 into fixtures/norwegian/.
+
+Usage: python3 -I trim-norwegian-days-fixtures.py <capture-dir> <fixtures-dir>
+
+The capture dir holds a1-search.json, a2-sailings-JOY9-jan.json, a3-events-JOY9-27216624.json and
+a6-sailings-PEARL12-nodates.json, each with a .headers file, as recorded on 2026-11-30 from
+7:51pm to 7:54pm UTC. Only the headers on the allow list below are copied, so no cookie, token or
+key value reaches a fixture. Every file written is new, with "recorded-2026-11-30-" in its name.
+"""
+import json
+import sys
+from pathlib import Path
+
+cap, out = Path(sys.argv[1]), Path(sys.argv[2])
+out.mkdir(parents=True, exist_ok=True)
+
+PREFIX = "recorded-2026-11-30-"
+ALLOWED_HEADERS = ["server", "content-type", "x-nclh-country"]
+# From the server-timing header, only its cdn-cache entry is copied, as the header's own text.
+ALLOWED_SERVER_TIMING_ENTRY = "cdn-cache"
+
+ITINERARY_FIELDS = [
+    "objectId", "bundleType", "code", "packageId", "title", "startingLocation", "destinations",
+    "embarkationPort", "disembarkationPort", "ship", "duration", "currencyCode",
+]
+FILTERS = ["destinations", "dates", "durations", "sort"]
+OPTION_FIELDS = ["code", "title", "count", "isSelected", "isAvailable"]
+
+ROW_FIELDS = [
+    "sailId", "packageId", "sailingEventSequence", "sailStartDate", "sailEndDate", "stateroomType",
+    "status", "currencyCode",
+]
+SAILING_DETAIL_FIELDS = ["code", "title", "ship", "duration"]
+
+EVENTS_DETAIL_FIELDS = [
+    "code", "bundleType", "title", "ship", "duration", "startingLocation", "embarkationPort",
+    "disembarkationPort", "portsOfCall", "destinations",
+]
+# Every field an event has, but its images. The script stops if an event has a field not named
+# here, so that a new field is never dropped unseen.
+EVENT_FIELDS = [
+    "eventOrder", "date", "relativeCalendarDay", "cruisingDay", "event", "title", "images",
+    "description", "portCode", "portTag", "isTender", "isEmbarkation", "isDisembarkation",
+    "isIdlCrossing",
+]
+EVENT_FIELDS_DROPPED = ["images"]
+
+
+def write(name, value):
+    (out / name).write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
+
+
+def meta(headers_file):
+    lines = Path(headers_file).read_text().splitlines()
+    status = int(lines[0].split()[1])
+    headers = {}
+    for line in lines[1:]:
+        name, _, value = line.partition(":")
+        name, value = name.strip().lower(), value.strip()
+        if name in ALLOWED_HEADERS:
+            headers[name] = value
+        elif name == "server-timing" and value.startswith(ALLOWED_SERVER_TIMING_ENTRY + ";"):
+            headers[name] = value
+    return {"status": status, "headers": headers}
+
+
+def subset(source, fields):
+    return {k: source[k] for k in fields if k in source}
+
+
+# The search (request 1).
+search = json.loads((cap / "a1-search.json").read_text())
+write(
+    PREFIX + "search.json",
+    {
+        "itineraries": [{k: i[k] for k in ITINERARY_FIELDS} for i in search["itineraries"]],
+        "filters": {
+            f: {
+                "code": search["filters"][f]["code"],
+                "title": search["filters"][f]["title"],
+                "options": [
+                    {k: o[k] for k in OPTION_FIELDS if k in o} for o in search["filters"][f]["options"]
+                ],
+            }
+            for f in FILTERS
+        },
+        "extraParams": search["extraParams"],
+        "filterConfig": search["filterConfig"],
+        "total": search["total"],
+        "offset": search["offset"],
+        "limit": search["limit"],
+    },
+)
+write(PREFIX + "search.meta.json", meta(cap / "a1-search.headers"))
+
+
+# Two sailings calls: Joy with dates=Jan-2028 (request 2) and Pearl with no query (request 8).
+def sailings(body_file, headers_file):
+    sail = json.loads((cap / body_file).read_text())
+    code = sail["itineraryCode"]
+    write(
+        f"{PREFIX}sailings-{code}.json",
+        {
+            "itineraryCode": code,
+            "itineraryDetails": subset(sail["itineraryDetails"], SAILING_DETAIL_FIELDS),
+            "pricingStateRooms": [subset(r, ROW_FIELDS) for r in sail["pricingStateRooms"]],
+        },
+    )
+    write(f"{PREFIX}sailings-{code}.meta.json", meta(cap / headers_file))
+
+
+sailings("a2-sailings-JOY9-jan.json", "a2-sailings-JOY9-jan.headers")
+sailings("a6-sailings-PEARL12-nodates.json", "a6-sailings-PEARL12-nodates.headers")
+
+# The events (request 5): the days.
+events = json.loads((cap / "a3-events-JOY9-27216624.json").read_text())
+code, package_id = events["itineraryCode"], events["packageId"]
+kept = []
+for event in events["events"]:
+    unknown = set(event) - set(EVENT_FIELDS)
+    if unknown:
+        sys.exit(f"An event has a field this script does not name: {sorted(unknown)}")
+    kept.append({k: event[k] for k in EVENT_FIELDS if k in event and k not in EVENT_FIELDS_DROPPED})
+write(
+    f"{PREFIX}events-{code}-{package_id}.json",
+    {
+        "itineraryCode": code,
+        "packageId": package_id,
+        "itineraryDetails": subset(events["itineraryDetails"], EVENTS_DETAIL_FIELDS),
+        "events": kept,
+    },
+)
+write(f"{PREFIX}events-{code}-{package_id}.meta.json", meta(cap / "a3-events-JOY9-27216624.headers"))
 ```
