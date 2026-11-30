@@ -103,6 +103,8 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 ## Next
 
+- **Read [docs/handoff-v0.4-to-v0.5.md](handoff-v0.4-to-v0.5.md) first when starting v0.5**: it is
+  v0.4's end and v0.5's proposal in one place, with its own "Start here".
 - **Check the first scheduled run first**: the checker's schedule was due 2026-12-01 10:00am UTC.
   Ask Terry to run `history-show.yml`, or read its last run, and add what it shows to
   [docs/runs/v0.4-history.md](runs/v0.4-history.md): a second check of Terry's search, almost
