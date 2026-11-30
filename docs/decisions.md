@@ -1325,7 +1325,9 @@ D66's design calls.
   and 3, so the history shows that it changed and changed back. A search that saw B reports A as a
   change.
 - **A sailing key is written `<line>|<ship>|<YYYY-MM-DD>`, with `%`, `#` and `|` percent-encoded in
-  each part** (E0.4-T01-S03), so that it holds no `#` of its own and sorts by line, ship and date.
+  the ship's name**, the only part that can hold one, since the line is a fixed snake-case name and
+  the date `YYYY-MM-DD` (E0.4-T01-S03, E0.4-T02-S01). So the key holds no `#` of its own, and sorts
+  by line, ship and date.
 
 ## D76: A listing's first and last listed are UTC days, from its spans
 
