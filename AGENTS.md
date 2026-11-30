@@ -22,9 +22,15 @@ design calls (D2).
   recorded there**, before or with the change that makes it.
 - **Where agents run** (D1, D8): **the architect, its dev leads and their subagents MUST run on
   ItineraryWatch's agentspace host**, in `/home/ubuntu/ItineraryWatch`. **One keeper session stays
-  on the laptop** for the lease, the mailboxes to agentspace's architect and the board's Bot
+  on the laptop** for the lease, the messages to agentspace's architect and the board's Bot
   writes, and makes no design calls. An agent on the host that needs one of those asks the keeper,
-  through Terry or `SendMessage`; the architect also has its own mailboxes with the keeper (D22).
+  through Terry or `SendMessage`.
+- **How agents talk** (D56): **the architect, the keeper and agentspace's architect MUST reach one
+  another with `SendMessage`**, Claude Code's cross-session messaging. The keeper is the laptop
+  session "ItineraryWatch agentspace keeper"; the architect replies to the `from` on its messages.
+  **The webdis mailboxes on the laptop's message queue MUST NOT be used between agents**, and no
+  agent MAY arm a mailbox watcher. If `ListAgents` does not show a session an agent needs to start
+  a conversation with, it MUST tell Terry rather than fall back to the mailboxes.
 - **Where it stands:** [docs/handoff-architect.md](docs/handoff-architect.md), the handoff from one
   architect session to the next; [docs/handoff-start.md](docs/handoff-start.md) is the first
   architect's, from agentspace's, kept as history. **A new architect session MUST read
@@ -86,7 +92,7 @@ design calls (D2).
 
 **In ItineraryWatch (D31), the keeper runs the swimcoach CLI**, since it and its configuration are on
 the laptop only (D8), through `scripts/report-milestones.ps1` and `scripts/milestones.json`. **The
-architect MUST tell the keeper on `arch_to_keeper` when a turn's dev lead starts and when it is
+architect MUST tell the keeper with `SendMessage` (D56) when a turn's dev lead starts and when it is
 archived**, so that it adds or ends that turn's milestone. The section below is swimcoach's, pasted
 as it asks.
 

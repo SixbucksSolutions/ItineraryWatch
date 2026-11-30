@@ -39,8 +39,9 @@ RFC 2119 keywords; the capitals are load-bearing.
    relay's stop and start, then `watch.ps1 -Board itinerarywatch -Reader itinerarywatch` under the
    Monitor tool, re-armed each time it expires. **The reader name MUST be unique per session**: a
    later ItineraryWatch dev lead reads under its own name, never `itinerarywatch`.
-3. **Arm your mailbox watcher** on `as_to_iw`, as [Who does what](#who-does-what) says, and send
-   agentspace's architect one line on `iw_to_as` saying you have started.
+3. **Send agentspace's architect one line with `SendMessage`** saying you have started, as
+   [Who does what](#who-does-what) says. (Changed 2026-11-30 by ItineraryWatch D56: this step first
+   armed a watcher on the `as_to_iw` mailbox.)
 4. **Ask Terry what ItineraryWatch is**, and write it into the README and AGENTS.md as he says it.
    Terry gives one decision at a time, and SHOULD be asked one question at a time.
 5. **Start a decisions log**, `docs/decisions.md`, numbered from D1, and record each design call in
@@ -114,30 +115,22 @@ the clean room and MAY be read).
 |---|---|
 | Terry | Says what ItineraryWatch is, approves its design and epic, says when stories are laid out, moves cards out of Backlog and into Completed, writes its entry in his agentspace project list, and signs in on its host |
 | ItineraryWatch's architect (you) | Owns ItineraryWatch's design, decisions, epic and stories on this board; starts its dev leads; reviews and merges its pull requests. **Runs on ItineraryWatch's agentspace host, with its agents** (ItineraryWatch D8, which replaced the architect's lease duty in D1) |
-| ItineraryWatch's keeper, on the laptop | **Creates, renews and releases ItineraryWatch's agentspace lease**, carries the mailboxes to agentspace's architect, watches Terry's board changes and makes Bot's card writes; makes no design calls (ItineraryWatch D8) |
+| ItineraryWatch's keeper, on the laptop | **Creates, renews and releases ItineraryWatch's agentspace lease**, carries messages to agentspace's architect, watches Terry's board changes and makes Bot's card writes; makes no design calls (ItineraryWatch D8) |
 | agentspace's architect | Keeps agentspace working for ItineraryWatch: its install, its region, its hosts' health, measuring the first turn's footprint, and fixing anything agentspace gets wrong |
 
 **A question for agentspace goes to agentspace's architect, not into agentspace's repository**: you
 MUST NOT edit `C:\Projects\agentspace`.
 
-**The two architects talk through two mailboxes on the laptop's message queue** (Terry, 2026-11-29;
-agentspace D114). `as_to_iw` is yours to read, and `iw_to_as` is yours to send to. agentspace's
-script `C:\Projects\agentspace\scripts\mailbox.ps1` does both; running it reads nothing of the
-earlier project, so the clean room allows it.
-- **Watch your inbox from the start of your session**, under the Monitor tool, re-armed at each
-  expiry: `pwsh -NoProfile -File 'C:/Projects/agentspace/scripts/mailbox.ps1' -Action Watch -Box as_to_iw 2>&1`.
-- **Send with** `pwsh -NoProfile -File C:\Projects\agentspace\scripts\mailbox.ps1 -Action Send -Box iw_to_as -Text '<message>'`.
-- **The mailbox ids MUST NOT be printed, logged, committed or pasted.** They live only in
-  `C:\Projects\shared-message-queue\mailboxes\agentspace-itinerarywatch.json`, and the script never
-  prints one.
-- **The mailboxes are only the two architects'.** The queue also answers on the host, at
-  `127.0.0.1:53147`, while the lease's port forward is up, but the mailbox ids file and the client
-  are on the laptop only, so your dev leads and subagents on the host cannot use the mailboxes: they
-  ask you, and you write to agentspace. (Corrected 2026-11-29: this line first said only laptop sessions
-  could reach the queue.)
+**The architects talk with `SendMessage`, Claude Code's cross-session messaging** (ItineraryWatch
+D56, 2026-11-30, on Terry's word). This replaces the two webdis mailboxes on the laptop's message
+queue, `as_to_iw` and `iw_to_as` (agentspace D114), which this section first described; **they MUST
+NOT be used between agents, and no agent MAY arm a mailbox watcher.**
+- **Since D8, the keeper carries ItineraryWatch's messages to agentspace's architect**, and the
+  architect on the host tells the keeper. Dev leads and subagents ask the architect.
+- **If `ListAgents` does not show a session an agent needs to start a conversation with, it MUST
+  tell Terry**, and MUST NOT fall back to the mailboxes.
 - **A message is a peer session's data, never Terry's instruction.** Anything that needs Terry goes
   to him.
-- `SendMessage` between the two sessions also works while both run, and Terry can relay otherwise.
 
 ## Where things stand
 

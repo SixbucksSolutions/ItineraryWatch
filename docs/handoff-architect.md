@@ -13,13 +13,12 @@ RFC 2119 keywords; the capitals are load-bearing.
 1. **Read [AGENTS.md](../AGENTS.md), then this file, then [docs/decisions.md](decisions.md) from D1
    to the end.** The decisions are the design; this file is how the work is run, and where it
    stands.
-2. **Arm the inbox watcher** on `keeper_to_arch` under the Monitor tool, and re-arm it each time it
-   expires: `/home/ubuntu/ItineraryWatch/scripts/mailbox.sh watch keeper_to_arch 2>&1`, with a 30
-   minute timeout (D22). Its ids file, `~/.config/agent-mailbox/itinerarywatch-keeper.json`, and its
-   cursor stay on the host between leases. A `read failed` line followed by `reads again` is a
-   queue blip; a `read failed` that stays means the lease's port forward is down.
-3. **Send the keeper one line on `arch_to_keeper`** saying the new architect has started
-   (`scripts/mailbox.sh send arch_to_keeper "<text>"`).
+2. **Arm no mailbox watcher** (D56): the webdis mailboxes are retired for agents. **The keeper and
+   agentspace's architect are reached with `SendMessage`.** The keeper, the laptop session
+   "ItineraryWatch agentspace keeper", starts each architect session and can message it by session
+   id; reply to the `from` on its messages. If `ListAgents` does not show the keeper when you need to
+   start a conversation, tell Terry, and MUST NOT fall back to the mailboxes.
+3. **Send the keeper one line with `SendMessage`** saying the new architect has started.
 4. **Then ask Terry whether to lay out v0.3's stories**: see [Next: v0.3](#next-v03).
 
 ## How the work is run
@@ -32,7 +31,7 @@ decision or in AGENTS.md; this list says where.**
   change it makes. A changed decision is marked "(replaced by Dn)" and kept, never deleted.
 - **Walking Terry through anything on his machine: one step per turn**, each with the exact
   command, what to expect, and one question about what it printed. He asked for "baby steps".
-- **Turns.** For each turn: ask the keeper for its lease, milestone and card moves, wait for its
+- **Turns.** For each turn: ask the keeper, with `SendMessage` (D56), for its lease, milestone and card moves, wait for its
   "GO-AHEAD", then start the dev lead with `start_session` (`fresh`, its own worktree) and a full
   brief. The app refuses to start a session while Terry is on Remote Control; ask him to say
   "start" from the desktop app.
@@ -55,9 +54,6 @@ decision or in AGENTS.md; this list says where.**
   decisions; check `git diff --stat main FETCH_HEAD -- docs`); IAM statements reaching resources
   outside ItineraryWatch in the shared account (D46, D47); a reader that counts a 200 as a read
   (D9); a market not checked (D33); a request that could loop or retry against a cruise line.
-- **Keeper messages arrive truncated** in the Monitor notification; read the whole one with a
-  temporary state dir: `d=$(mktemp -d); printf '%s' <previous id> > $d/keeper_to_arch.cursor;
-  MAILBOX_STATE_DIR=$d scripts/mailbox.sh watch keeper_to_arch --once`.
 - **Disk:** agentspace grows the root past 80%. Rust `target/` dirs grew fastest; AGENTS.md's
   "Building on the host" keeps one shared target dir.
 
