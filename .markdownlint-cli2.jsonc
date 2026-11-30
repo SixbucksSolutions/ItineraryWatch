@@ -1,0 +1,9 @@
+{
+  "gitignore": true,
+  "customRules": ["./tools/markdown/capital-line-start.mjs"],
+  "config": {
+    "default": true,
+    "MD013": { "line_length": 100, "code_blocks": false, "tables": false },
+    "capital-line-start": { "allowedWords": ["agentspace"] }
+  }
+}

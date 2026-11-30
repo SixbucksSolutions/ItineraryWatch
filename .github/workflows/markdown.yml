@@ -1,0 +1,54 @@
+# Checks every Markdown file in the repository on each pull request and on each push to main
+# (D30, D69): markdownlint-cli2 with the capital-at-the-start rule, the test that proves that rule
+# finds a known lowercase line and that lychee reads no site, and lychee's offline check of every
+# relative link and heading anchor. A finding in any of them fails the run.
+# This workflow only runs the checks: it uses no secrets, makes no request to any site and deploys
+# nothing. The three checks are configured in .markdownlint-cli2.jsonc and lychee.toml, and
+# documented in README.md ("Markdown checks").
+name: Markdown
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: markdown-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  markdown:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Installs the exact versions in package-lock.json, which package.json pins:
+      # markdownlint-cli2 0.24.2 with markdownlint 0.42.2. Its lifecycle scripts are not run.
+      - name: Install markdownlint-cli2
+        run: npm ci --ignore-scripts
+
+      # The pinned lychee release, checked against the SHA-256 that scripts/install-lychee.sh
+      # holds. That script is the only place that names its version.
+      - name: Install lychee
+        run: scripts/install-lychee.sh
+
+      - name: Lint the Markdown
+        run: npm run lint:md:structure
+
+      # Proves the capital rule against known good and bad lines, and proves that lychee, with
+      # lychee.toml, makes no request to a server it is told to check.
+      - name: Test the capital rule and the offline link check
+        run: npm run test:md
+
+      - name: Check the relative links and heading anchors
+        run: npm run lint:md:links
