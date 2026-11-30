@@ -61,7 +61,7 @@ gh run view <run id> --web
 
 - **An agent reads the log instead**, since GitHub's API does not serve a job summary: the step
   "Print the reports to the log" prints the whole response as one line, starting
-  `Probe response: `, which this command prints:
+  `Probe response:`, which this command prints:
 
 ```sh
 gh run view <run id> --log | sed -n 's/.*Probe response: \({.*\)$/\1/p'

@@ -9,7 +9,7 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 ## What is here
 
 | Stack | Holds |
-|---|---|
+| --- | --- |
 | `itinerarywatch-app` | The application: for now the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51). Later stories add the checker, the table and the scheduler (D34, D37) |
 | `itinerarywatch-deploy-role` | GitHub's OIDC provider for `token.actions.githubusercontent.com`, and the role `itinerarywatch-github-deploy`, which only this repository's `main` branch MAY assume |
 
@@ -99,7 +99,7 @@ and its own resources** in the account it shares with agentspace (D46). Terry cr
 with the AWS CLI before the bootstrap (step 4 below).
 
 | Policy | Attached to | Holds |
-|---|---|---|
+| --- | --- | --- |
 | `itinerarywatch-cfn-exec` | The bootstrap's CloudFormation execution role, `cdk-itinwatch-cfn-exec-role-<account>-us-east-2`, through `cdk bootstrap --cloudformation-execution-policies`, in place of `AdministratorAccess` | What CloudFormation needs for the bootstrap's assets, IAM, Lambda, DynamoDB and CloudWatch Logs, and the deny statements |
 | `itinerarywatch-cfn-exec-2` | The same role, through the same flag, beside the first | What CloudFormation needs for API Gateway, SES, EventBridge Scheduler, Secrets Manager and ACM |
 | `itinerarywatch-boundary` | Every IAM role the CDK app creates, as its permissions boundary | The most any of those roles MAY ever do |
@@ -134,7 +134,7 @@ the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion`
 `itinerarywatch-cfn-exec-2` holds the API, email, schedule, secret and certificate statements.
 
 | Statement | Allows | On |
-|---|---|---|
+| --- | --- | --- |
 | `BootstrapAssets` | Reading objects and listing the bucket, for the templates and the Lambda code | `cdk-itinwatch-assets-<account>-us-east-2` |
 | `BootstrapVersion` | Reading the parameter each template's `CheckBootstrapVersion` rule reads | `/cdk-bootstrap/itinwatch/version` |
 | `Functions` | Lambda's create, read, update, delete, version, alias, permission and tag actions; not invoking | Functions `itinerarywatch-*` |
@@ -218,7 +218,7 @@ the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion`
 ### What the boundary allows
 
 | Statement | Allows | On |
-|---|---|---|
+| --- | --- | --- |
 | `AssumeCdkBootstrapRoles` | `sts:AssumeRole`, for the GitHub deploy role | The bootstrap's deploy, file-publishing and image-publishing roles, named one by one; not its lookup role |
 | `InvokeFunctions` | `lambda:InvokeFunction` | Functions `itinerarywatch-*` |
 | `TableData` | Reading and writing items, querying, scanning, describing the table and reading its stream | Tables `itinerarywatch-*`, with their indexes and streams |
@@ -252,7 +252,7 @@ so its version is written here, in `.github/workflows/infra.yml` and in
 `.github/workflows/deploy.yml`; **the three MUST agree.**
 
 | Tool | Version | Where it is pinned |
-|---|---|---|
+| --- | --- | --- |
 | CDK CLI (`aws-cdk` on npm) | 2.1149.0 | This file, `.github/workflows/infra.yml` and `.github/workflows/deploy.yml` (`CDK_CLI_VERSION` in both) |
 | `aws-cdk-lib` | 2.278.0 | `pyproject.toml`, `uv.lock` |
 | `constructs` | 10.8.1 | `pyproject.toml`, `uv.lock` |
@@ -331,7 +331,7 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
 ### The two repository variables
 
 | Variable | Read by | Holds |
-|---|---|---|
+| --- | --- | --- |
 | `AWS_DEPLOY_ROLE_ARN` | `deploy.yml` | The ARN of `itinerarywatch-github-deploy`, from the deploy-role stack's `DeployRoleArn` output |
 | `AWS_ACCOUNT_ID` | `probe-run.yml` | The account's id |
 
@@ -691,7 +691,7 @@ aws iam create-policy-version --policy-arn "arn:aws:iam::${ACCOUNT_ID}:policy/it
 context, set in the `context` block of `cdk.json` or with `-c key=value` on the command line:
 
 | Context key | Default | Change it to |
-|---|---|---|
+| --- | --- | --- |
 | `githubRepository` | `SixbucksSolutions/ItineraryWatch` | The `owner/name` of the self-hoster's repository |
 | `githubOwnerId` | `45902113` | GitHub's numeric id of the repository's owner, from the `gh api` call in "What is here" |
 | `githubRepositoryId` | `1476226327` | GitHub's numeric id of the repository, from the same call |

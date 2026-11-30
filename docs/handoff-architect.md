@@ -80,7 +80,7 @@ decision or in AGENTS.md; this list says where.**
 If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
-|---|---|
+| --- | --- |
 | The design | D1 to D67. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
 | v0.1 | Aborted in T04 (D36). Its research and runs are in `docs/research/` and `docs/runs/`, and its Worker and secrets are gone |
 | The roadmap | v0.2 to v1.0, approved (D42), in [docs/roadmap.md](roadmap.md) |

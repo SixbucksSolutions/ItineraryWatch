@@ -6,7 +6,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 `provided.al2023` runtime on arm64. This Cargo workspace holds its crates.
 
 | Crate | What it holds |
-|---|---|
+| --- | --- |
 | `celebrity` | The Celebrity adapter (E0.3-T02-S01): a Celebrity search URL in, its `cruiseSearch` GraphQL query (D24) asked one page of 24 cruises after another, at most 5 pages (D57), with the search's sort and the market stated in headers (D33, D50), and every sailing out as a `sailing::Sailing` with its days and their stops (D59), or a failure with its reason (D9), with the market checked on every sailing. A search of more than 120 cruises is `incomplete`. It still holds the one-request reader, which reads one page into a `report::ProbeReport`; the probe no longer uses it since it switched to the adapter (E0.3-T03-S01), and a later cleanup removes it. `examples/read_once.rs` reads one search through the adapter with one real request per page, and MUST NOT be run in a loop |
 | `http-check` | A binary of one-request checks of the Rust HTTP client (D35, E0.2-T02-S02): a TLS fingerprint echo, Akamai's echo, and one search per cruise line, each on a chosen TLS backend. Its record, with the client chosen and why: [`docs/research/rust-http-client.md`](../docs/research/rust-http-client.md) |
 | `norwegian` | Norwegian's reader (E0.2-T03-S02): a `/vacations` search URL in, its search API request out, and the response read into a report, with the market (D33) and the filters' echo checked and at most 3 sailings calls for departure dates (D23). `examples/read_once.rs` reads one search live |

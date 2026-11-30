@@ -100,7 +100,7 @@ meanings throughout ItineraryWatch's documents, code and emails.
 - **The changes MUST be rolled up into a daily summary for each of a user's watches**, with a
   section per cruise line. Terry's sketch of one, "a very summarized concept" in his words:
 
-  ```
+  ```text
   Changes to 2028-01 (Caribbean):
 
   Celebrity:
@@ -1079,7 +1079,7 @@ Terry approved (D58).
   site says a sailing's ports and times may vary by sail date. Celebrity's placeholder `ASE`
   "Cruising" is a day at sea and never a port. A `CRUISING` entry at any other port is scenic
   cruising, under Celebrity's own name, such as "Panama Canal (Cruising)". A port is named
-  "<name>, <region>", or by its name alone when it has no region, in Celebrity's spelling.
+  "`<name>, <region>`", or by its name alone when it has no region, in Celebrity's spelling.
 - **The request states the market in the headers Celebrity's own site sends** (`Country: USA`,
   `Currency: USD`, `Language: en`, `Office: MIA`, beside `Brand: C`), and drops the `currency`
   GraphQL variable, which the query never declared (D50). Every sailing's currency is still

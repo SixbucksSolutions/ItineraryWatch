@@ -22,7 +22,7 @@ so.**
 ## The epics
 
 | Version | Epic | What it delivers | The demo |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | v0.2 | Reach on AWS | The Rust workspace and the CDK app in Python, with CI (rustfmt, clippy pedantic, tests, CDK synth) and a deploy to Terry's AWS account in `us-east-2` from GitHub Actions; a Rust Lambda that reads a Celebrity search and a Norwegian search with plain requests, after proving its HTTP client is not refused by Akamai (D35); and v0.1's Worker, its Cloudflare token and secrets taken down (D36) | Terry invokes the probe and sees both lines' sailings, in the US market, read by plain requests from AWS |
 | v0.3 | Celebrity | The Celebrity adapter in Rust: a search URL in, common sailing records out (D5), with each day's port and times, or a failure (D9) | The adapter reads the Jan 2028 Caribbean search and shows its sailings, the Eclipse sailing of 2028-01-17 among them, with every day matching Celebrity's page |
 | v0.4 | History | The DynamoDB table (D37), the sailing history (D10) and its comparison (D11), and a daily scheduled check, once each UTC day | Scheduled checks of a Celebrity search build a history; a changed, a new and a removed sailing each show as such; a failed check adds nothing |
@@ -36,7 +36,7 @@ so.**
 ## What Terry provides first
 
 | Before | Terry provides |
-|---|---|
+| --- | --- |
 | v0.2 | An AWS account for the instance, with an IAM role that GitHub Actions MAY assume through OIDC to deploy the CDK app in `us-east-2`, and its account id |
 | v0.6 | SES in `us-east-2` with `itinerarywatch.com` verified through Cloudflare DNS, and the family's addresses verified while SES is in its sandbox |
 | v0.7 | Clerk's application, and Google's OAuth client (D17) |

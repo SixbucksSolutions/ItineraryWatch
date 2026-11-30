@@ -39,7 +39,7 @@ used curl with the desktop Chrome 142 `User-Agent` and browser `Accept` and `Acc
 headers; the POST used the `celebrity` crate's transport (reqwest with rustls).
 
 | # | Time (EST) | Time (UTC) | Request | Status, `server` | Cookie names set |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | 1 | 5:34pm | 2026-11-29T22:34:12Z | GET Terry's example search, `https://www.celebritycruises.com/cruises?search=…` | 200 over HTTP/2, `istio-envoy`; 1,825,447 bytes decompressed | `rcgCohorts`, `rwd_id`, `wuc`, `lang`, `wul`, `bgv`, `AKA_A2`, `akacd_PRC-CEL-CRUISE-SEARCH-PRD`, `_abck`, `bm_s`, `bm_so`, `bm_sz` |
 | 2 | 5:34pm | 2026-11-29T22:34:53Z | GET `https://www.celebritycruises.com/cruises/assets/_next/static/chunks/app/%5Bmarket%5D/%5Blang%5D/cruises/page-3386afb275be454d.js` | 200 over HTTP/2, `istio-envoy`; 421,834 bytes | `bgv`, `akacd_PRC-CEL-CRUISE-SEARCH-PRD` |
 | 3 | 5:36pm | 2026-11-29T22:36:26Z | GET `https://www.celebritycruises.com/cruises/assets/_next/static/chunks/4172-0dbf8be758120ea8.js` | 200 over HTTP/2, `istio-envoy`; 79,356 bytes | `bgv`, `akacd_PRC-CEL-CRUISE-SEARCH-PRD` |

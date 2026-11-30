@@ -14,7 +14,7 @@ TypeScript tests that used them were removed with its Worker (E0.2-T02-S03).
 ## Recorded
 
 | File | What it is |
-|---|---|
+| --- | --- |
 | `recorded-graph-response.json` | The body of one real response from Celebrity's search API (D24) |
 | `recorded-graph-days-response.json` | The body of one real response from the same search with each sailing's days (E0.3-T01-S01) |
 
@@ -79,7 +79,7 @@ TypeScript tests that used them were removed with its Worker (E0.2-T02-S03).
 recorded. Each holds a body only: a test sets the status and the headers.
 
 | File | Stands for |
-|---|---|
+| --- | --- |
 | `constructed-akamai-access-denied.html` | Akamai's 403 "Access Denied" page (`server: AkamaiGHost`) |
 | `constructed-under-maintenance.html` | The 200 "Under Maintenance" page (`server: AkamaiNetStorage`) |
 | `constructed-server-error.html` | A 500 page |

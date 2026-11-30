@@ -17,7 +17,7 @@ and Norwegian Cruise Line, and more cruise lines will be added.
 For example, a user might register this Celebrity search, for 9 to 11 nights or 12 and more,
 starting in January 2028, visiting the Caribbean, under a watch titled "Jan 2028 (Caribbean)":
 
-```
+```text
 https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD
 ```
 

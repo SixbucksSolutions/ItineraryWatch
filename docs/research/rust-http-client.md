@@ -123,7 +123,7 @@ here, and the captured bodies are not in the repository. The host's own public a
 asked once per backend (requests 1 and 3). Everything below is observed in its JSON unless marked.
 
 | Field | rustls (aws-lc-rs) | native-tls (OpenSSL 3.5.5) |
-|---|---|---|
+| --- | --- | --- |
 | TLS version, record / negotiated | 771 / 772 (TLS 1.3 negotiated) | 771 / 772 (the same) |
 | ALPN offered | `h2`, `http/1.1` | `h2`, `http/1.1` |
 | HTTP version used | `h2` | `h2` |
@@ -187,7 +187,7 @@ Everything below was the same for both backends, except Akamai's own server addr
 between the two requests (observed).
 
 | Field | rustls | native-tls |
-|---|---|---|
+| --- | --- | --- |
 | Status, HTTP version | 200, HTTP/1.1 | 200, HTTP/1.1 |
 | Client address | This host's AWS address | The same |
 | Location | `COLUMBUS, OH, US` | The same |
@@ -215,7 +215,7 @@ none was made: the check's rules allowed a native-tls request to a cruise line o
 of rustls, and there was none.
 
 | # | Time (EST) | Time (UTC) | Backend | Request | Result | Elapsed |
-|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- |
 | 1 | 4:33pm | 2026-11-29T21:33:53Z | rustls | GET `https://tls.peet.ws/api/all` | 200, h2 | 252 ms |
 | 2 | 4:34pm | 2026-11-29T21:34:06Z | rustls | GET `https://whatismyip.akamai.com/advanced?debug` | 200, HTTP/1.1 | 107 ms |
 | 3 | 4:34pm | 2026-11-29T21:34:16Z | native-tls | GET `https://tls.peet.ws/api/all` | 200, h2 | 199 ms |
@@ -247,7 +247,7 @@ unless marked.
 - **The results:**
 
   | Ship | Itinerary code | Nights | Starts | Title |
-  |---|---|---|---|---|
+  | --- | --- | --- | --- | --- |
   | `EC` | `EC09D138` | 9 | 2028-01-29 | Best of Southern Caribbean |
   | `EC` | `EC12D058` | 12 | 2028-01-05 | Ultimate Southern Caribbean |
   | `EC` | `EC12D059` | 12 | 2028-01-17 | Ultimate Southern Caribbean |
@@ -288,7 +288,7 @@ unless marked.
 - **The first six itineraries:**
 
   | Ship | Code | Days |
-  |---|---|---|
+  | --- | --- | --- |
   | Norwegian Pearl | `PEARL12PHLPHISLUBGIANUSJUPOPPHL` | 12 |
   | Norwegian Pearl | `PEARL12PHLPHIBGISLUANUSJUPOPPHL` | 12 |
   | Norwegian Dawn | `DAWN12JAXNPIFPOPOPSAMTOVANUPHISJUJAX` | 12 |
@@ -310,7 +310,7 @@ the epic's rule says a read MUST check the market.** This check asked, for each 
 answer shows the US market in US dollars.
 
 | Line | Market shown by the answer | Confirmed |
-|---|---|---|
+| --- | --- | --- |
 | Norwegian | `x-nclh-country: us`, and `USD` on every itinerary (observed) | Yes: US in USD |
 | Celebrity | None: the response states no market or currency (observed) | **No** |
 
