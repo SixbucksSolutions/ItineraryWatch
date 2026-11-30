@@ -73,7 +73,9 @@ impl DynamoStore {
     ///
     /// `runtime` runs the SDK's futures: each method calls `runtime.block_on`, so a method MUST be
     /// called from a thread outside the runtime's async context, such as `spawn_blocking`'s or a
-    /// test's own thread.
+    /// test's own thread. **The runtime MUST be a multi-thread one with its I/O and time drivers
+    /// enabled** (`Builder::new_multi_thread().enable_all()`): on a current-thread runtime, a
+    /// handle's `block_on` drives no I/O, and a request hangs.
     #[must_use]
     pub fn new(client: Client, table: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
@@ -615,13 +617,38 @@ fn from_attribute(attribute: AttributeValue) -> Result<Value, String> {
     })
 }
 
-/// A `DynamoDB` or SDK failure as a [`StoreError::Dynamo`], with the SDK's whole account of it.
+/// A `DynamoDB` or SDK failure as a [`StoreError::Dynamo`], with the SDK's whole account of it,
+/// its account ids hidden.
 fn dynamo<E, R>(error: &SdkError<E, R>) -> StoreError
 where
     E: std::error::Error + 'static,
     R: fmt::Debug,
 {
-    StoreError::Dynamo(DisplayErrorContext(error).to_string())
+    StoreError::Dynamo(hide_account_ids(&DisplayErrorContext(error).to_string()))
+}
+
+/// The text with each run of exactly 12 digits, the length of an AWS account id, replaced by
+/// `<account id>`: an access-denied error quotes ARNs, which hold one, and a [`StoreError`] MUST
+/// NOT carry it into a log or a job summary. A run of another length is kept.
+fn hide_account_ids(text: &str) -> String {
+    let mut hidden = String::with_capacity(text.len());
+    let mut digits = String::new();
+    for character in text.chars().chain(std::iter::once('\0')) {
+        if character.is_ascii_digit() {
+            digits.push(character);
+            continue;
+        }
+        if digits.len() == 12 {
+            hidden.push_str("<account id>");
+        } else {
+            hidden.push_str(&digits);
+        }
+        digits.clear();
+        if character != '\0' {
+            hidden.push(character);
+        }
+    }
+    hidden
 }
 
 /// Why a read or a write failed. Its text is a sentence for a person, and holds no secret.
@@ -797,8 +824,8 @@ mod tests {
 
     use super::{
         Item, StoreError, check_from_item, check_sk, decode_sailing_key, encode_sailing_key,
-        from_attribute, from_item, key_text, listed_sk, to_attribute, to_item, version_from_item,
-        version_item, version_sk,
+        from_attribute, from_item, hide_account_ids, key_text, listed_sk, to_attribute, to_item,
+        version_from_item, version_item, version_sk,
     };
 
     fn date(text: &str) -> Date {
@@ -1111,6 +1138,19 @@ mod tests {
             check_from_item("SEARCH#abc", item),
             Err(StoreError::Unreadable { .. })
         ));
+    }
+
+    #[test]
+    fn an_account_id_in_an_error_is_hidden() {
+        let text = "User: arn:aws:sts::123456789012:assumed-role/x is not authorized on \
+                    arn:aws:dynamodb:us-east-2:123456789012:table/t (1234567890123, 12345)";
+        assert_eq!(
+            hide_account_ids(text),
+            "User: arn:aws:sts::<account id>:assumed-role/x is not authorized on \
+             arn:aws:dynamodb:us-east-2:<account id>:table/t (1234567890123, 12345)"
+        );
+        assert_eq!(hide_account_ids("123456789012"), "<account id>");
+        assert_eq!(hide_account_ids(""), "");
     }
 
     #[test]
