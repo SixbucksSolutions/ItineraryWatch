@@ -75,8 +75,7 @@ E0.4-T02-S01's store and E0.4-T03's functions. The table itself is made by the a
   is far from reaching; the store SHOULD refuse a sailing key over 900 bytes rather than fail
   inside DynamoDB.
 
-**This encoding is proposed by E0.4-T01-S03 and the architect MUST confirm it**, since the epic
-leaves its exact text open and E0.4-T01-S01's `history` crate is written at the same time. A crate
+**This encoding was proposed by E0.4-T01-S03 and confirmed by the architect in D75.** A crate
 that writes or parses a sailing key MUST do so in one function, tested against the examples above.
 
 ## What each item holds
