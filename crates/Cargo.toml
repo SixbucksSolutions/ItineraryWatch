@@ -2,7 +2,7 @@
 
 [workspace]
 resolver = "3"
-members = ["celebrity", "http-check", "norwegian", "probe", "report", "sailing"]
+members = ["celebrity", "history", "http-check", "norwegian", "probe", "report", "sailing"]
 
 [workspace.package]
 version = "0.2.0"
