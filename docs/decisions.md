@@ -994,3 +994,23 @@ mailbox parts of D8, and D1's `iw_to_as`; the rest of D1 and D8 stands.
   host's copy of the pair's ids, `~/.config/agent-mailbox/itinerarywatch-keeper.json`, and its
   cursor were deleted with them.** Clearing and deleting the four mailboxes on the queue, and the
   laptop's ids files, is the keeper's.
+
+## D57: Epic v0.3's stories, proposed
+
+**The architect, 2026-11-30**, on Terry's "Yes, lay them out".
+
+- **v0.3's description is in [docs/epics/v0.3.md](epics/v0.3.md)**: four stories in three turns,
+  each sized `s` from its plan block, proposed and awaiting Terry's approval.
+- **The architect's design calls in it**, within the roadmap Terry approved (D42):
+  - **The common sailing record and the adapter interface are a new crate, `sailing`**, in D5's
+    terms and no cruise line's. A port's times are its local time of day as the line lists them,
+    with no time zone, and a time the line does not list is absent, never guessed. Two records
+    with the same days MUST compare equal (D10).
+  - **The Celebrity adapter reads every page of a search, one after another, at most 5 pages of
+    24 cruises**; a search with more is a failure, `incomplete` (D9).
+  - **The probe keeps its role and function (D51)**, and its Celebrity half runs the adapter, so
+    the demo needs no new IAM policy, role or workflow.
+  - **Each story's live requests to Celebrity are capped in its row**, and each is recorded with
+    its time.
+- **D50's open point, the headers that state Celebrity's market, is folded into E0.3-T01-S01**, and
+  the adapter sends them if they are found.
