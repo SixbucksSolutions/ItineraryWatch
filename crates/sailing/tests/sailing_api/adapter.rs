@@ -218,3 +218,13 @@ fn not_a_search_is_not_a_failure() {
     let failure = failed(FailureReason::Incomplete, "A sentence.");
     assert_ne!(not_a_search, failure);
 }
+
+/// Proves `Adapter` is object-safe: one adapter per line can be held as `Box<dyn Adapter>` (D11).
+#[test]
+fn adapter_is_usable_as_a_boxed_trait_object() {
+    let adapters: Vec<Box<dyn Adapter>> = vec![Box::new(TestAdapter)];
+    let fake = FakeFetch::new(vec![Ok(results(1, &[eclipse()]))]);
+    let adapter = &adapters[0];
+    assert_eq!(adapter.cruise_line(), CruiseLine::Celebrity);
+    assert_eq!(adapter.read(SEARCH_URL, &fake), Ok(vec![eclipse()]));
+}
