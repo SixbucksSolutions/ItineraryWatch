@@ -1223,9 +1223,16 @@ usual strict-but-sane only-if-rules-add-value bar". D30 chose `markdownlint-cli2
 its linter work was in v0.1's T04, which was never merged (D36), so the repository has no Markdown
 linter.
 
-- **The architect recommends `markdownlint-cli2`, as D30 chose**, held to D30's bar: its default rules
-  first, each rule turned off or changed listed in its configuration with a one-line reason, and a
-  finding failing CI.
+- **Terry, the same day: "Feel free to install multiple -- provided they add value".** The architect
+  chose three, each held to D30's bar (its strict rules first, each rule turned off or changed
+  listed in its configuration with a one-line reason, a finding failing CI):
+  - **`markdownlint-cli2`**, as D30 chose, for Markdown's structure.
+  - **`lychee`, offline**, for relative links and heading anchors, which these documents use
+    heavily. It MUST NOT make a request to any site, a cruise line's above all.
+  - **A custom `markdownlint` rule for AGENTS.md's capital at the start of each line**, with its
+    carve-outs, since Terry's global instructions show that a sweep by eye misses lines.
+- **Not chosen: Vale**, a prose linter. Its style packages fight this repository's own writing
+  rules, and a house style for it would cost more than it adds.
 - **It is a new story, E0.4-T01-S05, in v0.4's T01**, added before T01's lease is made, so the plan
   block sizes the turn with it. It MUST be merged last in T01, so that it lints the turn's new
   documents too.
