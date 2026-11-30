@@ -1300,7 +1300,7 @@ from 2026-11-29, that every Rust build on the host SHOULD share one target direc
   cleanup, by the dev lead, once nothing builds into it.
 - **A check a dev lead reports MUST have been run in its story's own directory.**
 
-## D74: Every session's name says where it runs, dev leads' too
+## D74: Every session's name says where it runs, dev leads' too (the names' form replaced by D78)
 
 **Terry, 2026-11-30**, as the keeper relayed it with an updated screenshot of his sidebar: "Updated
 (tagged dev lead with EC2 for clarity/consistency)". This replaces D72's form for a dev lead; the
@@ -1352,3 +1352,17 @@ does not name tooling that only one language can extend.
   TypeScript (D13).
 - **The root `package.json` MUST hold only the Markdown checks' tools**, pinned, and is not where
   the frontend's dependencies go: v0.8's frontend gets its own.
+
+## D78: A session is named by its project, its role, then where it runs
+
+**Terry, 2026-11-30**, as the keeper relayed it with a new screenshot of his sidebar, in which he
+renamed every session to start with its project. This replaces D72's and D74's form of a name; the
+rest of D72 and D74 stands.
+
+- **A session MUST be named by its project, its role, then where it runs, in parentheses**:
+  "ItineraryWatch Agentspace keeper (laptop)", "ItineraryWatch Architect (EC2)", and a turn's dev
+  lead **`ItineraryWatch v<epic> T<nn> dev lead (EC2)`**, such as "ItineraryWatch v0.4 T02 dev lead
+  (EC2)".
+- **The architect MUST name each dev lead it starts in that form.**
+- **agentspace's sessions are named the same way**, such as "Agentspace Inception keeper (laptop)"
+  and "Agentspace Inception Architect (EC2)", so no two sessions share a name.
