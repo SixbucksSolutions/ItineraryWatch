@@ -23,7 +23,6 @@ mod client;
 mod norwegian;
 mod output;
 mod tls_echo;
-mod utc;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

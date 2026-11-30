@@ -1310,3 +1310,19 @@ rest of D72 stands.
   (laptop)", "Architect (EC2)", and a turn's dev lead **`v<epic> T<nn> dev lead (EC2)`**, such as
   "v0.4 T02 dev lead (EC2)".
 - **The architect MUST name each dev lead it starts in that form.**
+
+## D75: A change is judged by content against what the search last saw
+
+**The architect, 2026-11-30**, on a point E0.4-T01-S01's reviewer and test author disputed, within
+D66's design calls.
+
+- **A sailing is changed for a search only when its record now differs, by the `sailing` crate's
+  equality, from the version that search last saw** (D66), never by version numbers alone. If a
+  sailing's record goes A, then B, then back to A, a search that last saw A and lists it again as A
+  reports no change, since its user's view of the sailing has not changed (D6). Its listing then
+  records the latest version as the one it last saw.
+- **The sailing's history still gains each version** (D10, D11): A, B and A again are versions 1, 2
+  and 3, so the history shows that it changed and changed back. A search that saw B reports A as a
+  change.
+- **A sailing key is written `<line>|<ship>|<YYYY-MM-DD>`, with `%`, `#` and `|` percent-encoded in
+  each part** (E0.4-T01-S03), so that it holds no `#` of its own and sorts by line, ship and date.
