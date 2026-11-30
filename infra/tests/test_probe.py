@@ -1,6 +1,7 @@
 """Tests of the probe in the application stack (E0.2-T04-S01, D51), over its template."""
 
 import json
+import re
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -8,11 +9,20 @@ from aws_cdk import Stack
 from aws_cdk.assertions import Template
 
 from app import build
-from itinerarywatch_infra.app_stack import PROBE_MANIFEST
+from itinerarywatch_infra.app_stack import (
+    CELEBRITY_MAX_REQUESTS,
+    NORWEGIAN_MAX_REQUESTS,
+    PROBE_HEADROOM_SECONDS,
+    PROBE_MANIFEST,
+    PROBE_READS_SECONDS,
+    READER_REQUEST_TIMEOUT_SECONDS,
+    REQUEST_WINDOWS,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+CRATES = PROBE_MANIFEST.parent.parent
 ACCOUNT = "123456789012"
 APP = "itinerarywatch-app"
 OIDC_HOST = "token.actions.githubusercontent.com"
@@ -22,7 +32,10 @@ FUNCTION = "itinerarywatch-probe"
 EXECUTION_ROLE = "itinerarywatch-probe-execution"
 INVOKER_ROLE = "itinerarywatch-github-probe"
 LOG_GROUP = f"/aws/lambda/{FUNCTION}"
-TIMEOUT_SECONDS = 90
+TIMEOUT_SECONDS = 165
+# Reqwest 0.13.5's blocking client gives one request's timeout to the headers and again, fresh, to
+# the body, so a request MAY take two windows.
+WINDOWS_PER_REQUEST = 2
 MEMORY_MIB = 256
 RETENTION_DAYS = 30
 ONE_HOUR_IN_SECONDS = 3600
@@ -73,9 +86,14 @@ def _resolved(value: object) -> str:
 
 
 def test_the_stack_holds_the_probe_and_nothing_else() -> None:
-    """The function, its log group, its role and the invoker role, and no OIDC provider (D51)."""
+    """The function, its log group, its role and the invoker role, and no OIDC provider (D51).
+
+    Beside them are the two tables (E0.4-T01-S03), which `test_tables.py` checks.
+    """
     resources = _template().to_json()["Resources"].values()
     assert sorted(resource["Type"] for resource in resources) == [
+        "AWS::DynamoDB::Table",
+        "AWS::DynamoDB::Table",
         "AWS::IAM::Role",
         "AWS::IAM::Role",
         "AWS::Lambda::Function",
@@ -88,6 +106,42 @@ def test_the_probe_crate_is_where_the_stack_builds_it_from() -> None:
     assert PROBE_MANIFEST.is_file()
     assert PROBE_MANIFEST.parent.name == "probe"
     assert PROBE_MANIFEST.parent.parent.name == "crates"
+
+
+def _crate_constant(crate_file: str, pattern: str) -> int:
+    """The integer that `pattern`'s one group captures in a file of the crates."""
+    match = re.search(pattern, (CRATES / crate_file).read_text(encoding="utf-8"))
+    assert match is not None, f"{crate_file} no longer matches {pattern}"
+    return int(match.group(1))
+
+
+def test_the_crates_limits_are_the_ones_the_timeout_is_sized_from() -> None:
+    """The timeout's arithmetic holds the crates' own limits: a change to one fails here."""
+    transport = r"const TIMEOUT: Duration = Duration::from_secs\((\d+)\);"
+    assert _crate_constant("celebrity/src/transport.rs", transport) == (
+        READER_REQUEST_TIMEOUT_SECONDS
+    )
+    assert _crate_constant("norwegian/src/transport.rs", transport) == (
+        READER_REQUEST_TIMEOUT_SECONDS
+    )
+    # Celebrity: one request for each page, at most `MAX_PAGES` (D57).
+    max_pages = _crate_constant("celebrity/src/lib.rs", r"pub const MAX_PAGES: u32 = (\d+);")
+    assert max_pages == CELEBRITY_MAX_REQUESTS
+    # Norwegian: one search request and at most `SAILINGS_CALLS` sailings requests (D23).
+    sailings = _crate_constant("norwegian/src/read.rs", r"const SAILINGS_CALLS: usize = (\d+);")
+    assert 1 + sailings == NORWEGIAN_MAX_REQUESTS
+
+
+def test_the_timeout_outlasts_the_slower_line_with_headroom() -> None:
+    """The two lines are read at once, so Lambda waits for the slower one, plus one window."""
+    assert REQUEST_WINDOWS == WINDOWS_PER_REQUEST
+    slower_line_requests = max(CELEBRITY_MAX_REQUESTS, NORWEGIAN_MAX_REQUESTS)
+    window_seconds = WINDOWS_PER_REQUEST * READER_REQUEST_TIMEOUT_SECONDS
+    assert slower_line_requests * window_seconds == PROBE_READS_SECONDS
+    # Celebrity's 5 pages of 2 windows of 15 s are 150 s, longer than Norwegian's 4 requests, 120 s.
+    assert PROBE_READS_SECONDS == 150  # noqa: PLR2004
+    assert PROBE_HEADROOM_SECONDS >= READER_REQUEST_TIMEOUT_SECONDS
+    assert PROBE_READS_SECONDS + PROBE_HEADROOM_SECONDS == TIMEOUT_SECONDS
 
 
 def test_the_function_is_a_rust_function_on_arm64() -> None:

@@ -10,7 +10,6 @@
 use reqwest::header::{HeaderMap, LOCATION, SET_COOKIE};
 
 use crate::client::Exchange;
-use crate::utc;
 
 /// The response headers whose values are printed: none carries a secret or a visitor's data.
 const VALUE_ALLOWLIST: &[&str] = &[

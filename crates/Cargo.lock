@@ -565,6 +565,7 @@ dependencies = [
  "report",
  "reqwest",
  "serde_json",
+ "utc",
 ]
 
 [[package]]
@@ -1009,6 +1010,7 @@ dependencies = [
  "reqwest",
  "serde_json",
  "url",
+ "utc",
 ]
 
 [[package]]
@@ -1119,6 +1121,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "utc",
 ]
 
 [[package]]
@@ -1919,6 +1922,10 @@ dependencies = [
  "percent-encoding",
  "serde",
 ]
+
+[[package]]
+name = "utc"
+version = "0.2.0"
 
 [[package]]
 name = "utf8_iter"

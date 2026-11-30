@@ -969,7 +969,7 @@ whether v0.2's demo is done, after he ran the probe himself.
 - **v0.3 (Celebrity) is next in [docs/roadmap.md](roadmap.md).** Its stories MUST NOT be laid out
   until Terry says so (D18, D42).
 
-## D56: Agents talk through cross-session messaging, not the mailboxes
+## D56: Agents talk through cross-session messaging, not the mailboxes (the keeper's name changed by D71 and D72)
 
 **Terry, 2026-11-30**, as the keeper relayed it: "replace all references to webdis comms between
 agents to use cross-session messaging instead". This replaces D22's pair of mailboxes and the
@@ -1238,3 +1238,91 @@ linter.
   documents too.
 - **While its PR is open, the architect SHOULD hold its own edits to `docs/` until it merges**, or
   rebase it, since it touches every Markdown file.
+
+## D70: agentspace releases every lease after 2 hours with no word from Terry
+
+**Terry, through agentspace's D122**, as the keeper relayed it on 2026-11-30. It is agentspace's
+rule, recorded here because it bounds D63's and D64's long-lived architect lease.
+
+- **Terry tells agentspace when his daily work sessions start and stop**, and leases are made and
+  released then.
+- **The backstop: if Terry types nothing for 2 hours, in any Claude session on the laptop or on the
+  host, agentspace's architect releases every ready or pending lease**, the architect's included, and
+  stops the host. It warns 15 minutes ahead, and a message from Terry in time cancels it.
+- **After it fires, no lease is made again until Terry says his next session starts.**
+- **So a turn that would run unattended for more than 2 hours MUST be raised with Terry before it
+  starts**, since he has to type now and then to keep it running. A turn cut off by the backstop
+  loses its uncommitted work with its host, so a dev lead SHOULD push its branches as it goes.
+
+## D71: The keeper's session is named "AgentSpace beach head" (replaced by D72)
+
+**Terry, 2026-11-30**: "yes, I've renamed agents to suit me better long term. :)", asked about the
+keeper's session showing a new name. This changes the name D56 gives the keeper; the rest of D56
+stands.
+
+- **The keeper is the laptop session Terry names "AgentSpace beach head"**, which was "ItineraryWatch
+  agentspace keeper". Its session id and its jobs (D8, D56) are unchanged.
+- **A session's name is Terry's to change.** An agent SHOULD reach the keeper by its session id, or by
+  replying to the `from` on its messages, rather than by a name a document records.
+
+## D72: Sessions are named by their role, and where they run (the dev lead's form replaced by D74)
+
+**Terry, 2026-11-30**, as the keeper relayed it with a screenshot of his sidebar: "Noting how I'd
+like all agents named in the future". This replaces D71's name for the keeper.
+
+- **A session MUST be named by its role, with where it runs in parentheses when that is not
+  obvious.** Terry's sidebar, under the project group "ItineraryWatch", shows:
+  - **"Agentspace keeper (laptop)"**: the keeper (D8, D56).
+  - **"Architect (EC2)"**: the architect, on the agentspace host. The keeper starts each one with
+    this name, the next working day's included (D64).
+  - **"v0.4 T01 dev lead"**: a turn's dev lead, named **`v<epic> T<nn> dev lead`**.
+- **The architect MUST name each dev lead it starts in that form**, such as "v0.4 T02 dev lead", and
+  the keeper names the sessions it starts the same way.
+- **D71 stands in one part**: an agent SHOULD reach a session by its session id, or by replying to
+  the `from` on its messages, rather than by a name a document records, since the names are Terry's.
+
+## D73: Each worktree on the host builds into its own target directory
+
+**The architect, 2026-11-30**, on a finding by v0.4 T01's dev lead. This replaces AGENTS.md's rule,
+from 2026-11-29, that every Rust build on the host SHOULD share one target directory.
+
+- **What went wrong:** in S01's worktree, `cargo clippy --all-targets` failed on `celebrity::read`,
+  which S01's sources still had and S02's worktree had just removed, both building into the shared
+  directory. Cargo names a workspace member's build by its path relative to the workspace root, the
+  same in every worktree of one repository, and judges it fresh by file times, so a build from one
+  worktree's sources is reused by another. **A check on the host could pass or fail on another
+  worktree's code, with nothing to show it.** CI, with its own target directory, was not affected.
+- **Each worktree on the host MUST build into its own target directory**, outside the worktree,
+  named for its story, such as `/home/ubuntu/.cache/itinerarywatch-target-e0.4-t01-s02`, and **two
+  worktrees MUST NOT share one.** The main checkout keeps `/home/ubuntu/.cache/itinerarywatch-target`.
+- **Each story's directory MUST be deleted once its PR is merged** (AGENTS.md), since each holds its
+  own copy of the dependencies, about 1 to 2.5 GiB. The shared directory's 5.4 GiB is deleted at T01's
+  cleanup, by the dev lead, once nothing builds into it.
+- **A check a dev lead reports MUST have been run in its story's own directory.**
+
+## D74: Every session's name says where it runs, dev leads' too
+
+**Terry, 2026-11-30**, as the keeper relayed it with an updated screenshot of his sidebar: "Updated
+(tagged dev lead with EC2 for clarity/consistency)". This replaces D72's form for a dev lead; the
+rest of D72 stands.
+
+- **Every session's name MUST end with where it runs, in parentheses**: "Agentspace keeper
+  (laptop)", "Architect (EC2)", and a turn's dev lead **`v<epic> T<nn> dev lead (EC2)`**, such as
+  "v0.4 T02 dev lead (EC2)".
+- **The architect MUST name each dev lead it starts in that form.**
+
+## D75: A change is judged by content against what the search last saw
+
+**The architect, 2026-11-30**, on a point E0.4-T01-S01's reviewer and test author disputed, within
+D66's design calls.
+
+- **A sailing is changed for a search only when its record now differs, by the `sailing` crate's
+  equality, from the version that search last saw** (D66), never by version numbers alone. If a
+  sailing's record goes A, then B, then back to A, a search that last saw A and lists it again as A
+  reports no change, since its user's view of the sailing has not changed (D6). Its listing then
+  records the latest version as the one it last saw.
+- **The sailing's history still gains each version** (D10, D11): A, B and A again are versions 1, 2
+  and 3, so the history shows that it changed and changed back. A search that saw B reports A as a
+  change.
+- **A sailing key is written `<line>|<ship>|<YYYY-MM-DD>`, with `%`, `#` and `|` percent-encoded in
+  each part** (E0.4-T01-S03), so that it holds no `#` of its own and sorts by line, ship and date.
