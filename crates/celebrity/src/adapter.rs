@@ -16,8 +16,7 @@
 //!   cruises is `empty_unconfirmed`, whatever its `total`: nothing shows what Celebrity answers for
 //!   a search with no results (`docs/research/celebrity-days.md`).
 //! - **Every page MUST pass every check, in this order**, and the first that fails ends the read:
-//!   no response; the response's status, body and GraphQL `errors` (shared with the one-request
-//!   reader); the shape, ids, codes, names, dates and `itinerary.days`; an empty later page; the
+//!   no response; the response's status, body and GraphQL `errors`; the shape, ids, codes, names, dates and `itinerary.days`; an empty later page; the
 //!   page's `total` and its count; an empty page 1; a ship that is not Celebrity's or a sailing
 //!   outside the search's `nights:` or `startDate:` filter; the market, on every sailing; each
 //!   sailing's days; the same ship and departure date twice in the read; a page with fewer cruises
@@ -206,7 +205,7 @@ fn read_pages(search: &Search, sort: &Value, fetch: &dyn Fetch) -> Result<Vec<Sa
     ))
 }
 
-/// What a cruise of a page holds beyond the one-request reader's [`Cruise`].
+/// What a cruise of a page holds beyond its [`Cruise`].
 struct CruiseExtra<'a> {
     /// The ship's name, such as "Celebrity Eclipse".
     ship: &'a str,
@@ -216,7 +215,7 @@ struct CruiseExtra<'a> {
     sailings: Vec<SailingExtra<'a>>,
 }
 
-/// What a sailing of a page holds beyond the one-request reader's.
+/// What a sailing of a page holds beyond its [`Sailing`](crate::reader::Sailing).
 struct SailingExtra<'a> {
     /// The sailing's id, such as `EC12D059_2028-01-17`.
     id: &'a str,
@@ -226,7 +225,7 @@ struct SailingExtra<'a> {
     days: &'a [Value],
 }
 
-/// A page's `total`, its cruises as the one-request reader reads them, and what the adapter reads
+/// A page's `total`, its cruises as the shared checks read them, and what the adapter reads
 /// beyond that, or a sentence on what is not as asked for.
 fn read_page(body: &Value, page: u32) -> Result<(u64, Vec<Cruise>, Vec<CruiseExtra<'_>>), String> {
     let (total, listed) = reader::results(body)?;
