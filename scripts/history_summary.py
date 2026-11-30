@@ -45,17 +45,22 @@ class ShapeError(ValueError):
     """An answer that is not the shape the summary shows, as a sentence for a person."""
 
 
-def cell(value: object) -> str:
-    """Return `value` as text for a table cell: no `|` that ends it, and no line break."""
+def _one_line(value: object) -> str:
+    """Return `value` as one line of text, with no `|` that ends a table cell."""
     if value is None:
         return NONE
     text = value if isinstance(value, str) else json.dumps(value)
     return " ".join(text.replace("|", "\\|").split())
 
 
+def cell(value: object) -> str:
+    """Return `value` as text for a table cell or a line: one line, and no HTML tag it opens."""
+    return _one_line(value).replace("<", "&lt;")
+
+
 def code(value: object) -> str:
     """Return `value` as inline code, with any backtick in it made a quote."""
-    text = cell(value).replace("`", "'")
+    text = _one_line(value).replace("`", "'")
     return f"`{text}`"
 
 
@@ -70,7 +75,11 @@ def instant(seconds: object) -> str:
     """Return whole seconds since the epoch as D67's date and time, in UTC, with the zone named."""
     if not isinstance(seconds, int) or isinstance(seconds, bool):
         return NONE
-    moment = datetime.fromtimestamp(seconds, UTC)
+    try:
+        moment = datetime.fromtimestamp(seconds, UTC)
+    except (OverflowError, OSError, ValueError) as error:
+        message = f"The instant {seconds} is out of range."
+        raise ShapeError(message) from error
     return f"{moment:%Y-%m-%d} {clock(moment.hour, moment.minute)} UTC"
 
 

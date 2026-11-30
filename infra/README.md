@@ -268,8 +268,9 @@ checker's resources and checks that the policy allows each one:
   recorded Celebrity response compiled into it, **with no request to any cruise line**, on a
   simulated UTC day, into `itinerarywatch-rehearsal`; step 1 empties that table first.
   `crates/README.md` says what it returns, and what a step run out of order or twice does.
-- **Its reserved concurrency is 1**, since two steps at once would race on its one table. **It has
-  no environment**: its table and its search are fixed in its crate.
+- **Its reserved concurrency is 1**, since two steps at once would race on its one table, and, like
+  the checker's, it needs the account's concurrency limit to leave room for it. **It has no
+  environment**: its table and its search are fixed in its crate.
 - **`rehearsal-run.yml` invokes it synchronously (`RequestResponse`)**, so Lambda never retries a
   step; were it ever invoked asynchronously, its own two retries are off too
   (`AWS::Lambda::EventInvokeConfig`, `MaximumRetryAttempts` 0), so that a step runs once a call.

@@ -144,7 +144,8 @@ cargo lambda build --release --arm64 --locked
   each returns the history as it then stands: a step run again is `already_checked`; a step whose
   day has no check, run after a later step that read, is `not_after_last_success`; a step after a
   skipped one is compared with the last successful check; and a later step on an empty table is
-  its baseline, or, for step 3, a failed check alone. Nothing is fetched or written for a refusal.
+  its baseline, or, for step 3, a failed check alone. Nothing is fetched for a refusal, and nothing
+  is written but the search's item, unchanged.
   **The demo is steps 1 to 4 in order**: the baseline, one changed (a port's time), one new and one
   removed, a failed read (another market) that adds nothing, and no change.
 - **Its tests run over `history::MemoryStore` and the recordings**, so they make no request and

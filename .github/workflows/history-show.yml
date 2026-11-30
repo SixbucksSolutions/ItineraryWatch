@@ -75,6 +75,8 @@ jobs:
       # The renderer, scripts/history_summary.py, is read from the commit the run is for.
       - name: Check out the repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # OIDC only: no access key is passed. The session name shows the run in CloudTrail. One
       # attempt only: a trust policy's refusal does not change between attempts.

@@ -30,11 +30,12 @@
 //! refused or not, returns the search's history as it then stands:
 //!
 //! - **A step run again on the same table is `already_checked`**: its day has a check. Nothing is
-//!   fetched or written. Step 1 is the exception, as it empties the table first: it is always a new
+//!   fetched, and nothing is written but the search's item, unchanged. Step 1 is the exception, as it empties the table first: it is always a new
 //!   baseline.
 //! - **A step whose day has no check, run after a later step that read, is
 //!   `not_after_last_success`**, such as step 3 after steps 1, 2 and 4: its day is not after the last
-//!   successful check's. Nothing is fetched or written.
+//!   successful check's. Nothing is fetched, and nothing is written but the search's item,
+//!   unchanged.
 //! - **A step run after an earlier one was skipped is checked against the last successful check**:
 //!   step 4 straight after step 2 reports no change, as after step 3; step 3 straight after step 1
 //!   adds nothing, as it is a failed read whatever came before.
