@@ -61,7 +61,7 @@ gh run view <run id> --web
   `Probe response: `, which this command prints:
 
 ```sh
-gh run view <run id> --log | grep -o 'Probe response: .*' | sed 's/^Probe response: //'
+gh run view <run id> --log | sed -n 's/.*Probe response: \({.*\)$/\1/p'
 ```
 
 ## v0.1's workflow

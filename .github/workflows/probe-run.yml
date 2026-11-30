@@ -1,8 +1,9 @@
 # RFC 2119 keywords; the capitals are load-bearing.
 #
 # Invokes the probe Lambda function, itinerarywatch-probe, once, and writes its reports to the job
-# summary and, as one line of JSON, to the log (E0.2-T04-S01, D51). The probe reads one fixed Celebrity search and one fixed Norwegian
-# search, once each, and returns a report for each line (crates/probe).
+# summary and, as one line of JSON, to the log (E0.2-T04-S01, D51). The probe reads one fixed
+# Celebrity search and one fixed Norwegian search, once each, and returns a report for each line
+# (crates/probe).
 #
 # Its rules:
 # - It MUST run only by hand (`workflow_dispatch`) and only on main (D26, D51). The job's guard skips
@@ -95,18 +96,23 @@ jobs:
           status="$(jq -r '.StatusCode // "none"' "$RUNNER_TEMP/probe-invoke.json")"
           echo "Invoked the probe: status $status."
 
-      # Prints the function's answer to the log as one line of compact JSON, so that an agent can read
-      # it with `gh run view --log`: GitHub's API does not serve a job summary. The answer holds only
-      # the probe's reports, which hold no secret. One line of jq's compact output starts with `{`,
-      # `[` or `"`, never `::`, so nothing in a cruise line's answer can be read as a workflow command.
-      # An answer that is not JSON is not printed.
+      # Prints the function's answer to the log as one line of compact JSON, so that an agent can
+      # read it with `gh run view --log`: GitHub's API does not serve a job summary. The answer
+      # holds only the probe's reports, which hold no secret. The runner reads a workflow command
+      # in either syntax, `::cmd::` at a line's start or `##[cmd]` anywhere in it, and a cruise
+      # line's text MAY hold one, so command processing MUST be off while the answer is printed:
+      # `stop-commands` with a token made for this run turns it off, and only that token turns it
+      # back on. An answer that is not JSON is not printed.
       - name: Print the reports to the log
         run: |
           if ! answer="$(jq -c . "$RUNNER_TEMP/probe-response.json")"; then
             echo "The probe's answer is not JSON, so it is not printed."
             exit 0
           fi
+          token="$(openssl rand -hex 16)"
+          echo "::stop-commands::$token"
           printf 'Probe response: %s\n' "$answer"
+          echo "::$token::"
 
       # Writes each line's report as Markdown: its verdict, count, market, the first few sailings by
       # ship and departure date, its subrequests and notes, then the raw JSON, collapsed.
