@@ -65,19 +65,19 @@ decision or in AGENTS.md; this list says where.**
 
 ## Where it stands
 
-**As of 2026-11-30, about 3:00am EST, with v0.2's demo done (D55) and the architect's lease about
-to be released.** If a line here is
-stale, `docs/decisions.md` and `git log` are right.
+**As of 2026-11-30, about 9:00am EST, with v0.3's work merged and its demo waiting on Terry.**
+If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
 |---|---|
-| The design | D1 to D54. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
+| The design | D1 to D61. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
 | v0.1 | Aborted in T04 (D36). Its research and runs are in `docs/research/` and `docs/runs/`, and its Worker and secrets are gone |
 | The roadmap | v0.2 to v1.0, approved (D42), in [docs/roadmap.md](roadmap.md) |
 | v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17), T02 (#19, #20, #24) and T03 (#21, #22, #18) merged: the Rust workspace and CDK app, the client check, v0.1's teardown, the scoped policies, both readers (D50) and the deploy workflow. The first deploy through OIDC is green (run 46319824367, 2026-11-29), with an empty application stack. T04 (#23) merged on 2026-11-30 (PRs #28 to #30): the probe, its role (D51) and the AWS verdict, `docs/reach.md`. **Done (D55)**: Terry ran the probe himself on 2026-11-30 (run 5) and accepted the verdict; the keeper moves #15 to Ready For Review and stops the `v0.2` milestone, and completing #15 is Terry's |
+| v0.3 Celebrity | Epic card #25, [docs/epics/v0.3.md](epics/v0.3.md) (D57 to D59). T01 (#33, #34, #37; PRs #31 to #33): the research on Celebrity's days, the `sailing` crate, and days with several stops (D59). T02 (#35; PR #34): the Celebrity adapter (D61). T03 (#36; PRs #35, #36): the probe runs the adapter, and two runs are recorded in `docs/runs/v0.3-celebrity.md`, the Eclipse sailing matching its page on all 13 days. **The demo waits on Terry**, with #36 in Needs Terry. Once he accepts it, record it, have the keeper move #25 to Ready For Review and stop `v0.3`, and the keeper releases the architect's lease last |
 | AWS | The Sixbucks account (D46) bootstrapped by Terry (D48): the scoped policies (D47), `CDKToolkit-itinwatch`, the OIDC role `itinerarywatch-github-deploy`, and the repository variables `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` |
 | The domain | `itinerarywatch.com` on Cloudflare Registrar and DNS, transfer-locked (D39) |
-| The host | `l` (D49). After v0.2's demo on 2026-11-30, the keeper releases the architect's lease last (D25), so that agentspace can watch its guard stop the host (agentspace's v1.0 check). The host's disk survives the stop. The next architect starts once the keeper has a new lease |
+| The host | `m` for v0.3, with each turn's lease at `s`. After v0.3's demo, the keeper releases the architect's lease last (D25), then holds any new lease for 25 minutes so that agentspace can watch its guard stop the host. The host's disk survives the stop. The next architect starts once the keeper has a new lease |
 | Git identity | Settled in D54: commits on the host are authored and committed as Terry Ott, with his merges' address, from the checkout's `.git/config`. The three commits held for it were re-authored and pushed, with D54, as `a9d142d`; nothing is held unpushed. The 72 older pushed commits keep the host's hostname, and rewriting them is Terry's call |
 | SSH aliases | agentspace's stable alias for this project's host (its D118, card #0284) is live as of 2026-11-30, and Terry's desktop preset "AgentSpace: ItineraryWatch" points at it, so a lease change no longer needs a new environment. Earlier, each architect lease had its own alias |
 
@@ -85,8 +85,13 @@ stale, `docs/decisions.md` and `git log` are right.
 
 - **v0.2 is done** (D55). Its demo was Terry running `probe-run.yml` and reading
   [docs/reach.md](reach.md); his run is run 5 in [docs/runs/v0.2-probe.md](runs/v0.2-probe.md).
-- **v0.3 Celebrity is in progress**: its stories are in [docs/epics/v0.3.md](epics/v0.3.md),
-  approved on 2026-11-30 (D58), with T01 started. Its epic card is #25.
+- **v0.3 Celebrity's work is merged, and its demo waits on Terry** (see the table above).
+- **Cleanups noted in T03, for a later epic:** one UTC formatter in `report` in place of three
+  copies; `infra/` sizing the probe's timeout from Celebrity's 5 pages too; and removing v0.2's
+  one-request Celebrity reader, which nothing calls now. D61 lists two checks the adapter does not
+  yet make.
+- **v0.4 History is next** in [docs/roadmap.md](roadmap.md). Its stories MUST NOT be laid out until
+  Terry says so (D18).
 - **Carry in from v0.2:** Celebrity's market headers are still unknown and a later epic SHOULD find
   them (D50); and Norwegian's sailings calls came back `REVALIDATE` in run 5, where they were `HIT`
   in runs 2 to 4, so Akamai's cache on Norwegian MAY lag live changes, which matters for v0.4's
