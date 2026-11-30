@@ -1,0 +1,160 @@
+# RFC 2119 keywords; the capitals are load-bearing.
+#
+# Invokes the history Lambda function, itinerarywatch-history, once, and writes its answer to the job
+# summary and, as one line of JSON, to the log (E0.4-T03-S02, D66). The function reads each
+# configured search's history from the data table, itinerarywatch-data, and writes nothing
+# (crates/history-lambda). The summary shows each search's checks, listings and changes, and each
+# sailing's versions with their days and stops, as scripts/history_summary.py writes them.
+#
+# Its rules:
+# - It MUST run only by hand (`workflow_dispatch`) and only on main (D26, D51). The job's guard skips
+#   every other ref, and the role's trust policy accepts only GitHub's immutable OIDC subject for
+#   main: `repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main` (D50).
+# - It MUST NOT name a GitHub environment (`environment:`): a job that does gets another `sub`,
+#   which the role's trust policy refuses.
+# - It assumes `itinerarywatch-github-history`, which MAY invoke the checker, the rehearsal and the
+#   history function and nothing else, through OIDC. No secret and no AWS key is used.
+# - It takes no input, and the payload, `{}`, is ignored by the function: no caller can make it read
+#   another search or another table.
+# - It MUST invoke the history function exactly once a run, synchronously (`RequestResponse`, the
+#   CLI's default), with no retry: the AWS CLI's retries are off, and its read timeout, 180
+#   seconds, is longer than the function's 150. The function makes no request to a cruise line.
+# - It MUST NOT print the account id, the role's ARN or a credential. The account id is masked in
+#   the log from the first step on; GitHub masks nothing for a variable by itself, so nothing echoes
+#   it. The job summary and the log's one `History response:` line hold only the history, which
+#   holds no secret.
+# - Every date and time in the job summary MUST follow D67: `2026-12-01`, `2026-12-01 10:00am UTC`.
+# - Two runs never overlap, and one in progress is never cancelled.
+#
+# A failed check in the history is shown, not a failure of the job. The job MUST fail when the role
+# cannot be assumed, the function errs, or its answer is not a history.
+name: History show
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: history-show-${{ github.workflow }}
+  cancel-in-progress: false
+
+# id-token is what lets the job ask GitHub for its OIDC token; nothing else is written.
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  # The Region is not a setting (D39).
+  AWS_REGION: us-east-2
+  HISTORY_FUNCTION: itinerarywatch-history
+  # One attempt only, as each workflow that invokes a function makes it.
+  AWS_RETRY_MODE: standard
+  AWS_MAX_ATTEMPTS: "1"
+
+jobs:
+  history:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Masks the account id for the rest of the log, and fails before any AWS step, with the
+      # cause, when the variable is missing or is not an account id.
+      - name: Check that the account is configured
+        env:
+          AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+        run: |
+          if [ -z "$AWS_ACCOUNT_ID" ]; then
+            echo "::error::The repository variable AWS_ACCOUNT_ID is empty or not set. Terry sets it in step 8 of the bootstrap in infra/README.md."
+            exit 1
+          fi
+          echo "::add-mask::$AWS_ACCOUNT_ID"
+          if ! [[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::The repository variable AWS_ACCOUNT_ID is not a 12-digit account id."
+            exit 1
+          fi
+
+      # The renderer, scripts/history_summary.py, is read from the commit the run is for.
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      # OIDC only: no access key is passed. The session name shows the run in CloudTrail. One
+      # attempt only: a trust policy's refusal does not change between attempts.
+      - name: Assume the history role
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/itinerarywatch-github-history
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: itinerarywatch-history-show-${{ github.run_id }}-${{ github.run_attempt }}
+          retry-max-attempts: 1
+          mask-aws-account-id: true
+
+      # The payload is ignored by the function; `{}` is sent so that it is valid JSON. The
+      # response's metadata goes to one file and the function's answer to another, and neither is
+      # printed.
+      - name: Invoke the history function once
+        run: |
+          aws lambda invoke \
+            --function-name "$HISTORY_FUNCTION" \
+            --region "$AWS_REGION" \
+            --cli-binary-format raw-in-base64-out \
+            --payload '{}' \
+            --cli-connect-timeout 10 \
+            --cli-read-timeout 180 \
+            "$RUNNER_TEMP/history-response.json" > "$RUNNER_TEMP/history-invoke.json"
+          status="$(jq -r '.StatusCode // "none"' "$RUNNER_TEMP/history-invoke.json")"
+          echo "Invoked the history function: status $status."
+
+      # Prints the function's answer to the log as one line of compact JSON, so that an agent can
+      # read it with `gh run view --log`: GitHub's API does not serve a job summary. Command
+      # processing MUST be off while it is printed, as probe-run.yml says why: `stop-commands`
+      # with a token made for this run turns it off, and only that token turns it back on. An
+      # answer that is not JSON is not printed.
+      - name: Print the answer to the log
+        run: |
+          if ! answer="$(jq -c . "$RUNNER_TEMP/history-response.json")"; then
+            echo "The history's answer is not JSON, so it is not printed."
+            exit 0
+          fi
+          token="$(openssl rand -hex 16)"
+          echo "::stop-commands::$token"
+          printf 'History response: %s\n' "$answer"
+          echo "::$token::"
+
+      # Writes the history as Markdown with scripts/history_summary.py, then the raw JSON,
+      # collapsed. Each error message is fixed text: nothing from the answer is printed as a
+      # workflow command.
+      - name: Write the history to the job summary
+        run: |
+          response="$RUNNER_TEMP/history-response.json"
+          function_error="$(jq -r '.FunctionError // empty' "$RUNNER_TEMP/history-invoke.json")"
+          if [ -n "$function_error" ]; then
+            {
+              echo "## History show"
+              echo
+              echo "The history function failed ($function_error). Its answer:"
+              echo
+              echo '```json'
+              jq . "$response" || cat "$response"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::The history function failed: $function_error."
+            exit 1
+          fi
+          if ! python3 -I scripts/history_summary.py history "$response" > "$RUNNER_TEMP/summary.md"; then
+            {
+              echo "## History show"
+              echo
+              echo "The history function's answer is not a history, so none is shown."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::The history function's answer is not a history."
+            exit 1
+          fi
+          {
+            cat "$RUNNER_TEMP/summary.md"
+            echo "<details><summary>The raw JSON</summary>"
+            echo
+            echo '```json'
+            jq . "$response"
+            echo '```'
+            echo
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"

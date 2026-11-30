@@ -1,0 +1,255 @@
+"""Tests of `scripts/history_summary.py`, the job summaries' renderer (E0.4-T03-S02).
+
+They render the answer `crates/rehearsal-lambda` pins in `data/rehearsal-step-4.json`, steps 1 to
+4 run in order, so that the renderer and the functions' JSON cannot drift without a test failing.
+"""
+
+import copy
+import importlib.util
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+if TYPE_CHECKING:
+    from types import ModuleType
+
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "history_summary.py"
+ANSWER = Path(__file__).resolve().parent / "data" / "rehearsal-step-4.json"
+
+
+def _load() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("history_summary", SCRIPT)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+summary = _load()
+
+
+def _answer() -> dict[str, Any]:
+    answer = json.loads(ANSWER.read_text(encoding="utf-8"))
+    assert isinstance(answer, dict)
+    return answer
+
+
+def _rehearsal(answer: dict[str, Any]) -> str:
+    return "\n".join(summary.rehearsal(answer))
+
+
+def _history(answer: object) -> str:
+    return "\n".join(summary.history(answer))
+
+
+# D67's formats.
+
+
+@pytest.mark.parametrize(
+    ("hour", "minute", "text"),
+    [
+        (0, 0, "12:00am"),
+        (1, 34, "1:34am"),
+        (11, 59, "11:59am"),
+        (12, 0, "12:00pm"),
+        (12, 56, "12:56pm"),
+        (13, 5, "1:05pm"),
+        (23, 0, "11:00pm"),
+    ],
+)
+def test_a_time_is_h_mm_and_am_or_pm(hour: int, minute: int, text: str) -> None:
+    """No leading zero, no space, and 12 for noon and midnight (D67)."""
+    assert summary.clock(hour, minute) == text
+
+
+def test_an_instant_is_a_date_and_a_time_in_utc_with_no_t() -> None:
+    """Whole seconds since the epoch, as `2026-12-01 10:00am UTC`."""
+    assert summary.instant(1_796_119_200) == "2026-12-01 10:00am UTC"
+    assert summary.instant(1_796_083_200) == "2026-12-01 12:00am UTC"
+    assert summary.instant(None) == "None"
+    assert summary.instant(True) == "None"  # noqa: FBT003 - a bool is not an instant.
+
+
+def test_a_stops_time_is_local_with_no_zone() -> None:
+    """A stop's `HH:MM` is the port's local time (D57), shown as `11:00pm`."""
+    assert summary.local_time("23:00") == "11:00pm"
+    assert summary.local_time("08:00") == "8:00am"
+    assert summary.local_time(None) == "not listed"
+    assert summary.local_time("8 pm") == "8 pm"
+
+
+def test_no_date_or_time_in_a_summary_uses_a_t_or_a_leading_zero() -> None:
+    """Every rendered time matches D67, and no ISO 8601 `T` reaches the summary."""
+    text = _rehearsal(_answer()) + _history(_answer()["history"])
+    assert not re.search(r"\d{4}-\d{2}-\d{2}T", text)
+    assert not re.search(r"\b0\d:\d\d", text)
+    times = re.findall(r"\b\d{1,2}:\d\d[a-z]*", text)
+    assert "11:00pm" in times, "The pattern finds a time the summary is known to hold"
+    assert all(re.fullmatch(r"([1-9]|1[0-2]):[0-5]\d(am|pm)", time) for time in times), times
+    assert "2026-12-03 10:00am UTC" in text
+
+
+def test_a_cell_never_breaks_its_table() -> None:
+    """A `|` is escaped, a line break is a space, and a backtick in code is a quote."""
+    assert summary.cell("a|b\nc") == "a\\|b c"
+    assert summary.code("a`b") == "`a'b`"
+    assert summary.cell(None) == "None"
+
+
+# The rehearsal's summary, from step 4's real answer.
+
+
+def test_the_rehearsal_shows_the_step_its_day_and_its_outcome() -> None:
+    """Step 4: its simulated day, no emptying, a read of 6 sailings and no change."""
+    text = _rehearsal(_answer())
+    assert text.startswith("## Rehearsal step 4\n")
+    assert "- Simulated day: 2026-12-04" in text
+    assert "- Emptied first: no, only step 1 empties the rehearsal's table" in text
+    assert "- Outcome: checked. Read, 6 sailings." in text
+    assert "- Read at: 2026-12-04 10:00am UTC" in text
+    assert "- Changes reported: 0" in text
+
+
+def test_the_history_shows_each_check_with_its_result() -> None:
+    """Four checks, step 3's failed with its reason and detail."""
+    text = _rehearsal(_answer())
+    assert "| 2026-12-01 | 2026-12-01 10:00am UTC | 1 | Read, 6 sailings |" in text
+    assert "| 2026-12-03 | 2026-12-03 10:00am UTC | 1 | Failed, reason `other_market`: " in text
+
+
+def test_the_history_shows_each_listing() -> None:
+    """The removed sailing is listed no longer, the new one from step 2, the changed at 2."""
+    text = _rehearsal(_answer())
+    assert "| Celebrity Eclipse, departing 2028-01-05 | No | 2026-12-01 | 2026-12-01 | 1 |" in text
+    assert "| Celebrity Eclipse, departing 2028-01-08 | Yes | 2026-12-02 | 2026-12-04 | 1 |" in text
+    assert "| Celebrity Eclipse, departing 2028-01-17 | Yes | 2026-12-01 | 2026-12-04 | 2 |" in text
+
+
+def test_the_history_shows_step_2s_three_changes() -> None:
+    """One removed, one new and one changed, each with its versions before and after."""
+    text = _rehearsal(_answer())
+    assert "| 2026-12-02 | Celebrity Eclipse, departing 2028-01-05 | `removed` | 1 | None |" in text
+    assert "| 2026-12-02 | Celebrity Eclipse, departing 2028-01-08 | `new` | None | 1 |" in text
+    assert "| 2026-12-02 | Celebrity Eclipse, departing 2028-01-17 | `changed` | 1 | 2 |" in text
+
+
+def test_each_sailings_versions_show_their_days_and_stops() -> None:
+    """The changed sailing's two versions differ in Oranjestad's departure."""
+    text = _rehearsal(_answer())
+    section = text.split("#### Celebrity Eclipse, departing 2028-01-17\n", 1)[1]
+    first, second = section.split("##### Version 2", 1)
+    second = second.split("\n#### ", 1)[0]
+    assert "Oranjestad, Aruba, arrival 8:00am, departure 11:00pm" in first
+    assert "Oranjestad, Aruba, arrival 8:00am, departure 10:00pm" in second
+    assert "- First read: 2026-12-02 10:00am UTC" in second
+    assert "- Last read: 2026-12-04 10:00am UTC" in second
+    assert "| Day | Date | Stops |" in first
+    assert text.count("##### Version ") == 8  # noqa: PLR2004 - 7 sailings, one changed.
+
+
+@pytest.mark.parametrize(
+    ("search", "line"),
+    [
+        (
+            {"outcome": "already_checked"},
+            (
+                "- Outcome: already checked. The step's day already has a check, so nothing was"
+                " fetched or written."
+            ),
+        ),
+        (
+            {"outcome": "not_after_last_success", "lastSuccess": "2026-12-04"},
+            (
+                "- Outcome: not after the last successful check, on 2026-12-04, so nothing was"
+                " fetched or written."
+            ),
+        ),
+        (
+            {"outcome": "error", "kind": "store", "error": "The store failed: x|y"},
+            "- Outcome: error `store`. The store failed: x\\|y",
+        ),
+    ],
+)
+def test_a_refused_or_failed_step_says_so(search: dict[str, Any], line: str) -> None:
+    """Each outcome the checker's JSON has is a sentence, and the history still follows."""
+    answer = _answer()
+    answer["search"] = {"searchUrl": "u", "searchId": "i", **search}
+    text = _rehearsal(answer)
+    assert line in text
+    assert "### This step's changes" not in text
+    assert "### The rehearsal search's history after the step" in text
+
+
+def test_step_1_says_what_it_emptied_and_a_steps_changes_are_tabled() -> None:
+    """Step 1's count, and a step's own changes in their table."""
+    answer = _answer()
+    answer["emptied"] = 23
+    answer["search"]["changes"] = copy.deepcopy(answer["history"]["searches"][0]["changes"])
+    text = _rehearsal(answer)
+    assert "- Emptied first: 23 items deleted from the rehearsal's table" in text
+    mine = text.split("### This step's changes\n", 1)[1].split("###", 1)[0]
+    assert mine.count("| 2026-12-02 |") == 3  # noqa: PLR2004 - step 2's three.
+
+
+# The history function's summary.
+
+
+def test_the_history_shows_every_search_and_every_sailing() -> None:
+    """The history function's answer is the rehearsal's `history`, in the same shape."""
+    history = _answer()["history"]
+    text = _history(history)
+    assert text.startswith("## History\n")
+    assert "### Search: https://www.celebritycruises.com/cruises?search=" in text
+    assert text.count("#### Celebrity ") == 7  # noqa: PLR2004 - 7 sailings.
+
+
+def test_an_empty_history_says_so() -> None:
+    """No searches and no sailings are said, not left blank."""
+    text = _history({"searches": [], "sailings": []})
+    assert "No search is configured." in text
+    assert "No sailings." in text
+
+
+# The command line.
+
+
+def _run(*arguments: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603 - this repository's script, with fixed arguments.
+        [sys.executable, "-I", str(SCRIPT), *arguments],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_script_prints_the_markdown_and_exits_0() -> None:
+    """Run as the workflows run it."""
+    done = _run("rehearsal", str(ANSWER))
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == _rehearsal(_answer()) + "\n"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (("rehearsal",), "Usage:"),
+        (("other", str(ANSWER)), "Usage:"),
+        (("history", str(ANSWER)), "The answer's searches is not a list."),
+        (("rehearsal", str(SCRIPT)), "The answer is not JSON."),
+        (("rehearsal", str(ANSWER.parent / "missing.json")), "The answer cannot be read."),
+    ],
+)
+def test_an_answer_of_another_shape_exits_1_and_says_why(
+    arguments: tuple[str, ...], message: str
+) -> None:
+    """Nothing is printed on stdout, and one sentence on stderr."""
+    done = _run(*arguments)
+    assert done.returncode == 1
+    assert done.stdout == ""
+    assert message in done.stderr
