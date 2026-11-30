@@ -5,9 +5,9 @@
 //
 // What it checks. It MUST report the start of each of these when it begins with a lowercase letter:
 //
-// - a paragraph, which includes the first line of a list item and of a quotation;
-// - a heading, ATX or Setext;
-// - a table cell, in the header row and the body.
+// - A paragraph, which includes the first line of a list item and of a quotation;
+// - A heading, ATX or Setext;
+// - A table cell, in the header row and the body.
 //
 // The lines that continue a wrapped paragraph are not checked: a sentence wrapped at 100
 // columns starts its next line mid-sentence, and a capital there would be wrong. Fenced and
@@ -16,13 +16,14 @@
 // The carve-outs, from the table in the global instructions' "A line a human reads starts
 // with a capital", where changing the case would change the meaning. A start is left alone when
 //
-// - it is not a letter: a digit, a quotation mark, a symbol, or the start of a code span, an
+// - It is not a letter: a digit, a quotation mark, a symbol, or the start of a code span, an
 //   image, an autolink or inline HTML (an identifier, a flag or a path in code is how a document
 //   writes one, so the code span is the carve-out for them);
-// - its first word is an identifier, a flag or a path written without code formatting: it holds
-//   a digit, a slash, an underscore, a colon, an equals sign, a dot or a hyphen inside the word,
-//   or a capital after its first letter (camelCase, `iPhone`);
-// - or its first word is listed in the rule's `allowedWords` option, for a name that is lowercase
+// - Its first word is an identifier or a path written without code formatting: it holds a digit,
+//   a slash, an underscore, a colon, an equals sign or a dot inside the word, or a capital after
+//   its first letter (camelCase, `iPhone`). A hyphen is not enough: "read-only" and "well-known"
+//   are ordinary words, so an identifier such as `x-amz-date` MUST be written as a code span;
+// - Its first word is listed in the rule's `allowedWords` option, for a name that is lowercase
 //   by its own spelling.
 //
 // "e.g." and "i.e." are not identifiers, since the dot rule would otherwise let them through.
@@ -57,7 +58,7 @@ function looksLikeIdentifier(word, allowed) {
   return (
     /\d/u.test(bare) ||
     /[/\\_@=:<>{}[\]()#~]/u.test(bare) ||
-    /\p{L}[.-]\p{L}/u.test(bare) ||
+    /\p{L}\.\p{L}/u.test(bare) ||
     /\p{Lu}/u.test(bare)
   );
 }

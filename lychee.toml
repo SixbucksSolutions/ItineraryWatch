@@ -37,5 +37,6 @@ exclude_path = [
   '(^|/)target/',
   '(^|/)cdk\.out/',
   '(^|/)\.venv/',
+  '(^|/)\.claude/',
   '^tools/markdown/fixtures/',
 ]

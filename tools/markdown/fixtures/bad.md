@@ -15,6 +15,8 @@ and this continuation line starts in lowercase, which is fine.
 - "quoted" lowercase BAD
 - e.g. an example BAD
 - the word `code` later does not help BAD
+- read-only is an ordinary hyphenated word BAD
+- well-known words are not identifiers BAD
 
 > lowercase quotation BAD
 

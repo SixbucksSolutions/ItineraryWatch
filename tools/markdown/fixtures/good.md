@@ -16,7 +16,7 @@ C:\Travel\GPX is a Windows path.
 
 docs/decisions.md is a path.
 
-x-amz-date is a header name.
+`x-amz-date` is a header name in a code span.
 
 githubRepository is camelCase.
 
@@ -47,7 +47,7 @@ agentspace and agentspace's host are lowercase by their own spelling.
 
 | Fine | 49 tagged | `cargo` | --flag | ./path | agentspace's |
 | ---: | --- | :---: | --- | --- | --- |
-| SanDisk | x-amz-date | docs/a.md | 2026-11-30 | 4:33pm | Fine |
+| SanDisk | `x-amz-date` | docs/a.md | 2026-11-30 | 4:33pm | Fine |
 
 ```text
 lowercase inside a fence

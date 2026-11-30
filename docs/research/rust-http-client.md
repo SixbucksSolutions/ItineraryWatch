@@ -122,7 +122,7 @@ here, and the captured bodies are not in the repository. The host's own public a
 **The echo is `tls.peet.ws/api/all`**, a public TLS fingerprint echo (`server: TrackMe.peet.ws`),
 asked once per backend (requests 1 and 3). Everything below is observed in its JSON unless marked.
 
-| Field | `rustls` (aws-lc-rs) | native-tls (OpenSSL 3.5.5) |
+| Field | `rustls` (aws-lc-rs) | `native-tls` (OpenSSL 3.5.5) |
 | --- | --- | --- |
 | TLS version, record / negotiated | 771 / 772 (TLS 1.3 negotiated) | 771 / 772 (the same) |
 | ALPN offered | `h2`, `http/1.1` | `h2`, `http/1.1` |
@@ -186,7 +186,7 @@ nothing about the HTTP/2 fingerprint; `tls.peet.ws` is the only source for that 
 Everything below was the same for both backends, except Akamai's own server address, which differed
 between the two requests (observed).
 
-| Field | `rustls` | native-tls |
+| Field | `rustls` | `native-tls` |
 | --- | --- | --- |
 | Status, HTTP version | 200, HTTP/1.1 | 200, HTTP/1.1 |
 | Client address | This host's AWS address | The same |
@@ -218,8 +218,8 @@ of rustls, and there was none.
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 4:33pm | 2026-11-29T21:33:53Z | `rustls` | GET `https://tls.peet.ws/api/all` | 200, h2 | 252 ms |
 | 2 | 4:34pm | 2026-11-29T21:34:06Z | `rustls` | GET `https://whatismyip.akamai.com/advanced?debug` | 200, HTTP/1.1 | 107 ms |
-| 3 | 4:34pm | 2026-11-29T21:34:16Z | native-tls | GET `https://tls.peet.ws/api/all` | 200, h2 | 199 ms |
-| 4 | 4:34pm | 2026-11-29T21:34:23Z | native-tls | GET `https://whatismyip.akamai.com/advanced?debug` | 200, HTTP/1.1 | 60 ms |
+| 3 | 4:34pm | 2026-11-29T21:34:16Z | `native-tls` | GET `https://tls.peet.ws/api/all` | 200, h2 | 199 ms |
+| 4 | 4:34pm | 2026-11-29T21:34:23Z | `native-tls` | GET `https://whatismyip.akamai.com/advanced?debug` | 200, HTTP/1.1 | 60 ms |
 | 5 | 4:34pm | 2026-11-29T21:34:34Z | `rustls` | POST Celebrity `cruiseSearch` | 200, h2 | 383 ms |
 | 6 | 4:34pm | 2026-11-29T21:34:41Z | `rustls` | GET Norwegian's search API | 200, h2 | 149 ms |
 

@@ -3,9 +3,9 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 Every Markdown file in the repository, including the READMEs under `fixtures/` and excluding what
-`.gitignore` excludes, passes three checks (D30, D69). **CI runs them as
-`.github/workflows/markdown.yml` on every pull request and every push to `main`, and a finding in
-any of them MUST fail the run.** No check MAY be left to warn without failing (D30).
+`.gitignore` excludes and the `.claude` and `.tools` folders, passes three checks (D30, D69). **CI
+runs them as `.github/workflows/markdown.yml` on every pull request and every push to `main`, and a
+finding in any of them MUST fail the run.** No check MAY be left to warn without failing (D30).
 
 ## Run them
 
@@ -17,8 +17,10 @@ any of them MUST fail the run.** No check MAY be left to warn without failing (D
   - `npm run lint:md:structure` runs `markdownlint-cli2`, with the custom rule.
   - `npm run test:md` runs the tests of the custom rule and of lychee's offline mode.
   - `npm run lint:md:links` runs lychee, through `scripts/lychee.sh`.
-- **`npx markdownlint-cli2 --fix "**/*.md"` MAY fix a finding of the capital rule** by capitalizing
-  the word, and the findings of the default rules that have a fix. Read the diff.
+- **`npm run fix:md` MAY fix a finding of the capital rule** by capitalizing the word, and the
+  findings of the default rules that have a fix. It takes the same files as `lint:md:structure`,
+  and so leaves the test fixtures alone. **A person MUST NOT run `markdownlint-cli2 --fix` with
+  other globs**, since it rewrites the fixtures and breaks the tests. Read the diff.
 
 ## The three checks
 
@@ -63,9 +65,11 @@ it is:
   autolink. **An identifier, a flag or a path MUST be written as a code span** (`cargo build`,
   `--no-eject`, `C:\Travel\GPX`), which the rule leaves alone.
 - **A word that is plainly an identifier or a path** without code formatting: it holds a digit, a
-  slash, an underscore, a colon, an equals sign, a dot or a hyphen inside the word, or a capital
-  after its first letter (`docs/decisions.md`, `x-amz-date`, `githubRepository`, `v0.4`). "e.g." and
-  "i.e." are not identifiers, and a phrase MUST NOT open with either.
+  slash, an underscore, a colon, an equals sign or a dot inside the word, or a capital after its
+  first letter (`docs/decisions.md`, `githubRepository`, `v0.4`). **A hyphen is not enough**:
+  "read-only" and "well-known" are ordinary words, so an identifier such as `x-amz-date` MUST be
+  written as a code span. "e.g." and "i.e." are not identifiers either, and a phrase MUST NOT open
+  with either.
 - **A word in `allowedWords`**, for a name that is lowercase by its own spelling.
 
 **A plain lowercase word such as "cargo" is a finding.** Write it as `cargo`, or capitalize it.
@@ -92,7 +96,7 @@ linted, since `bad.md` is bad on purpose).
 
 ## Raising a version
 
-- **markdownlint-cli2:** change `package.json`, run `npm install --save-exact --ignore-scripts`
+- **`markdownlint-cli2`:** change `package.json`, run `npm install --save-exact --ignore-scripts`
   and commit the lockfile. The version MUST stay exact.
 - **`lychee`:** change `LYCHEE_VERSION` and both checksums in `scripts/install-lychee.sh`, taken
   from the release's own `.sha256` assets. **No other file MAY name its version.**

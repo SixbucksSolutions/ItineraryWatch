@@ -135,7 +135,7 @@ Night Caribbean Cruises | Find Cruises for 2026 & 2027".
 
 - **Observed:** HTTP/2 403, `server: AkamaiGHost`, 390 bytes of HTML, `server-timing: cdn-cache;
   desc=HIT`, titled "Access Denied": "You don't have permission to access
-  "<http://www.celebritycruises.com/cruises?>" on this server", with a reference number.
+  "`http://www.celebritycruises.com/cruises?`" on this server", with a reference number.
 - **Inference:** Akamai refused the client at its edge. **The cause is not isolated to the
   `User-Agent`:** this research did not record whether request 4 sent the browser `Accept` headers,
   and curl's TLS and HTTP/2 fingerprint differs from a browser's either way.

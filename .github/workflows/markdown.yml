@@ -4,7 +4,7 @@
 # relative link and heading anchor. A finding in any of them fails the run.
 # This workflow only runs the checks: it uses no secrets, makes no request to any site and deploys
 # nothing. The three checks are configured in .markdownlint-cli2.jsonc and lychee.toml, and
-# documented in README.md ("Markdown checks").
+# documented in docs/markdown-checks.md.
 name: Markdown
 
 on:

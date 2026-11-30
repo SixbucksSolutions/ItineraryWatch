@@ -305,9 +305,12 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   GitHub's OIDC token (`aws-actions/configure-aws-credentials`, with no access key and a session
   named for the run) in `us-east-2`; sets up `uv` and Node as `infra.yml` does; runs
   `uv sync --locked`; installs the Rust toolchain and `cargo-lambda` as `rust.yml` does; and runs,
-  from `infra/`,
-  `npx --yes aws-cdk@<pinned version> deploy itinerarywatch-app --exclusively --require-approval
-  never --no-notices`.
+  from `infra/`:
+
+  ```text
+  npx --yes aws-cdk@<pinned version> deploy itinerarywatch-app --exclusively --require-approval never --no-notices
+  ```
+
 - **Only `itinerarywatch-app` is deployed.** The job MUST NOT use `--all` and MUST NOT name
   `itinerarywatch-deploy-role`: that stack holds the role the job assumes, and CI MUST NOT change
   its own access. A change to it is Terry's, as in step 6 above.

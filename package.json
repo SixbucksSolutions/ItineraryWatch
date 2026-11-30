@@ -8,7 +8,8 @@
   },
   "scripts": {
     "lint:md": "npm run lint:md:structure && npm run test:md && npm run lint:md:links",
-    "lint:md:structure": "markdownlint-cli2 \"**/*.md\" \"#tools/markdown/fixtures\"",
+    "lint:md:structure": "markdownlint-cli2 \"**/*.md\" \"#tools/markdown/fixtures\" \"#.claude\" \"#.tools\"",
+    "fix:md": "markdownlint-cli2 --fix \"**/*.md\" \"#tools/markdown/fixtures\" \"#.claude\" \"#.tools\"",
     "lint:md:links": "bash scripts/lychee.sh",
     "test:md": "node --test \"tools/markdown/*.test.mjs\""
   },

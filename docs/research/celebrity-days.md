@@ -130,9 +130,12 @@ for them.
 
 - **Observed:** `AT11C026` (Celebrity Ascent, sailing 2028-01-03), day 7 is `type: "MULTI_PORT"`
   with two ports. The first is
-  `{"activity":"CRUISING","arrivalTime":"06:00:00","departureTime":"15:00:00","port":{"code":"PTY","name":"Panama
-  Canal (Cruising)","region":null}}`;
-  the second is
+
+  ```text
+  {"activity":"CRUISING","arrivalTime":"06:00:00","departureTime":"15:00:00","port":{"code":"PTY","name":"Panama Canal (Cruising)","region":null}}
+  ```
+
+  And the second is
   `{"activity":"DOCKED","arrivalTime":"17:00:00","departureTime":"21:00:00","port":{"code":"ONX","name":"Colon","region":"Panama"}}`.
   So a `CRUISING` activity can carry times, and a day can hold more than one port. Only one such day
   was seen, in the 72 port entries of the fixture.

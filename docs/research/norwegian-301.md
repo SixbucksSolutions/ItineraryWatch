@@ -255,8 +255,8 @@ Added at 2:25pm EST, after the coordinator relayed run 6 (2:24pm EST).
 - **Parsing the echo:** its body is one line of HTML with `<br>` between fields. The first
   `Client-IP:`, `Location:` and `Network:` are the client's; a second `Location:` and
   `Network:` after `Akamai Server IP:` are the edge server's and MUST NOT be taken for the
-  client's. With `?debug` the received headers follow the second `<hr>`, each as `Name: value`
-  up to the next `<br>`.
+  client's. Each of those four labels is followed by one space, then its value. With `?debug` the
+  received headers follow the second `<hr>`, each as `Name: value` up to the next `<br>`.
 - **If the egress address is the cause, the ranking changes.** Deleting the header (rank 5) and
   the Worker stating its own address (rank 7) no longer apply. The raw socket (rank 2) becomes a
   gamble on how Akamai places a different prefix. The Lambda relay (rank 1) and Browser Rendering

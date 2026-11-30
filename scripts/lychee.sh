@@ -12,6 +12,6 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 lychee="$("$root/scripts/install-lychee.sh")"
 cd "$root"
 # The inputs are the Markdown files git knows, tracked or not yet committed, minus those it ignores
-# and the test fixtures, which hold lowercase lines on purpose.
-git ls-files --cached --others --exclude-standard -z -- '*.md' ':(exclude)tools/markdown/fixtures' \
+# and the test fixtures: good.md links a missing good.png on purpose.
+git ls-files --cached --others --exclude-standard -z -- '*.md' ':(exclude)tools/markdown/fixtures' ':(exclude).claude' \
   | xargs -0 "$lychee" --config lychee.toml --

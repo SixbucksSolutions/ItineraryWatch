@@ -83,10 +83,10 @@ test("The repository's configuration finds none of the carve-outs", () => {
 
 test("The first word's case is judged as the carve-outs say", () => {
   const found = (text) => findLowercaseStart(text, new Set()) !== null;
-  for (const text of ["lowercase", "(parenthesised) x", "**bold** x", "e.g. x", "the `code`"]) {
+  for (const text of ["lowercase", "(parenthesised) x", "**bold** x", "e.g. x", "the `code`", "read-only x", "well-known x"]) {
     assert.ok(found(text), text);
   }
-  for (const text of ["Fine", "49 tagged", "--flag", "`code`", "docs/a.md", "x-amz-date", "iPhone"]) {
+  for (const text of ["Fine", "49 tagged", "--flag", "`code`", "docs/a.md", "`x-amz-date`", "iPhone"]) {
     assert.ok(!found(text), text);
   }
 });
