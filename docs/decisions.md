@@ -1857,3 +1857,29 @@ calls, within D96 and D97.
   `REHEARSAL_CELEBRITY_URL` beside `REHEARSAL_NORWEGIAN_URL`. **The rehearsal function's timeout
   is 300 seconds**, above the 240 two searches need at the DynamoDB calls' bounds, and
   `rehearsal-run.yml`'s read timeout 330.
+
+## D100: What v0.6's T02 settled
+
+**The architect, 2026-12-01**, from E0.6-T02-S01 (PR #63) and its dev lead's calls, within D96 to
+D99.
+
+- **The notifier, `notifier-lambda`, takes `{}` or `{"rehearsal": n}` and nothing else**, as the
+  epic says, and decides each watch on its own (D99): `watch::WatchStore::watches()` gives each
+  item's result on its own, so a malformed watch is reported by its key and the others are
+  decided.
+- **A watch is read and summarised before its day is claimed, and every send comes after the
+  claim**, so a watch that cannot be decided stays unclaimed, for a later run.
+- **The owner's email is claimed once a UTC day**, at `OWNER`, `DAY#<YYYY-MM-DD>`
+  ([docs/history-table.md](history-table.md), "The owner's day"): every search is decided with no
+  write, the day's alerts rendered, the owner's day claimed, the email sent only on a won claim,
+  and its result recorded.
+- **No owner's alert MAY be lost** (the architect's call on the reviewer's two trade-offs): **a
+  search's new state is stored only when no alert is due for it, or when the run won the owner's
+  day and SES accepted the email carrying its alert.** After a failed send or a lost claim, the
+  alerting searches' states are not stored, so the next day alerts again; a duplicate alert is
+  accepted, a lost one is not. Tests pin both.
+- **SES's error text has every address in it replaced by `<address>`** before it reaches the
+  answer, a log or the table, since SES's sandbox errors quote the address (D92).
+- **The sender is configuration**, `ITINERARYWATCH_SENDER` (D3); Terry's is
+  `summaries@itinerarywatch.com` (D96). T03 sets it, with the function's role, schedule and
+  SES identity.
