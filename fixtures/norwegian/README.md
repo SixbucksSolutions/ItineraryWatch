@@ -4,8 +4,9 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 These are the responses v0.1 recorded or constructed for its Norwegian probe, and those
 E0.5-T01-S01 recorded with the days. Since E0.5-T03-S02 removed v0.2's reader and its tests, only
-the `recorded-2026-11-30-...` files are read by a test (the adapter's); v0.1's are kept as
-records. v0.1's TypeScript tests that used them were removed with its Worker (E0.2-T02-S03).
+the `recorded-2026-11-30-...` files are read by a test (the adapter's) or compiled into a binary
+(the rehearsal's, below, which also reads the `rehearsal/` folder); v0.1's are kept as records.
+v0.1's TypeScript tests that used them were removed with its Worker (E0.2-T02-S03).
 No test MAY reach ncl.com or any other cruise line: the crate's tests MUST serve each response
 from a fake HTTP client.
 
@@ -125,6 +126,79 @@ the page's `limit=12` call answers, and the recorded search with every filter op
 `total` 2635, as the "Featured Itineraries" call answers. The Rust readers use no browser (D32); the
 `norwegian` crate MAY build such variants in its own tests, and MUST NOT save one into this folder
 without saying here that it is constructed.
+
+## Derived for the rehearsal
+
+**Derived from the recorded files of 2026-11-30, not recorded and not constructed from the
+research** (E0.6-T01-S04). The `rehearsal/` folder holds the responses the rehearsal's Norwegian
+search is read from (D96, `docs/epics/v0.6.md`), so that the demo shows a watch of both lines with
+no request to either. **No file in it is named `recorded-*` or MAY be described as a recording.**
+No existing file's bytes changed, and the folder is new.
+
+**The rules above hold for the folder too, but one: a derived file's bytes MAY change, only by
+running the script below again, with each hash below updated in the same commit.** No formatter
+MAY be run over the folder, and no file in it MAY be edited by hand. The script is run as
+`python3 -I derive-norwegian-rehearsal-fixtures.py fixtures/norwegian` from the repository's root,
+and it reproduces the files here byte for byte. The script's text is at the end of this file.
+
+| Steps | File | Bytes | SHA-256 |
+| --- | --- | --- | --- |
+| 1 to 4 | `steps-1-to-4-search.json` | 9937 | `18bad4a16793ccb07691737ee981d44abdf2affcc546a8aee0dfb3eaae366eed` |
+| 1 to 4 | `steps-1-to-4-sailings-JOY9MIANASCBRORJWILFMHMIA.json` | 2320 | `0bf6f2fe001ad48a7f4455e77e72e2c360f632a8120ad75e8c9ab2e3945013de` |
+| 1 and 2 | `steps-1-and-2-events-JOY9MIANASCBRORJWILFMHMIA-27216624.json` | 13653 | `44d9b1fd7ba41bf53592c3af45c377b138b1619a7d1ac386e18662c96bb7501a` |
+| 3 and 4 | `steps-3-and-4-events-JOY9MIANASCBRORJWILFMHMIA-27216624.json` | 13653 | `7803ce586fde99841cbff495c06a737aeaf3dd7323e3373c34eaefc81ac9b1fd` |
+
+**Each file is derived from one recorded file**, and **no `.meta.json` file is derived**: the
+rehearsal serves each response with the status and headers of the recorded response it comes
+from, which are those of `recorded-2026-11-30-search.meta.json`,
+`recorded-2026-11-30-sailings-JOY9MIANASCBRORJWILFMHMIA.meta.json` and
+`recorded-2026-11-30-events-JOY9MIANASCBRORJWILFMHMIA-27216624.meta.json`. A cache value the
+rehearsal's answer shows (`HIT` for the search, `REVALIDATE` for the other two) is therefore the
+recorded one.
+
+- **`steps-1-to-4-search.json`**, from `recorded-2026-11-30-search.json`: the search is trimmed
+  to one itinerary, **`JOY9MIANASCBRORJWILFMHMIA`** ("9-Day Caribbean Round-Trip Miami: Aruba,
+  Jamaica & Domincan Republic", Norwegian Joy), kept exactly as recorded, and its **`total` is
+  1**, the one change to a value. Every other field is as recorded: `offset` 0, `limit` 24,
+  `filterConfig`, `extraParams` and the four filters, **whose option counts are still those of
+  the 13 itineraries**, and whose `sort` filter echoes `duration_desc`, which the rehearsal's
+  request does not ask for (the adapter checks a filter's echo only when the URL gives it, so
+  this is never read). The other 12 itineraries are cut.
+- **`steps-1-to-4-sailings-JOY9MIANASCBRORJWILFMHMIA.json`**, from
+  `recorded-2026-11-30-sailings-JOY9MIANASCBRORJWILFMHMIA.json`: **a byte copy**, with the same
+  sha256. The recorded file already holds only the one sailing, `sailId` 63721 (2028-01-31 to
+  2028-02-09), its 6 rows as recorded.
+- **`steps-1-and-2-events-JOY9MIANASCBRORJWILFMHMIA-27216624.json`**, from
+  `recorded-2026-11-30-events-JOY9MIANASCBRORJWILFMHMIA-27216624.json`: **a byte copy**, with
+  the same sha256. All 15 events of the 10 days, as recorded.
+- **`steps-3-and-4-events-JOY9MIANASCBRORJWILFMHMIA-27216624.json`**, from the same recorded
+  file: **one change, to one port's time**. **Oranjestad, Aruba's `DEPARTURE` event
+  (`eventOrder` 8) has `date` `2028-02-04T22:00`, not `2028-02-04T20:00`: the ship leaves at
+  10:00pm, not 8:00pm** (the line's local time, D57). Its arrival, 11:00am, is the recorded
+  one, and no other event, field or byte differs.
+
+**The steps, each of which the rehearsal's tests pin** (`crates/rehearsal-lambda`):
+
+| Step | The search's response | The sailings' | The events' | What the adapter reads, against the step before |
+| --- | --- | --- | --- | --- |
+| 1 | `steps-1-to-4-search.json` | `steps-1-to-4-sailings-...` | `steps-1-and-2-events-...` | Joy's one sailing, 2028-01-31, 10 days: the baseline |
+| 2 | The same | The same | The same | The same sailing: no change |
+| 3 | The same | The same | `steps-3-and-4-events-...` | The same sailing with Oranjestad departing 10:00pm, was 8:00pm: one change |
+| 4 | The same | The same | The same as step 3's | The same as step 3: no change |
+
+**The rehearsal's Norwegian search is
+`https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14`**, the
+recorded search's filters, with no `sort`. Its canonical form is
+`norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14`, so its id is the SHA-256 of
+that text, `2ff0fe2a8d5c7d6911d7be25685ca8c843055344f397d19ad4ea4810d62b2dfe`. **The adapter
+makes three requests for it, in this order, and the rehearsal's fetch answers exactly these**:
+
+1. `https://www.ncl.com/api/v2/vacations/search?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&filterConfig=search-filters-configuration&limit=24&offset=0`
+2. `https://www.ncl.com/api/vacations/sailings/JOY9MIANASCBRORJWILFMHMIA?dates=Jan-2028`
+3. `https://www.ncl.com/api/vacations/events/JOY9MIANASCBRORJWILFMHMIA/package/27216624`
+
+**The secret check above MUST find nothing in the folder**, and it does not: the files hold what
+the recorded ones hold, and the one change adds no word it searches for.
 
 ## Search URL cases
 
@@ -427,4 +501,88 @@ write(
     },
 )
 write(f"{PREFIX}events-{code}-{package_id}.meta.json", meta(cap / "a3-events-JOY9-27216624.headers"))
+```
+
+## The script for the rehearsal's derived responses
+
+**It is kept as the record of how the files in `rehearsal/` were made**, and its output was not
+formatted by anything else, so a rerun on the recorded files reproduces the bytes. It checks that
+the recorded sailings and events are written back unchanged before it uses them, and stops if the
+one event it changes is not the one described above. A rerun's output MAY replace the files in
+`rehearsal/` only, with the table's hashes updated in the same commit.
+
+```python
+"""Derives the Norwegian rehearsal's responses from the recordings of 2026-11-30.
+
+Usage: python3 -I derive-norwegian-rehearsal-fixtures.py <fixtures-norwegian-dir>
+
+Reads the three recorded bodies the rehearsal needs from <fixtures-norwegian-dir>, and writes four
+files into <fixtures-norwegian-dir>/rehearsal/. Nothing in the folder it reads from is changed, and
+no request is made. Each file is written as the 2026-11-30 trimming script wrote its output
+(indent 2, UTF-8 as is, one newline at the end), so a file this script leaves unchanged is
+byte for byte the recorded one, which the script checks.
+"""
+import json
+import sys
+from pathlib import Path
+
+source = Path(sys.argv[1])
+out = source / "rehearsal"
+out.mkdir(exist_ok=True)
+
+PREFIX = "recorded-2026-11-30-"
+JOY = "JOY9MIANASCBRORJWILFMHMIA"
+PACKAGE = "27216624"
+SAIL_ID = "63721"
+# Step 3's one change: Oranjestad's DEPARTURE event, from 8:00pm to 10:00pm on the same day.
+CHANGED_TITLE_START = "Oranjestad"
+CHANGED_FROM = "2028-02-04T20:00"
+CHANGED_TO = "2028-02-04T22:00"
+
+
+def read(name):
+    return (source / name).read_bytes().decode("utf-8")
+
+
+def dump(value):
+    return json.dumps(value, indent=2, ensure_ascii=False) + "\n"
+
+
+def write(name, value):
+    (out / name).write_text(dump(value), encoding="utf-8")
+
+
+# The search: the one itinerary, and a total of 1. Everything else is as recorded.
+search = json.loads(read(PREFIX + "search.json"))
+kept = [i for i in search["itineraries"] if i["code"] == JOY]
+if len(kept) != 1:
+    sys.exit("The recorded search does not list the one itinerary exactly once")
+search["itineraries"] = kept
+search["total"] = 1
+write("steps-1-to-4-search.json", search)
+
+# The sailings: the recorded file, which holds only sailId 63721, with its rows as recorded.
+sailings_text = read(f"{PREFIX}sailings-{JOY}.json")
+sailings = json.loads(sailings_text)
+if {row["sailId"] for row in sailings["pricingStateRooms"]} != {SAIL_ID}:
+    sys.exit("The recorded sailings are not of the one sailId")
+if dump(sailings) != sailings_text:
+    sys.exit("The recorded sailings do not round-trip byte for byte")
+write(f"steps-1-to-4-sailings-{JOY}.json", sailings)
+
+# The events: steps 1 and 2 as recorded; steps 3 and 4 with one port's time changed.
+events_text = read(f"{PREFIX}events-{JOY}-{PACKAGE}.json")
+events = json.loads(events_text)
+if dump(events) != events_text:
+    sys.exit("The recorded events do not round-trip byte for byte")
+write(f"steps-1-and-2-events-{JOY}-{PACKAGE}.json", events)
+matches = [
+    e
+    for e in events["events"]
+    if e["event"] == "DEPARTURE" and e["title"].startswith(CHANGED_TITLE_START)
+]
+if len(matches) != 1 or matches[0]["date"] != CHANGED_FROM:
+    sys.exit("The event to change is not the one recorded")
+matches[0]["date"] = CHANGED_TO
+write(f"steps-3-and-4-events-{JOY}-{PACKAGE}.json", events)
 ```

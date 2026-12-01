@@ -1718,6 +1718,7 @@ dependencies = [
  "history-view",
  "http",
  "lambda_runtime",
+ "norwegian",
  "sailing",
  "serde",
  "serde_json",

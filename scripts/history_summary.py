@@ -2,8 +2,8 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-Run for a job summary by `check-run.yml` (E0.4-T04-S01), `rehearsal-run.yml` and `history-show.yml`
-(E0.4-T03-S02), with the runner's own Python and its standard library only:
+Run for a job summary by `check-run.yml` (E0.4-T04-S01), `rehearsal-run.yml` (E0.4-T03-S02,
+E0.6-T01-S04: a step checks two searches) and `history-show.yml` (E0.4-T03-S02), with the runner's own Python and its standard library only:
 
     python3 -I scripts/history_summary.py check <answer.json>
     python3 -I scripts/history_summary.py rehearsal <answer.json>
@@ -124,7 +124,8 @@ def check_result(result: object) -> str:
     if not isinstance(result, dict):
         return cell(result)
     if result.get("outcome") == "read":
-        return f"Read, {cell(result.get('sailings'))} sailings"
+        count = result.get("sailings")
+        return f"Read, {cell(count)} {'sailing' if count == 1 else 'sailings'}"
     if result.get("outcome") == "failed":
         return f"Failed, reason {code(result.get('reason'))}: {cell(result.get('detail'))}"
     return f"Unknown result {code(result.get('outcome'))}"
@@ -408,9 +409,14 @@ def check(answer: object) -> list[str]:
 
 
 def rehearsal(answer: object) -> list[str]:
-    """Return a rehearsal step's answer: the step, its outcome, then the search's history."""
+    """Return a rehearsal step's answer: the step, each search's outcome, then the history.
+
+    The answer's `outcomes` hold one entry for each search the step checked, Celebrity's first and
+    Norwegian's second, in the checker's JSON; a Norwegian outcome also shows its responses' cache
+    values, as the checker's summary does.
+    """
     step = _object(answer, "answer")
-    search = _object(step.get("search"), "step's search")
+    outcomes = _list(step.get("outcomes"), "step's outcomes")
     emptied = step.get("emptied")
     lines = [
         f"## Rehearsal step {cell(step.get('step'))}",
@@ -421,13 +427,26 @@ def rehearsal(answer: object) -> list[str]:
             if emptied is not None
             else "- Emptied first: no, only step 1 empties the rehearsal's table"
         ),
-        *outcome_lines(search),
+        f"- Searches checked: {len(outcomes)}",
         "",
     ]
-    if search.get("outcome") == "checked":
-        lines += ["### This step's changes", ""]
-        lines += changes_table(_list(search.get("changes"), "step's changes"))
-    lines += ["### The rehearsal search's history after the step", ""]
+    if not outcomes:
+        lines += ["No search was checked.", ""]
+    for number, item in enumerate(outcomes, start=1):
+        search = _object(item, "step's search")
+        lines += [
+            f"### This step's check of search {number}: {cell(search.get('searchUrl'))}",
+            "",
+            f"- Search id: {code(search.get('searchId'))}",
+            *outcome_lines(search),
+            "",
+        ]
+        if search.get("outcome") == "checked":
+            lines += ["#### This step's changes", ""]
+            lines += changes_table(_list(search.get("changes"), "step's changes"))
+        if "responses" in search:
+            lines += cache_table(search)
+    lines += ["### The rehearsal searches' history after the step", ""]
     return lines + history_sections(step.get("history"), "###")
 
 

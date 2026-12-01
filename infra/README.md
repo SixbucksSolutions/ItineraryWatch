@@ -342,9 +342,10 @@ checker's resources and checks that the policy allows each one:
 - **`itinerarywatch-rehearsal` is a Rust Lambda function**, built from `crates/rehearsal-lambda`
   with `cargo lambda build --release --arm64 --bin rehearsal-lambda --locked`, on `provided.al2023`
   on arm64, with 256 MB and a 150-second timeout. **Its payload MUST be `{"step": n}`, `n` from 1
-  to 4**, and it refuses any other. Each step is one check of a fixed rehearsal search, read from a
-  recorded Celebrity response compiled into it, **with no request to any cruise line**, on a
-  simulated UTC day, into `itinerarywatch-rehearsal`; step 1 empties that table first.
+  to 4**, and it refuses any other. Each step is one check of each of two fixed rehearsal
+  searches, Celebrity's and Norwegian's (E0.6-T01-S04), read from recorded Celebrity responses and
+  derived Norwegian ones compiled into it, **with no request to any cruise line**, on a simulated
+  UTC day, into `itinerarywatch-rehearsal`; step 1 empties that table first.
   `crates/README.md` says what it returns, and what a step run out of order or twice does.
 - **Its reserved concurrency is 1**, since two steps at once would race on its one table, and, like
   the checker's, it needs the account's concurrency limit to leave room for it. **It has no
@@ -396,6 +397,12 @@ checker's resources and checks that the policy allows each one:
 - **Each 30 seconds holds two calls at their full 15**, and hundreds at the tens of milliseconds a
   call takes within the region. Running out costs a step its answer, never the history: a check cut
   off is finished by the next (D66), and step 1 MAY be run again.
+- **The rehearsal's figures were sized for one search**, and since E0.6-T01-S04 a step checks two
+  and shows both searches' history: its 150 seconds are unchanged, and hold the two checks' and the
+  two histories' calls at the tens of milliseconds a call takes within the region, but not at their
+  full 15 seconds each. A step cut off costs its answer and never the history, as above. **Widening
+  the timeout is a stack change, which the architect decides**; `tests/test_rehearsal_and_history.py`
+  pins the figures as they are.
 - **The history function's timeout is sized for the most searches synthesis allows**, so that it is
   one constant whatever the context lists, and **each workflow's read timeout MUST be longer than
   its function's**: `rehearsal-run.yml`'s is 180 seconds and `history-show.yml`'s 960, which

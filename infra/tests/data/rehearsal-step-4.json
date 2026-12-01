@@ -1128,6 +1128,249 @@
             }
           }
         ]
+      },
+      {
+        "key": {
+          "cruiseLine": "norwegian",
+          "departure": "2028-01-31",
+          "ship": "Norwegian Joy"
+        },
+        "versions": [
+          {
+            "firstRead": 1796120100,
+            "lastRead": 1796206500,
+            "number": 1,
+            "sailing": {
+              "cruiseLine": "norwegian",
+              "days": [
+                {
+                  "date": "2028-01-31",
+                  "stops": [
+                    {
+                      "arrival": null,
+                      "departure": "16:00",
+                      "kind": "port",
+                      "name": "Miami, Florida"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-01",
+                  "stops": [
+                    {
+                      "arrival": "07:00",
+                      "departure": "15:00",
+                      "kind": "port",
+                      "name": "Nassau, Bahamas"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-02",
+                  "stops": [
+                    {
+                      "kind": "at_sea"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-03",
+                  "stops": [
+                    {
+                      "arrival": "09:00",
+                      "departure": "16:00",
+                      "kind": "port",
+                      "name": "Cabo Rojo, Dominican Republic"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-04",
+                  "stops": [
+                    {
+                      "arrival": "11:00",
+                      "departure": "20:00",
+                      "kind": "port",
+                      "name": "Oranjestad, Aruba"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-05",
+                  "stops": [
+                    {
+                      "arrival": "07:00",
+                      "departure": "19:00",
+                      "kind": "port",
+                      "name": "Willemstad, Curaçao"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-06",
+                  "stops": [
+                    {
+                      "kind": "at_sea"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-07",
+                  "stops": [
+                    {
+                      "arrival": "07:00",
+                      "departure": "15:00",
+                      "kind": "port",
+                      "name": "Falmouth, Jamaica"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-08",
+                  "stops": [
+                    {
+                      "kind": "at_sea"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-09",
+                  "stops": [
+                    {
+                      "arrival": "07:00",
+                      "departure": null,
+                      "kind": "port",
+                      "name": "Miami, Florida"
+                    }
+                  ]
+                }
+              ],
+              "departure": "2028-01-31",
+              "itinerary": {
+                "code": "JOY9MIANASCBRORJWILFMHMIA",
+                "title": "9-Day Caribbean Round-Trip Miami: Aruba, Jamaica & Domincan Republic"
+              },
+              "ship": "Norwegian Joy"
+            }
+          },
+          {
+            "firstRead": 1796292900,
+            "lastRead": 1796379300,
+            "number": 2,
+            "sailing": {
+              "cruiseLine": "norwegian",
+              "days": [
+                {
+                  "date": "2028-01-31",
+                  "stops": [
+                    {
+                      "arrival": null,
+                      "departure": "16:00",
+                      "kind": "port",
+                      "name": "Miami, Florida"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-01",
+                  "stops": [
+                    {
+                      "arrival": "07:00",
+                      "departure": "15:00",
+                      "kind": "port",
+                      "name": "Nassau, Bahamas"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-02",
+                  "stops": [
+                    {
+                      "kind": "at_sea"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-03",
+                  "stops": [
+                    {
+                      "arrival": "09:00",
+                      "departure": "16:00",
+                      "kind": "port",
+                      "name": "Cabo Rojo, Dominican Republic"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-04",
+                  "stops": [
+                    {
+                      "arrival": "11:00",
+                      "departure": "22:00",
+                      "kind": "port",
+                      "name": "Oranjestad, Aruba"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-05",
+                  "stops": [
+                    {
+                      "arrival": "07:00",
+                      "departure": "19:00",
+                      "kind": "port",
+                      "name": "Willemstad, Curaçao"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-06",
+                  "stops": [
+                    {
+                      "kind": "at_sea"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-07",
+                  "stops": [
+                    {
+                      "arrival": "07:00",
+                      "departure": "15:00",
+                      "kind": "port",
+                      "name": "Falmouth, Jamaica"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-08",
+                  "stops": [
+                    {
+                      "kind": "at_sea"
+                    }
+                  ]
+                },
+                {
+                  "date": "2028-02-09",
+                  "stops": [
+                    {
+                      "arrival": "07:00",
+                      "departure": null,
+                      "kind": "port",
+                      "name": "Miami, Florida"
+                    }
+                  ]
+                }
+              ],
+              "departure": "2028-01-31",
+              "itinerary": {
+                "code": "JOY9MIANASCBRORJWILFMHMIA",
+                "title": "9-Day Caribbean Round-Trip Miami: Aruba, Jamaica & Domincan Republic"
+              },
+              "ship": "Norwegian Joy"
+            }
+          }
+        ]
       }
     ],
     "searches": [
@@ -1330,23 +1573,133 @@
         ],
         "searchId": "3068bd7776131a9fe07cfb37be2865921697776327d1ca81d1fdc859016defd4",
         "searchUrl": "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD"
+      },
+      {
+        "changes": [
+          {
+            "after": 2,
+            "before": 1,
+            "day": "2026-12-03",
+            "key": {
+              "cruiseLine": "norwegian",
+              "departure": "2028-01-31",
+              "ship": "Norwegian Joy"
+            },
+            "kind": "changed"
+          }
+        ],
+        "checks": [
+          {
+            "day": "2026-12-01",
+            "readAt": 1796120100,
+            "requests": 3,
+            "result": {
+              "outcome": "read",
+              "sailings": 1
+            }
+          },
+          {
+            "day": "2026-12-02",
+            "readAt": 1796206500,
+            "requests": 3,
+            "result": {
+              "outcome": "read",
+              "sailings": 1
+            }
+          },
+          {
+            "day": "2026-12-03",
+            "readAt": 1796292900,
+            "requests": 3,
+            "result": {
+              "outcome": "read",
+              "sailings": 1
+            }
+          },
+          {
+            "day": "2026-12-04",
+            "readAt": 1796379300,
+            "requests": 3,
+            "result": {
+              "outcome": "read",
+              "sailings": 1
+            }
+          }
+        ],
+        "lastSuccess": "2026-12-04",
+        "listings": [
+          {
+            "firstListed": "2026-12-01",
+            "key": {
+              "cruiseLine": "norwegian",
+              "departure": "2028-01-31",
+              "ship": "Norwegian Joy"
+            },
+            "lastListed": "2026-12-04",
+            "listed": true,
+            "spans": [
+              {
+                "first": "2026-12-01",
+                "last": "2026-12-04"
+              }
+            ],
+            "versionSeen": 2
+          }
+        ],
+        "searchId": "2ff0fe2a8d5c7d6911d7be25685ca8c843055344f397d19ad4ea4810d62b2dfe",
+        "searchUrl": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14"
       }
     ]
   },
-  "search": {
-    "changes": [],
-    "check": {
-      "day": "2026-12-04",
-      "readAt": 1796378400,
-      "requests": 1,
-      "result": {
-        "outcome": "read",
-        "sailings": 6
-      }
+  "outcomes": [
+    {
+      "changes": [],
+      "check": {
+        "day": "2026-12-04",
+        "readAt": 1796378400,
+        "requests": 1,
+        "result": {
+          "outcome": "read",
+          "sailings": 6
+        }
+      },
+      "outcome": "checked",
+      "searchId": "3068bd7776131a9fe07cfb37be2865921697776327d1ca81d1fdc859016defd4",
+      "searchUrl": "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD"
     },
-    "outcome": "checked",
-    "searchId": "3068bd7776131a9fe07cfb37be2865921697776327d1ca81d1fdc859016defd4",
-    "searchUrl": "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD"
-  },
+    {
+      "changes": [],
+      "check": {
+        "day": "2026-12-04",
+        "readAt": 1796379300,
+        "requests": 3,
+        "result": {
+          "outcome": "read",
+          "sailings": 1
+        }
+      },
+      "droppedOutsideMonths": 0,
+      "outcome": "checked",
+      "responses": [
+        {
+          "cdnCache": "HIT",
+          "upstreamServiceTime": null,
+          "url": "https://www.ncl.com/api/v2/vacations/search?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&filterConfig=search-filters-configuration&limit=24&offset=0"
+        },
+        {
+          "cdnCache": "REVALIDATE",
+          "upstreamServiceTime": null,
+          "url": "https://www.ncl.com/api/vacations/sailings/JOY9MIANASCBRORJWILFMHMIA?dates=Jan-2028"
+        },
+        {
+          "cdnCache": "REVALIDATE",
+          "upstreamServiceTime": null,
+          "url": "https://www.ncl.com/api/vacations/events/JOY9MIANASCBRORJWILFMHMIA/package/27216624"
+        }
+      ],
+      "searchId": "2ff0fe2a8d5c7d6911d7be25685ca8c843055344f397d19ad4ea4810d62b2dfe",
+      "searchUrl": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14"
+    }
+  ],
   "step": 4
 }

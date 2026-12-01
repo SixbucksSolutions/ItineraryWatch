@@ -4,6 +4,7 @@ They also pin the three workflows that assume that role: `rehearsal-run.yml`, `h
 and `check-run.yml`, the checker's (E0.4-T04-S01).
 """
 
+import hashlib
 import json
 import re
 import tomllib
@@ -30,6 +31,7 @@ from itinerarywatch_infra.app_stack import (
     REHEARSAL_TIMEOUT_SECONDS,
 )
 from itinerarywatch_infra.config import REHEARSAL_TABLE_NAME
+from itinerarywatch_infra.searches import CELEBRITY_CANONICAL_PREFIX, canonical_search
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -142,6 +144,43 @@ def test_the_rehearsal_writes_the_rehearsal_table_named_in_its_crate() -> None:
     source = (CRATES / "rehearsal-lambda" / "src" / "lib.rs").read_text(encoding="utf-8")
     assert f'pub const REHEARSAL_TABLE: &str = "{REHEARSAL_TABLE_NAME}";' in source
     assert REHEARSAL_TABLE_NAME == REHEARSAL
+
+
+def test_the_rehearsals_search_urls_are_ones_synth_accepts() -> None:
+    """Each rehearsal search URL, a pub constant of the crate, is one synth's mirror reads.
+
+    The notifier's rehearsal watch holds them (E0.6-T02-S01), and a watch's URL is matched to a
+    search by its canonical form, so each MUST have one, and a line's own.
+    """
+    source = (CRATES / "rehearsal-lambda" / "src" / "lib.rs").read_text(encoding="utf-8")
+    urls = {
+        name: re.search(
+            rf'pub const REHEARSAL_{name}_URL: &str =\s*"([^"]+)";',
+            source,
+        )
+        for name in ("CELEBRITY", "NORWEGIAN")
+    }
+    assert all(urls.values()), "The pattern finds both constants"
+    celebrity, norwegian = (match.group(1) for match in urls.values() if match)
+    assert celebrity == TERRY
+    assert canonical_search(celebrity).startswith(CELEBRITY_CANONICAL_PREFIX)
+    assert canonical_search(norwegian) == (
+        "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14"
+    )
+
+
+def test_the_norwegian_rehearsal_responses_are_the_hashes_their_readme_gives() -> None:
+    """Each derived file's size and sha256 are in `fixtures/norwegian/README.md`, as it says."""
+    folder = CRATES.parent / "fixtures" / "norwegian" / "rehearsal"
+    readme = (folder.parent / "README.md").read_text(encoding="utf-8")
+    files = sorted(folder.iterdir())
+    assert len(files) == 4  # noqa: PLR2004 - the search, the sailings and two events.
+    for file in files:
+        data = file.read_bytes()
+        row = f"| `{file.name}` | {len(data)} | `{hashlib.sha256(data).hexdigest()}` |"
+        assert row in readme, file.name
+    text = "".join(file.read_text(encoding="utf-8") for file in files)
+    assert not re.search(r"key|token|cookie|secret", text, re.IGNORECASE)
 
 
 def test_the_rehearsal_role_holds_every_call_the_store_makes() -> None:
