@@ -21,6 +21,9 @@ E0.6-T01-S04: a step checks two searches), `history-show.yml` (E0.4-T03-S02) and
   SES's or the store's text, a failure's detail, so only that there was one is shown. Every word
   of the answer's other strings that holds an `@` is shown as `<address>`, in case one ever got
   through.
+- **Each string the `summary` mode shows from the notifier's answer, an id, a reason or a subject,
+  MUST be shown as inline code**: a subject holds a watch's title, which is text from the table, and
+  in code no Markdown, link or HTML in it is rendered on the job summary's public page.
 - **Every date and time it writes MUST follow D67**: a date as `2026-12-01`, a check's time as
   `2026-12-01 10:00am UTC`, with its zone named, and a stop's local time as `11:00pm`, with no zone
   (D57): `h:mm` with no leading zero, then `am` or `pm` with no space, and never a `T`. The answer's
@@ -590,10 +593,6 @@ def _checked_notifier(answer: object) -> dict[str, Any]:
     return response
 
 
-def _safe(value: object) -> str:
-    return cell(no_address(value))
-
-
 def _safe_code(value: object) -> str:
     return NONE if value is None else code(no_address(value))
 
@@ -678,7 +677,7 @@ def notifier_summary(answer: object) -> list[str]:
             lines.append(
                 f"| {cell(watch['position'])} | {_safe_code(watch['id'])}"
                 f" | {WATCH_OUTCOMES[watch['outcome']]} | {_yes(watch['alreadyClaimed'])}"
-                f" | {_safe(watch['subject'])} | {sends or 'None'}"
+                f" | {_safe_code(watch['subject'])} | {sends or 'None'}"
                 f" | {_error_shown(watch['error'])} |"
             )
         lines.append("")
@@ -710,7 +709,7 @@ def notifier_summary(answer: object) -> list[str]:
         "",
         f"- Outcome: {OWNER_OUTCOMES[owner['outcome']]}",
         f"- Claimed before: {_yes(owner['alreadyClaimed'])}",
-        f"- Subject: {_safe(owner['subject'])}",
+        f"- Subject: {_safe_code(owner['subject'])}",
         f"- Alerts in it: {cell(owner['alerts'])}",
         f"- Send: {result}",
         f"- Error: {_error_shown(owner['error'])}",

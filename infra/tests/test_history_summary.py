@@ -550,7 +550,7 @@ def test_each_watch_shows_its_decision_subject_and_sends_by_position() -> None:
     rows = _rows(_summary(_notifier_answer()), "### Watches")
     assert rows == [
         (
-            "| 1 | `family` | Sent | No | ItineraryWatch: Caribbean 2028: 1 change on 2026-12-04"
+            "| 1 | `family` | Sent | No | `ItineraryWatch: Caribbean 2028: 1 change on 2026-12-04`"
             " | Recipient 1: sent<br>Recipient 2: failed | None |"
         ),
         (
@@ -578,7 +578,7 @@ def test_the_owners_email_shows_its_outcome_subject_and_alerts() -> None:
     assert section.splitlines()[1:7] == [
         "- Outcome: Sent",
         "- Claimed before: No",
-        "- Subject: ItineraryWatch: 2 search alerts on 2026-12-04",
+        "- Subject: `ItineraryWatch: 2 search alerts on 2026-12-04`",
         "- Alerts in it: 2",
         "- Send: Sent",
         "- Error: None",
@@ -619,16 +619,18 @@ def test_no_error_text_address_or_body_is_ever_shown() -> None:
 
 
 def test_a_string_from_the_table_is_escaped_and_an_address_in_it_hidden() -> None:
-    """A subject or id that holds Markdown, HTML, a `|` or an address breaks nothing."""
+    """A subject or id that holds Markdown, HTML, a link, a `|` or an address breaks nothing.
+
+    Each is inline code, in which GitHub renders no Markdown, link or HTML, with its backticks made
+    quotes so that it cannot end the code early.
+    """
     answer = copy.deepcopy(_notifier_answer())
-    answer["watches"][0]["subject"] = "A <b>bold</b> | `tick` subject to x@example.com"
+    answer["watches"][0]["subject"] = "A <b>bold</b> | `tick` *subject* to x@example.com"
     answer["watches"][0]["id"] = "odd`id"
-    answer["owner"]["subject"] = "<script>alert(1)</script>"
+    answer["owner"]["subject"] = "[Sign in](https://example.com/x) <script>alert(1)</script>"
     text = _summary(answer)
-    assert "<b>" not in text
-    assert "<script>" not in text
-    assert "&lt;script>" in text
-    assert "A &lt;b>bold&lt;/b> \\| `tick` subject to &lt;address>" in text
+    assert "| `A <b>bold</b> \\| 'tick' *subject* to <address>` |" in text
+    assert "- Subject: `[Sign in](https://example.com/x) <script>alert(1)</script>`" in text
     assert "`odd'id`" in text
     assert "@" not in text
     for row in _rows(text, "### Watches"):
