@@ -152,13 +152,17 @@ def test_the_rehearsal_shows_the_step_its_day_and_each_searchs_outcome() -> None
     assert celebrity.startswith("1: https://www.celebritycruises.com/cruises?search=")
     assert "- Outcome: checked. Read, 6 sailings." in celebrity
     assert "- Read at: 2026-12-04 10:00am UTC" in celebrity
-    assert "- Requests: 1, each answered from the recording" in celebrity
+    assert "- Requests: 1, each made to the rehearsal's own responses, none to a cruise line" in (
+        celebrity
+    )
     assert "- Changes reported: 0" in celebrity
     assert "cache values" not in celebrity.split("### The rehearsal")[0]
     assert norwegian.startswith("2: https://www.ncl.com/vacations?destinations=CARIBBEAN")
     assert "- Outcome: checked. Read, 1 sailing." in norwegian
     assert "- Read at: 2026-12-04 10:15am UTC" in norwegian
-    assert "- Requests: 3, each answered from the recording" in norwegian
+    assert "- Requests: 3, each made to the rehearsal's own responses, none to a cruise line" in (
+        norwegian
+    )
     assert "- Changes reported: 0" in norwegian
 
 

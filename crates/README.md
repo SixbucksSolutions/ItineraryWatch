@@ -204,8 +204,8 @@ cargo lambda build --release --arm64 --locked
   has neither. Before E0.6-T01-S04 the answer held one `search` object, which is now the first of
   `outcomes`, unchanged. `history` is `history-view`'s JSON for the two searches, in the same
   order.
-- **Its tests run over `history::MemoryStore` and the recordings**, so they make no request and
-  reach no AWS. One of them pins step 4's answer, run in order, in
+- **Its tests run over `history::MemoryStore` and the recorded and derived responses**, so they
+  make no request and reach no AWS. One of them pins step 4's answer, run in order, in
   `infra/tests/data/rehearsal-step-4.json`, which `scripts/history_summary.py`'s tests render;
   `ITINERARYWATCH_WRITE_ANSWER=1` writes it again after a change to the answer's shape. **It MUST
   NOT be invoked from the host**: `rehearsal-run.yml` invokes it.

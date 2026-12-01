@@ -152,7 +152,7 @@ jobs:
           printf 'Rehearsal response: %s\n' "$answer"
           echo "::$token::"
 
-      # Writes the step and the search's history as Markdown with scripts/history_summary.py, then
+      # Writes the step and the searches' history as Markdown with scripts/history_summary.py, then
       # the raw JSON, collapsed. Each error message is fixed text: nothing from the answer is
       # printed as a workflow command.
       - name: Write the history to the job summary

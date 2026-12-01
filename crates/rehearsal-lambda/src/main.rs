@@ -1,4 +1,5 @@
-//! The rehearsal Lambda function (E0.4-T03-S02, E0.6-T01-S04), for the `provided.al2023` runtime on arm64.
+//! The rehearsal Lambda function (E0.4-T03-S02, E0.6-T01-S04), for the `provided.al2023` runtime
+//! on arm64.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!

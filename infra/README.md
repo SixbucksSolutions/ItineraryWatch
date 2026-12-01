@@ -398,11 +398,13 @@ checker's resources and checks that the policy allows each one:
   call takes within the region. Running out costs a step its answer, never the history: a check cut
   off is finished by the next (D66), and step 1 MAY be run again.
 - **The rehearsal's figures were sized for one search**, and since E0.6-T01-S04 a step checks two
-  and shows both searches' history: its 150 seconds are unchanged, and hold the two checks' and the
-  two histories' calls at the tens of milliseconds a call takes within the region, but not at their
-  full 15 seconds each. A step cut off costs its answer and never the history, as above. **Widening
-  the timeout is a stack change, which the architect decides**; `tests/test_rehearsal_and_history.py`
-  pins the figures as they are.
+  and shows both searches' history, and step 1 empties about 9 items more (Norwegian's search, 4
+  checks, 1 listing, 1 change and 2 versions). Its 150 seconds are unchanged: they hold every call
+  at the tens of milliseconds a call takes within the region, but the table's sizing, done again
+  for two searches, is 30 + 2 × 60 + 2 × 30 + 30 = 240 seconds. A step cut off costs its answer and
+  never the history, as above. **Widening the timeout is a stack change, which the architect
+  decides**, and `rehearsal-run.yml`'s 180-second read timeout MUST then stay longer than it;
+  `tests/test_rehearsal_and_history.py` pins the figures as they are.
 - **The history function's timeout is sized for the most searches synthesis allows**, so that it is
   one constant whatever the context lists, and **each workflow's read timeout MUST be longer than
   its function's**: `rehearsal-run.yml`'s is 180 seconds and `history-show.yml`'s 960, which

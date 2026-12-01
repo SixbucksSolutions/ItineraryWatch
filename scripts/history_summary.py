@@ -3,7 +3,8 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 Run for a job summary by `check-run.yml` (E0.4-T04-S01), `rehearsal-run.yml` (E0.4-T03-S02,
-E0.6-T01-S04: a step checks two searches) and `history-show.yml` (E0.4-T03-S02), with the runner's own Python and its standard library only:
+E0.6-T01-S04: a step checks two searches) and `history-show.yml` (E0.4-T03-S02), with the
+runner's own Python and its standard library only:
 
     python3 -I scripts/history_summary.py check <answer.json>
     python3 -I scripts/history_summary.py rehearsal <answer.json>
@@ -22,8 +23,8 @@ E0.6-T01-S04: a step checks two searches) and `history-show.yml` (E0.4-T03-S02),
 It is Python, not Rust (D38's order), because a job summary is written on a runner that has no
 build of the workspace, and its standard library is all it needs.
 `infra/tests/test_history_summary.py` tests it on an answer `crates/rehearsal-lambda` pins, whose
-`search` is in the checker's JSON, and `infra.yml` lints, type-checks and tests it with infra/'s own
-checks.
+`outcomes` are in the checker's JSON, and `infra.yml` lints, type-checks and tests it with infra/'s
+own checks.
 """
 
 # A script run by path, not a module of a package.
@@ -283,7 +284,10 @@ def outcome_lines(search: dict[str, Any]) -> list[str]:
         return [
             f"- Outcome: checked. {sentence(check_result(check.get('result')))}",
             f"- Read at: {instant(check.get('readAt'))}",
-            f"- Requests: {cell(check.get('requests'))}, each answered from the recording",
+            (
+                f"- Requests: {cell(check.get('requests'))}, each made to the rehearsal's own"
+                " responses, none to a cruise line"
+            ),
             f"- Changes reported: {len(changes)}",
         ]
     if outcome == "already_checked":
