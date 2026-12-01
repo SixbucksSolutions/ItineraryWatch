@@ -70,17 +70,35 @@ CHECKER_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-checker-execution"
 CHECKER_SCHEDULE_NAME = f"{NAME_PREFIX}-checker-daily"
 CHECKER_SCHEDULE_ROLE_NAME = f"{NAME_PREFIX}-checker-schedule"
 # The rehearsal and the history function (E0.4-T03-S02), each with its own execution role, and the
-# role `rehearsal-run.yml`, `history-show.yml` and `check-run.yml` assume, which MAY invoke the
-# checker, the rehearsal and the history function and nothing else (D50, D51, D66).
+# role `rehearsal-run.yml`, `history-show.yml`, `check-run.yml` and `summary-run.yml` assume, which
+# MAY invoke the checker, the rehearsal, the history function and the notifier and nothing else
+# (D50, D51, D66, E0.6-T03-S01).
 REHEARSAL_FUNCTION_NAME = f"{NAME_PREFIX}-rehearsal"
 REHEARSAL_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-rehearsal-execution"
 HISTORY_FUNCTION_NAME = f"{NAME_PREFIX}-history"
 HISTORY_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-history-execution"
 HISTORY_INVOKER_ROLE_NAME = f"{NAME_PREFIX}-github-history"
-# The checker's and the history function's environment variables, which `crates/checker-lambda`
-# reads for both: the searches as a JSON list of URLs, and the table's name.
+# The checker's, the history function's and the notifier's environment variables, which
+# `crates/checker-lambda` reads for all three: the searches as a JSON list of URLs, and the table's
+# name.
 CHECKER_SEARCHES_VARIABLE = "ITINERARYWATCH_SEARCHES"
 CHECKER_TABLE_VARIABLE = "ITINERARYWATCH_TABLE"
+# The notifier (E0.6-T03-S01): its function, its execution role, and its one daily schedule with a
+# role of its own, which MAY invoke the notifier and nothing else. The schedule runs
+# `CHECKER_SCHEDULE_SPACING_MINUTES` after the last search's (D91, D96): the checker's configured
+# time plus that spacing for each configured search, 10:30 UTC with Terry's two.
+NOTIFIER_FUNCTION_NAME = f"{NAME_PREFIX}-notifier"
+NOTIFIER_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-notifier-execution"
+NOTIFIER_SCHEDULE_NAME = f"{NAME_PREFIX}-notifier-daily"
+NOTIFIER_SCHEDULE_ROLE_NAME = f"{NAME_PREFIX}-notifier-schedule"
+# The notifier's third variable, which `crates/notifier-lambda` reads: the address every email is
+# sent from (D100). Its value is the configured sender (`email_config`).
+NOTIFIER_SENDER_VARIABLE = "ITINERARYWATCH_SENDER"
+# SES's domain identity the stack creates, with Easy DKIM, and the sender, which MUST be an address
+# at that domain (D3, D96). Terry's instance sends from `summaries@itinerarywatch.com`; a
+# self-hoster sets both through context (`emailDomain`, `emailSender`).
+DEFAULT_EMAIL_DOMAIN = "itinerarywatch.com"
+DEFAULT_EMAIL_SENDER = "summaries@itinerarywatch.com"
 # The searches the checker reads are configuration until v0.7 (D3, D66). Terry's instance reads his
 # two searches for his Jan 2028 Caribbean trip (D2, docs/epics/v0.5.md): his Celebrity search, which
 # MUST keep index 0, and then his Norwegian search. Both MUST be moved to a later month before
@@ -116,12 +134,23 @@ CONTEXT_PERMISSIONS_BOUNDARY = "@aws-cdk/core:permissionsBoundary"
 CONTEXT_OIDC_PROVIDER_EXISTS = "githubOidcProviderExists"
 CONTEXT_CHECKER_SEARCHES = "checkerSearches"
 CONTEXT_CHECKER_SCHEDULE_TIME = "checkerScheduleTime"
+CONTEXT_EMAIL_DOMAIN = "emailDomain"
+CONTEXT_EMAIL_SENDER = "emailSender"
 
 _REPOSITORY_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _BRANCH_PATTERN = re.compile(r"[A-Za-z0-9_./-]+")
 _ID_PATTERN = re.compile(r"[1-9][0-9]{0,19}")
 _QUALIFIER_PATTERN = re.compile(r"[A-Za-z0-9]{1,10}")
 _SCHEDULE_TIME_PATTERN = re.compile(r"(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9])")
+# A domain name in lowercase: two or more labels of `a-z`, `0-9` and inner hyphens, each 1 to 63
+# characters, the last one starting with a letter, 253 characters at most in all (RFC 1123).
+_DOMAIN_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_DOMAIN_PATTERN = re.compile(rf"(?:{_DOMAIN_LABEL}\.)+[a-z](?:[a-z0-9-]{{0,61}}[a-z0-9])?")
+_DOMAIN_MAX_LENGTH = 253
+# A sender's local part: the plain characters a mailbox name is made of, with dots only between
+# them. It is narrower than RFC 5322 allows, which a sender the owner picks never needs.
+_LOCAL_PART_PATTERN = re.compile(r"[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*")
+_LOCAL_PART_MAX_LENGTH = 64
 
 
 @dataclass(frozen=True)
@@ -173,8 +202,36 @@ class CheckerConfig:
         Its fields are minutes, hours, day of month, month, day of week and year; the schedule's
         time zone, UTC, is set beside it.
         """
-        hour, minute = divmod(self.schedule_minutes(index), 60)
-        return f"cron({minute} {hour} * * ? *)"
+        return daily_cron(self.schedule_minutes(index))
+
+    @property
+    def notifier_minutes(self) -> int:
+        """Return the minutes after midnight UTC of the notifier's daily schedule.
+
+        It is the slot after the last search's (D91, D96): the configured time plus
+        `CHECKER_SCHEDULE_SPACING_MINUTES` for each configured search, so 10:30 with two searches
+        from 10:00, wrapping past midnight as a search's time does.
+        """
+        return self.schedule_minutes(len(self.searches))
+
+    @property
+    def notifier_expression(self) -> str:
+        """Return EventBridge Scheduler's cron expression for the notifier, once a day."""
+        return daily_cron(self.notifier_minutes)
+
+
+@dataclass(frozen=True)
+class EmailConfig:
+    """SES's domain identity the stack creates, and the address every email is sent from."""
+
+    domain: str
+    sender: str
+
+
+def daily_cron(minutes: int) -> str:
+    """Return EventBridge Scheduler's cron expression for `minutes` after midnight, once a day."""
+    hour, minute = divmod(minutes, 60)
+    return f"cron({minute} {hour} * * ? *)"
 
 
 def environment() -> Environment:
@@ -320,3 +377,33 @@ def checker_config(scope: Construct) -> CheckerConfig:
         schedule_hour=int(match["hour"]),
         schedule_minute=int(match["minute"]),
     )
+
+
+def email_config(scope: Construct) -> EmailConfig:
+    """Read and check SES's domain and the sender from the app's context (D3, D96).
+
+    Synthesis stops on a domain that is not a lowercase domain name of two or more labels, a sender
+    that is not a plain lowercase address, or a sender at any domain but the identity's: SES
+    sends from an address only through a verified identity, and the stack creates and the
+    notifier's role allows this one alone.
+    """
+    domain = _context_text(scope, CONTEXT_EMAIL_DOMAIN, DEFAULT_EMAIL_DOMAIN)
+    if len(domain) > _DOMAIN_MAX_LENGTH or _DOMAIN_PATTERN.fullmatch(domain) is None:
+        why = f"{domain!r} is not a lowercase domain name of two or more labels."
+        raise _invalid(CONTEXT_EMAIL_DOMAIN, why)
+    sender = _context_text(scope, CONTEXT_EMAIL_SENDER, DEFAULT_EMAIL_SENDER)
+    local, at, sender_domain = sender.rpartition("@")
+    if (
+        not at
+        or len(local) > _LOCAL_PART_MAX_LENGTH
+        or _LOCAL_PART_PATTERN.fullmatch(local) is None
+    ):
+        why = f"{sender!r} is not a plain lowercase email address, such as summaries@{domain}."
+        raise _invalid(CONTEXT_EMAIL_SENDER, why)
+    if sender_domain != domain:
+        why = (
+            f"{sender!r} is not at {domain}, the SES identity's domain ({CONTEXT_EMAIL_DOMAIN});"
+            " the sender MUST be an address at that domain."
+        )
+        raise _invalid(CONTEXT_EMAIL_SENDER, why)
+    return EmailConfig(domain=domain, sender=sender)

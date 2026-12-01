@@ -810,72 +810,73 @@ CHECKER_SCHEDULE = (
 )
 
 
-@pytest.mark.parametrize(
-    ("action", "resource"),
-    [
-        # AWS::Lambda::Function, as the probe's, with reserved concurrency and environment
-        # variables, which Lambda encrypts with its own key, so that no KMS permission is needed.
-        ("lambda:CreateFunction", CHECKER_FUNCTION),
-        ("lambda:GetFunction", CHECKER_FUNCTION),
-        ("lambda:GetFunctionCodeSigningConfig", CHECKER_FUNCTION),
-        ("lambda:GetFunctionRecursionConfig", CHECKER_FUNCTION),
-        ("lambda:GetRuntimeManagementConfig", CHECKER_FUNCTION),
-        ("lambda:GetFunctionScalingConfig", CHECKER_FUNCTION),
-        ("lambda:PutFunctionRecursionConfig", CHECKER_FUNCTION),
-        ("lambda:PutRuntimeManagementConfig", CHECKER_FUNCTION),
-        ("lambda:PutFunctionConcurrency", CHECKER_FUNCTION),
-        ("lambda:GetFunctionConcurrency", CHECKER_FUNCTION),
-        ("lambda:DeleteFunctionConcurrency", CHECKER_FUNCTION),
-        ("lambda:TagResource", CHECKER_FUNCTION),
-        ("lambda:UntagResource", CHECKER_FUNCTION),
-        ("lambda:ListTags", CHECKER_FUNCTION),
-        ("lambda:UpdateFunctionCode", CHECKER_FUNCTION),
-        ("lambda:UpdateFunctionConfiguration", CHECKER_FUNCTION),
-        ("lambda:DeleteFunction", CHECKER_FUNCTION),
-        ("iam:PassRole", CHECKER_EXECUTION_ROLE),
-        # AWS::Lambda::EventInvokeConfig, which turns off the retries of an asynchronous invoke,
-        # on the function's `$LATEST`.
-        ("lambda:PutFunctionEventInvokeConfig", f"{CHECKER_FUNCTION}:$LATEST"),
-        ("lambda:GetFunctionEventInvokeConfig", f"{CHECKER_FUNCTION}:$LATEST"),
-        ("lambda:UpdateFunctionEventInvokeConfig", f"{CHECKER_FUNCTION}:$LATEST"),
-        ("lambda:DeleteFunctionEventInvokeConfig", f"{CHECKER_FUNCTION}:$LATEST"),
-        ("lambda:PutFunctionEventInvokeConfig", CHECKER_FUNCTION),
-        ("lambda:DeleteFunctionEventInvokeConfig", CHECKER_FUNCTION),
-        # AWS::Logs::LogGroup, as the probe's.
-        ("logs:CreateLogGroup", CHECKER_LOG_GROUP),
-        ("logs:PutRetentionPolicy", CHECKER_LOG_GROUP),
-        ("logs:DeleteRetentionPolicy", CHECKER_LOG_GROUP),
-        ("logs:TagResource", f"{CHECKER_LOG_GROUP}:*"),
-        ("logs:UntagResource", f"{CHECKER_LOG_GROUP}:*"),
-        ("logs:ListTagsForResource", f"{CHECKER_LOG_GROUP}:*"),
-        ("logs:GetDataProtectionPolicy", CHECKER_LOG_GROUP),
-        ("logs:DeleteLogGroup", CHECKER_LOG_GROUP),
-        # AWS::IAM::Role, for both of the checker's roles, with inline policies and tags.
-        ("iam:CreateRole", CHECKER_EXECUTION_ROLE),
-        ("iam:CreateRole", CHECKER_SCHEDULE_ROLE),
-        ("iam:PutRolePolicy", CHECKER_EXECUTION_ROLE),
-        ("iam:PutRolePolicy", CHECKER_SCHEDULE_ROLE),
-        ("iam:DeleteRolePolicy", CHECKER_SCHEDULE_ROLE),
-        ("iam:GetRole", CHECKER_SCHEDULE_ROLE),
-        ("iam:GetRolePolicy", CHECKER_SCHEDULE_ROLE),
-        ("iam:ListRolePolicies", CHECKER_SCHEDULE_ROLE),
-        ("iam:ListAttachedRolePolicies", CHECKER_SCHEDULE_ROLE),
-        ("iam:TagRole", CHECKER_SCHEDULE_ROLE),
-        ("iam:UntagRole", CHECKER_SCHEDULE_ROLE),
-        ("iam:UpdateRole", CHECKER_SCHEDULE_ROLE),
-        ("iam:UpdateRoleDescription", CHECKER_SCHEDULE_ROLE),
-        ("iam:UpdateAssumeRolePolicy", CHECKER_SCHEDULE_ROLE),
-        ("iam:DeleteRole", CHECKER_SCHEDULE_ROLE),
-        # AWS::Scheduler::Schedule: its create, read, update and delete handlers, and the role
-        # passed to it. Its list handler's `scheduler:ListSchedules` is left out, as the tables'
-        # `ListTables` is: a deploy never calls it.
-        ("scheduler:CreateSchedule", CHECKER_SCHEDULE),
-        ("scheduler:GetSchedule", CHECKER_SCHEDULE),
-        ("scheduler:UpdateSchedule", CHECKER_SCHEDULE),
-        ("scheduler:DeleteSchedule", CHECKER_SCHEDULE),
-        ("iam:PassRole", CHECKER_SCHEDULE_ROLE),
-    ],
-)
+# What CloudFormation calls for the checker's function, log group, roles and schedule.
+CHECKER_DEPLOY = [
+    # AWS::Lambda::Function, as the probe's, with reserved concurrency and environment
+    # variables, which Lambda encrypts with its own key, so that no KMS permission is needed.
+    ("lambda:CreateFunction", CHECKER_FUNCTION),
+    ("lambda:GetFunction", CHECKER_FUNCTION),
+    ("lambda:GetFunctionCodeSigningConfig", CHECKER_FUNCTION),
+    ("lambda:GetFunctionRecursionConfig", CHECKER_FUNCTION),
+    ("lambda:GetRuntimeManagementConfig", CHECKER_FUNCTION),
+    ("lambda:GetFunctionScalingConfig", CHECKER_FUNCTION),
+    ("lambda:PutFunctionRecursionConfig", CHECKER_FUNCTION),
+    ("lambda:PutRuntimeManagementConfig", CHECKER_FUNCTION),
+    ("lambda:PutFunctionConcurrency", CHECKER_FUNCTION),
+    ("lambda:GetFunctionConcurrency", CHECKER_FUNCTION),
+    ("lambda:DeleteFunctionConcurrency", CHECKER_FUNCTION),
+    ("lambda:TagResource", CHECKER_FUNCTION),
+    ("lambda:UntagResource", CHECKER_FUNCTION),
+    ("lambda:ListTags", CHECKER_FUNCTION),
+    ("lambda:UpdateFunctionCode", CHECKER_FUNCTION),
+    ("lambda:UpdateFunctionConfiguration", CHECKER_FUNCTION),
+    ("lambda:DeleteFunction", CHECKER_FUNCTION),
+    ("iam:PassRole", CHECKER_EXECUTION_ROLE),
+    # AWS::Lambda::EventInvokeConfig, which turns off the retries of an asynchronous invoke,
+    # on the function's `$LATEST`.
+    ("lambda:PutFunctionEventInvokeConfig", f"{CHECKER_FUNCTION}:$LATEST"),
+    ("lambda:GetFunctionEventInvokeConfig", f"{CHECKER_FUNCTION}:$LATEST"),
+    ("lambda:UpdateFunctionEventInvokeConfig", f"{CHECKER_FUNCTION}:$LATEST"),
+    ("lambda:DeleteFunctionEventInvokeConfig", f"{CHECKER_FUNCTION}:$LATEST"),
+    ("lambda:PutFunctionEventInvokeConfig", CHECKER_FUNCTION),
+    ("lambda:DeleteFunctionEventInvokeConfig", CHECKER_FUNCTION),
+    # AWS::Logs::LogGroup, as the probe's.
+    ("logs:CreateLogGroup", CHECKER_LOG_GROUP),
+    ("logs:PutRetentionPolicy", CHECKER_LOG_GROUP),
+    ("logs:DeleteRetentionPolicy", CHECKER_LOG_GROUP),
+    ("logs:TagResource", f"{CHECKER_LOG_GROUP}:*"),
+    ("logs:UntagResource", f"{CHECKER_LOG_GROUP}:*"),
+    ("logs:ListTagsForResource", f"{CHECKER_LOG_GROUP}:*"),
+    ("logs:GetDataProtectionPolicy", CHECKER_LOG_GROUP),
+    ("logs:DeleteLogGroup", CHECKER_LOG_GROUP),
+    # AWS::IAM::Role, for both of the checker's roles, with inline policies and tags.
+    ("iam:CreateRole", CHECKER_EXECUTION_ROLE),
+    ("iam:CreateRole", CHECKER_SCHEDULE_ROLE),
+    ("iam:PutRolePolicy", CHECKER_EXECUTION_ROLE),
+    ("iam:PutRolePolicy", CHECKER_SCHEDULE_ROLE),
+    ("iam:DeleteRolePolicy", CHECKER_SCHEDULE_ROLE),
+    ("iam:GetRole", CHECKER_SCHEDULE_ROLE),
+    ("iam:GetRolePolicy", CHECKER_SCHEDULE_ROLE),
+    ("iam:ListRolePolicies", CHECKER_SCHEDULE_ROLE),
+    ("iam:ListAttachedRolePolicies", CHECKER_SCHEDULE_ROLE),
+    ("iam:TagRole", CHECKER_SCHEDULE_ROLE),
+    ("iam:UntagRole", CHECKER_SCHEDULE_ROLE),
+    ("iam:UpdateRole", CHECKER_SCHEDULE_ROLE),
+    ("iam:UpdateRoleDescription", CHECKER_SCHEDULE_ROLE),
+    ("iam:UpdateAssumeRolePolicy", CHECKER_SCHEDULE_ROLE),
+    ("iam:DeleteRole", CHECKER_SCHEDULE_ROLE),
+    # AWS::Scheduler::Schedule: its create, read, update and delete handlers, and the role
+    # passed to it. Its list handler's `scheduler:ListSchedules` is left out, as the tables'
+    # `ListTables` is: a deploy never calls it.
+    ("scheduler:CreateSchedule", CHECKER_SCHEDULE),
+    ("scheduler:GetSchedule", CHECKER_SCHEDULE),
+    ("scheduler:UpdateSchedule", CHECKER_SCHEDULE),
+    ("scheduler:DeleteSchedule", CHECKER_SCHEDULE),
+    ("iam:PassRole", CHECKER_SCHEDULE_ROLE),
+]
+
+
+@pytest.mark.parametrize(("action", "resource"), CHECKER_DEPLOY)
 def test_the_execution_policy_allows_the_checkers_deploy(action: str, resource: str) -> None:
     """Each call CloudFormation makes for the checker's seven resources is allowed (E0.4-T03-S01).
 
@@ -930,3 +931,160 @@ def test_the_boundary_allows_what_the_checkers_roles_use(action: str, resource: 
 def test_the_execution_policy_still_cannot_invoke_the_checker() -> None:
     """CloudFormation creates and changes the checker, and never invokes it."""
     assert not _allows(EXECUTION, "lambda:InvokeFunction", CHECKER_FUNCTION)
+
+
+# The notifier and SES's identity (E0.6-T03-S01): no widening.
+
+NOTIFIER_FUNCTION = f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:itinerarywatch-notifier"
+NOTIFIER_EXECUTION_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-notifier-execution"
+NOTIFIER_SCHEDULE_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-notifier-schedule"
+NOTIFIER_LOG_GROUP = (
+    f"arn:aws:logs:us-east-2:{ACCOUNT}:log-group:/aws/lambda/itinerarywatch-notifier"
+)
+NOTIFIER_SCHEDULE = (
+    f"arn:aws:scheduler:us-east-2:{ACCOUNT}:schedule/default/itinerarywatch-notifier-daily"
+)
+# A recipient's address identity, verified by hand in SES's console while SES is in its sandbox.
+ADDRESS_IDENTITY = f"arn:aws:ses:us-east-2:{ACCOUNT}:identity/someone@example.com"
+# What CloudFormation calls for the checker's function, log group, roles and schedule, each made
+# the notifier's: the notifier's resources are of the same five types, with the same settings.
+NOTIFIER_DEPLOY = [
+    (
+        action,
+        re.sub(
+            r"itinerarywatch-checker(-daily-0)?",
+            lambda found: "itinerarywatch-notifier" + ("-daily" if found.group(1) else ""),
+            resource,
+        ),
+    )
+    for action, resource in CHECKER_DEPLOY
+]
+
+
+def test_the_notifiers_deploy_is_the_checkers_made_the_notifiers() -> None:
+    """The list the next test checks names the notifier's resources, and no checker's."""
+    assert len(NOTIFIER_DEPLOY) == len(CHECKER_DEPLOY) > 40  # noqa: PLR2004 - Not empty.
+    resources = {resource for _, resource in NOTIFIER_DEPLOY}
+    assert {
+        NOTIFIER_FUNCTION,
+        NOTIFIER_EXECUTION_ROLE,
+        NOTIFIER_SCHEDULE_ROLE,
+        NOTIFIER_LOG_GROUP,
+        NOTIFIER_SCHEDULE,
+    } <= resources
+    assert not any("checker" in resource for resource in resources)
+
+
+@pytest.mark.parametrize(("action", "resource"), NOTIFIER_DEPLOY)
+def test_the_execution_policy_allows_the_notifiers_deploy(action: str, resource: str) -> None:
+    """Each call CloudFormation makes for the notifier's six resources is allowed (E0.6-T03-S01).
+
+    They are the checker's resource types with the checker's settings: the function with reserved
+    concurrency and its asynchronous invocation's settings, its log group, its two roles and its
+    schedule, so the same handler actions cover them.
+    """
+    assert _allows(EXECUTION, action, resource)
+
+
+# AWS::SES::EmailIdentity's handlers, from CloudFormation's registry schema for us-east-2
+# (https://schema.cloudformation.us-east-2.amazonaws.com/CloudformationSchema.zip,
+# `aws-ses-emailidentity.json`, read 2026-12-01), each with the condition the execution policy
+# puts on it. The list handler's `ses:ListEmailIdentities` is left out, as the tables' `ListTables`
+# and the schedules' `ListSchedules` are: a deploy never calls it. Create passes the tags in its
+# request (`tagOnCreate`), so every later call of the create finds the identity tagged.
+EMAIL_IDENTITY_HANDLERS = {
+    "create": [
+        "ses:CreateEmailIdentity",
+        "ses:PutEmailIdentityMailFromAttributes",
+        "ses:PutEmailIdentityFeedbackAttributes",
+        "ses:PutEmailIdentityDkimAttributes",
+        "ses:GetEmailIdentity",
+        "ses:ListTagsForResource",
+        "ses:TagResource",
+        "ses:UntagResource",
+    ],
+    "read": ["ses:GetEmailIdentity", "ses:ListTagsForResource"],
+    "update": [
+        "ses:PutEmailIdentityMailFromAttributes",
+        "ses:PutEmailIdentityFeedbackAttributes",
+        "ses:PutEmailIdentityConfigurationSetAttributes",
+        "ses:PutEmailIdentityDkimSigningAttributes",
+        "ses:PutEmailIdentityDkimAttributes",
+        "ses:GetEmailIdentity",
+        "ses:ListTagsForResource",
+        "ses:TagResource",
+        "ses:UntagResource",
+    ],
+    "delete": ["ses:DeleteEmailIdentity"],
+}
+EMAIL_IDENTITY_CONDITIONS = {
+    "ses:CreateEmailIdentity": REQUEST_TAG,
+    "ses:TagResource": REQUEST_TAG,
+    "ses:GetEmailIdentity": None,
+    "ses:ListTagsForResource": None,
+}
+
+
+@pytest.mark.parametrize(
+    ("handler", "action"),
+    [
+        (handler, action)
+        for handler, actions in EMAIL_IDENTITY_HANDLERS.items()
+        for action in actions
+    ],
+)
+def test_the_execution_policy_allows_the_identitys_handlers(handler: str, action: str) -> None:
+    """Each action of each handler is allowed once, on the tag condition it MUST meet (D47).
+
+    A create's request carries the project tag; every other change needs the identity's own tag,
+    which the create put on it; a read needs none.
+    """
+    assert handler in {"create", "read", "update", "delete"}
+    expected = EMAIL_IDENTITY_CONDITIONS.get(action, RESOURCE_TAG)
+    assert _conditions(EXECUTION, action, IDENTITY) == [expected]
+
+
+@pytest.mark.parametrize("resource", [IDENTITY, ADDRESS_IDENTITY])
+def test_the_boundary_lets_the_notifier_send_through_a_tagged_identity(resource: str) -> None:
+    """`ses:SendEmail` through the domain's identity, or an address identity, needs its tag.
+
+    So each address Terry verifies while SES is in its sandbox MUST carry the project tag
+    (infra/README.md), in case SES checks the recipient's identity too.
+    """
+    assert _conditions(PERMISSIONS_BOUNDARY_NAME, "ses:SendEmail", resource) == [RESOURCE_TAG]
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        ("lambda:InvokeFunction", NOTIFIER_FUNCTION),
+        ("dynamodb:GetItem", DATA_TABLE),
+        ("dynamodb:Query", DATA_TABLE),
+        ("dynamodb:PutItem", DATA_TABLE),
+        ("dynamodb:GetItem", REHEARSAL_TABLE),
+        ("dynamodb:Query", REHEARSAL_TABLE),
+        ("dynamodb:PutItem", REHEARSAL_TABLE),
+        ("logs:CreateLogStream", f"{NOTIFIER_LOG_GROUP}:log-stream:2026/12/01/[$LATEST]abc"),
+        ("logs:PutLogEvents", f"{NOTIFIER_LOG_GROUP}:log-stream:2026/12/01/[$LATEST]abc"),
+        ("ses:SendEmail", IDENTITY),
+        ("ses:SendEmail", ADDRESS_IDENTITY),
+    ],
+)
+def test_the_boundary_allows_what_the_notifiers_roles_use(action: str, resource: str) -> None:
+    """The boundary does not cut down the notifier's roles, nor the history role's new invoke."""
+    assert _allows(PERMISSIONS_BOUNDARY_NAME, action, resource)
+
+
+@pytest.mark.parametrize("role", [NOTIFIER_EXECUTION_ROLE, NOTIFIER_SCHEDULE_ROLE])
+def test_the_notifiers_roles_are_created_only_with_the_boundary(role: str) -> None:
+    """Creating either notifier role, or putting its policy, needs the boundary condition (D47)."""
+    for action in ("iam:CreateRole", "iam:PutRolePolicy"):
+        assert _conditions(EXECUTION, action, role) == [
+            {"StringEquals": {"iam:PermissionsBoundary": BOUNDARY_ARN}},
+        ]
+
+
+def test_the_execution_policy_cannot_send_email_or_invoke_the_notifier() -> None:
+    """CloudFormation creates the identity and the notifier, and never sends or invokes."""
+    assert not _allows(EXECUTION, "lambda:InvokeFunction", NOTIFIER_FUNCTION)
+    assert not _allows(EXECUTION, "ses:SendEmail", IDENTITY)

@@ -112,10 +112,11 @@ def _schedule(template: Template, index: int = 0) -> dict[str, Any]:
 
 
 def _schedules(template: Template) -> list[dict[str, Any]]:
-    """Every schedule, by the index its name ends with."""
+    """Every checker schedule, by the index its name ends with; the notifier's is not one."""
     found = [
         resource["Properties"]
         for resource in template.find_resources("AWS::Scheduler::Schedule").values()
+        if resource["Properties"]["Name"].startswith(SCHEDULE_PREFIX)
     ]
     return sorted(found, key=lambda schedule: int(schedule["Name"].removeprefix(SCHEDULE_PREFIX)))
 

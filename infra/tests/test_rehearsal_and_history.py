@@ -1,7 +1,8 @@
 """Tests of the rehearsal, the history function and their GitHub role (E0.4-T03-S02).
 
-They also pin the three workflows that assume that role: `rehearsal-run.yml`, `history-show.yml`
-and `check-run.yml`, the checker's (E0.4-T04-S01).
+They also pin the four workflows that assume that role: `rehearsal-run.yml`, `history-show.yml`,
+`check-run.yml`, the checker's (E0.4-T04-S01), and `summary-run.yml`, the notifier's
+(E0.6-T03-S01), whose own rules `test_notifier.py` pins.
 """
 
 import hashlib
@@ -24,6 +25,7 @@ from itinerarywatch_infra.app_stack import (
     HISTORY_READ_SECONDS_PER_SEARCH,
     HISTORY_TABLE_ACTIONS,
     HISTORY_TIMEOUT_SECONDS,
+    NOTIFIER_TIMEOUT_SECONDS,
     REHEARSAL_EMPTY_SECONDS,
     REHEARSAL_HEADROOM_SECONDS,
     REHEARSAL_MANIFEST,
@@ -51,6 +53,7 @@ REHEARSAL_ROLE = "itinerarywatch-rehearsal-execution"
 HISTORY = "itinerarywatch-history"
 HISTORY_ROLE = "itinerarywatch-history-execution"
 CHECKER = "itinerarywatch-checker"
+NOTIFIER = "itinerarywatch-notifier"
 INVOKER_ROLE = "itinerarywatch-github-history"
 PROBE = "itinerarywatch-probe"
 DATA_TABLE = "itinerarywatch-data"
@@ -244,6 +247,7 @@ def test_the_history_functions_timeout_covers_the_most_searches() -> None:
         ("history-show.yml", HISTORY_TIMEOUT_SECONDS),
         # The checker's timeout is Lambda's longest, whatever its searches (E0.5-T03-S01).
         ("check-run.yml", CHECKER_TIMEOUT_SECONDS),
+        ("summary-run.yml", NOTIFIER_TIMEOUT_SECONDS),
     ],
 )
 def test_each_workflow_waits_longer_than_its_function(workflow: str, timeout: int) -> None:
@@ -462,8 +466,13 @@ def test_the_invoker_trusts_only_main_by_the_immutable_subject() -> None:
     template.resource_count_is("AWS::IAM::OIDCProvider", 0)
 
 
-def test_the_invoker_may_only_invoke_the_checker_the_rehearsal_and_the_history() -> None:
-    """Its one permission is `lambda:InvokeFunction` on the three functions' ARNs, no other."""
+def test_the_invoker_may_only_invoke_the_checker_the_rehearsal_the_history_and_the_notifier() -> (
+    None
+):
+    """Its one permission is `lambda:InvokeFunction` on the four functions' ARNs, no other.
+
+    The notifier was added by E0.6-T03-S01, for `summary-run.yml`.
+    """
     template = _template()
     _, role = _role(template, INVOKER_ROLE)
     assert "ManagedPolicyArns" not in role
@@ -477,7 +486,7 @@ def test_the_invoker_may_only_invoke_the_checker_the_rehearsal_and_the_history()
     resources = sorted(json.dumps(resource) for resource in statement["Resource"])
     assert resources == sorted(
         json.dumps({"Fn::GetAtt": [_function(template, name)[0], "Arn"]})
-        for name in (CHECKER, REHEARSAL, HISTORY)
+        for name in (CHECKER, REHEARSAL, HISTORY, NOTIFIER)
     )
     assert _function(template, PROBE)[0] not in json.dumps(role)
 
@@ -540,7 +549,10 @@ def test_every_name_this_story_sets_has_the_project_prefix() -> None:
 # The workflows' shared rules, as `probe-run.yml` sets them.
 
 
-@pytest.mark.parametrize("workflow", ["rehearsal-run.yml", "history-show.yml", "check-run.yml"])
+@pytest.mark.parametrize(
+    "workflow",
+    ["rehearsal-run.yml", "history-show.yml", "check-run.yml", "summary-run.yml"],
+)
 def test_each_workflow_runs_by_hand_on_main_with_the_history_role(workflow: str) -> None:
     """Dispatch only, the main guard, no environment, OIDC, the account id the one secret (D92)."""
     text = _workflow(workflow)
