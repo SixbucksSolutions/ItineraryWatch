@@ -74,13 +74,22 @@
 //!    alone; then the result is recorded (`WatchStore::record_owner_result`): `sent` with its one
 //!    send, its error hidden as a recipient's is, or `quiet` with none. **A claim lost sends
 //!    nothing, and is no error.**
-//! 4. **Then each search's decided state is stored** (`WatchStore::put_alert_state`). A second run
-//!    the same day loses the claim, sends nothing, and stores the states again, which changes
-//!    nothing, since each search is `already_decided`.
+//! 4. **Then each search's decided state is stored** (`WatchStore::put_alert_state`), by this
+//!    rule (the architect, on PR #63): **a search's new state MUST be stored only when no alert is
+//!    due for it, or when this run claimed the owner's day and SES accepted the owner's email that
+//!    carries its alert.**
 //!
-//! **No state is stored when the owner's day could not be settled**: no owner stored, the owner
-//! unreadable, or the claim failing. Each search is then decided again by the next run, so that an
-//! alert is not lost before the owner can be told.
+//! **No alert is lost; one MAY be sent again the next day.** So:
+//!
+//! - **A failed send** is recorded with SES's error, and the alerting searches' states are not
+//!   stored: the next day decides them again from the old state, and tells the owner then.
+//! - **A claim lost** sends nothing, and the alerting searches' states are not stored either: the
+//!   run that holds the claim, or the next day, owns them. A claim with no result is reported, and
+//!   never sent again by itself (D96).
+//! - **A state with no alert due** is stored whenever the owner's day is settled, claimed by this
+//!   run or before, so a second run the same day stores it again, which changes nothing.
+//! - **No state at all is stored when the owner's day could not be settled**: no owner stored, the
+//!   owner unreadable, or the claim failing. Each search is then decided again by the next run.
 //!
 //! The `watch` crate's `AlertState` and the `alert` crate's share one JSON
 //! (`docs/history-table.md`, "A search's alert state"), and are converted through it.
@@ -680,11 +689,29 @@ fn day_status<H: history::Store>(
     })
 }
 
-/// A decided search, kept for step 4: its place among the reports, its id and its new state.
+/// A decided search, kept for step 4: its place among the reports, its id, its new state and
+/// whether an alert is due for it.
 struct ToStore {
     index: usize,
     id: SearchId,
     state: alert::AlertState,
+    alerting: bool,
+}
+
+/// How far the owner's day got in step 3.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Settled {
+    /// The owner's day is claimed, by this run or before.
+    settled: bool,
+    /// This run claimed the owner's day, and SES accepted the email that carries the day's alerts.
+    delivered: bool,
+}
+
+impl Settled {
+    const NOT: Self = Self {
+        settled: false,
+        delivered: false,
+    };
 }
 
 /// The owner's alert: decide, render, claim and send, then store (the crate's rustdoc).
@@ -723,11 +750,13 @@ where
                 report.decision = Decided::Decided;
                 describe(&mut report, &state);
                 report.alert = alert.as_ref().map(|alert| kind_name(alert.kind).to_owned());
+                let alerting = alert.is_some();
                 alerts.extend(alert);
                 to_store.push(ToStore {
                     index,
                     id: search.id.clone(),
                     state,
+                    alerting,
                 });
             }
             Err(sentence) => report.error = Some(sentence),
@@ -762,18 +791,28 @@ where
                 "The owner could not be read: {}",
                 watch::hide_addresses(&error)
             ));
-            false
+            Settled::NOT
         }
         Ok(None) => {
             owner_report.outcome = OwnerOutcome::NoOwner;
-            false
+            Settled::NOT
         }
         Ok(Some(owner)) => send_to_owner(run, &owner, email, store, mailer, &mut owner_report),
     };
 
-    // 4. Each decided state stored, once the owner's day is settled.
-    if settled {
-        for ToStore { index, id, state } in to_store {
+    // 4. Each decided state stored once the owner's day is settled: one with no alert due always,
+    // one with an alert due only when this run delivered the email that carries it.
+    if settled.settled {
+        for ToStore {
+            index,
+            id,
+            state,
+            alerting,
+        } in to_store
+        {
+            if alerting && !settled.delivered {
+                continue;
+            }
             let stored = to_watch_state(&state).and_then(|state| {
                 store
                     .put_alert_state(&id, &state)
@@ -788,7 +827,8 @@ where
 }
 
 /// Claims the owner's day and, on this run's claim, sends `email` and records the result, filling
-/// `report`. True when the day is settled: claimed now or before.
+/// `report`. Says whether the day is settled, claimed now or before, and whether this run's email
+/// was accepted by SES.
 fn send_to_owner<W: WatchStore, M: Mailer>(
     run: &Run,
     owner: &Owner,
@@ -796,14 +836,14 @@ fn send_to_owner<W: WatchStore, M: Mailer>(
     store: &mut W,
     mailer: &mut M,
     report: &mut OwnerReport,
-) -> bool {
+) -> Settled {
     match store.claim_owner_day(run.day, run.now) {
         Err(error) => {
             report.error = Some(format!(
                 "The owner's day could not be claimed: {}",
                 hidden(&error)
             ));
-            false
+            Settled::NOT
         }
         Ok(OwnerClaim::AlreadyClaimed(record)) => {
             report.already_claimed = true;
@@ -825,9 +865,13 @@ fn send_to_owner<W: WatchStore, M: Mailer>(
                     }
                 }
             }
-            true
+            Settled {
+                settled: true,
+                delivered: false,
+            }
         }
         Ok(OwnerClaim::Claimed) => {
+            let mut delivered = false;
             let result = match email {
                 None => {
                     report.outcome = OwnerOutcome::Quiet;
@@ -846,6 +890,7 @@ fn send_to_owner<W: WatchStore, M: Mailer>(
                     report.ok = Some(send.ok());
                     report.error = send.error().map(str::to_owned);
                     report.subject = Some(email.subject.clone());
+                    delivered = send.ok();
                     DayResult::new(Outcome::Sent, Some(email.subject), vec![send])
                 }
             };
@@ -855,7 +900,10 @@ fn send_to_owner<W: WatchStore, M: Mailer>(
                     None => why,
                 });
             }
-            true
+            Settled {
+                settled: true,
+                delivered,
+            }
         }
     }
 }

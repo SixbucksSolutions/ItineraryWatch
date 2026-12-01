@@ -828,6 +828,107 @@ fn a_send_that_fails_for_the_owner_is_recorded_and_hidden() {
     assert_eq!(second["owner"]["alreadyClaimed"], true);
 }
 
+/// Day 3's Celebrity failure, Norwegian read, then day 4 with Celebrity still failing, after the
+/// owner's day 3 was not delivered: day 4 MUST alert the owner again, and store the state then.
+fn assert_the_next_day_alerts_again(world: &mut World) {
+    assert_eq!(
+        world
+            .watches
+            .alert_state(&world.celebrity_id())
+            .expect("The state reads"),
+        None,
+        "An alerting search's state is not stored until its email is delivered"
+    );
+    assert_eq!(
+        world
+            .watches
+            .alert_state(&world.norwegian_id())
+            .expect("The state reads"),
+        Some(AlertState::healthy(day(3))),
+        "A state with no alert due is stored as the day is settled"
+    );
+
+    world.check(0, 4, failed("The site refused the request"));
+    world.check(1, 4, CheckOutcome::Read(vec![joy("20:00")]));
+    let fourth = answer(&world.run(4));
+    let delivered: Vec<&Given> = world
+        .mailer
+        .to(OWNER)
+        .into_iter()
+        .filter(|given| given.subject.ends_with("2026-12-04"))
+        .collect();
+    assert_eq!(delivered.len(), 1, "Day 4 tells the owner once");
+    assert_eq!(
+        delivered[0].subject,
+        "ItineraryWatch: 1 search alert on 2026-12-04"
+    );
+    assert!(
+        delivered[0].text.contains("Celebrity: started failing."),
+        "{}",
+        delivered[0].text
+    );
+    assert_eq!(fourth["owner"]["outcome"], "sent");
+    assert_eq!(fourth["owner"]["alreadyClaimed"], false);
+    assert_eq!(search_report(&fourth, 0)["decision"], "decided");
+    assert_eq!(search_report(&fourth, 0)["alert"], "started_failing");
+    assert_eq!(
+        world
+            .watches
+            .alert_state(&world.celebrity_id())
+            .expect("The state reads"),
+        Some(AlertState::failing("refused", day(4), day(4), day(4)).expect("A failing state")),
+        "Delivered on day 4, its state is stored"
+    );
+    assert_no_address(&fourth);
+}
+
+#[test]
+fn a_failed_owner_send_stores_no_alerting_state_and_the_next_day_alerts_again() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(0, 3, failed("The site refused the request"));
+    world.check(1, 3, CheckOutcome::Read(vec![joy("20:00")]));
+    world
+        .mailer
+        .fail_for(OWNER, &format!("Email address is not verified: {OWNER}"));
+    let third = answer(&world.run(3));
+    assert_eq!(third["owner"]["outcome"], "send_failed");
+    assert_eq!(search_report(&third, 0)["alert"], "started_failing");
+
+    // A second run that day loses the claim: nothing is sent, and still nothing alerting stored.
+    let again = answer(&world.run(3));
+    assert_eq!(again["owner"]["alreadyClaimed"], true);
+    assert_eq!(world.mailer.to(OWNER).len(), 1);
+
+    world.mailer.failing.clear();
+    assert_the_next_day_alerts_again(&mut world);
+    assert_eq!(world.mailer.to(OWNER).len(), 2);
+}
+
+#[test]
+fn a_lost_owner_claim_stores_no_alerting_state_and_the_next_day_alerts_again() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(0, 3, failed("The site refused the request"));
+    world.check(1, 3, CheckOutcome::Read(vec![joy("20:00")]));
+    let claim = world
+        .watches
+        .claim_owner_day(day(3), run_at(3))
+        .expect("The store claims");
+    assert_eq!(claim, OwnerClaim::Claimed);
+    let third = answer(&world.run(3));
+    assert_eq!(third["owner"]["outcome"], "no_result");
+    assert_eq!(third["owner"]["alreadyClaimed"], true);
+    assert_eq!(search_report(&third, 0)["alert"], "started_failing");
+    assert!(
+        world.mailer.to(OWNER).is_empty(),
+        "A claim with no result is never sent again by itself"
+    );
+
+    assert_the_next_day_alerts_again(&mut world);
+    assert_eq!(world.mailer.to(OWNER).len(), 1);
+}
+
 #[test]
 fn an_owner_not_stored_cannot_be_alerted() {
     let mut world = World::new();

@@ -281,6 +281,10 @@ address** (D92).
 - **Only the run that claims the day MAY send the email**, and only when the day has an alert. A
   run that finds the day claimed MUST send nothing, and reports the stored result, or that there is
   none: **a claim with no result is reported, never sent again by itself.**
+- **A search's alert state MUST NOT record an alert as told until the owner was told**: the
+  notifier stores an alerting search's new state only when its run claimed this day and SES
+  accepted the email. After a failed send or a claim lost, the state stays as it was, and the next
+  day's run alerts again (`crates/README.md`, "`notifier-lambda`").
 - **A read refuses an item whose fields do not give back its `pk` and `sk`.** It sits under the
   owner's `pk` beside the owner's `META` item, which `GetItem` reads by its own key, so neither is
   read as the other.
