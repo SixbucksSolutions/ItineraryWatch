@@ -117,7 +117,7 @@ cargo lambda build --release --arm64 --locked
 - **One search is checked an invocation**, on the blocking pool, where its line's HTTP client is
   built and dropped and `DynamoStore`'s calls run on the runtime's handle. A check that panics is
   an `error` of kind `stopped`. The stack gives each search its own daily schedule, 15 minutes
-  apart, and the function a reserved concurrency of 1, so two invocations never overlap (D66).
+  apart, and the function a reserved concurrency of 1, so two invocations never overlap (D66, D91).
 - **A Celebrity search is read by `CelebrityAdapter` exactly as before v0.5**: its id, line, URL,
   `META` item, stored check and answer are unchanged, and a test pins Terry's search's id,
   `3068bd77...`. **A Norwegian search is read through `NorwegianAdapter::read_with_cache`**, with

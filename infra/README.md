@@ -143,7 +143,7 @@ the stories that read and write them.
   import from S3, and replicas, none of which the tables use. **A table that starts to use one MUST
   widen the policy and the boundary first** (D47).
 
-### The checker (E0.4-T03-S01, E0.5-T03-S01, D66, D86)
+### The checker (E0.4-T03-S01, E0.5-T03-S01, D66, D86, D91)
 
 - **`itinerarywatch-checker` is a Rust Lambda function**, built from `crates/checker-lambda` by
   `RustFunction` with `cargo lambda build --release --arm64 --bin checker-lambda --locked`, on
@@ -191,7 +191,7 @@ the stories that read and write them.
 - **The schedules invoke the function asynchronously, and Lambda retries a failed asynchronous
   invocation twice by default, so the function's own retries are turned off too**
   (`AWS::Lambda::EventInvokeConfig`, `MaximumRetryAttempts` 0): an invocation cut off by its
-  timeout MUST NOT read Celebrity again (D57).
+  timeout MUST NOT read its search's cruise line again (D57, D89).
 - **The schedules' one role, `itinerarywatch-checker-schedule`, MAY invoke the checker and nothing
   else**: one inline policy allows `lambda:InvokeFunction` on the checker function's ARN. Only
   `scheduler.amazonaws.com` MAY assume it, on the condition that `aws:SourceAccount` is the stack's
@@ -645,7 +645,9 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   timeout does stop the CDK CLI, but not CloudFormation, which finishes or rolls back the stack on
   its own.
 - **The CDK CLI version is the one in `infra.yml` and in "Pinned versions"**; the three MUST agree.
-- **No secret is used.** The role's credentials last at most one hour and exist only in the job.
+- **No credential is kept in GitHub.** The job reads one repository secret, `AWS_DEPLOY_ROLE_ARN`,
+  which is not a credential (D92, "The two repository secrets"); the role's credentials last at
+  most one hour and exist only in the job.
 - **No account id is in the repository.** The CDK CLI reads the account from the role's
   credentials and gives it to the app as `CDK_DEFAULT_ACCOUNT` (`environment()` in `config.py`).
   The app makes no context lookup, so no `cdk.context.json` is written, and the bootstrap's lookup
