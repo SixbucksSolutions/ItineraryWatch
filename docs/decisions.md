@@ -1883,3 +1883,30 @@ D99.
 - **The sender is configuration**, `ITINERARYWATCH_SENDER` (D3); Terry's is
   `summaries@itinerarywatch.com` (D96). T03 sets it, with the function's role, schedule and
   SES identity.
+
+## D101: What v0.6's T03 settled; a checker's day stays in one UTC day
+
+**The architect, 2026-12-01**, from E0.6-T03-S01 (PR #64) and its dev lead's calls, within D96 to
+D100.
+
+- **Every search's check and the notifier's run MUST fall in one UTC day.** Synthesis stops, naming
+  `checkerScheduleTime`, when the checker's configured time plus 15 minutes for each configured
+  search, the notifier's slot, reaches 24:00 UTC. Otherwise the notifier would decide a day before
+  any of its checks, count every search as not checked, and alert the owner every day. No schedule
+  wraps past midnight any more; Terry's 10:00 puts the notifier at 10:30.
+- **The notifier**, `itinerarywatch-notifier`: a 900-second timeout, 256 MB, a reserved concurrency
+  of 1, and no retry of an asynchronous invocation, so a failed run is looked at before another
+  sends. Its schedule, `itinerarywatch-notifier-daily`, sends `{}` with no retry and no flexible
+  window. Its role holds `GetItem`, `Query` and `PutItem` on both tables, and nothing else of
+  DynamoDB.
+- **Its role MAY send with `ses:SendEmail` only from the sender** (`ses:FromAddress`), through the
+  domain's identity and the account's address identities, `identity/*@*`: while SES is in its
+  sandbox, a send is authorized against each recipient's verified address too. **The boundary
+  allows a send only through an identity tagged `project: itinerarywatch`, so every address Terry
+  verifies in the sandbox MUST carry that tag** ([infra/README.md](../infra/README.md), step 4).
+  No policy or boundary change was needed.
+- **`summary-run.yml` prints nothing of the answer but what `scripts/history_summary.py summary`
+  renders**: no raw JSON, no error text, and a function error by its kind only (D92).
+- **Accepted for now:** SES's sandbox sends at most one email a second, and the SDK's retry is left
+  to absorb a throttled send; pacing the sends would be a Rust change. A failed `aws lambda invoke`
+  gets no job-summary note, as in the other workflows.
