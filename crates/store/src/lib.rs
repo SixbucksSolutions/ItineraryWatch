@@ -1,5 +1,6 @@
 //! The history's store over one `DynamoDB` table (E0.4-T02-S01; D37, D66, D75): the `history`
-//! crate's [`Store`] in docs/history-table.md's layout, with the AWS SDK for Rust.
+//! crate's [`Store`] in docs/history-table.md's layout, with the AWS SDK for Rust, and, since
+//! E0.6-T01-S03 (D96), the `watch` crate's [`WatchStore`] over the same table.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -29,6 +30,22 @@
 //!   table only** (E0.4-T03-S02): it is the one `Scan` the store makes, and the rehearsal's step 1
 //!   its one caller. The data table's history MUST NOT be discarded (D10).
 //!
+//! # The watches' items (E0.6-T01-S03)
+//!
+//! - **A watch** is at `WATCHES`, `WATCH#<id>`, so that one `Query` lists every watch, every page
+//!   read; **the owner** at `OWNER`, `META`. Terry puts both himself (`infra/watch.example.json`
+//!   and `infra/owner.example.json`); the store only reads them, and **a read refuses an item
+//!   whose id is not a [`WatchId`](watch::WatchId) or whose fields do not give back its own keys**.
+//! - **A watch's day** is at `WATCH#<id>`, `DAY#<YYYY-MM-DD>`, claimed with `attribute_not_exists(pk)`
+//!   and its result written by a put of the whole item, conditioned on the claim existing and
+//!   holding no result (so that the store makes no `UpdateItem` call, which no role holds).
+//! - **A search's alert state** is at `SEARCH#<id>`, `ALERT`. **No history read can pick it up**:
+//!   each of those is a `Query` whose sort key begins with `CHECK#`, `LISTED#` or `CHANGE#`, and
+//!   a unit test pins that `ALERT` begins with none of them. The state has no field that names
+//!   its key, so the item read is the item asked for.
+//! - **No error text holds an email address** (D92): a read's `why` is passed through
+//!   [`watch::hide_addresses`].
+//!
 //! # The items' attributes
 //!
 //! Each item holds `pk` and `sk`, and its type's fields as top-level attributes under their serde
@@ -53,6 +70,9 @@ use sailing::{CruiseLine, Date, SailingKey};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Number, Value};
+use watch::{
+    AlertState, Claim, DayRecord, DayResult, Owner, ResultWrite, Watch, WatchId, WatchStore,
+};
 
 /// One item, as the SDK holds it.
 type Item = HashMap<String, AttributeValue>;
@@ -433,6 +453,103 @@ impl Store for DynamoStore {
     }
 }
 
+impl WatchStore for DynamoStore {
+    type Error = StoreError;
+
+    fn watches(&self) -> Result<Vec<Watch>, StoreError> {
+        let mut watches = self
+            .query_all(WATCHES, WATCH)?
+            .into_iter()
+            .map(watch_from_item)
+            .collect::<Result<Vec<_>, _>>()?;
+        watches.sort_by(|a, b| a.id().cmp(b.id()));
+        Ok(watches)
+    }
+
+    fn owner(&self) -> Result<Option<Owner>, StoreError> {
+        self.get_item(OWNER, META)?
+            .map(|item| from_item(item, |_: &Owner| Ok((OWNER.to_owned(), META.to_owned()))))
+            .transpose()
+    }
+
+    fn claim_day(
+        &mut self,
+        watch: &WatchId,
+        day: Date,
+        claimed_at: history::UtcSeconds,
+    ) -> Result<Claim, StoreError> {
+        let record = DayRecord {
+            watch: watch.clone(),
+            day,
+            claimed_at,
+            result: None,
+        };
+        let (pk, sk) = (day_pk(watch), day_sk(day));
+        let item = to_item(&record, pk.clone(), sk.clone())?;
+        let condition = Condition {
+            expression: "attribute_not_exists(pk)",
+            names: Vec::new(),
+            values: Vec::new(),
+        };
+        if self.put_item(item, Some(condition))? {
+            return Ok(Claim::Claimed);
+        }
+        let stored = self
+            .get_item(&pk, &sk)?
+            .ok_or_else(|| StoreError::Dynamo("A claimed day's item is not stored".to_owned()))?;
+        Ok(Claim::AlreadyClaimed(day_from_item(stored)?))
+    }
+
+    fn record_result(
+        &mut self,
+        watch: &WatchId,
+        day: Date,
+        result: &DayResult,
+    ) -> Result<ResultWrite, StoreError> {
+        let (pk, sk) = (day_pk(watch), day_sk(day));
+        let Some(item) = self.get_item(&pk, &sk)? else {
+            return Ok(ResultWrite::NoClaim);
+        };
+        let mut record = day_from_item(item)?;
+        if record.result.is_some() {
+            return Ok(ResultWrite::AlreadyRecorded);
+        }
+        record.result = Some(result.clone());
+        // The claim's fields never change, so the whole item is put again with the result, on the
+        // condition that it still holds none. A `PutItem` keeps every role to the four calls the
+        // history makes (D47): no role needs `UpdateItem`.
+        let condition = Condition {
+            expression: "attribute_exists(pk) AND \
+                         (attribute_not_exists(#result) OR attribute_type(#result, :null))",
+            names: vec![("#result", "result")],
+            values: vec![(":null", AttributeValue::S("NULL".to_owned()))],
+        };
+        if self.put_item(to_item(&record, pk.clone(), sk.clone())?, Some(condition))? {
+            return Ok(ResultWrite::Written);
+        }
+        // The condition failed, so another run recorded its result between the read and the put.
+        match self.get_item(&pk, &sk)?.map(day_from_item).transpose()? {
+            None => Ok(ResultWrite::NoClaim),
+            Some(stored) if stored.result.is_some() => Ok(ResultWrite::AlreadyRecorded),
+            Some(_) => Err(StoreError::Dynamo(
+                "A result was refused on a claim that holds none".to_owned(),
+            )),
+        }
+    }
+
+    fn alert_state(&self, search: &SearchId) -> Result<Option<AlertState>, StoreError> {
+        let pk = search_pk(search);
+        self.get_item(&pk, ALERT)?
+            .map(|item| from_item(item, |_: &AlertState| Ok((pk.clone(), ALERT.to_owned()))))
+            .transpose()
+    }
+
+    fn put_alert_state(&mut self, search: &SearchId, state: &AlertState) -> Result<(), StoreError> {
+        let item = to_item(state, search_pk(search), ALERT.to_owned())?;
+        self.put_item(item, None).map(drop)
+    }
+}
+
 /// The search's `META` item's sort key.
 const META: &str = "META";
 /// The prefix of a check's sort key.
@@ -443,6 +560,17 @@ const LISTED: &str = "LISTED#";
 const CHANGE: &str = "CHANGE#";
 /// The prefix of a version's sort key.
 const V: &str = "V#";
+/// The partition key of every watch's item.
+const WATCHES: &str = "WATCHES";
+/// The prefix of a watch's sort key, and of the partition key of its days.
+const WATCH: &str = "WATCH#";
+/// The partition key of the owner's item, whose sort key is [`META`].
+const OWNER: &str = "OWNER";
+/// The prefix of a watch's day's sort key.
+const DAY: &str = "DAY#";
+/// The sort key of a search's alert state, under the search's partition key. **It MUST begin with
+/// none of the prefixes the history's queries use**, [`CHECK`], [`LISTED`] and [`CHANGE`].
+const ALERT: &str = "ALERT";
 
 /// A search's partition key, `SEARCH#<id>`.
 fn search_pk(search: &SearchId) -> String {
@@ -479,6 +607,21 @@ fn listed_sk(key: &SailingKey) -> Result<String, StoreError> {
 /// A change's sort key, `CHANGE#<YYYY-MM-DD>#<sailing key>`.
 fn change_sk(day: Date, key: &SailingKey) -> Result<String, StoreError> {
     Ok(format!("{CHANGE}{day}#{}", key_text(key)?))
+}
+
+/// A watch's day's partition key, `WATCH#<id>`.
+fn day_pk(watch: &WatchId) -> String {
+    format!("{WATCH}{}", watch.as_str())
+}
+
+/// A watch's day's sort key, `DAY#<YYYY-MM-DD>`.
+fn day_sk(day: Date) -> String {
+    format!("{DAY}{day}")
+}
+
+/// A watch's item's sort key, `WATCH#<id>`.
+fn watch_sk(watch: &WatchId) -> String {
+    format!("{WATCH}{}", watch.as_str())
 }
 
 /// A version's sort key, `V#<nnnnnn>`, for a number no higher than [`MAX_VERSION`].
@@ -530,10 +673,11 @@ fn from_item<T: DeserializeOwned>(
 ) -> Result<T, StoreError> {
     let pk = take_key(&mut item, "pk");
     let sk = take_key(&mut item, "sk");
+    // A watch's or the owner's item holds addresses, which no error text MAY carry (D92).
     let unreadable = |why: String| StoreError::Unreadable {
         pk: pk.clone(),
         sk: sk.clone(),
-        why,
+        why: watch::hide_addresses(&why),
     };
     let fields = item
         .into_iter()
@@ -567,6 +711,20 @@ fn take_key(item: &mut Item, name: &str) -> String {
 fn check_from_item(pk: &str, item: Item) -> Result<CheckRecord, StoreError> {
     from_item(item, |check: &CheckRecord| {
         Ok((pk.to_owned(), check_sk(check.day)))
+    })
+}
+
+/// A watch read back from its item, refused unless its id gives back the item's keys.
+fn watch_from_item(item: Item) -> Result<Watch, StoreError> {
+    from_item(item, |watch: &Watch| {
+        Ok((WATCHES.to_owned(), watch_sk(watch.id())))
+    })
+}
+
+/// A watch's day read back from its item.
+fn day_from_item(item: Item) -> Result<DayRecord, StoreError> {
+    from_item(item, |record: &DayRecord| {
+        Ok((day_pk(&record.watch), day_sk(record.day)))
     })
 }
 
@@ -866,9 +1024,10 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        Item, StoreError, check_from_item, check_sk, decode_sailing_key, encode_sailing_key,
-        from_attribute, from_item, hide_account_ids, key_text, listed_sk, to_attribute, to_item,
-        version_from_item, version_item, version_sk,
+        ALERT, CHANGE, CHECK, Item, LISTED, META, OWNER, StoreError, WATCHES, check_from_item,
+        check_sk, day_from_item, day_pk, day_sk, decode_sailing_key, encode_sailing_key,
+        from_attribute, from_item, hide_account_ids, key_text, listed_sk, search_pk, to_attribute,
+        to_item, version_from_item, version_item, version_sk, watch_from_item, watch_sk,
     };
 
     fn date(text: &str) -> Date {
@@ -1181,6 +1340,229 @@ mod tests {
             check_from_item("SEARCH#abc", item),
             Err(StoreError::Unreadable { .. })
         ));
+    }
+
+    /// A DynamoDB-JSON item, as `aws dynamodb put-item --item file://...` takes it, as the SDK's.
+    fn dynamodb_json_item(text: &str) -> Item {
+        fn attribute(value: &serde_json::Value) -> AttributeValue {
+            let serde_json::Value::Object(typed) = value else {
+                panic!("An attribute is an object");
+            };
+            assert_eq!(typed.len(), 1, "An attribute has one type");
+            let (kind, inner) = typed.iter().next().expect("One entry");
+            match (kind.as_str(), inner) {
+                ("S", serde_json::Value::String(text)) => AttributeValue::S(text.clone()),
+                ("N", serde_json::Value::String(text)) => AttributeValue::N(text.clone()),
+                ("BOOL", serde_json::Value::Bool(flag)) => AttributeValue::Bool(*flag),
+                ("NULL", serde_json::Value::Bool(true)) => AttributeValue::Null(true),
+                ("L", serde_json::Value::Array(values)) => {
+                    AttributeValue::L(values.iter().map(attribute).collect())
+                }
+                ("M", serde_json::Value::Object(fields)) => AttributeValue::M(
+                    fields
+                        .iter()
+                        .map(|(name, value)| (name.clone(), attribute(value)))
+                        .collect(),
+                ),
+                other => panic!("An attribute of a type the examples do not use: {other:?}"),
+            }
+        }
+        let serde_json::Value::Object(fields) =
+            serde_json::from_str(text).expect("The example is JSON")
+        else {
+            panic!("An item is an object");
+        };
+        fields
+            .iter()
+            .map(|(name, value)| (name.clone(), attribute(value)))
+            .collect()
+    }
+
+    const WATCH_EXAMPLE: &str = include_str!("../../../infra/watch.example.json");
+    const OWNER_EXAMPLE: &str = include_str!("../../../infra/owner.example.json");
+
+    #[test]
+    fn the_watch_example_reads_as_a_valid_watch_and_is_what_the_store_writes() {
+        let item = dynamodb_json_item(WATCH_EXAMPLE);
+        let watch = watch_from_item(item.clone()).expect("The example is a valid watch");
+        assert_eq!(watch.id().as_str(), "jan-2028-caribbean");
+        assert_eq!(watch.searches().len(), 2);
+        assert_eq!(watch.recipients().len(), 2);
+        assert_eq!(watch.recipients()[0].time_zone(), Some("Europe/Berlin"));
+        assert_eq!(watch.recipients()[1].time_zone(), None);
+        // The file is exactly the item the code makes, so it cannot drift from the code.
+        let written = to_item(&watch, WATCHES.to_owned(), watch_sk(watch.id())).expect("An item");
+        assert_eq!(written, item);
+        for recipient in watch.recipients() {
+            assert!(recipient.email().expose().ends_with("@example.com"));
+        }
+    }
+
+    #[test]
+    fn the_owner_example_reads_as_a_valid_owner_and_is_what_the_store_writes() {
+        let item = dynamodb_json_item(OWNER_EXAMPLE);
+        let owner: watch::Owner = from_item(item.clone(), |_: &watch::Owner| {
+            Ok((OWNER.to_owned(), META.to_owned()))
+        })
+        .expect("The example is a valid owner");
+        assert!(owner.email().expose().ends_with("@example.com"));
+        assert_eq!(owner.time_zone(), Some("Australia/Sydney"));
+        let written = to_item(&owner, OWNER.to_owned(), META.to_owned()).expect("An item");
+        assert_eq!(written, item);
+    }
+
+    #[test]
+    fn a_watch_item_that_breaks_a_rule_or_its_keys_is_unreadable() {
+        let good = dynamodb_json_item(WATCH_EXAMPLE);
+        let set = |name: &str, attribute: AttributeValue| {
+            let mut item = good.clone();
+            item.insert(name.to_owned(), attribute);
+            item
+        };
+        let text = |text: &str| AttributeValue::S(text.to_owned());
+        for item in [
+            // Its id disagrees with its sort key.
+            set("id", text("another-watch")),
+            // Its id breaks the rule.
+            set("id", text("Bad Id")),
+            set("sk", text("WATCH#Bad Id")),
+            // It sits under another partition key.
+            set("pk", text("WATCH#jan-2028-caribbean")),
+            set("title", text("")),
+            set("searches", AttributeValue::L(Vec::new())),
+            set("recipients", AttributeValue::L(Vec::new())),
+            set("surprise", text("a field the type does not have")),
+        ] {
+            let error = watch_from_item(item).expect_err("The item is refused");
+            assert!(matches!(error, StoreError::Unreadable { .. }), "{error}");
+        }
+    }
+
+    #[test]
+    fn an_unreadable_items_error_never_holds_an_address() {
+        let mut item = dynamodb_json_item(WATCH_EXAMPLE);
+        // An address where a number is expected: serde's text would quote the value.
+        item.insert(
+            "title".to_owned(),
+            AttributeValue::M(HashMap::from([(
+                "note".to_owned(),
+                AttributeValue::S("first.recipient@example.com".to_owned()),
+            )])),
+        );
+        item.insert(
+            "searches".to_owned(),
+            AttributeValue::S("first.recipient@example.com".to_owned()),
+        );
+        let error = watch_from_item(item).expect_err("Refused");
+        assert!(!error.to_string().contains("recipient@"), "{error}");
+        assert!(!error.to_string().contains("example.com"), "{error}");
+    }
+
+    #[test]
+    fn a_days_item_is_keyed_by_its_watch_and_day_and_reads_back() {
+        let watch_id = watch::WatchId::new("jan-2028").expect("An id");
+        let result = watch::DayResult::new(
+            watch::Outcome::Sent,
+            Some("Subject".to_owned()),
+            vec![
+                watch::SendResult::succeeded(1),
+                watch::SendResult::failed(2, "Throttled"),
+            ],
+        )
+        .expect("A result");
+        for stored in [None, Some(result)] {
+            let record = watch::DayRecord {
+                watch: watch_id.clone(),
+                day: date("2026-12-03"),
+                claimed_at: UtcSeconds(1_796_300_000),
+                result: stored.clone(),
+            };
+            let item = to_item(&record, day_pk(&watch_id), day_sk(record.day)).expect("An item");
+            assert_eq!(text(item.get("pk")), "WATCH#jan-2028");
+            assert_eq!(text(item.get("sk")), "DAY#2026-12-03");
+            assert_eq!(text(item.get("watch")), "jan-2028");
+            assert_eq!(text(item.get("day")), "2026-12-03");
+            assert_eq!(
+                item.get("claimedAt"),
+                Some(&AttributeValue::N("1796300000".to_owned()))
+            );
+            match stored {
+                None => assert_eq!(item.get("result"), Some(&AttributeValue::Null(true))),
+                Some(_) => assert!(matches!(item.get("result"), Some(AttributeValue::M(_)))),
+            }
+            assert_eq!(day_from_item(item).expect("It reads back"), record);
+        }
+        let record = watch::DayRecord {
+            watch: watch_id.clone(),
+            day: date("2026-12-03"),
+            claimed_at: UtcSeconds(1),
+            result: None,
+        };
+        let item = to_item(&record, day_pk(&watch_id), day_sk(date("2026-12-04"))).expect("Item");
+        assert!(matches!(
+            day_from_item(item),
+            Err(StoreError::Unreadable { .. })
+        ));
+    }
+
+    #[test]
+    fn an_alert_states_item_is_the_contracts_fields_under_its_searchs_alert_key() {
+        let state = watch::AlertState::failing(
+            "other_market",
+            date("2026-12-03"),
+            date("2026-12-03"),
+            date("2026-12-03"),
+        )
+        .expect("A state");
+        let pk = search_pk(&history::SearchId::new("abc").expect("An id"));
+        let item = to_item(&state, pk.clone(), ALERT.to_owned()).expect("An item");
+        assert_eq!(text(item.get("pk")), "SEARCH#abc");
+        assert_eq!(text(item.get("sk")), "ALERT");
+        assert_eq!(item.get("failing"), Some(&AttributeValue::Bool(true)));
+        assert_eq!(text(item.get("reason")), "other_market");
+        assert_eq!(text(item.get("since")), "2026-12-03");
+        assert_eq!(text(item.get("lastTold")), "2026-12-03");
+        assert_eq!(text(item.get("lastDay")), "2026-12-03");
+        assert_eq!(item.len(), 7);
+        let read: watch::AlertState = from_item(item, |_: &watch::AlertState| {
+            Ok((pk.clone(), ALERT.to_owned()))
+        })
+        .expect("It reads back");
+        assert_eq!(read, state);
+
+        let healthy = watch::AlertState::healthy(date("2026-12-04"));
+        let item = to_item(&healthy, pk.clone(), ALERT.to_owned()).expect("An item");
+        assert_eq!(item.get("reason"), Some(&AttributeValue::Null(true)));
+        assert_eq!(item.get("since"), Some(&AttributeValue::Null(true)));
+        assert_eq!(item.get("lastTold"), Some(&AttributeValue::Null(true)));
+        // An item with its optional fields absent is a healthy state too.
+        let mut item = item;
+        item.remove("reason");
+        item.remove("since");
+        item.remove("lastTold");
+        let read: watch::AlertState = from_item(item, |_: &watch::AlertState| {
+            Ok((pk.clone(), ALERT.to_owned()))
+        })
+        .expect("It reads back");
+        assert_eq!(read, healthy);
+        // A failing flag with no reason is refused.
+        let mut item = to_item(&healthy, pk.clone(), ALERT.to_owned()).expect("An item");
+        item.insert("failing".to_owned(), AttributeValue::Bool(true));
+        assert!(
+            from_item(item, |_: &watch::AlertState| Ok((
+                pk.clone(),
+                ALERT.to_owned()
+            )))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn the_alert_key_is_picked_up_by_none_of_the_historys_prefix_queries() {
+        for prefix in [CHECK, LISTED, CHANGE] {
+            assert!(!ALERT.starts_with(prefix), "{ALERT} begins with {prefix}");
+        }
+        assert_ne!(ALERT, META);
     }
 
     /// The SDK's features chosen give what a test's client needs, and building it makes no

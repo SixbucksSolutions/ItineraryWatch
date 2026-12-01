@@ -186,6 +186,27 @@ impl Harness {
         )
     }
 
+    /// Puts one item into the table behind the store's back, as Terry's `put-item` does.
+    ///
+    /// # Panics
+    ///
+    /// When the item cannot be put.
+    pub(crate) fn put_item(
+        &self,
+        table: &str,
+        item: std::collections::HashMap<String, AttributeValue>,
+    ) {
+        self.runtime
+            .block_on(
+                self.client
+                    .put_item()
+                    .table_name(table)
+                    .set_item(Some(item))
+                    .send(),
+            )
+            .unwrap_or_else(|why| panic!("The item is not put: {}", DisplayErrorContext(&why)));
+    }
+
     /// Every item of the table, read consistently, as its `pk` and `sk`, sorted.
     ///
     /// # Panics

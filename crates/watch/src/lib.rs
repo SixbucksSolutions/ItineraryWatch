@@ -1,0 +1,70 @@
+//! The watches and what the notifier keeps about them (E0.6-T01-S03; D2, D9, D92, D96): a watch
+//! and the owner, a watch's claimed day and its result, and each search's alert state, with the
+//! [`WatchStore`] they are kept in and an in-memory [`MemoryWatchStore`].
+//!
+//! RFC 2119 keywords; the capitals are load-bearing.
+//!
+//! The crate makes no request, uses no AWS SDK and reads no clock: every day and instant comes in
+//! as input. `store::DynamoStore` is the table's [`WatchStore`]; `docs/history-table.md` lays
+//! its items out.
+//!
+//! # The design calls
+//!
+//! - **A watch and the owner are items Terry puts himself** (D96), so every record is checked on
+//!   read as on build: a [`Watch`] has a non-empty title, one [`Search`] for a cruise line at
+//!   most and at least one, and at least one [`Recipient`]; a search's URL is `https` on its
+//!   line's own site; a [`WatchId`] is 1 to 64 of `a` to `z`, `0` to `9` and `-`, **the only form
+//!   any code MAY assume**. An unknown field is refused, so that a misspelt `timeZone` is never
+//!   read as none.
+//! - **No email address reaches a log, a panic or an answer** (D92). [`EmailAddress`]'s `Debug`
+//!   is `EmailAddress(..)`, it has no `Display`, and [`EmailAddress::expose`] is the one way to
+//!   the text. A day's result names a recipient by its position in the watch's list, counted from
+//!   1, and [`hide_addresses`] takes an address out of an error text SES gave.
+//! - **A watch's day is claimed once, and decided only by the one that claimed it**
+//!   ([`WatchStore::claim_day`]). The result is written once, on that claim
+//!   ([`WatchStore::record_result`]). **A claim with no result is reported, never sent again by
+//!   itself.**
+//! - **A search's alert state is `alert-state-contract.md`'s**, which the `alert` crate decides
+//!   and this crate stores, with the same JSON ([`AlertState`]).
+
+mod alert;
+mod day;
+mod error;
+mod memory;
+mod records;
+mod store;
+
+pub use alert::AlertState;
+pub use day::{Claim, DayRecord, DayResult, Outcome, ResultWrite, SendResult};
+pub use error::{EmailAddressError, RecordError, WatchIdError};
+pub use memory::{MemoryWatchError, MemoryWatchStore};
+pub use records::{EmailAddress, Owner, Recipient, Search, Watch, WatchId};
+pub use store::WatchStore;
+
+/// `text` with each token that holds an `@` replaced by `<address>`, so that an error text that
+/// quotes an email address, as SES's can, is safe to store and show (D92).
+///
+/// A token runs between whitespace, quotes, brackets, commas, semicolons and colons.
+#[must_use]
+pub fn hide_addresses(text: &str) -> String {
+    fn flush(token: &mut String, hidden: &mut String) {
+        if token.contains('@') {
+            hidden.push_str("<address>");
+        } else {
+            hidden.push_str(token);
+        }
+        token.clear();
+    }
+    let mut hidden = String::with_capacity(text.len());
+    let mut token = String::new();
+    for character in text.chars() {
+        if character.is_whitespace() || "\"'<>()[]{},;:".contains(character) {
+            flush(&mut token, &mut hidden);
+            hidden.push(character);
+        } else {
+            token.push(character);
+        }
+    }
+    flush(&mut token, &mut hidden);
+    hidden
+}

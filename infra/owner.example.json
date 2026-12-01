@@ -1,0 +1,6 @@
+{
+  "pk": { "S": "OWNER" },
+  "sk": { "S": "META" },
+  "email": { "S": "owner@example.com" },
+  "timeZone": { "S": "Australia/Sydney" }
+}
