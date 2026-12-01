@@ -4,6 +4,10 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 This folder holds the records of the runs:
 
+- [`v0.5-norwegian.md`](v0.5-norwegian.md): v0.5's runs, starting with the probe's first run with
+  Norwegian read through the Norwegian adapter, its sailings with their days and its responses'
+  cache values (E0.5-T03-S02, [docs/epics/v0.5.md](../epics/v0.5.md)), which E0.5-T04-S01's demo
+  extends.
 - [`v0.4-history.md`](v0.4-history.md): the demo of v0.4's sailing history, in 8 runs on
   2026-11-30 UTC: the history function before and after, the rehearsal's four steps from recorded
   responses, and the checker run twice, with its one live read of Celebrity and its refusal as
@@ -21,24 +25,26 @@ This folder holds the records of the runs:
 ## The probe-run workflow
 
 The workflow [`.github/workflows/probe-run.yml`](../../.github/workflows/probe-run.yml) invokes the
-probe function once and writes its reports to the run's job summary, and as one line of JSON to its
+probe function once and writes its answer to the run's job summary, and as one line of JSON to its
 log (D51).
 
 - **It runs by hand only, on `main` only.** It has no other trigger, and its job is skipped on any
   other branch. The role it assumes, `itinerarywatch-github-probe`, trusts only `main`'s OIDC token,
   and MAY invoke the probe function and nothing else ([infra/README.md](../../infra/README.md)).
 - **Each run invokes the function once**, and the function reads each line's fixed search once,
-  with no retries (D23): one request to Celebrity, and one search request and at most 3 sailings
-  calls to Norwegian. The workflow turns the AWS CLI's retries off, so that a slow run is not sent
-  again.
+  through its adapter, with no retries: at most 5 pages from Celebrity (D57), and from Norwegian
+  one search request, then a sailings call for each itinerary and an events call for each of its
+  sailings in the search's months, at most 49 requests within 780 seconds (D89). Since
+  E0.5-T03-S02 the function's timeout is 810 seconds. The workflow turns the AWS CLI's retries off,
+  so that a slow run is not sent again.
 - **Two runs never overlap**, and one in progress is never cancelled.
 - **It uses no secret.** It reads the repository variable `AWS_ACCOUNT_ID` to build the role's ARN.
   The first step's `env:` header, which GitHub prints before the step runs, shows it, and the step
   masks it in the rest of the log, as D53 accepts while the repository is private. The summary and
-  the log's `Probe response:` line hold only the probe's reports.
-- **A failed read does not fail the run**: it is a report, with its reason, which the record
+  the log's `Probe response:` line hold only the probe's answer.
+- **A failed read does not fail the run**: it is an outcome, with its reason, which the record
   needs. The run fails when the role cannot be assumed, the function errs, or a line comes back
-  with no report.
+  with no outcome.
 
 ## Triggering a run
 
@@ -51,11 +57,12 @@ gh workflow run probe-run.yml --ref main
 
 ## Reading a run
 
-- **The job summary** has a heading for each line with its outcome and reason, then its detail,
-  count, the market it saw, its HTTP status and server, when it was fetched, the search, its count
-  per ship, the first few sailings by ship and departure date, each subrequest (Norwegian's
-  sailings calls) with its outcome and HTTP status, and its notes. A line with no report is listed
-  with why. The raw JSON follows, collapsed.
+- **The job summary** has a heading for each line with its outcome, then its request count, when
+  it was read and the search. On a read, it lists every sailing with its ship, departure date and
+  itinerary, and a table of its days and their stops; on a failure, its reason and detail. For
+  Norwegian it also shows its responses' `cdn-cache` values counted, each response's
+  `x-envoy-upstream-service-time`, and how many sailings were dropped for departing outside the
+  search's months. A line with no outcome is listed with why. The raw JSON follows, collapsed.
 - **No artifact is uploaded**: the summary holds the whole response. It is at the top of the run's
   page on GitHub, which these commands find and open:
 
@@ -65,7 +72,7 @@ gh run view <run id> --web
 ```
 
 - **An agent reads the log instead**, since GitHub's API does not serve a job summary: the step
-  "Print the reports to the log" prints the whole response as one line, starting
+  "Print the answer to the log" prints the whole response as one line, starting
   `Probe response:` and one space, which this command prints:
 
 ```sh
