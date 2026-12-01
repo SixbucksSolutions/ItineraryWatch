@@ -17,8 +17,11 @@
 # - It takes no input, and the payload, `{}`, is ignored by the function: no caller can make it read
 #   another search or another table.
 # - It MUST invoke the history function exactly once a run, synchronously (`RequestResponse`, the
-#   CLI's default), with no retry: the AWS CLI's retries are off, and its read timeout, 180
-#   seconds, is longer than the function's 150. The function makes no request to a cruise line.
+#   CLI's default), with no retry: the AWS CLI's retries are off, and its read timeout, 960
+#   seconds, is longer than the function's 900, which is sized for the most searches the stack
+#   allows, 29 (infra/README.md, "The checker"). The function makes no request to a cruise line.
+# - It shows every configured search, Celebrity's and Norwegian's alike (E0.5-T03-S01), in their
+#   configured order.
 # - It MUST NOT print the account id, the role's ARN or a credential itself. The first step's `env:`
 #   header, which GitHub prints before the step runs, shows the account id in clear, because a
 #   repository variable is never masked; the step's `::add-mask::` masks it in the rest of the log,
@@ -55,7 +58,8 @@ jobs:
   history:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Longer than the read timeout's 16 minutes, with room for the steps around the invocation.
+    timeout-minutes: 25
     steps:
       # Masks the account id for the rest of the log, and fails before any AWS step, with the
       # cause, when the variable is missing or is not an account id.
@@ -101,7 +105,7 @@ jobs:
             --cli-binary-format raw-in-base64-out \
             --payload '{}' \
             --cli-connect-timeout 10 \
-            --cli-read-timeout 180 \
+            --cli-read-timeout 960 \
             "$RUNNER_TEMP/history-response.json" > "$RUNNER_TEMP/history-invoke.json"
           status="$(jq -r '.StatusCode // "none"' "$RUNNER_TEMP/history-invoke.json")"
           echo "Invoked the history function: status $status."

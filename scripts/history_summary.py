@@ -340,21 +340,54 @@ def checker_outcome_lines(search: dict[str, Any], day: str) -> list[str]:
     raise ShapeError(message)
 
 
+def cache_table(search: dict[str, Any]) -> list[str]:
+    """Return a Norwegian read's cache values: each response's, in request order (D89, D90)."""
+    responses = _list(search.get("responses"), "search's responses")
+    lines = [
+        "#### Its responses' cache values",
+        "",
+        (
+            "- Sailings dropped for departing outside the search's months:"
+            f" {cell(search.get('droppedOutsideMonths'))}"
+        ),
+        "",
+    ]
+    if not responses:
+        return [*lines, "No response came back.", ""]
+    lines += [
+        "| Response | URL | cdn-cache | x-envoy-upstream-service-time |",
+        "|---|---|---|---|",
+    ]
+    for number, response in enumerate(responses, start=1):
+        entry = _object(response, "response")
+        lines.append(
+            f"| {number} | {code(entry.get('url'))} | {cell(entry.get('cdnCache'))}"
+            f" | {cell(entry.get('upstreamServiceTime'))} |"
+        )
+    return [*lines, ""]
+
+
 def check(answer: object) -> list[str]:
-    """Return the checker's answer: the UTC day, then each search's outcome and its changes."""
+    """Return the checker's answer: the UTC day, then each search's outcome and its changes.
+
+    The checker checks one search an invocation (E0.5-T03-S01), and its answer names it by
+    `searchIndex`; an answer with none, from before, is still shown.
+    """
     response = _object(answer, "answer")
     if "day" not in response:
         message = "The answer has no day."
         raise ShapeError(message)
     day = date(response.get("day"))
     searches = _list(response.get("searches"), "searches")
+    index = response.get("searchIndex")
     lines = [
-        "## Check run",
+        "## Check run" if index is None else f"## Check run: search {cell(index)}",
         "",
         f"- UTC day checked: {day}",
-        f"- Searches: {len(searches)}",
-        "",
     ]
+    if index is not None:
+        lines.append(f"- Search index: {cell(index)}, counted from 0 in the configured list")
+    lines += [f"- Searches: {len(searches)}", ""]
     if not searches:
         lines += ["No search was checked.", ""]
     for item in searches:
@@ -369,6 +402,8 @@ def check(answer: object) -> list[str]:
         if search.get("outcome") == "checked":
             lines += ["#### Its changes", ""]
             lines += changes_table(_list(search.get("changes"), "search's changes"))
+        if "responses" in search:
+            lines += cache_table(search)
     return lines
 
 
