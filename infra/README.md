@@ -180,8 +180,8 @@ the stories that read and write them.
   at once. **The spacing keeps each search's check at its own time** instead of behind the one
   before: a check that starts on time ends before the next schedule fires. One that starts late,
   through the scheduler's delivery or Lambda's queue, MAY still be running then, and the next
-  search's check then waits in the queue. A search checked after midnight UTC, when the configured time is late in the day, is
-  checked for that next UTC day, once a day as every search is.
+  search's check then waits in the queue. A search checked after midnight UTC, when the configured
+  time is late in the day, is checked for that next UTC day, once a day as every search is.
 - **The schedules invoke the function asynchronously, and Lambda retries a failed asynchronous
   invocation twice by default, so the function's own retries are turned off too**
   (`AWS::Lambda::EventInvokeConfig`, `MaximumRetryAttempts` 0): an invocation cut off by its
