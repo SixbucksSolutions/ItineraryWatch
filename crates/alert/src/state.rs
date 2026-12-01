@@ -1,4 +1,5 @@
-//! A search's alert state, as the contract between this crate and the `watch` crate gives it.
+//! A search's alert state, as `docs/history-table.md`'s "A search's alert state" gives it: this
+//! crate decides it and the `watch` crate stores it.
 
 use std::fmt;
 
@@ -114,7 +115,8 @@ pub enum AlertStatus {
 
 /// One search's alert state: the last UTC day it was decided for, and whether it was failing.
 ///
-/// **It is the state in `alert-state-contract.md`**, shared with the `watch` crate: its JSON is
+/// **It is the state `docs/history-table.md`'s "A search's alert state" gives**, shared with the
+/// `watch` crate: its JSON is
 /// `{"failing":true,"reason":"other_market","since":"2026-12-03","lastTold":"2026-12-03",
 /// "lastDay":"2026-12-03"}` while failing, and `{"failing":false,"reason":null,"since":null,
 /// "lastTold":null,"lastDay":"2026-12-04"}` while healthy, every field always written. On read,
