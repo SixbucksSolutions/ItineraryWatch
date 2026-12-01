@@ -1593,3 +1593,28 @@ cache. [docs/epics/v0.5.md](epics/v0.5.md), "The design calls", says each in ful
 
 - **The story rows change with them**: E0.5-T02-S01's read, tests and live reads (each at most 49
   requests); E0.5-T03-S01's and E0.5-T03-S02's timeouts, set above the 780-second deadline.
+
+## D90: What the Norwegian adapter settled
+
+**The architect, 2026-12-01**, from E0.5-T02-S01 (PR #51) and its dev lead's calls, within D89.
+
+- **A `SCENIC` event has one `date`**, read as the scenic cruising's start, with its end absent
+  (D57). No `SCENIC` event has been seen in a response; the first one seen SHOULD be checked against
+  Norwegian's page.
+- **The `15` duration bucket is 15 days and over**, as Norwegian's site offers it.
+- **A search URL's `dates` that is not a list of `Mon-YYYY` months fails the read as
+  `unexpected_shape`, not `NotASearch`**, so `canonical_search`'s refusals, T01's table and its
+  Python mirror are unchanged. The echo check on the search's response normally fails it first.
+- **A failed read's detail ends with a sentence of every response's cache values**, request by
+  request, each shortened. `NorwegianAdapter::read_with_cache` also returns them as `responses`,
+  which E0.5-T03-S01 SHOULD use for the checker's output, since the sentence can be long.
+- **Each response's shape is checked before its market**, as v0.2's reader does.
+- **A sailings row's `sailStartDate` and `sailEndDate` MUST be `YYYY-MM-DDT00:00`**, or the read
+  is `unexpected_shape`. A sailing outside the search's months is dropped before its nights are
+  checked, so a sailing that is not the search's cannot fail the read.
+- **The search's `packageId` is required but not used**: each events call takes its sailing row's
+  own (D89).
+- **The first live read, 2026-12-01 12:11am UTC**: 27 requests (1 search, 13 sailings calls, 13
+  events calls) in 5.8 seconds, 13 sailings, none dropped; 23 responses `REVALIDATE` and 4 `HIT`.
+  It matched `docs/research/norwegian-days.md` in every respect checked, so the second live read
+  the story allowed was not made.
