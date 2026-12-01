@@ -178,11 +178,13 @@ already stored**, or the next write of their latest version fails its condition.
 
 ### A search's alert state
 
-**It is `alert-state-contract.md`'s state, one for each checked search** (E0.6-T01-S03): the
-`watch` crate's `AlertState`. A search with no item is a healthy one. Its sort key, `ALERT`,
-begins with none of `CHECK#`, `LISTED#` and `CHANGE#`, so **no read of a search's history picks it
-up: each is a `Query` on a `begins_with` of its own prefix, and a read of `SEARCH#<id>` items MUST
-stay one.** The state names no key of its own, so a read is of the item asked for by key.
+**One for each checked search: the `alert` crate decides it and the `watch` crate stores it**
+(E0.6-T01-S02, E0.6-T01-S03, D96), each as its own `AlertState`. **This section is the one reference
+for the state**, and both crates MUST write and read the same JSON, which a test in each pins byte
+for byte. A search with no item is a healthy one. Its sort key, `ALERT`, begins with none of
+`CHECK#`, `LISTED#` and `CHANGE#`, so **no read of a search's history picks it up: each is a `Query`
+on a `begins_with` of its own prefix, and a read of `SEARCH#<id>` items MUST stay one.** The state
+names no key of its own, so a read is of the item asked for by key.
 
 | Attribute | Type | Holds |
 | --- | --- | --- |

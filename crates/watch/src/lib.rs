@@ -24,8 +24,9 @@
 //!   ([`WatchStore::claim_day`]). The result is written once, on that claim
 //!   ([`WatchStore::record_result`]). **A claim with no result is reported, never sent again by
 //!   itself.**
-//! - **A search's alert state is `alert-state-contract.md`'s**, which the `alert` crate decides
-//!   and this crate stores, with the same JSON ([`AlertState`]).
+//! - **A search's alert state is the one `docs/history-table.md`'s "A search's alert state"
+//!   gives**, which the `alert` crate decides and this crate stores, with the same JSON
+//!   ([`AlertState`]).
 
 mod alert;
 mod day;

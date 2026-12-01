@@ -1,4 +1,5 @@
-//! A search's alert state, as `alert-state-contract.md` fixes it (D96).
+//! A search's alert state, as `docs/history-table.md`'s "A search's alert state" gives it (D96):
+//! the `alert` crate decides it and this crate stores it.
 
 use report::FailureReason;
 use sailing::Date;

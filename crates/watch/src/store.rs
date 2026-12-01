@@ -63,7 +63,7 @@ pub trait WatchStore {
         result: &DayResult,
     ) -> Result<ResultWrite, Self::Error>;
 
-    /// The search's alert state, if one is stored. **None is a healthy search** (the contract).
+    /// The search's alert state, if one is stored. **None is a healthy search** (`docs/history-table.md`).
     ///
     /// # Errors
     ///
