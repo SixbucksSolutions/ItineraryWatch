@@ -1,26 +1,31 @@
-//! The probe Lambda's logic (E0.2-T04-S01, E0.3-T03-S01): one fixed Celebrity search, read once
-//! by the Celebrity adapter, and one fixed Norwegian search, read once by Norwegian's reader, with
-//! both outcomes returned together.
+//! The probe Lambda's logic (E0.2-T04-S01, E0.3-T03-S01, E0.5-T03-S02): one fixed Celebrity search,
+//! read once by the Celebrity adapter, and one fixed Norwegian search, read once by the Norwegian
+//! adapter, with both outcomes returned together.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
-//! - **An invocation MUST read each search once**, within its adapter's or reader's own limits:
-//!   for Celebrity, [`celebrity::CelebrityAdapter`]'s pages, one request after another, at most
+//! - **An invocation MUST read each search once**, within its adapter's own limits: for
+//!   Celebrity, [`celebrity::CelebrityAdapter`]'s pages, one request after another, at most
 //!   [`celebrity::MAX_PAGES`] (D57), which is one request for this search's one page of results;
-//!   for Norwegian, one search request and at most 3 sailings requests (D23). There MUST be no
-//!   loop, no retry and no redirect followed. Nothing here calls a cruise line a second time, and
-//!   the Celebrity half MUST NOT make any request but the adapter's.
+//!   for Norwegian, [`norwegian::NorwegianAdapter`]'s requests, one after another, at most
+//!   [`norwegian::MAX_REQUESTS`] within [`norwegian::DEADLINE`] (D89). There MUST be no loop, no
+//!   retry and no redirect followed. Nothing here calls a cruise line a second time, and each half
+//!   MUST NOT make any request but its adapter's.
 //! - **The searches MUST be the fixed US-market ones below** ([`CELEBRITY_SEARCH_URL`] and
 //!   [`NORWEGIAN_SEARCH_URL`]). The invocation's payload MUST be ignored, so that no caller can make
 //!   the probe read another URL. The market is checked on every read (D33).
-//! - **The adapter and the reader are blocking** (D50), so each MUST run inside
-//!   `tokio::task::spawn_blocking`, which is also where its HTTP client MUST be built and dropped.
-//!   The two lines run at once.
+//! - **The adapters are blocking** (D50), so each MUST run inside `tokio::task::spawn_blocking`,
+//!   which is also where its HTTP client MUST be built and dropped. The two lines run at once, so
+//!   the invocation lasts as long as the slower line, which is Norwegian's [`norwegian::DEADLINE`]
+//!   at most. The function's timeout in `infra/` MUST be above it.
+//! - **The Norwegian half MUST be read with [`norwegian::NorwegianAdapter::read_with_cache`]**, so
+//!   that the answer also carries each response's cache values (D89), which tell two copies of one
+//!   URL apart.
 //! - **A line that cannot be read at all MUST be an entry in `errors`, never a panic of the
-//!   function**: a search URL its adapter or reader refuses, an HTTP client that cannot be built,
-//!   or a read that panics. The other line's outcome still comes back.
+//!   function**: a search URL its adapter refuses, an HTTP client that cannot be built, or a read
+//!   that panics. The other line's outcome still comes back.
 //!
-//! The response is one JSON object with three keys, `celebrity`, `reports` and `errors`:
+//! The response is one JSON object with three keys, `celebrity`, `norwegian` and `errors`:
 //!
 //! ```json
 //! {
@@ -32,17 +37,27 @@
 //!     "sailings": [ { "cruiseLine": "celebrity", "ship": "Celebrity Eclipse",
 //!                     "departure": "2028-01-17", "itinerary": { "...": "..." }, "days": [] } ]
 //!   },
-//!   "reports": [ { "line": "norwegian", "outcome": "read", "...": "..." } ],
+//!   "norwegian": {
+//!     "searchUrl": "https://www.ncl.com/vacations?destinations=CARIBBEAN&...",
+//!     "readAt": "2026-11-30T15:54:07Z",
+//!     "requests": 3,
+//!     "outcome": "read",
+//!     "sailings": [ { "cruiseLine": "norwegian", "ship": "Norwegian Joy",
+//!                     "departure": "2028-01-31", "itinerary": { "...": "..." }, "days": [] } ],
+//!     "responses": [ { "url": "https://www.ncl.com/api/v2/vacations/search?...",
+//!                      "cdnCache": "HIT", "upstreamServiceTime": null } ],
+//!     "droppedOutsideMonths": 0
+//!   },
 //!   "errors": []
 //! }
 //! ```
 //!
-//! - **`celebrity` MUST be [`CelebrityRead`] when the adapter returned**, whether it read the
-//!   search or failed. `searchUrl` is the search read; `readAt` is when the read started, in UTC
-//!   as `YYYY-MM-DDTHH:MM:SSZ`, the form of a report's `fetchedAt`; `requests` MUST count every
-//!   request the adapter made, one that got no response included. `outcome` is then either
-//!   `"read"`, with `sailings`, every [`sailing::Sailing`] of the search in the `sailing` crate's
-//!   own JSON, or `"failed"`, with `reason`, the D9 [`report::FailureReason`] in its wire
+//! - **`celebrity` and `norwegian` MUST each be a [`LineRead`] when the line's adapter returned**,
+//!   whether it read the search or failed. `searchUrl` is the search read; `readAt` is when the
+//!   read started, in UTC as `YYYY-MM-DDTHH:MM:SSZ`; `requests` MUST count every request the
+//!   adapter made, one that got no response included. `outcome` is then either `"read"`, with
+//!   `sailings`, every [`sailing::Sailing`] of the search in the `sailing` crate's own JSON, days
+//!   included, or `"failed"`, with `reason`, the D9 [`report::FailureReason`] in its wire
 //!   spelling, and `detail`, the failure's sentence:
 //!
 //!   ```json
@@ -52,21 +67,25 @@
 //!   ```
 //!
 //!   **A failed read MUST be a `failed` outcome, not an entry in `errors`** (D9).
-//! - **`celebrity` MUST be `null` when Celebrity could not be read at all**, and Celebrity then
+//! - **Norwegian's read also holds its cache values** (D89), beside the outcome, whether it read
+//!   or failed: `responses`, one `{url, cdnCache, upstreamServiceTime}` for each response that
+//!   came back, in request order, each value `null` when the response did not carry it; and
+//!   `droppedOutsideMonths`, how many distinct sailings were dropped for departing outside the
+//!   search's months. Celebrity's read has neither.
+//! - **A line's place MUST be `null` when that line could not be read at all**, and the line then
 //!   MUST have an entry in `errors`: the adapter refused the search URL
 //!   ([`sailing::ReadError::NotASearch`]), the HTTP client could not be built, or the read
 //!   panicked.
-//! - **`reports` holds Norwegian's [`report::ProbeReport`] only**, in the `report` crate's wire
-//!   format, a failed read included. Celebrity MUST NOT have a report.
 //! - **`errors` holds a [`LineError`] for each line with no outcome**, Celebrity before Norwegian.
-//!   Each line MUST be either in `errors` or in its own place, `celebrity` or `reports`, never
+//!   Each line MUST be either in `errors` or in its own place, `celebrity` or `norwegian`, never
 //!   both and never neither.
 
 use std::cell::Cell;
 use std::time::SystemTime;
 
 use celebrity::CelebrityAdapter;
-use report::{CruiseLine, FailureReason, ProbeReport};
+use norwegian::{Clock, MonotonicClock, NorwegianAdapter};
+use report::{CruiseLine, FailureReason};
 use sailing::{Adapter, Failure, Fetch, FetchError, HttpRequest, HttpResponse, ReadError, Sailing};
 use serde::Serialize;
 
@@ -78,8 +97,8 @@ pub const CELEBRITY_SEARCH_URL: &str = "https://www.celebritycruises.com/cruises
 /// The Norwegian search the probe reads: the same trip as [`CELEBRITY_SEARCH_URL`], Caribbean
 /// cruises of 9 to 14 or 15 and more days in January 2028, from
 /// `docs/research/norwegian-search.md`. It is the search E0.2-T03-S02 read live (D50), in the US
-/// market that the reader states and checks (D33). Its dates MUST be moved to a later month before
-/// January 2028.
+/// market that the adapter states and checks (D33). Its dates MUST be moved to a later month
+/// before January 2028.
 pub const NORWEGIAN_SEARCH_URL: &str = "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc";
 
 /// What one invocation of the probe returns.
@@ -89,16 +108,18 @@ pub struct ProbeResponse {
     /// What the Celebrity adapter returned, or `None`, written as `null`, when Celebrity has an
     /// entry in `errors`.
     pub celebrity: Option<CelebrityRead>,
-    /// Norwegian's report, when it was read or its read failed.
-    pub reports: Vec<ProbeReport>,
+    /// What the Norwegian adapter returned, or `None`, written as `null`, when Norwegian has an
+    /// entry in `errors`.
+    pub norwegian: Option<NorwegianRead>,
     /// Each line that could not be read at all, and why, Celebrity first.
     pub errors: Vec<LineError>,
 }
 
-/// What the Celebrity adapter returned for one read of a search.
+/// What one line's adapter returned for one read of a search: the same for every line, with what
+/// only some lines report, `extra`, beside it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CelebrityRead {
+pub struct LineRead<E> {
     /// The search URL read.
     pub search_url: String,
     /// When the read started, in UTC as `YYYY-MM-DDTHH:MM:SSZ` (whole seconds).
@@ -107,16 +128,62 @@ pub struct CelebrityRead {
     pub requests: u32,
     /// The sailings read, or the failure.
     #[serde(flatten)]
-    pub outcome: CelebrityOutcome,
+    pub outcome: LineOutcome,
+    /// What the line reports beside its outcome, written into the same object.
+    #[serde(flatten)]
+    pub extra: E,
 }
 
-/// The adapter's answer: every sailing of the search, or a failure with its D9 reason.
+/// What the Celebrity adapter returned: a [`LineRead`] with nothing beside the outcome.
+pub type CelebrityRead = LineRead<NoExtra>;
+
+/// What the Norwegian adapter returned: a [`LineRead`] with the read's cache values (D89).
+pub type NorwegianRead = LineRead<NorwegianCache>;
+
+/// What a line reports beside its outcome when it has nothing to report: it writes no key.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct NoExtra {}
+
+/// What the Norwegian adapter reports beside its outcome (D89), written beside it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NorwegianCache {
+    /// One entry for each response that came back, in request order; a request with no response
+    /// has none.
+    pub responses: Vec<ResponseCache>,
+    /// How many distinct sailings were dropped for departing outside the search's months.
+    pub dropped_outside_months: usize,
+}
+
+/// One response's cache values (D89), which tell two copies of one URL apart.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResponseCache {
+    /// The request's URL, exactly as sent.
+    pub url: String,
+    /// The `desc` of the response's `cdn-cache` entry, such as `HIT`, or `None`, written `null`.
+    pub cdn_cache: Option<String>,
+    /// The response's `x-envoy-upstream-service-time`, as sent, or `None`, written `null`.
+    pub upstream_service_time: Option<String>,
+}
+
+impl From<norwegian::ResponseCache> for ResponseCache {
+    fn from(cache: norwegian::ResponseCache) -> Self {
+        Self {
+            url: cache.url,
+            cdn_cache: cache.cdn_cache,
+            upstream_service_time: cache.upstream_service_time,
+        }
+    }
+}
+
+/// An adapter's answer: every sailing of the search, or a failure with its D9 reason.
 ///
 /// On the wire it is tagged by `outcome`: `"read"` with `sailings`, or `"failed"` with `reason`
 /// and `detail`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
-pub enum CelebrityOutcome {
+pub enum LineOutcome {
     /// The search was read.
     Read {
         /// Every sailing of the search, in the order the adapter returned them.
@@ -131,7 +198,7 @@ pub enum CelebrityOutcome {
     },
 }
 
-impl CelebrityOutcome {
+impl LineOutcome {
     /// `"read"` or `"failed"`, as on the wire.
     #[must_use]
     pub const fn name(&self) -> &'static str {
@@ -186,8 +253,8 @@ impl LineError {
 /// Celebrity's outcome: what the adapter returned, or why it could not be asked.
 pub type CelebrityResult = Result<CelebrityRead, LineError>;
 
-/// One line's outcome as a report: its report, or why it has none.
-pub type LineResult = Result<ProbeReport, LineError>;
+/// Norwegian's outcome: what the adapter returned, or why it could not be asked.
+pub type NorwegianResult = Result<NorwegianRead, LineError>;
 
 /// A [`Fetch`] that counts the requests it passes on, each counted before it is made.
 struct Counting<'a> {
@@ -201,6 +268,18 @@ impl Fetch for Counting<'_> {
     fn fetch(&self, request: HttpRequest) -> Result<HttpResponse, FetchError> {
         self.requests.set(self.requests.get().saturating_add(1));
         self.fetch.fetch(request)
+    }
+}
+
+/// An adapter's result as a line's outcome: its sailings, or its D9 failure; or, for a search URL
+/// it refuses, the sentence that says so.
+fn outcome_of(result: Result<Vec<Sailing>, ReadError>) -> Result<LineOutcome, String> {
+    match result {
+        Ok(sailings) => Ok(LineOutcome::Read { sailings }),
+        Err(ReadError::Failed(Failure { reason, detail })) => {
+            Ok(LineOutcome::Failed { reason, detail })
+        }
+        Err(ReadError::NotASearch(sentence)) => Err(sentence),
     }
 }
 
@@ -222,39 +301,55 @@ pub fn read_celebrity<F: Fetch>(
         fetch: &fetch,
         requests: Cell::new(0),
     };
-    let outcome = match CelebrityAdapter.read(search_url, &counting) {
-        Ok(sailings) => CelebrityOutcome::Read { sailings },
-        Err(ReadError::Failed(Failure { reason, detail })) => {
-            CelebrityOutcome::Failed { reason, detail }
-        }
-        Err(ReadError::NotASearch(sentence)) => {
-            return Err(LineError::new(line, search_url, sentence));
-        }
-    };
-    Ok(CelebrityRead {
+    let result = CelebrityAdapter.read(search_url, &counting);
+    let outcome =
+        outcome_of(result).map_err(|sentence| LineError::new(line, search_url, sentence))?;
+    Ok(LineRead {
         search_url: search_url.to_owned(),
         read_at: utc::iso8601(read_at),
         requests: counting.requests.get(),
         outcome,
+        extra: NoExtra {},
     })
 }
 
-/// Reads `search_url` with Norwegian's reader through `fetch`, the HTTP client or why it could not
-/// be built.
+/// Reads `search_url` once with the Norwegian adapter's [`NorwegianAdapter::read_with_cache`]
+/// through `fetch`, the HTTP client or why it could not be built, counting the requests it makes.
+/// `clock` measures the adapter's deadline; `read_at` is when the read starts.
 ///
 /// # Errors
 ///
-/// A [`LineError`] when the client could not be built or the reader refuses the search URL; then
+/// A [`LineError`] when the client could not be built or the adapter refuses the search URL; then
 /// nothing is fetched.
-pub fn read_norwegian<F: norwegian::Fetch>(
+pub fn read_norwegian<F: Fetch>(
     search_url: &str,
-    fetch: Result<F, norwegian::FetchError>,
-    fetched_at: SystemTime,
-) -> LineResult {
+    fetch: Result<F, FetchError>,
+    clock: &dyn Clock,
+    read_at: SystemTime,
+) -> NorwegianResult {
     let line = CruiseLine::Norwegian;
     let fetch = fetch.map_err(|error| LineError::new(line, search_url, error.0))?;
-    norwegian::read(search_url, &fetch, fetched_at)
-        .map_err(|error| LineError::new(line, search_url, error.to_string()))
+    let counting = Counting {
+        fetch: &fetch,
+        requests: Cell::new(0),
+    };
+    let read = NorwegianAdapter.read_with_cache(search_url, &counting, clock);
+    let outcome =
+        outcome_of(read.result).map_err(|sentence| LineError::new(line, search_url, sentence))?;
+    Ok(LineRead {
+        search_url: search_url.to_owned(),
+        read_at: utc::iso8601(read_at),
+        requests: counting.requests.get(),
+        outcome,
+        extra: NorwegianCache {
+            responses: read
+                .responses
+                .into_iter()
+                .map(ResponseCache::from)
+                .collect(),
+            dropped_outside_months: read.dropped_outside_months,
+        },
+    })
 }
 
 /// Runs the two reads at once, each on the blocking pool, and gathers their outcomes. A read that
@@ -262,7 +357,7 @@ pub fn read_norwegian<F: norwegian::Fetch>(
 pub async fn read_both<C, N>(celebrity: C, norwegian: N) -> ProbeResponse
 where
     C: FnOnce() -> CelebrityResult + Send + 'static,
-    N: FnOnce() -> LineResult + Send + 'static,
+    N: FnOnce() -> NorwegianResult + Send + 'static,
 {
     let (celebrity, norwegian) = tokio::join!(
         tokio::task::spawn_blocking(celebrity),
@@ -270,7 +365,7 @@ where
     );
     let mut response = ProbeResponse {
         celebrity: None,
-        reports: Vec::new(),
+        norwegian: None,
         errors: Vec::new(),
     };
     match celebrity {
@@ -283,12 +378,12 @@ where
         )),
     }
     match norwegian {
-        Ok(Ok(report)) => response.reports.push(report),
+        Ok(Ok(read)) => response.norwegian = Some(read),
         Ok(Err(error)) => response.errors.push(error),
         Err(error) => response.errors.push(LineError::new(
             CruiseLine::Norwegian,
             NORWEGIAN_SEARCH_URL,
-            format!("The Norwegian read stopped before it returned a report: {error}"),
+            format!("The Norwegian read stopped before the adapter returned: {error}"),
         )),
     }
     response
@@ -305,10 +400,12 @@ pub async fn read_live() -> ProbeResponse {
             )
         },
         || {
+            let read_at = SystemTime::now();
             read_norwegian(
                 NORWEGIAN_SEARCH_URL,
                 norwegian::ReqwestFetch::new(),
-                SystemTime::now(),
+                &MonotonicClock::new(),
+                read_at,
             )
         },
     )

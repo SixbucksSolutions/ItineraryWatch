@@ -1,6 +1,7 @@
-//! The one report every probe returns, whatever the cruise line and however it fetched the search
-//! (the v0.1 epic, `docs/epics/v0.1.md`), ported from v0.1's `report.ts` (removed with v0.1's
-//! Worker in E0.2-T02-S03) in E0.2-T01-S01.
+//! The vocabulary the crates share, and v0.1's probe report, ported from v0.1's `report.ts`
+//! (removed with v0.1's Worker in E0.2-T02-S03) in E0.2-T01-S01 (the v0.1 epic,
+//! `docs/epics/v0.1.md`). No crate makes a [`ProbeReport`] since E0.5-T03-S02, when the probe's
+//! Norwegian half moved to the adapter: it is kept so that v0.1's wire format still reads.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!

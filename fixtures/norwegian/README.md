@@ -2,10 +2,12 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-These are the responses v0.1 recorded or constructed for its Norwegian probe, kept for the
-`norwegian` crate (E0.2-T03-S02) to read in its tests. v0.1's TypeScript tests that used them were
-removed with its Worker (E0.2-T02-S03). No test MAY reach ncl.com or any other cruise line: the
-crate's tests MUST serve each response from a fake HTTP client.
+These are the responses v0.1 recorded or constructed for its Norwegian probe, and those
+E0.5-T01-S01 recorded with the days. Since E0.5-T03-S02 removed v0.2's reader and its tests, only
+the `recorded-2026-11-30-...` files are read by a test (the adapter's); v0.1's are kept as
+records. v0.1's TypeScript tests that used them were removed with its Worker (E0.2-T02-S03).
+No test MAY reach ncl.com or any other cruise line: the crate's tests MUST serve each response
+from a fake HTTP client.
 
 **There are two recordings, each its own set of files with its own date:** v0.1's, of 2026-11-29,
 whose files are named `recorded-search.json` and the like, and E0.5-T01-S01's, of 2026-11-30,

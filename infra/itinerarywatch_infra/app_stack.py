@@ -48,28 +48,34 @@ if TYPE_CHECKING:
 # it with `cargo lambda build --release --arm64 --bin probe --locked` (D35, D38).
 PROBE_MANIFEST = Path(__file__).resolve().parents[2] / "crates" / "probe" / "Cargo.toml"
 
-# The probe's timeout is sized so that Lambda never cuts off a read before its own adapter or reader
-# gives up (E0.4-T01-S02). Each transport sets reqwest's blocking `timeout` of 15 seconds
+# The probe's timeout is sized so that Lambda never cuts off a read before its own adapter gives up
+# (E0.4-T01-S02, E0.5-T03-S02). Each transport sets reqwest's blocking `timeout` of 15 seconds
 # (`celebrity` and `norwegian`, `src/transport.rs`), but reqwest 0.13.5 gives that window once to
 # connect, send and read the headers, and again, fresh, to read the body (`bytes()`), so one
 # request MAY take 2 x 15 s = 30 s. The two lines are read at once, each on its own blocking thread
 # (D50), so the slower line sets the time, not their sum:
 #   Celebrity: at most 5 pages in turn (D57, `celebrity::MAX_PAGES`)   5 x 30 s = 150 s
-#   Norwegian: 1 search and at most 3 sailings requests in turn (D23)  4 x 30 s = 120 s
-#   The probe's reads: the slower of the two                                      150 s
-# One more window, 15 s, is left for the client's start, the runtime and the answer: 165 s. The
-# crates' limits are pinned against these numbers in `tests/test_probe.py`.
+#   Norwegian: the adapter's deadline (D89, `norwegian::DEADLINE`)                780 s
+#   The probe's reads: the slower of the two                                      780 s
+# Norwegian's read stops before it starts a request with less than 30 s of its deadline left
+# (`norwegian::REQUEST_ALLOWANCE`), and so it never outlasts 780 s, whatever Norwegian's speed: its
+# at most 49 requests (`norwegian::MAX_REQUESTS`) at 30 s each would take longer, so a slow site
+# ends the read at the deadline, as `incomplete`.
+# 30 s more are left for the client's start, the runtime and the answer: 810 s, under Lambda's
+# longest timeout, 900 s. The crates' limits are pinned against these numbers in
+# `tests/test_probe.py`, and `probe-run.yml`'s read timeout and job timeout are above it.
 READER_REQUEST_TIMEOUT_SECONDS = 15
 # The windows one request MAY use: the headers' and then the body's.
 REQUEST_WINDOWS = 2
 CELEBRITY_MAX_REQUESTS = 5
-NORWEGIAN_MAX_REQUESTS = 4
-PROBE_READS_SECONDS = (
-    max(CELEBRITY_MAX_REQUESTS, NORWEGIAN_MAX_REQUESTS)
-    * REQUEST_WINDOWS
-    * READER_REQUEST_TIMEOUT_SECONDS
+NORWEGIAN_MAX_REQUESTS = 49
+NORWEGIAN_DEADLINE_SECONDS = 780
+NORWEGIAN_REQUEST_ALLOWANCE_SECONDS = REQUEST_WINDOWS * READER_REQUEST_TIMEOUT_SECONDS
+PROBE_READS_SECONDS = max(
+    CELEBRITY_MAX_REQUESTS * REQUEST_WINDOWS * READER_REQUEST_TIMEOUT_SECONDS,
+    NORWEGIAN_DEADLINE_SECONDS,
 )
-PROBE_HEADROOM_SECONDS = 15
+PROBE_HEADROOM_SECONDS = 30
 PROBE_TIMEOUT = Duration.seconds(PROBE_READS_SECONDS + PROBE_HEADROOM_SECONDS)
 PROBE_MEMORY_MIB = 256
 PROBE_LOG_RETENTION = logs.RetentionDays.ONE_MONTH

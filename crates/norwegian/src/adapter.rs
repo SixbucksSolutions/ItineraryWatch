@@ -54,7 +54,7 @@ use serde_json::Value;
 
 use crate::clock::{Clock, MonotonicClock};
 use crate::days::{self, Expected, date_time, shorten};
-use crate::read::{
+use crate::response::{
     COUNTRY, CURRENCY, Failure, Listing, cache_status, check_echo, check_market, header,
     no_response, parse_listing, plural, recognise,
 };
@@ -746,7 +746,7 @@ mod tests {
     use serde_json::Value;
 
     use super::{Clock, NorwegianAdapter, ResponseCache, in_bucket, month};
-    use report::{CruiseLine, FailureReason};
+    use sailing::{CruiseLine, FailureReason};
 
     const TERRY: &str = "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc";
     const JOY: &str = "JOY9MIANASCBRORJWILFMHMIA";
