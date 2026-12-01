@@ -1,0 +1,910 @@
+//! The notifier Lambda function's logic (E0.6-T02-S01; D6, D7, D9, D67, D92, D96, D99): each
+//! watch's daily summary to its recipients, the owner's alert, and the day's decisions recorded,
+//! from the history and the watches in one table, through a [`Mailer`].
+//!
+//! RFC 2119 keywords; the capitals are load-bearing.
+//!
+//! [`notify`] joins the `summary`, `alert` and `watch` crates and the history behind one handler.
+//! It is synchronous: the binary runs it inside `tokio::task::spawn_blocking` (D50), with
+//! `store::DynamoStore` and [`SesMailer`], whose methods MUST be called from outside the runtime's
+//! async context. Its tests run it over `history::MemoryStore`, `watch::MemoryWatchStore` and a
+//! fake [`Mailer`], with no email sent and no AWS reached.
+//!
+//! # The payload
+//!
+//! **It MUST be exactly `{}` or `{"rehearsal": n}`, `n` a whole number from 1 to 4, and nothing
+//! else** ([`mode`]); any other payload is refused before anything is read or sent ([`Refused`]).
+//!
+//! - **`{}` is the day's run** ([`Mode::Day`]): the UTC day the clock reads as the invocation
+//!   starts (`checker_lambda::utc_day`); the configured searches and the data table, from the
+//!   checker's variables exactly as the checker reads them (`checker_lambda::config_from`,
+//!   `ITINERARYWATCH_SEARCHES` and `ITINERARYWATCH_TABLE`); and every watch, and the owner, from
+//!   that table.
+//! - **`{"rehearsal": n}` is a rehearsal of step `n`** ([`Mode::Rehearsal`]): it reads
+//!   `itinerarywatch-rehearsal` (`rehearsal_lambda::REHEARSAL_TABLE`), fixed in code, for the
+//!   step's day (`Step::day`), and decides **one watch fixed in code** ([`rehearsal_watch`]),
+//!   [`REHEARSAL_WATCH_ID`], holding `REHEARSAL_CELEBRITY_URL` and `REHEARSAL_NORWEGIAN_URL`,
+//!   **whose one recipient is the owner**, read from the data table (`ITINERARYWATCH_TABLE`). Its
+//!   searches are the rehearsal's two ([`rehearsal_searches`]). **Every subject it sends starts
+//!   with [`REHEARSAL_PREFIX`].** Its claims, the owner's day and its alert states are kept in the
+//!   rehearsal's table, which the rehearsal's step 1 empties, so a rehearsal MAY be run again.
+//!
+//! # Each watch, on its own (D96, D99)
+//!
+//! **A watch is decided on its own: an unreadable item, a store error, a summary that cannot be
+//! made or a failed send for one watch MUST NOT stop any other**, and the answer names the one that
+//! failed by its position and, where it has one, its id. For each watch, in the order of its id:
+//!
+//! 1. **Each of its searches is matched to a configured search by its id** (D66): its URL is given
+//!    its canonical form by its line's adapter, `CelebrityAdapter` or `NorwegianAdapter`, and
+//!    `checker::search_id` of that is compared with each configured search's. **A URL that
+//!    matches none, or that its adapter refuses, is `NotConfigured`**, listed in a summary as not
+//!    checked, so that it never fails silently (D96).
+//! 2. **The day's check of each matched search is read** (`history::Store::check`), **none being
+//!    `NoCheck`**, and, for a read, the day's changes (`Store::changes`, those of the day) and the
+//!    records of the versions they name (`Store::version`).
+//! 3. **`summary::summarize` makes the summary**, or none.
+//! 4. **The watch's day is claimed** (`WatchStore::claim_day`), a conditional write, before
+//!    anything is sent. **A claim lost to an earlier run sends nothing**, and reports the stored
+//!    result, or `no_result` where that run recorded none: **a claim with no result is reported,
+//!    never sent again by itself.**
+//! 5. **A summary is sent to each recipient in the watch's order**, through the [`Mailer`], a
+//!    failed send not stopping the next; no summary sends nothing.
+//! 6. **The result is recorded on the claim** (`WatchStore::record_result`): `sent` with each send
+//!    by recipient position, SES's error text through `watch::SendResult::failed`, which hides
+//!    every `@` word; `quiet` when no search changed and every one was read; `failures_only` when
+//!    no search changed and some search was not read (D7, D9).
+//!
+//! **Steps 1 to 3 only read, so a watch that cannot be decided is not claimed**, and a later run
+//! the same day decides it once the cause is fixed.
+//!
+//! # The owner's alert, at most once a UTC day (D9, D96)
+//!
+//! **The order MUST be this one**, so that the owner's email goes at most once a UTC day and each
+//! search's state converges on the day's decision:
+//!
+//! 1. **Each configured search is decided, with no write**: its stored alert state
+//!    (`WatchStore::alert_state`) and its check for the day go to `alert::decide`. A search whose
+//!    state, check or decision cannot be read is an error in the answer, and the others go on.
+//! 2. **The day's alerts are rendered as one email** (`alert::render`), in the owner's time zone
+//!    (`alert::Zone::from_iana`); **a zone the database does not hold falls back to UTC,
+//!    labelled, and is not an error.**
+//! 3. **The owner's day is claimed** (`WatchStore::claim_owner_day`), whether or not there is an
+//!    email. **Only if this run claimed it and there is an email is the email sent**, to the owner
+//!    alone; then the result is recorded (`WatchStore::record_owner_result`): `sent` with its one
+//!    send, its error hidden as a recipient's is, or `quiet` with none. **A claim lost sends
+//!    nothing, and is no error.**
+//! 4. **Then each search's decided state is stored** (`WatchStore::put_alert_state`). A second run
+//!    the same day loses the claim, sends nothing, and stores the states again, which changes
+//!    nothing, since each search is `already_decided`.
+//!
+//! **No state is stored when the owner's day could not be settled**: no owner stored, the owner
+//! unreadable, or the claim failing. Each search is then decided again by the next run, so that an
+//! alert is not lost before the owner can be told.
+//!
+//! The `watch` crate's `AlertState` and the `alert` crate's share one JSON
+//! (`docs/history-table.md`, "A search's alert state"), and are converted through it.
+//!
+//! # The answer, and what it MUST NOT hold (D92)
+//!
+//! [`NotifierResponse`]: the day, the mode and step, each watch's position, id, outcome, subject
+//! and sends by recipient position, each configured search's index, id, decision, state, reason
+//! and alert kind, and the owner's email's outcome, subject and result.
+//!
+//! ```json
+//! {
+//!   "day": "2026-12-03", "mode": "day", "step": null,
+//!   "watches": [
+//!     { "position": 1, "id": "jan-2028", "alreadyClaimed": false, "outcome": "sent",
+//!       "subject": "ItineraryWatch: Jan 2028: 1 change on 2026-12-03",
+//!       "sends": [ { "recipient": 1, "ok": true, "error": null } ], "error": null }
+//!   ],
+//!   "searches": [
+//!     { "index": 0, "id": "3068bd77...", "decision": "decided", "state": "failing",
+//!       "reason": "refused", "alert": "started_failing", "error": null }
+//!   ],
+//!   "owner": { "outcome": "sent", "alreadyClaimed": false,
+//!              "subject": "ItineraryWatch: 1 search alert on 2026-12-03", "alerts": 1,
+//!              "ok": true, "error": null }
+//! }
+//! ```
+//!
+//! **It MUST NOT hold an email address, an email's body or a check's failure detail, and neither
+//! MAY any log line**: a recipient is its position, an error text has every `@` word hidden, and a
+//! failure's detail goes into the owner's email only. When the watches cannot be listed at all,
+//! the answer holds one watch report at position 0, with no id, that says so.
+
+mod payload;
+mod ses;
+mod states;
+
+use celebrity::CelebrityAdapter;
+use checker_lambda::Search as ConfiguredSearch;
+use history::{CheckResult, SearchId, UtcSeconds};
+use norwegian::NorwegianAdapter;
+use rehearsal_lambda::{REHEARSAL_CELEBRITY_URL, REHEARSAL_NORWEGIAN_URL, Step};
+use sailing::{Adapter, CruiseLine, Date};
+use serde::{Deserialize, Serialize};
+use summary::{DayChange, SearchDay, SearchStatus};
+use watch::{
+    Claim, DayResult, EmailAddress, Outcome, Owner, OwnerClaim, Recipient, ResultWrite, SendResult,
+    Watch, WatchId, WatchStore,
+};
+
+pub use payload::{Refused, mode};
+pub use ses::{SesMailer, sender_from, ses_config};
+pub use states::{to_alert_state, to_watch_state};
+
+/// The environment variable that holds the sender's address, from which every email is sent.
+/// **It MUST NOT be logged or answered.**
+pub const SENDER_VARIABLE: &str = "ITINERARYWATCH_SENDER";
+
+/// The rehearsal watch's id.
+pub const REHEARSAL_WATCH_ID: &str = "rehearsal";
+
+/// The rehearsal watch's title, as its summaries' subjects show it.
+pub const REHEARSAL_TITLE: &str = "Jan 2028 Caribbean";
+
+/// Every rehearsal email's subject starts with this.
+pub const REHEARSAL_PREFIX: &str = "Rehearsal: ";
+
+/// What an invocation runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// `{}`: the day's real run.
+    Day,
+    /// `{"rehearsal": n}`.
+    Rehearsal(Step),
+}
+
+/// One plain-text email sent. `Err` is SES's error text (the notifier hides any `@` word before
+/// it is stored or answered, through `watch::SendResult::failed`).
+pub trait Mailer {
+    /// Sends `text`, with `subject`, to `to`.
+    ///
+    /// # Errors
+    ///
+    /// SES's error text, which MUST NOT hold the email's body.
+    fn send(&mut self, to: &EmailAddress, subject: &str, text: &str) -> Result<(), String>;
+}
+
+/// One run's fixed inputs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Run {
+    /// The UTC day decided: the clock's day for `Mode::Day`, the step's day in a rehearsal.
+    pub day: Date,
+    /// What the run is.
+    pub mode: Mode,
+    /// The configured searches, in order: the checker's (`checker_lambda::Config::searches`)
+    /// for `Mode::Day`, the rehearsal's two (`rehearsal_lambda::rehearsal_celebrity_search()`,
+    /// then `rehearsal_norwegian_search()`) in a rehearsal; [`rehearsal_searches`] gives those.
+    pub searches: Vec<ConfiguredSearch>,
+    /// The instant the run started, for each claim's `claimedAt`.
+    pub now: UtcSeconds,
+}
+
+/// The rehearsal's two searches, Celebrity's then Norwegian's.
+///
+/// # Errors
+///
+/// An adapter's sentence, were it ever to refuse a rehearsal URL; the rehearsal's tests show
+/// neither does.
+pub fn rehearsal_searches() -> Result<Vec<ConfiguredSearch>, String> {
+    Ok(vec![
+        rehearsal_lambda::rehearsal_celebrity_search()?,
+        rehearsal_lambda::rehearsal_norwegian_search()?,
+    ])
+}
+
+/// The rehearsal's one watch, fixed in code: id [`REHEARSAL_WATCH_ID`], title
+/// [`REHEARSAL_TITLE`], the rehearsal's Celebrity search and then its Norwegian one, and **the
+/// owner as its one recipient**, in the owner's time zone.
+///
+/// # Errors
+///
+/// A sentence, were a fixed part ever refused; a test shows none is.
+pub fn rehearsal_watch(owner: &Owner) -> Result<Watch, String> {
+    let fixed =
+        |error: &dyn std::fmt::Display| format!("The rehearsal's watch is refused: {error}");
+    let id = WatchId::new(REHEARSAL_WATCH_ID).map_err(|error| fixed(&error))?;
+    let searches = vec![
+        watch::Search::new(CruiseLine::Celebrity, REHEARSAL_CELEBRITY_URL)
+            .map_err(|error| fixed(&error))?,
+        watch::Search::new(CruiseLine::Norwegian, REHEARSAL_NORWEGIAN_URL)
+            .map_err(|error| fixed(&error))?,
+    ];
+    let recipient = Recipient::new(owner.email().clone(), owner.time_zone().map(str::to_owned))
+        .map_err(|error| fixed(&error))?;
+    Watch::new(id, REHEARSAL_TITLE, searches, vec![recipient]).map_err(|error| fixed(&error))
+}
+
+/// What one invocation returns. **It holds no email address, no email's body and no failure's
+/// detail** (D92).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotifierResponse {
+    /// The UTC day decided.
+    pub day: Date,
+    /// `day` or `rehearsal`.
+    pub mode: ModeName,
+    /// The rehearsal's step, 1 to 4, or `None` for the day's run.
+    pub step: Option<u8>,
+    /// Each watch, in the order read (by id), or the rehearsal's one.
+    pub watches: Vec<WatchReport>,
+    /// Each configured search, in configured order.
+    pub searches: Vec<SearchReport>,
+    /// The owner's alert email.
+    pub owner: OwnerReport,
+}
+
+/// The mode's name in the answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModeName {
+    /// The day's run.
+    Day,
+    /// A rehearsal.
+    Rehearsal,
+}
+
+/// One watch's decision for the day.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchReport {
+    /// The watch's position among those read, counted from 1; 0 only when the watches could not
+    /// be listed at all.
+    pub position: usize,
+    /// The watch's id; for an unreadable item, its id as stored, its `@` words hidden.
+    pub id: Option<String>,
+    /// True when the day's claim was lost to an earlier run, and what it decided is reported.
+    pub already_claimed: bool,
+    /// What was decided.
+    pub outcome: WatchOutcome,
+    /// The summary's subject, where one was made (or stored).
+    pub subject: Option<String>,
+    /// Each send, by recipient position.
+    pub sends: Vec<SendResult>,
+    /// A sentence: why the watch is `error`, or why a result could not be recorded. **It never
+    /// holds an address, a body or a failure's detail.**
+    pub error: Option<String>,
+}
+
+/// What became of a watch's day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WatchOutcome {
+    /// A summary was made and sent or tried for each recipient.
+    Sent,
+    /// No change and every search read: nothing sent.
+    Quiet,
+    /// No change, some search not read: nothing sent (D9).
+    FailuresOnly,
+    /// The claim was lost and the stored claim has no result: nothing sent.
+    NoResult,
+    /// The watch could not be decided: an unreadable item, a store error, a summary error.
+    Error,
+}
+
+/// One configured search's alert decision for the day.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchReport {
+    /// Its 0-based index, as configured.
+    pub index: usize,
+    /// Its id, in hex.
+    pub id: String,
+    /// Whether it was decided now, already, or could not be.
+    pub decision: Decided,
+    /// `healthy` or `failing`; `None` on an error.
+    pub state: Option<String>,
+    /// While failing, its reason's name, such as `other_market` or `no_check`.
+    pub reason: Option<String>,
+    /// The alert kind, where the day gave one: `started_failing`, `reason_changed`, `reminder` or
+    /// `recovered`.
+    pub alert: Option<String>,
+    /// Why it could not be decided, or its new state not stored, as a sentence.
+    pub error: Option<String>,
+}
+
+/// Whether a search's day was decided.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decided {
+    /// Decided now.
+    Decided,
+    /// Its stored state is for the day or a later one: decided by an earlier run.
+    AlreadyDecided,
+    /// It could not be decided.
+    Error,
+}
+
+/// The owner's alert email for the day.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnerReport {
+    /// What became of it.
+    pub outcome: OwnerOutcome,
+    /// True when the owner's day was claimed by an earlier run, and what it did is reported.
+    pub already_claimed: bool,
+    /// The email's subject, where one was made (or stored).
+    pub subject: Option<String>,
+    /// The day's alerts in the email this run made.
+    pub alerts: usize,
+    /// The send's result, where one was tried.
+    pub ok: Option<bool>,
+    /// SES's error text, its `@` words hidden, or a sentence.
+    pub error: Option<String>,
+}
+
+/// What became of the owner's alert email.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OwnerOutcome {
+    /// The email went.
+    Sent,
+    /// The send was tried and failed.
+    SendFailed,
+    /// No alert today: nothing to send.
+    Quiet,
+    /// No owner stored: the alerts could not be sent.
+    NoOwner,
+    /// The owner's day was claimed before, with no result: nothing sent.
+    NoResult,
+    /// A store error.
+    Error,
+}
+
+/// An error's text with every `@` word hidden, for an answer or a log (D92).
+fn hidden(error: &impl std::fmt::Display) -> String {
+    watch::hide_addresses(&error.to_string())
+}
+
+/// Runs the notifier once. `owner` is the owner as read from the data table (the caller reads it:
+/// in a rehearsal the data table is not `store`). `history` and `store` are the history and the
+/// watch store of the run's table (the data table for `Mode::Day`, the rehearsal table in a
+/// rehearsal). In `Mode::Day` the watches are `store.watches()`; in a rehearsal, the one fixed
+/// rehearsal watch ([`rehearsal_watch`]), whose one recipient is the owner. It never panics on bad
+/// data and never returns an error: every failure is in the answer. The crate's rustdoc gives the
+/// order of its reads, claims, sends and writes.
+pub fn notify<H, W, M>(
+    run: &Run,
+    owner: Result<Option<Owner>, String>,
+    history: &H,
+    store: &mut W,
+    mailer: &mut M,
+) -> NotifierResponse
+where
+    H: history::Store,
+    W: WatchStore,
+    M: Mailer,
+{
+    let mut watches = Vec::new();
+    match run.mode {
+        Mode::Day => match store.watches() {
+            Ok(items) => {
+                for (at, item) in items.into_iter().enumerate() {
+                    let position = at + 1;
+                    watches.push(match item {
+                        Ok(watch) => decide_watch(run, position, &watch, history, store, mailer),
+                        Err(unreadable) => WatchReport::failed(
+                            position,
+                            Some(unreadable.id),
+                            format!("The watch's item cannot be read: {}", unreadable.why),
+                        ),
+                    });
+                }
+            }
+            Err(error) => watches.push(WatchReport::failed(
+                0,
+                None,
+                format!("The watches could not be read: {}", hidden(&error)),
+            )),
+        },
+        Mode::Rehearsal(_) => {
+            let id = Some(REHEARSAL_WATCH_ID.to_owned());
+            watches.push(match &owner {
+                Ok(Some(owner)) => match rehearsal_watch(owner) {
+                    Ok(watch) => decide_watch(run, 1, &watch, history, store, mailer),
+                    Err(sentence) => WatchReport::failed(1, id, sentence),
+                },
+                Ok(None) => WatchReport::failed(
+                    1,
+                    id,
+                    "No owner is stored, so the rehearsal's watch has no recipient".to_owned(),
+                ),
+                Err(error) => WatchReport::failed(
+                    1,
+                    id,
+                    format!(
+                        "The owner could not be read, so the rehearsal's watch has no \
+                         recipient: {}",
+                        watch::hide_addresses(error)
+                    ),
+                ),
+            });
+        }
+    }
+    let (searches, owner) = alert_owner(run, owner, history, store, mailer);
+    let (mode, step) = match run.mode {
+        Mode::Day => (ModeName::Day, None),
+        Mode::Rehearsal(step) => (ModeName::Rehearsal, Some(step.number())),
+    };
+    NotifierResponse {
+        day: run.day,
+        mode,
+        step,
+        watches,
+        searches,
+        owner,
+    }
+}
+
+impl WatchReport {
+    /// A watch that could not be decided, with why.
+    fn failed(position: usize, id: Option<String>, error: String) -> Self {
+        Self {
+            position,
+            id,
+            already_claimed: false,
+            outcome: WatchOutcome::Error,
+            subject: None,
+            sends: Vec::new(),
+            error: Some(error),
+        }
+    }
+
+    /// A watch whose day an earlier run claimed, with what it recorded, if anything.
+    fn claimed_before(position: usize, id: String, result: Option<DayResult>) -> Self {
+        let (outcome, subject, sends) = match result {
+            None => (WatchOutcome::NoResult, None, Vec::new()),
+            Some(result) => (
+                watch_outcome(result.outcome()),
+                result.subject().map(str::to_owned),
+                result.sends().to_vec(),
+            ),
+        };
+        Self {
+            position,
+            id: Some(id),
+            already_claimed: true,
+            outcome,
+            subject,
+            sends,
+            error: None,
+        }
+    }
+}
+
+/// A recorded outcome as the answer's.
+const fn watch_outcome(outcome: Outcome) -> WatchOutcome {
+    match outcome {
+        Outcome::Sent => WatchOutcome::Sent,
+        Outcome::Quiet => WatchOutcome::Quiet,
+        Outcome::FailuresOnly => WatchOutcome::FailuresOnly,
+    }
+}
+
+/// Decides one watch's day: reads, summary, claim, sends, result (the crate's rustdoc).
+fn decide_watch<H, W, M>(
+    run: &Run,
+    position: usize,
+    watch: &Watch,
+    history: &H,
+    store: &mut W,
+    mailer: &mut M,
+) -> WatchReport
+where
+    H: history::Store,
+    W: WatchStore,
+    M: Mailer,
+{
+    let id = watch.id().as_str().to_owned();
+    let days = match search_days(run, watch, history) {
+        Ok(days) => days,
+        Err(sentence) => return WatchReport::failed(position, Some(id), sentence),
+    };
+    let summary = match summary::summarize(watch.title(), run.day, &days) {
+        Ok(summary) => summary,
+        Err(error) => {
+            return WatchReport::failed(
+                position,
+                Some(id),
+                format!("The summary could not be made: {}", hidden(&error)),
+            );
+        }
+    };
+    match store.claim_day(watch.id(), run.day, run.now) {
+        Ok(Claim::Claimed) => {}
+        Ok(Claim::AlreadyClaimed(record)) => {
+            return WatchReport::claimed_before(position, id, record.result);
+        }
+        Err(error) => {
+            return WatchReport::failed(
+                position,
+                Some(id),
+                format!("The watch's day could not be claimed: {}", hidden(&error)),
+            );
+        }
+    }
+    let (outcome, subject, sends) = match summary {
+        None if days
+            .iter()
+            .all(|day| matches!(day.status, SearchStatus::Read(_))) =>
+        {
+            (Outcome::Quiet, None, Vec::new())
+        }
+        None => (Outcome::FailuresOnly, None, Vec::new()),
+        Some(summary) => {
+            let subject = subject_for(run.mode, summary.subject);
+            let sends = watch
+                .recipients()
+                .iter()
+                .zip(1_u32..)
+                .map(|(recipient, at)| {
+                    match mailer.send(recipient.email(), &subject, &summary.text) {
+                        Ok(()) => SendResult::succeeded(at),
+                        Err(error) => SendResult::failed(at, &error),
+                    }
+                })
+                .collect();
+            (Outcome::Sent, Some(subject), sends)
+        }
+    };
+    let error = record(
+        DayResult::new(outcome, subject.clone(), sends.clone()),
+        |result| store.record_result(watch.id(), run.day, result),
+    );
+    WatchReport {
+        position,
+        id: Some(id),
+        already_claimed: false,
+        outcome: watch_outcome(outcome),
+        subject,
+        sends,
+        error,
+    }
+}
+
+/// Records a day's result through `write`: `None` when it was written, or why not, as a sentence.
+fn record<E: std::fmt::Display>(
+    result: Result<DayResult, watch::RecordError>,
+    write: impl FnOnce(&DayResult) -> Result<ResultWrite, E>,
+) -> Option<String> {
+    let result = match result {
+        Ok(result) => result,
+        Err(error) => return Some(format!("The result could not be made: {error}")),
+    };
+    match write(&result) {
+        Ok(ResultWrite::Written) => None,
+        Ok(ResultWrite::NoClaim) => {
+            Some("The result was not recorded: the day's claim is gone".to_owned())
+        }
+        Ok(ResultWrite::AlreadyRecorded) => {
+            Some("The result was not recorded: the day's claim already holds one".to_owned())
+        }
+        Err(error) => Some(format!(
+            "The result could not be recorded: {}",
+            hidden(&error)
+        )),
+    }
+}
+
+/// The subject sent: the rehearsal's prefix, then `subject`, in a rehearsal.
+fn subject_for(mode: Mode, subject: String) -> String {
+    match mode {
+        Mode::Day => subject,
+        Mode::Rehearsal(_) => format!("{REHEARSAL_PREFIX}{subject}"),
+    }
+}
+
+/// The configured search a watch's search is, by id (D66), or `None`.
+fn configured<'a>(
+    searches: &'a [ConfiguredSearch],
+    search: &watch::Search,
+) -> Option<&'a ConfiguredSearch> {
+    let adapter: &dyn Adapter = match search.cruise_line() {
+        CruiseLine::Celebrity => &CelebrityAdapter,
+        CruiseLine::Norwegian => &NorwegianAdapter,
+    };
+    let canonical = adapter.canonical_search(search.url()).ok()?;
+    let id = checker::search_id(&canonical);
+    searches.iter().find(|configured| configured.id == id)
+}
+
+/// What the run's day holds for each of the watch's searches, in the watch's order.
+fn search_days<H: history::Store>(
+    run: &Run,
+    watch: &Watch,
+    history: &H,
+) -> Result<Vec<SearchDay>, String> {
+    watch
+        .searches()
+        .iter()
+        .map(|search| {
+            let status = match configured(&run.searches, search) {
+                None => SearchStatus::NotConfigured,
+                Some(configured) => day_status(history, &configured.id, run.day)?,
+            };
+            Ok(SearchDay {
+                line: search.cruise_line(),
+                url: search.url().to_owned(),
+                status,
+            })
+        })
+        .collect()
+}
+
+/// What the day holds for one configured search: its check, and for a read the day's changes with
+/// the records they name.
+fn day_status<H: history::Store>(
+    history: &H,
+    search: &SearchId,
+    day: Date,
+) -> Result<SearchStatus, String> {
+    let failed = |what: &str, error: &H::Error| {
+        format!(
+            "The search {}'s {what} could not be read: {}",
+            search.as_str(),
+            hidden(error)
+        )
+    };
+    let check = history
+        .check(search, day)
+        .map_err(|error| failed("check", &error))?;
+    Ok(match check.map(|check| check.result) {
+        None => SearchStatus::NoCheck,
+        Some(CheckResult::Failed(failure)) => SearchStatus::Failed(failure),
+        Some(CheckResult::Read { .. }) => {
+            let changes = history
+                .changes(search)
+                .map_err(|error| failed("changes", &error))?;
+            let mut day_changes = Vec::new();
+            for change in changes.into_iter().filter(|change| change.day == day) {
+                let record_of = |number: Option<u32>| {
+                    number
+                        .map(|number| history.version(&change.key, number))
+                        .transpose()
+                        .map(|version| version.flatten().map(|version| version.sailing))
+                        .map_err(|error| failed("versions", &error))
+                };
+                let before = record_of(change.before)?;
+                let after = record_of(change.after)?;
+                day_changes.push(DayChange {
+                    change,
+                    before,
+                    after,
+                });
+            }
+            SearchStatus::Read(day_changes)
+        }
+    })
+}
+
+/// A decided search, kept for step 4: its place among the reports, its id and its new state.
+struct ToStore {
+    index: usize,
+    id: SearchId,
+    state: alert::AlertState,
+}
+
+/// The owner's alert: decide, render, claim and send, then store (the crate's rustdoc).
+fn alert_owner<H, W, M>(
+    run: &Run,
+    owner: Result<Option<Owner>, String>,
+    history: &H,
+    store: &mut W,
+    mailer: &mut M,
+) -> (Vec<SearchReport>, OwnerReport)
+where
+    H: history::Store,
+    W: WatchStore,
+    M: Mailer,
+{
+    // 1. Each search decided, with no write.
+    let mut reports = Vec::with_capacity(run.searches.len());
+    let mut to_store = Vec::new();
+    let mut alerts = Vec::new();
+    for (index, search) in run.searches.iter().enumerate() {
+        let mut report = SearchReport {
+            index,
+            id: search.id.as_str().to_owned(),
+            decision: Decided::Error,
+            state: None,
+            reason: None,
+            alert: None,
+            error: None,
+        };
+        match decide_search(run.day, search, history, store) {
+            Ok(alert::Decision::AlreadyDecided { state }) => {
+                report.decision = Decided::AlreadyDecided;
+                describe(&mut report, &state);
+            }
+            Ok(alert::Decision::Decided { state, alert }) => {
+                report.decision = Decided::Decided;
+                describe(&mut report, &state);
+                report.alert = alert.as_ref().map(|alert| kind_name(alert.kind).to_owned());
+                alerts.extend(alert);
+                to_store.push(ToStore {
+                    index,
+                    id: search.id.clone(),
+                    state,
+                });
+            }
+            Err(sentence) => report.error = Some(sentence),
+        }
+        reports.push(report);
+    }
+
+    // 2. The day's alerts as one email, in the owner's zone or UTC.
+    let zone = owner
+        .as_ref()
+        .ok()
+        .and_then(Option::as_ref)
+        .and_then(Owner::time_zone)
+        .and_then(|name| alert::Zone::from_iana(name).ok());
+    let email = alert::render(run.day, &alerts, zone.as_ref()).map(|email| alert::Email {
+        subject: subject_for(run.mode, email.subject),
+        text: email.text,
+    });
+
+    // 3. The owner's day claimed, and the email sent only on this run's claim.
+    let mut owner_report = OwnerReport {
+        outcome: OwnerOutcome::Error,
+        already_claimed: false,
+        subject: None,
+        alerts: alerts.len(),
+        ok: None,
+        error: None,
+    };
+    let settled = match owner {
+        Err(error) => {
+            owner_report.error = Some(format!(
+                "The owner could not be read: {}",
+                watch::hide_addresses(&error)
+            ));
+            false
+        }
+        Ok(None) => {
+            owner_report.outcome = OwnerOutcome::NoOwner;
+            false
+        }
+        Ok(Some(owner)) => send_to_owner(run, &owner, email, store, mailer, &mut owner_report),
+    };
+
+    // 4. Each decided state stored, once the owner's day is settled.
+    if settled {
+        for ToStore { index, id, state } in to_store {
+            let stored = to_watch_state(&state).and_then(|state| {
+                store
+                    .put_alert_state(&id, &state)
+                    .map_err(|error| hidden(&error))
+            });
+            if let (Err(why), Some(report)) = (stored, reports.get_mut(index)) {
+                report.error = Some(format!("Its new state could not be stored: {why}"));
+            }
+        }
+    }
+    (reports, owner_report)
+}
+
+/// Claims the owner's day and, on this run's claim, sends `email` and records the result, filling
+/// `report`. True when the day is settled: claimed now or before.
+fn send_to_owner<W: WatchStore, M: Mailer>(
+    run: &Run,
+    owner: &Owner,
+    email: Option<alert::Email>,
+    store: &mut W,
+    mailer: &mut M,
+    report: &mut OwnerReport,
+) -> bool {
+    match store.claim_owner_day(run.day, run.now) {
+        Err(error) => {
+            report.error = Some(format!(
+                "The owner's day could not be claimed: {}",
+                hidden(&error)
+            ));
+            false
+        }
+        Ok(OwnerClaim::AlreadyClaimed(record)) => {
+            report.already_claimed = true;
+            match record.result {
+                None => report.outcome = OwnerOutcome::NoResult,
+                Some(result) => {
+                    report.subject = result.subject().map(str::to_owned);
+                    match result.sends().first() {
+                        None => report.outcome = OwnerOutcome::Quiet,
+                        Some(send) => {
+                            report.outcome = if send.ok() {
+                                OwnerOutcome::Sent
+                            } else {
+                                OwnerOutcome::SendFailed
+                            };
+                            report.ok = Some(send.ok());
+                            report.error = send.error().map(str::to_owned);
+                        }
+                    }
+                }
+            }
+            true
+        }
+        Ok(OwnerClaim::Claimed) => {
+            let result = match email {
+                None => {
+                    report.outcome = OwnerOutcome::Quiet;
+                    DayResult::new(Outcome::Quiet, None, Vec::new())
+                }
+                Some(email) => {
+                    let send = match mailer.send(owner.email(), &email.subject, &email.text) {
+                        Ok(()) => SendResult::succeeded(1),
+                        Err(error) => SendResult::failed(1, &error),
+                    };
+                    report.outcome = if send.ok() {
+                        OwnerOutcome::Sent
+                    } else {
+                        OwnerOutcome::SendFailed
+                    };
+                    report.ok = Some(send.ok());
+                    report.error = send.error().map(str::to_owned);
+                    report.subject = Some(email.subject.clone());
+                    DayResult::new(Outcome::Sent, Some(email.subject), vec![send])
+                }
+            };
+            if let Some(why) = record(result, |result| store.record_owner_result(run.day, result)) {
+                report.error = Some(match report.error.take() {
+                    Some(error) => format!("{error}; {why}"),
+                    None => why,
+                });
+            }
+            true
+        }
+    }
+}
+
+/// Decides one configured search for `day`, with no write.
+fn decide_search<H: history::Store, W: WatchStore>(
+    day: Date,
+    search: &ConfiguredSearch,
+    history: &H,
+    store: &W,
+) -> Result<alert::Decision, String> {
+    let stored = store
+        .alert_state(&search.id)
+        .map_err(|error| format!("Its alert state could not be read: {}", hidden(&error)))?;
+    let state = stored.as_ref().map(to_alert_state).transpose()?;
+    let check = history
+        .check(&search.id, day)
+        .map_err(|error| format!("Its check could not be read: {}", hidden(&error)))?;
+    alert::decide(
+        day,
+        search.cruise_line,
+        &search.url,
+        state.as_ref(),
+        check.as_ref(),
+    )
+    .map_err(|error| error.to_string())
+}
+
+/// Fills a report's state and reason from `state`.
+fn describe(report: &mut SearchReport, state: &alert::AlertState) {
+    match state.status() {
+        alert::AlertStatus::Healthy => report.state = Some("healthy".to_owned()),
+        alert::AlertStatus::Failing { reason, .. } => {
+            report.state = Some("failing".to_owned());
+            report.reason = Some(reason.as_str().to_owned());
+        }
+    }
+}
+
+/// An alert kind's name in the answer and the log.
+#[must_use]
+pub const fn kind_name(kind: alert::AlertKind) -> &'static str {
+    match kind {
+        alert::AlertKind::StartedFailing { .. } => "started_failing",
+        alert::AlertKind::ReasonChanged { .. } => "reason_changed",
+        alert::AlertKind::Reminder { .. } => "reminder",
+        alert::AlertKind::Recovered { .. } => "recovered",
+    }
+}
+
+#[cfg(test)]
+mod tests;

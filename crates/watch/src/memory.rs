@@ -7,21 +7,25 @@ use history::{SearchId, UtcSeconds};
 use sailing::Date;
 
 use crate::{
-    AlertState, Claim, DayRecord, DayResult, Owner, ResultWrite, Watch, WatchId, WatchStore,
+    AlertState, Claim, DayRecord, DayResult, Owner, OwnerClaim, OwnerDayRecord, ResultWrite,
+    UnreadableWatch, Watch, WatchId, WatchStore,
 };
 
 /// An in-memory store with the table's behaviour: a day is claimed once, a result is written once
 /// on a claim, and a search with no alert state has none.
 ///
 /// [`MemoryWatchStore::put_watch`] and [`MemoryWatchStore::set_owner`] stand in for Terry's own
-/// `put-item`. [`MemoryWatchStore::cut_off_after`] makes it refuse every [`WatchStore`] write
+/// `put-item`, and [`MemoryWatchStore::put_unreadable_watch`] for an item of his that is not a valid
+/// watch. [`MemoryWatchStore::cut_off_after`] makes it refuse every [`WatchStore`] write
 /// after a given number, as if the notifier stopped there; [`MemoryWatchStore::reconnect`] lets
 /// writes through again.
 #[derive(Clone, Debug, Default)]
 pub struct MemoryWatchStore {
-    watches: BTreeMap<WatchId, Watch>,
+    /// Each watch's item by its id as stored: a watch, or an unreadable item.
+    watches: BTreeMap<String, Result<Watch, UnreadableWatch>>,
     owner: Option<Owner>,
     days: BTreeMap<(WatchId, Date), DayRecord>,
+    owner_days: BTreeMap<Date, OwnerDayRecord>,
     alerts: BTreeMap<SearchId, AlertState>,
     allowed: Option<usize>,
 }
@@ -48,9 +52,19 @@ impl MemoryWatchStore {
         Self::default()
     }
 
-    /// Puts a watch, replacing the one with its id.
+    /// Puts a watch, replacing the item with its id.
     pub fn put_watch(&mut self, watch: Watch) {
-        self.watches.insert(watch.id().clone(), watch);
+        self.watches
+            .insert(watch.id().as_str().to_owned(), Ok(watch));
+    }
+
+    /// Puts an item that is not a valid watch, as if Terry had typed one wrong, replacing the item
+    /// with its id: [`WatchStore::watches`] gives it back as an [`UnreadableWatch`] in the place of
+    /// its id among the good ones, `id` and `why` with their `@` words hidden.
+    pub fn put_unreadable_watch(&mut self, id: impl Into<String>, why: impl Into<String>) {
+        let id = id.into();
+        let unreadable = UnreadableWatch::new(&id, &why.into());
+        self.watches.insert(id, Err(unreadable));
     }
 
     /// Sets the owner.
@@ -75,6 +89,12 @@ impl MemoryWatchStore {
         self.days.get(&(watch.clone(), day))
     }
 
+    /// The owner's day as stored, for a test to look at.
+    #[must_use]
+    pub fn owner_day_record(&self, day: Date) -> Option<&OwnerDayRecord> {
+        self.owner_days.get(&day)
+    }
+
     /// Takes one write from the allowance, or refuses it when the store is cut off.
     fn admit(&mut self) -> Result<(), MemoryWatchError> {
         match &mut self.allowed {
@@ -91,7 +111,7 @@ impl MemoryWatchStore {
 impl WatchStore for MemoryWatchStore {
     type Error = MemoryWatchError;
 
-    fn watches(&self) -> Result<Vec<Watch>, Self::Error> {
+    fn watches(&self) -> Result<Vec<Result<Watch, UnreadableWatch>>, Self::Error> {
         Ok(self.watches.values().cloned().collect())
     }
 
@@ -136,6 +156,43 @@ impl WatchStore for MemoryWatchStore {
         }
         self.admit()?;
         if let Some(stored) = self.days.get_mut(&key) {
+            stored.result = Some(result.clone());
+        }
+        Ok(ResultWrite::Written)
+    }
+
+    fn claim_owner_day(
+        &mut self,
+        day: Date,
+        claimed_at: UtcSeconds,
+    ) -> Result<OwnerClaim, Self::Error> {
+        if let Some(stored) = self.owner_days.get(&day) {
+            return Ok(OwnerClaim::AlreadyClaimed(stored.clone()));
+        }
+        self.admit()?;
+        self.owner_days.insert(
+            day,
+            OwnerDayRecord {
+                day,
+                claimed_at,
+                result: None,
+            },
+        );
+        Ok(OwnerClaim::Claimed)
+    }
+
+    fn record_owner_result(
+        &mut self,
+        day: Date,
+        result: &DayResult,
+    ) -> Result<ResultWrite, Self::Error> {
+        match self.owner_days.get(&day) {
+            None => return Ok(ResultWrite::NoClaim),
+            Some(stored) if stored.result.is_some() => return Ok(ResultWrite::AlreadyRecorded),
+            Some(_) => {}
+        }
+        self.admit()?;
+        if let Some(stored) = self.owner_days.get_mut(&day) {
             stored.result = Some(result.clone());
         }
         Ok(ResultWrite::Written)

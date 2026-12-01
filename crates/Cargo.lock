@@ -179,6 +179,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-sesv2"
+version = "1.150.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32ef4f26ec1504a15b1b494e525f5098a176d161f651dac4f351994418bcd51a"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "bytes",
+ "fastrand",
+ "http",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sigv4"
 version = "1.6.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1499,6 +1524,30 @@ dependencies = [
  "sailing",
  "serde_json",
  "url",
+]
+
+[[package]]
+name = "notifier-lambda"
+version = "0.2.0"
+dependencies = [
+ "alert",
+ "aws-sdk-dynamodb",
+ "aws-sdk-sesv2",
+ "celebrity",
+ "checker",
+ "checker-lambda",
+ "history",
+ "lambda_runtime",
+ "norwegian",
+ "rehearsal-lambda",
+ "report",
+ "sailing",
+ "serde",
+ "serde_json",
+ "store",
+ "summary",
+ "tokio",
+ "watch",
 ]
 
 [[package]]

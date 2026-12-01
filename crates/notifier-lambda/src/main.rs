@@ -1,0 +1,162 @@
+//! The notifier Lambda function (E0.6-T02-S01), for the `provided.al2023` runtime on arm64.
+//!
+//! RFC 2119 keywords; the capitals are load-bearing.
+//!
+//! - **Each invocation MUST run what its payload, exactly `{}` or `{"rehearsal": n}`, asks for**,
+//!   and return [`notifier_lambda::NotifierResponse`]. **The configuration (the checker's
+//!   searches and table, and the sender), the payload and Lambda's region and credentials are
+//!   checked before anything is read or sent**, and any of them missing or malformed refuses the
+//!   invocation ([`notifier_lambda::Refused`]).
+//! - **The run MUST be inside `tokio::task::spawn_blocking`** (D50): `store::DynamoStore` and
+//!   [`notifier_lambda::SesMailer`] run the SDKs' futures on the runtime's handle, and MUST be
+//!   called from outside its async context. Every `DynamoDB` and SES call is bounded by the
+//!   checker's constants (`checker_lambda::dynamodb_config`, [`notifier_lambda::ses_config`]).
+//! - **A log line MUST NOT hold an email address, an email's body, a failure's detail, an error's
+//!   sentence, a subject, a secret or the payload**: it names a watch by its position and id and
+//!   gives its outcome and its counts of sends, and a search by its index and id with its decision,
+//!   state, reason and alert kind, and the owner's email by its outcome and count of alerts. The
+//!   sentences are in the answer only, with their `@` words hidden.
+
+use checker::{Clock, SystemClock};
+use checker_lambda::{config_from, dynamodb_config, utc_day};
+use lambda_runtime::{Error, LambdaEvent, service_fn, tracing};
+use notifier_lambda::{
+    Mode, NotifierResponse, Refused, Run, SENDER_VARIABLE, SesMailer, mode, notify,
+    rehearsal_searches, sender_from, ses_config,
+};
+use rehearsal_lambda::REHEARSAL_TABLE;
+use serde_json::Value;
+use store::DynamoStore;
+use watch::WatchStore;
+
+#[tokio::main]
+async fn main() -> Result<(), Error> {
+    tracing::init_default_subscriber();
+    lambda_runtime::run(service_fn(handle)).await
+}
+
+/// One environment variable's value, if it is set and is Unicode.
+fn variable(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
+/// Handles one invocation: the configuration, the payload and the clients are checked first.
+async fn handle(event: LambdaEvent<Value>) -> Result<NotifierResponse, Error> {
+    let refused = |refusal: Refused| {
+        tracing::error!("{refusal}");
+        Error::from(refusal)
+    };
+    let config = config_from(variable)
+        .map_err(Refused::from)
+        .map_err(refused)?;
+    let mode = mode(&event.payload).map_err(refused)?;
+    let sender = sender_from(variable(SENDER_VARIABLE)).map_err(refused)?;
+    let dynamodb = aws_sdk_dynamodb::Client::from_conf(
+        dynamodb_config(variable)
+            .map_err(Refused::from)
+            .map_err(refused)?,
+    );
+    let ses = aws_sdk_sesv2::Client::from_conf(ses_config(variable).map_err(refused)?);
+    let now = SystemClock.now();
+    let (day, searches, table) = match mode {
+        Mode::Day => (
+            utc_day(now).ok_or(Refused::Clock).map_err(refused)?,
+            config.searches,
+            config.table.clone(),
+        ),
+        Mode::Rehearsal(step) => (
+            step.day(),
+            rehearsal_searches()
+                .map_err(|why| Refused::Malformed {
+                    variable: "the rehearsal's searches",
+                    why,
+                })
+                .map_err(refused)?,
+            REHEARSAL_TABLE.to_owned(),
+        ),
+    };
+    let run = Run {
+        day,
+        mode,
+        searches,
+        now,
+    };
+    let runtime = tokio::runtime::Handle::current();
+    let data = DynamoStore::new(dynamodb.clone(), config.table, runtime.clone());
+    let history = DynamoStore::new(dynamodb.clone(), table.clone(), runtime.clone());
+    let mut store = DynamoStore::new(dynamodb, table, runtime.clone());
+    let mut mailer = SesMailer::new(ses, sender, runtime);
+    let response = tokio::task::spawn_blocking(move || {
+        let owner = data.owner().map_err(|error| error.to_string());
+        notify(&run, owner, &history, &mut store, &mut mailer)
+    })
+    .await
+    .map_err(|_| {
+        tracing::error!("The run stopped before it returned");
+        Error::from("The notifier's run stopped before it returned")
+    })?;
+    log(&response);
+    Ok(response)
+}
+
+/// Writes one log line for each watch, each search and the owner's email, which hold no address,
+/// body, subject, detail or sentence.
+fn log(response: &NotifierResponse) {
+    let day = response.day;
+    let step = response
+        .step
+        .map_or_else(|| "none".to_owned(), |step| step.to_string());
+    for watch in &response.watches {
+        let id = watch.id.as_deref().unwrap_or("none");
+        let failed = watch.sends.iter().filter(|send| !send.ok()).count();
+        let line = format!(
+            "Day {day}, step {step}, watch {} {id}: outcome {}, already claimed {}, sends {}, \
+             failed {failed}",
+            watch.position,
+            name(&watch.outcome),
+            watch.already_claimed,
+            watch.sends.len(),
+        );
+        if watch.error.is_some() {
+            tracing::warn!("{line}, error in the answer");
+        } else {
+            tracing::info!("{line}");
+        }
+    }
+    for search in &response.searches {
+        let line = format!(
+            "Day {day}, step {step}, search {} {}: decision {}, state {}, reason {}, alert {}",
+            search.index,
+            search.id,
+            name(&search.decision),
+            search.state.as_deref().unwrap_or("none"),
+            search.reason.as_deref().unwrap_or("none"),
+            search.alert.as_deref().unwrap_or("none"),
+        );
+        if search.error.is_some() {
+            tracing::warn!("{line}, error in the answer");
+        } else {
+            tracing::info!("{line}");
+        }
+    }
+    let owner = &response.owner;
+    let line = format!(
+        "Day {day}, step {step}, owner: outcome {}, already claimed {}, alerts {}",
+        name(&owner.outcome),
+        owner.already_claimed,
+        owner.alerts,
+    );
+    if owner.error.is_some() {
+        tracing::warn!("{line}, error in the answer");
+    } else {
+        tracing::info!("{line}");
+    }
+}
+
+/// A unit variant's name as the answer writes it, such as `failures_only`.
+fn name(value: &impl serde::Serialize) -> String {
+    match serde_json::to_value(value) {
+        Ok(Value::String(name)) => name,
+        _ => "unknown".to_owned(),
+    }
+}

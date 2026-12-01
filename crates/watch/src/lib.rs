@@ -23,7 +23,11 @@
 //! - **A watch's day is claimed once, and decided only by the one that claimed it**
 //!   ([`WatchStore::claim_day`]). The result is written once, on that claim
 //!   ([`WatchStore::record_result`]). **A claim with no result is reported, never sent again by
-//!   itself.**
+//!   itself.** The owner's day, for the owner's alert email, is claimed and recorded the same way
+//!   ([`WatchStore::claim_owner_day`], [`WatchStore::record_owner_result`]; E0.6-T02-S01).
+//! - **Each watch's item is read on its own** (E0.6-T02-S01, D99): [`WatchStore::watches`] gives
+//!   an [`UnreadableWatch`] in the place of a malformed item, so that one bad item never silences
+//!   the others.
 //! - **A search's alert state is the one `docs/history-table.md`'s "A search's alert state"
 //!   gives**, which the `alert` crate decides and this crate stores, with the same JSON
 //!   ([`AlertState`]).
@@ -36,21 +40,27 @@ mod records;
 mod store;
 
 pub use alert::AlertState;
-pub use day::{Claim, DayRecord, DayResult, Outcome, ResultWrite, SendResult};
+pub use day::{
+    Claim, DayRecord, DayResult, Outcome, OwnerClaim, OwnerDayRecord, ResultWrite, SendResult,
+};
 pub use error::{EmailAddressError, RecordError, WatchIdError};
 pub use memory::{MemoryWatchError, MemoryWatchStore};
-pub use records::{EmailAddress, Owner, Recipient, Search, Watch, WatchId};
+pub use records::{EmailAddress, Owner, Recipient, Search, UnreadableWatch, Watch, WatchId};
 pub use store::WatchStore;
 
 /// `text` with each token that holds an `@` replaced by `<address>`, so that an error text that
 /// quotes an email address, as SES's can, is safe to store and show (D92).
 ///
-/// A token runs between whitespace, quotes, brackets, commas, semicolons and colons.
+/// A token runs between whitespace, quotes, brackets, commas, semicolons and colons. **The full
+/// stops that end a token holding an `@` are kept after `<address>`**, since they end the
+/// sentence, not the address: no [`EmailAddress`] ends with one.
 #[must_use]
 pub fn hide_addresses(text: &str) -> String {
     fn flush(token: &mut String, hidden: &mut String) {
         if token.contains('@') {
             hidden.push_str("<address>");
+            let stops = token.len() - token.trim_end_matches('.').len();
+            hidden.push_str(&".".repeat(stops));
         } else {
             hidden.push_str(token);
         }

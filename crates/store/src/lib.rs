@@ -36,10 +36,15 @@
 //!   read; **the owner** at `OWNER`, `META`. Terry puts both himself (`infra/watch.example.json`
 //!   and `infra/owner.example.json`); the store only reads them, and **a read refuses an item
 //!   whose id is not a [`WatchId`](watch::WatchId) or whose fields do not give back its own keys**.
+//!   **Each watch's item is read on its own** (E0.6-T02-S01, D99): one that is refused is an
+//!   [`UnreadableWatch`] in its place, its id the one its `sk` holds, and the others are still
+//!   read.
 //! - **A watch's day** is at `WATCH#<id>`, `DAY#<YYYY-MM-DD>`, claimed with
 //!   `attribute_not_exists(pk)` and its result written by a put of the whole item, conditioned on
 //!   the claim read still being stored, with its `claimedAt`, and holding no result (so that the
 //!   store makes no `UpdateItem` call, which no role holds).
+//! - **The owner's day** (E0.6-T02-S01) is at `OWNER`, `DAY#<YYYY-MM-DD>`, claimed and recorded
+//!   with exactly a watch's day's conditions, through the same two helpers. It holds no address.
 //! - **A search's alert state** is at `SEARCH#<id>`, `ALERT`. **No history read can pick it up**:
 //!   each of those is a `Query` whose sort key begins with `CHECK#`, `LISTED#` or `CHANGE#`, and
 //!   a unit test pins that `ALERT` begins with none of them. The state has no field that names
@@ -72,7 +77,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Number, Value};
 use watch::{
-    AlertState, Claim, DayRecord, DayResult, Owner, ResultWrite, Watch, WatchId, WatchStore,
+    AlertState, Claim, DayRecord, DayResult, Owner, OwnerClaim, OwnerDayRecord, ResultWrite,
+    UnreadableWatch, Watch, WatchId, WatchStore,
 };
 
 /// One item, as the SDK holds it.
@@ -195,6 +201,78 @@ impl DynamoStore {
             deleted += 1;
         }
         Ok(deleted)
+    }
+
+    /// Claims a day, a watch's or the owner's, with `attribute_not_exists(pk)`: `None` when this
+    /// call claimed it, or the stored record when it was claimed before, and nothing is written.
+    fn claim<T: DayItem>(&self, record: &T) -> Result<Option<T>, StoreError> {
+        let (pk, sk) = record.keys();
+        let item = to_item(record, pk.clone(), sk.clone())?;
+        let condition = Condition {
+            expression: "attribute_not_exists(pk)",
+            names: Vec::new(),
+            values: Vec::new(),
+        };
+        if self.put_item(item, Some(condition))? {
+            return Ok(None);
+        }
+        let stored = self
+            .get_item(&pk, &sk)?
+            .ok_or_else(|| StoreError::Dynamo("A claimed day's item is not stored".to_owned()))?;
+        Ok(Some(day_from_item(stored)?))
+    }
+
+    /// Writes `result` on the day's claim at `pk`, `sk`, a watch's or the owner's, once.
+    fn record<T: DayItem>(
+        &self,
+        pk: &str,
+        sk: &str,
+        result: &DayResult,
+    ) -> Result<ResultWrite, StoreError> {
+        let Some(item) = self.get_item(pk, sk)? else {
+            return Ok(ResultWrite::NoClaim);
+        };
+        // The claim's own `claimedAt`, as stored, which the put's condition compares.
+        let claimed_at = item.get("claimedAt").cloned();
+        let mut record: T = day_from_item(item)?;
+        if record.result().is_some() {
+            return Ok(ResultWrite::AlreadyRecorded);
+        }
+        let claimed_at = claimed_at.ok_or_else(|| {
+            StoreError::Dynamo("A claimed day's item has no claimedAt".to_owned())
+        })?;
+        record.set_result(result.clone());
+        // The claim's fields never change, so the whole item is put again with the result, on the
+        // condition that it is still the claim read and still holds none: a claim deleted and
+        // made again between the read and the put keeps its own `claimedAt`. A `PutItem` keeps
+        // every role to the four calls the history makes (D47): no role needs `UpdateItem`.
+        let condition = Condition {
+            expression: "attribute_exists(pk) AND #claimedAt = :claimedAt AND \
+                         (attribute_not_exists(#result) OR attribute_type(#result, :null))",
+            names: vec![("#claimedAt", "claimedAt"), ("#result", "result")],
+            values: vec![
+                (":claimedAt", claimed_at),
+                (":null", AttributeValue::S("NULL".to_owned())),
+            ],
+        };
+        if self.put_item(
+            to_item(&record, pk.to_owned(), sk.to_owned())?,
+            Some(condition),
+        )? {
+            return Ok(ResultWrite::Written);
+        }
+        // The condition failed: between the read and the put, the claim was deleted, or another
+        // run recorded its result, or the claim was deleted and made again, which is no longer
+        // the claim this call read and is left to the run that made it.
+        match self.get_item(pk, sk)?.map(day_from_item::<T>).transpose()? {
+            None => Ok(ResultWrite::NoClaim),
+            Some(stored) if stored.result().is_some() => Ok(ResultWrite::AlreadyRecorded),
+            Some(_) => Err(StoreError::Dynamo(
+                "The day's claim was made again while its result was written, and nothing was \
+                 written"
+                    .to_owned(),
+            )),
+        }
     }
 
     /// Runs one of the SDK's futures to its end.
@@ -457,14 +535,19 @@ impl Store for DynamoStore {
 impl WatchStore for DynamoStore {
     type Error = StoreError;
 
-    fn watches(&self) -> Result<Vec<Watch>, StoreError> {
-        let mut watches = self
+    fn watches(&self) -> Result<Vec<Result<Watch, UnreadableWatch>>, StoreError> {
+        let mut watches: Vec<(String, Result<Watch, UnreadableWatch>)> = self
             .query_all(WATCHES, WATCH)?
             .into_iter()
-            .map(watch_from_item)
-            .collect::<Result<Vec<_>, _>>()?;
-        watches.sort_by(|a, b| a.id().cmp(b.id()));
-        Ok(watches)
+            .map(|item| {
+                let id = stored_watch_id(&item);
+                let watch = watch_from_item(item)
+                    .map_err(|error| UnreadableWatch::new(&id, &unreadable_why(&error)));
+                (id, watch)
+            })
+            .collect();
+        watches.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(watches.into_iter().map(|(_, watch)| watch).collect())
     }
 
     fn owner(&self) -> Result<Option<Owner>, StoreError> {
@@ -485,20 +568,10 @@ impl WatchStore for DynamoStore {
             claimed_at,
             result: None,
         };
-        let (pk, sk) = (day_pk(watch), day_sk(day));
-        let item = to_item(&record, pk.clone(), sk.clone())?;
-        let condition = Condition {
-            expression: "attribute_not_exists(pk)",
-            names: Vec::new(),
-            values: Vec::new(),
-        };
-        if self.put_item(item, Some(condition))? {
-            return Ok(Claim::Claimed);
-        }
-        let stored = self
-            .get_item(&pk, &sk)?
-            .ok_or_else(|| StoreError::Dynamo("A claimed day's item is not stored".to_owned()))?;
-        Ok(Claim::AlreadyClaimed(day_from_item(stored)?))
+        Ok(match self.claim(&record)? {
+            None => Claim::Claimed,
+            Some(stored) => Claim::AlreadyClaimed(stored),
+        })
     }
 
     fn record_result(
@@ -507,48 +580,31 @@ impl WatchStore for DynamoStore {
         day: Date,
         result: &DayResult,
     ) -> Result<ResultWrite, StoreError> {
-        let (pk, sk) = (day_pk(watch), day_sk(day));
-        let Some(item) = self.get_item(&pk, &sk)? else {
-            return Ok(ResultWrite::NoClaim);
+        self.record::<DayRecord>(&day_pk(watch), &day_sk(day), result)
+    }
+
+    fn claim_owner_day(
+        &mut self,
+        day: Date,
+        claimed_at: history::UtcSeconds,
+    ) -> Result<OwnerClaim, StoreError> {
+        let record = OwnerDayRecord {
+            day,
+            claimed_at,
+            result: None,
         };
-        // The claim's own `claimedAt`, as stored, which the put's condition compares.
-        let claimed_at = item.get("claimedAt").cloned();
-        let mut record = day_from_item(item)?;
-        if record.result.is_some() {
-            return Ok(ResultWrite::AlreadyRecorded);
-        }
-        let claimed_at = claimed_at.ok_or_else(|| {
-            StoreError::Dynamo("A claimed day's item has no claimedAt".to_owned())
-        })?;
-        record.result = Some(result.clone());
-        // The claim's fields never change, so the whole item is put again with the result, on the
-        // condition that it is still the claim read and still holds none: a claim deleted and
-        // made again between the read and the put keeps its own `claimedAt`. A `PutItem` keeps
-        // every role to the four calls the history makes (D47): no role needs `UpdateItem`.
-        let condition = Condition {
-            expression: "attribute_exists(pk) AND #claimedAt = :claimedAt AND \
-                         (attribute_not_exists(#result) OR attribute_type(#result, :null))",
-            names: vec![("#claimedAt", "claimedAt"), ("#result", "result")],
-            values: vec![
-                (":claimedAt", claimed_at),
-                (":null", AttributeValue::S("NULL".to_owned())),
-            ],
-        };
-        if self.put_item(to_item(&record, pk.clone(), sk.clone())?, Some(condition))? {
-            return Ok(ResultWrite::Written);
-        }
-        // The condition failed: between the read and the put, the claim was deleted, or another
-        // run recorded its result, or the claim was deleted and made again, which is no longer
-        // the claim this call read and is left to the run that made it.
-        match self.get_item(&pk, &sk)?.map(day_from_item).transpose()? {
-            None => Ok(ResultWrite::NoClaim),
-            Some(stored) if stored.result.is_some() => Ok(ResultWrite::AlreadyRecorded),
-            Some(_) => Err(StoreError::Dynamo(
-                "The day's claim was made again while its result was written, and nothing was \
-                 written"
-                    .to_owned(),
-            )),
-        }
+        Ok(match self.claim(&record)? {
+            None => OwnerClaim::Claimed,
+            Some(stored) => OwnerClaim::AlreadyClaimed(stored),
+        })
+    }
+
+    fn record_owner_result(
+        &mut self,
+        day: Date,
+        result: &DayResult,
+    ) -> Result<ResultWrite, StoreError> {
+        self.record::<OwnerDayRecord>(OWNER, &day_sk(day), result)
     }
 
     fn alert_state(&self, search: &SearchId) -> Result<Option<AlertState>, StoreError> {
@@ -735,11 +791,65 @@ fn watch_from_item(item: Item) -> Result<Watch, StoreError> {
     })
 }
 
-/// A watch's day read back from its item.
-fn day_from_item(item: Item) -> Result<DayRecord, StoreError> {
-    from_item(item, |record: &DayRecord| {
-        Ok((day_pk(&record.watch), day_sk(record.day)))
-    })
+/// A day's item, a watch's or the owner's: claimed once, its result written once.
+trait DayItem: Serialize + DeserializeOwned {
+    /// The item's `pk` and `sk`, from its own fields.
+    fn keys(&self) -> (String, String);
+    /// Its result, once recorded.
+    fn result(&self) -> Option<&DayResult>;
+    /// Sets its result.
+    fn set_result(&mut self, result: DayResult);
+}
+
+impl DayItem for DayRecord {
+    fn keys(&self) -> (String, String) {
+        (day_pk(&self.watch), day_sk(self.day))
+    }
+
+    fn result(&self) -> Option<&DayResult> {
+        self.result.as_ref()
+    }
+
+    fn set_result(&mut self, result: DayResult) {
+        self.result = Some(result);
+    }
+}
+
+impl DayItem for OwnerDayRecord {
+    fn keys(&self) -> (String, String) {
+        (OWNER.to_owned(), day_sk(self.day))
+    }
+
+    fn result(&self) -> Option<&DayResult> {
+        self.result.as_ref()
+    }
+
+    fn set_result(&mut self, result: DayResult) {
+        self.result = Some(result);
+    }
+}
+
+/// A day, a watch's or the owner's, read back from its item.
+fn day_from_item<T: DayItem>(item: Item) -> Result<T, StoreError> {
+    from_item(item, |record: &T| Ok(record.keys()))
+}
+
+/// A watch's item's id as stored: what its `sk` holds after `WATCH#`, or its whole `sk` when it
+/// does not begin so. Its `@` words are hidden by [`UnreadableWatch::new`].
+fn stored_watch_id(item: &Item) -> String {
+    let sk = match item.get("sk") {
+        Some(AttributeValue::S(sk)) => sk.as_str(),
+        _ => "",
+    };
+    sk.strip_prefix(WATCH).unwrap_or(sk).to_owned()
+}
+
+/// Why an item is unreadable: the sentence of a [`StoreError::Unreadable`], or the error's text.
+fn unreadable_why(error: &StoreError) -> String {
+    match error {
+        StoreError::Unreadable { why, .. } => why.clone(),
+        other => other.to_string(),
+    }
 }
 
 /// A version's item: its fields, with its `sailing` one string holding the record's JSON.
@@ -844,8 +954,10 @@ where
 
 /// The text with each run of exactly 12 digits, the length of an AWS account id, replaced by
 /// `<account id>`: an access-denied error quotes ARNs, which hold one, and a [`StoreError`] MUST
-/// NOT carry it into a log or a job summary. A run of another length is kept.
-fn hide_account_ids(text: &str) -> String {
+/// NOT carry it into a log or a job summary. A run of another length is kept. It is public so that
+/// another AWS service's error text, such as SES's in the notifier, is hidden the same way (D92).
+#[must_use]
+pub fn hide_account_ids(text: &str) -> String {
     let mut hidden = String::with_capacity(text.len());
     let mut digits = String::new();
     for character in text.chars().chain(std::iter::once('\0')) {
@@ -1038,10 +1150,11 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        ALERT, CHANGE, CHECK, Item, LISTED, META, OWNER, StoreError, WATCHES, check_from_item,
-        check_sk, day_from_item, day_pk, day_sk, decode_sailing_key, encode_sailing_key,
-        from_attribute, from_item, hide_account_ids, key_text, listed_sk, search_pk, to_attribute,
-        to_item, version_from_item, version_item, version_sk, watch_from_item, watch_sk,
+        ALERT, CHANGE, CHECK, DayItem, Item, LISTED, META, OWNER, StoreError, WATCHES,
+        check_from_item, check_sk, day_from_item, day_pk, day_sk, decode_sailing_key,
+        encode_sailing_key, from_attribute, from_item, hide_account_ids, key_text, listed_sk,
+        search_pk, stored_watch_id, to_attribute, to_item, version_from_item, version_item,
+        version_sk, watch_from_item, watch_sk,
     };
 
     fn date(text: &str) -> Date {
@@ -1514,7 +1627,10 @@ mod tests {
                 None => assert_eq!(item.get("result"), Some(&AttributeValue::Null(true))),
                 Some(_) => assert!(matches!(item.get("result"), Some(AttributeValue::M(_)))),
             }
-            assert_eq!(day_from_item(item).expect("It reads back"), record);
+            assert_eq!(
+                day_from_item::<watch::DayRecord>(item).expect("It reads back"),
+                record
+            );
         }
         let record = watch::DayRecord {
             watch: watch_id.clone(),
@@ -1524,9 +1640,58 @@ mod tests {
         };
         let item = to_item(&record, day_pk(&watch_id), day_sk(date("2026-12-04"))).expect("Item");
         assert!(matches!(
-            day_from_item(item),
+            day_from_item::<watch::DayRecord>(item),
             Err(StoreError::Unreadable { .. })
         ));
+    }
+
+    #[test]
+    fn the_owners_days_item_is_keyed_by_owner_and_its_day_and_holds_no_address() {
+        let result = watch::DayResult::new(
+            watch::Outcome::Sent,
+            Some("Subject".to_owned()),
+            vec![watch::SendResult::failed(
+                1,
+                "Address owner@example.com is not verified",
+            )],
+        )
+        .expect("A result");
+        let record = watch::OwnerDayRecord {
+            day: date("2026-12-03"),
+            claimed_at: UtcSeconds(1_796_300_000),
+            result: Some(result),
+        };
+        let (pk, sk) = DayItem::keys(&record);
+        assert_eq!((pk.as_str(), sk.as_str()), ("OWNER", "DAY#2026-12-03"));
+        let item = to_item(&record, pk, sk).expect("An item");
+        let mut names: Vec<&str> = item.keys().map(String::as_str).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["claimedAt", "day", "pk", "result", "sk"]);
+        assert!(!format!("{item:?}").contains("example.com"));
+        assert_eq!(
+            day_from_item::<watch::OwnerDayRecord>(item.clone()).expect("It reads back"),
+            record
+        );
+        // The owner's day under a watch's key, or another day's, is refused.
+        let mut moved = item.clone();
+        moved.insert(
+            "sk".to_owned(),
+            AttributeValue::S("DAY#2026-12-04".to_owned()),
+        );
+        assert!(day_from_item::<watch::OwnerDayRecord>(moved).is_err());
+        let mut moved = item;
+        moved.insert("pk".to_owned(), AttributeValue::S("WATCH#x".to_owned()));
+        assert!(day_from_item::<watch::OwnerDayRecord>(moved).is_err());
+    }
+
+    #[test]
+    fn a_watch_items_stored_id_is_its_sort_keys() {
+        let mut item = dynamodb_json_item(WATCH_EXAMPLE);
+        assert_eq!(stored_watch_id(&item), "jan-2028-caribbean");
+        item.insert("sk".to_owned(), AttributeValue::S("ODD".to_owned()));
+        assert_eq!(stored_watch_id(&item), "ODD");
+        item.remove("sk");
+        assert_eq!(stored_watch_id(&item), "");
     }
 
     #[test]
