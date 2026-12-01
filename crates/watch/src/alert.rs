@@ -1,6 +1,8 @@
 //! A search's alert state, as `alert-state-contract.md` fixes it (D96).
 
+use report::FailureReason;
 use sailing::Date;
+use serde::de::IntoDeserializer;
 use serde::{Deserialize, Serialize};
 
 use crate::RecordError;
@@ -11,9 +13,10 @@ use crate::RecordError;
 /// **A search with no stored state is a healthy one**: it has never been decided, and its first
 /// failing day alerts. **Not failing is exactly `failing: false` with `reason`, `since` and
 /// `lastTold` all `null`**; failing is `failing: true` with all three set. Any other combination
-/// is refused, on read too, and so is a failing state whose days run backwards: `since` MUST be no
-/// later than `lastTold`, which MUST be no later than `lastDay`. Every field is written, `null` included; on read `reason`, `since`
-/// and `lastTold` MAY be absent, meaning `null`.
+/// is refused, on read too, and so is a failing state whose reason is not a D9 reason's snake-case
+/// name or `no_check`, or whose days run backwards: `since` MUST be no later than `lastTold`,
+/// which MUST be no later than `lastDay`. Every field is written, `null` included; on read
+/// `reason`, `since` and `lastTold` MAY be absent, meaning `null`.
 ///
 /// ```json
 /// {"failing":true,"reason":"other_market","since":"2026-12-03","lastTold":"2026-12-03","lastDay":"2026-12-03"}
@@ -56,7 +59,9 @@ impl AlertState {
     ///
     /// # Errors
     ///
-    /// [`RecordError::FailingStateIncomplete`] when `reason` is empty, and
+    /// [`RecordError::FailingStateIncomplete`] when `reason` is empty,
+    /// [`RecordError::UnknownAlertReason`] when it is neither a [`FailureReason`]'s snake-case name
+    /// nor `no_check`, as the `alert` crate refuses it, and
     /// [`RecordError::FailingStateDaysBackwards`] unless `since` is no later than `last_told`,
     /// which is no later than `last_day`.
     pub fn failing(
@@ -68,6 +73,9 @@ impl AlertState {
         let reason = reason.into();
         if reason.is_empty() {
             return Err(RecordError::FailingStateIncomplete);
+        }
+        if !is_known_reason(&reason) {
+            return Err(RecordError::UnknownAlertReason);
         }
         if since > last_told || last_told > last_day {
             return Err(RecordError::FailingStateDaysBackwards);
@@ -110,6 +118,17 @@ impl AlertState {
     pub const fn last_day(&self) -> Date {
         self.last_day
     }
+}
+
+/// The name of the reason that no check ran for the day (D96), beside D9's.
+const NO_CHECK: &str = "no_check";
+
+/// Whether `name` is `no_check` or a [`FailureReason`]'s snake-case name, the reasons the
+/// `alert` crate decides.
+fn is_known_reason(name: &str) -> bool {
+    let deserializer: serde::de::value::StrDeserializer<'_, serde::de::value::Error> =
+        name.into_deserializer();
+    name == NO_CHECK || FailureReason::deserialize(deserializer).is_ok()
 }
 
 impl TryFrom<AlertStateWire> for AlertState {

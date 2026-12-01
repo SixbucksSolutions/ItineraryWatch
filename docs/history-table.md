@@ -193,10 +193,10 @@ stay one.** The state names no key of its own, so a read is of the item asked fo
 | `lastDay` | `S` | The last UTC day the state was decided for, failing or not |
 
 **Not failing is exactly `failing` false with the other three `NULL`; failing is `true` with all
-three set** and `since` no later than `lastTold`, which is no later than `lastDay`, and a store
-MUST refuse to read any other combination. A write puts the item whole,
-with no condition, and always writes the three as `NULL` or a string; a read also accepts them
-absent.
+three set**, `reason` one of D9's names or `no_check`, and `since` no later than `lastTold`, which
+is no later than `lastDay`, and a store MUST refuse to read any other combination or any other
+attribute. A write puts the item whole, with no condition, and always writes the three as `NULL`
+or a string; a read also accepts them absent.
 
 ### A watch
 
@@ -241,13 +241,15 @@ with one `Query` of `pk = WATCHES`, `sk` beginning with `WATCH#`, every page.
   anything is sent: the one that wins decides the day. A failed condition writes nothing, and is
   no error: the stored item says what the day holds. **A claim with no result is reported, never
   sent again by itself** (D96).
-- **A result is written by putting the whole item again with its `result`**, on the condition
-  that the item exists and its `result` is `NULL` or absent
-  (`attribute_exists(pk) AND (attribute_not_exists(result) OR attribute_type(result, "NULL"))`), so
-  that it is written once and never invents a claim. A claim's other attributes never change. The
-  write is a `PutItem`, not an `UpdateItem`, so that no role needs another action than the
-  history's four (D47). A failed condition is told apart by reading the item: none is no claim, one
-  with a result is already recorded.
+- **A result is written by putting the whole item again with its `result`**, read first, on the
+  condition that the item exists, still holds the `claimedAt` read, and its `result` is `NULL` or
+  absent (`attribute_exists(pk) AND claimedAt = <the one read> AND (attribute_not_exists(result)
+  OR attribute_type(result, "NULL"))`), so that it is written once, never invents a claim, and
+  never lands on a claim deleted and made again since the read. A claim's other attributes never
+  change. The write is a `PutItem`, not an `UpdateItem`, so that no role needs another action than
+  the history's four (D47). A failed condition is told apart by reading the item: none is no
+  claim, one with a result is already recorded, and one with neither is a claim made again, which
+  is an error and writes nothing.
 - **No attribute of a day holds an address** (D92): a recipient is its position, and an error text
   has every word that holds an `@` replaced by `<address>` before it is stored.
 

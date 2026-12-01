@@ -68,6 +68,8 @@ pub enum RecordError {
     /// An alert state is failing, and lacks its reason, since day or last-told day, or one of
     /// them is empty.
     FailingStateIncomplete,
+    /// A failing alert state's reason is neither a D9 reason's snake-case name nor `no_check`.
+    UnknownAlertReason,
     /// A failing alert state's days run backwards: its since day is after its last-told day, or
     /// its last-told day is after its last day.
     FailingStateDaysBackwards,
@@ -103,6 +105,9 @@ impl fmt::Display for RecordError {
             }
             Self::FailingStateIncomplete => f.write_str(
                 "A failing alert state needs its reason, its since day and its last-told day",
+            ),
+            Self::UnknownAlertReason => f.write_str(
+                "A failing alert state's reason is neither a D9 reason's name nor no_check",
             ),
             Self::FailingStateDaysBackwards => f.write_str(
                 "A failing alert state's since day, last-told day and last day run backwards",

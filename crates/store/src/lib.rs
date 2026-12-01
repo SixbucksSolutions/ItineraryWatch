@@ -36,15 +36,16 @@
 //!   read; **the owner** at `OWNER`, `META`. Terry puts both himself (`infra/watch.example.json`
 //!   and `infra/owner.example.json`); the store only reads them, and **a read refuses an item
 //!   whose id is not a [`WatchId`](watch::WatchId) or whose fields do not give back its own keys**.
-//! - **A watch's day** is at `WATCH#<id>`, `DAY#<YYYY-MM-DD>`, claimed with `attribute_not_exists(pk)`
-//!   and its result written by a put of the whole item, conditioned on the claim existing and
-//!   holding no result (so that the store makes no `UpdateItem` call, which no role holds).
+//! - **A watch's day** is at `WATCH#<id>`, `DAY#<YYYY-MM-DD>`, claimed with
+//!   `attribute_not_exists(pk)` and its result written by a put of the whole item, conditioned on
+//!   the claim read still being stored, with its `claimedAt`, and holding no result (so that the
+//!   store makes no `UpdateItem` call, which no role holds).
 //! - **A search's alert state** is at `SEARCH#<id>`, `ALERT`. **No history read can pick it up**:
 //!   each of those is a `Query` whose sort key begins with `CHECK#`, `LISTED#` or `CHANGE#`, and
 //!   a unit test pins that `ALERT` begins with none of them. The state has no field that names
 //!   its key, so the item read is the item asked for.
-//! - **No error text holds an email address** (D92): a read's `why` is passed through
-//!   [`watch::hide_addresses`].
+//! - **No error text holds an email address** (D92): an unreadable item's keys and `why` are
+//!   passed through [`watch::hide_addresses`].
 //!
 //! # The items' attributes
 //!
@@ -510,29 +511,42 @@ impl WatchStore for DynamoStore {
         let Some(item) = self.get_item(&pk, &sk)? else {
             return Ok(ResultWrite::NoClaim);
         };
+        // The claim's own `claimedAt`, as stored, which the put's condition compares.
+        let claimed_at = item.get("claimedAt").cloned();
         let mut record = day_from_item(item)?;
         if record.result.is_some() {
             return Ok(ResultWrite::AlreadyRecorded);
         }
+        let claimed_at = claimed_at.ok_or_else(|| {
+            StoreError::Dynamo("A claimed day's item has no claimedAt".to_owned())
+        })?;
         record.result = Some(result.clone());
         // The claim's fields never change, so the whole item is put again with the result, on the
-        // condition that it still holds none. A `PutItem` keeps every role to the four calls the
-        // history makes (D47): no role needs `UpdateItem`.
+        // condition that it is still the claim read and still holds none: a claim deleted and
+        // made again between the read and the put keeps its own `claimedAt`. A `PutItem` keeps
+        // every role to the four calls the history makes (D47): no role needs `UpdateItem`.
         let condition = Condition {
-            expression: "attribute_exists(pk) AND \
+            expression: "attribute_exists(pk) AND #claimedAt = :claimedAt AND \
                          (attribute_not_exists(#result) OR attribute_type(#result, :null))",
-            names: vec![("#result", "result")],
-            values: vec![(":null", AttributeValue::S("NULL".to_owned()))],
+            names: vec![("#claimedAt", "claimedAt"), ("#result", "result")],
+            values: vec![
+                (":claimedAt", claimed_at),
+                (":null", AttributeValue::S("NULL".to_owned())),
+            ],
         };
         if self.put_item(to_item(&record, pk.clone(), sk.clone())?, Some(condition))? {
             return Ok(ResultWrite::Written);
         }
-        // The condition failed, so another run recorded its result between the read and the put.
+        // The condition failed: between the read and the put, the claim was deleted, or another
+        // run recorded its result, or the claim was deleted and made again, which is no longer
+        // the claim this call read and is left to the run that made it.
         match self.get_item(&pk, &sk)?.map(day_from_item).transpose()? {
             None => Ok(ResultWrite::NoClaim),
             Some(stored) if stored.result.is_some() => Ok(ResultWrite::AlreadyRecorded),
             Some(_) => Err(StoreError::Dynamo(
-                "A result was refused on a claim that holds none".to_owned(),
+                "The day's claim was made again while its result was written, and nothing was \
+                 written"
+                    .to_owned(),
             )),
         }
     }
@@ -675,8 +689,8 @@ fn from_item<T: DeserializeOwned>(
     let sk = take_key(&mut item, "sk");
     // A watch's or the owner's item holds addresses, which no error text MAY carry (D92).
     let unreadable = |why: String| StoreError::Unreadable {
-        pk: pk.clone(),
-        sk: sk.clone(),
+        pk: watch::hide_addresses(&pk),
+        sk: watch::hide_addresses(&sk),
         why: watch::hide_addresses(&why),
     };
     let fields = item
@@ -1456,6 +1470,16 @@ mod tests {
         let error = watch_from_item(item).expect_err("Refused");
         assert!(!error.to_string().contains("recipient@"), "{error}");
         assert!(!error.to_string().contains("example.com"), "{error}");
+
+        // An address typed into a key is hidden too, in the text and in the `Debug`.
+        let mut item = dynamodb_json_item(WATCH_EXAMPLE);
+        item.insert(
+            "sk".to_owned(),
+            AttributeValue::S("WATCH#first.recipient@example.com".to_owned()),
+        );
+        let error = watch_from_item(item).expect_err("Refused");
+        assert!(!error.to_string().contains("example.com"), "{error}");
+        assert!(!format!("{error:?}").contains("example.com"), "{error:?}");
     }
 
     #[test]

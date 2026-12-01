@@ -423,6 +423,9 @@ mod alert_states {
             r#"{"failing":true,"reason":"refused","since":null,"lastTold":"2026-12-03","lastDay":"2026-12-03"}"#,
             r#"{"failing":true,"reason":"","since":"2026-12-03","lastTold":"2026-12-03","lastDay":"2026-12-03"}"#,
             r#"{"failing":true,"lastDay":"2026-12-03"}"#,
+            // A reason the alert crate does not know, nor no_check.
+            r#"{"failing":true,"reason":"on_fire","since":"2026-12-03","lastTold":"2026-12-03","lastDay":"2026-12-03"}"#,
+            r#"{"failing":true,"reason":"Refused","since":"2026-12-03","lastTold":"2026-12-03","lastDay":"2026-12-03"}"#,
             r#"{"failing":false,"reason":"refused","since":null,"lastTold":null,"lastDay":"2026-12-03"}"#,
             r#"{"failing":false,"reason":null,"since":"2026-12-03","lastTold":null,"lastDay":"2026-12-03"}"#,
             r#"{"failing":false,"reason":null,"since":null,"lastTold":"2026-12-03","lastDay":"2026-12-03"}"#,
@@ -438,6 +441,15 @@ mod alert_states {
         assert_eq!(
             AlertState::failing("", day("2026-12-03"), day("2026-12-03"), day("2026-12-03")),
             Err(RecordError::FailingStateIncomplete)
+        );
+        assert_eq!(
+            AlertState::failing(
+                "on_fire",
+                day("2026-12-03"),
+                day("2026-12-03"),
+                day("2026-12-03")
+            ),
+            Err(RecordError::UnknownAlertReason)
         );
         let (a, b, c) = (day("2026-12-03"), day("2026-12-04"), day("2026-12-05"));
         assert_eq!(
@@ -455,6 +467,16 @@ mod alert_states {
         let (a, b, c) = (day("2026-12-03"), day("2026-12-04"), day("2026-12-05"));
         for (since, told, last) in [(a, a, a), (a, a, c), (a, b, c), (a, c, c)] {
             assert!(AlertState::failing("refused", since, told, last).is_ok());
+        }
+        // Every D9 reason's name, and no_check, is a reason.
+        for reason in [
+            "no_check",
+            "unreachable",
+            "refused",
+            "other_market",
+            "browser_error",
+        ] {
+            assert!(AlertState::failing(reason, a, a, a).is_ok(), "{reason}");
         }
     }
 }
