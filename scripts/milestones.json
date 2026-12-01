@@ -1,3 +1,10 @@
 {
-  "milestones": []
+  "milestones": [
+    {
+      "name": "v0.6",
+      "start": "2026-12-01T17:52:54Z",
+      "cap_hours": 10,
+      "tickets": [56, 57, 58, 59, 60, 61, 62]
+    }
+  ]
 }
