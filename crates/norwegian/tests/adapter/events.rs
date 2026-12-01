@@ -393,6 +393,40 @@ fn a_scenic_event_the_sequence_does_not_hold_is_an_unexpected_shape() {
 }
 
 #[test]
+fn scenic_cruising_with_no_port_code_adds_nothing_to_the_sequence() {
+    let world = joy_changed(|days| {
+        days[2] = vec![
+            Ev::Scenic("", "Panama Canal", "06:00"),
+            Ev::Scenic("", "Panama Canal", "10:00"),
+        ];
+    });
+    assert_eq!(
+        sequence_of(&world.events),
+        "MIANAS2CBR2ORJ2WIL2ATSEAFMH2ATSEAMIA",
+        "Two scenic events with no code neither make a run nor split one"
+    );
+    let read = world.fake().read();
+    assert_eq!(
+        sailings_of(&read),
+        [joy_record_with(2, vec![canal("06:00"), canal("10:00")])],
+        "Both scenic stops, in order"
+    );
+}
+
+#[test]
+fn an_arrival_or_departure_with_no_port_code_is_an_unexpected_shape() {
+    let pair = joy_changed(|days| {
+        days[1] = vec![
+            Ev::Arr("", "Nassau, Bahamas", "07:00"),
+            Ev::Dep("", "Nassau, Bahamas", "15:00"),
+        ];
+    });
+    shape_fails(&pair, "A pair with no port code");
+    let first = joy_changed(|days| days[0] = vec![Ev::Dep("", "Miami, Florida", "16:00")]);
+    shape_fails(&first, "A first departure with no port code");
+}
+
+#[test]
 fn an_overnight_is_an_unexpected_shape() {
     // An overnight is an arrival on one day and its departure on the next. It is not a pair of one
     // day, so each of its events is unpaired.

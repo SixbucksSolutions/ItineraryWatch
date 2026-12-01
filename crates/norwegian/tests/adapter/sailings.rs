@@ -192,6 +192,55 @@ fn a_numeric_sail_id_and_package_read_as_text() {
 }
 
 #[test]
+fn a_sailing_dropped_outside_the_months_is_not_checked_for_nights() {
+    let mut world = World::joy();
+    let (mut rows, _) = second_sailing("63722", "27216625", "2028-02-10");
+    for row in &mut rows {
+        row["sailEndDate"] = json!("2028-02-25T00:00");
+    }
+    world.sailings["pricingStateRooms"]
+        .as_array_mut()
+        .expect("Rows")
+        .extend(rows);
+    let fake = world.fake();
+    let read = fake.read();
+    assert_eq!(
+        sailings_of(&read),
+        [joy_record()],
+        "A sailing that is not the search's does not fail it"
+    );
+    assert_eq!(
+        read.dropped_outside_months, 1,
+        "The February sailing is dropped"
+    );
+}
+
+#[test]
+fn a_sailing_date_with_a_time_of_day_is_an_unexpected_shape() {
+    for (key, value) in [
+        ("sailStartDate", "2028-01-31T12:00"),
+        ("sailEndDate", "2028-02-09T07:00"),
+        ("sailStartDate", "2028-01-31"),
+    ] {
+        let mut world = World::joy();
+        for row in world.sailings["pricingStateRooms"]
+            .as_array_mut()
+            .expect("Rows")
+        {
+            row[key] = json!(value);
+        }
+        let fake = world.fake();
+        let read = assert_fails(&fake, FailureReason::UnexpectedShape, 2);
+        assert!(
+            failure_of(&read, FailureReason::UnexpectedShape)
+                .detail
+                .contains("T00:00"),
+            "{key} {value}: the detail names the placeholder"
+        );
+    }
+}
+
+#[test]
 fn nights_that_do_not_match_the_dates_are_an_unexpected_shape_before_the_events_call() {
     for end in ["2028-02-08", "2028-02-10", "2028-01-31", "2028-01-01"] {
         let mut world = World::joy();
@@ -315,9 +364,10 @@ fn the_same_ship_and_departure_twice_is_an_unexpected_shape() {
     );
     let read = fake.read();
     failure_of(&read, FailureReason::UnexpectedShape);
-    assert!(
-        fake.count() <= 5,
-        "No more than the 5 requests the two itineraries need"
+    assert_eq!(
+        fake.count(),
+        4,
+        "The duplicate is caught before its events call, after 4 requests"
     );
 }
 

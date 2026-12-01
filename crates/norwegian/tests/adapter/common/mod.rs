@@ -475,6 +475,8 @@ pub(crate) fn sequence_of(events: &Value) -> String {
                 event["portCode"].as_str().expect("A port code")
             }
         })
+        // An empty port code, which only scenic cruising may have, adds nothing.
+        .filter(|code| !code.is_empty())
         .collect();
     let mut sequence = String::new();
     let mut index = 0;

@@ -15,8 +15,9 @@
 //!   placeholder and MUST NOT be read.
 //! - **A `SCENIC` event is scenic cruising** (D59) under its `title`, which MUST be non-empty,
 //!   starting at its time, with no end time, since Norwegian lists none.
-//! - **Any other event, any other unpaired `ARRIVAL` or `DEPARTURE`, and a pair whose `portCode`s
-//!   differ, MUST fail the read** (D9) rather than be guessed at.
+//! - **Any other event, any other unpaired `ARRIVAL` or `DEPARTURE`, an `ARRIVAL` or `DEPARTURE`
+//!   with an empty `portCode`, and a pair whose `portCode`s differ, MUST fail the read** (D9)
+//!   rather than be guessed at.
 //! - **The events MUST match their sailing**: the first event's date is its departure date, the
 //!   last's its return date, the cruising days are exactly 1 to its nights plus 1, day `n` falls
 //!   `n - 1` days after the departure, and the events encode ([`encode`]) to its
@@ -197,6 +198,12 @@ fn day_stops(
     let mut index = 0;
     while index < group.len() {
         let event = &group[index];
+        if matches!(event.kind.as_str(), "ARRIVAL" | "DEPARTURE") && event.port_code.is_empty() {
+            return Err(on_day(format!(
+                "has an {} with no port code, which cannot be checked against the sailing",
+                event.kind
+            )));
+        }
         match event.kind.as_str() {
             "AT_SEA" => {
                 if group.len() != 1 {
@@ -356,7 +363,8 @@ fn check_match(
 
 /// The events, in `eventOrder`, run-length encoded as a `sailingEventSequence`: each event's code
 /// (`ATSEA` for `AT_SEA`, else its `portCode`), a run of equal codes written once and followed by
-/// its length when it is more than 1.
+/// its length when it is more than 1. An empty `portCode`, which only a `SCENIC` event MAY have,
+/// adds nothing, so it neither starts a run nor splits one.
 pub(crate) fn encode(events: &[Event]) -> String {
     let codes: Vec<&str> = events
         .iter()
@@ -367,6 +375,7 @@ pub(crate) fn encode(events: &[Event]) -> String {
                 event.port_code.as_str()
             }
         })
+        .filter(|code| !code.is_empty())
         .collect();
     let mut encoded = String::new();
     for run in codes.chunk_by(|a, b| a == b) {

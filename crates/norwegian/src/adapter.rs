@@ -12,8 +12,8 @@
 //!   any parameter Norwegian's own site does not send (D89).
 //! - **A read MUST make at most [`MAX_REQUESTS`] requests.** Before each request, a read that
 //!   already knows it needs more MUST stop and fail `incomplete`: after the search it knows of
-//!   `1 + 2 × itineraries`, and after each sailings call of the requests made, that itinerary's
-//!   events calls and `2 ×` the itineraries still to go.
+//!   `1 + 2 × itineraries`, and after each sailings call, the requests made, plus that
+//!   itinerary's events calls, plus `2 ×` the itineraries still to go.
 //! - **A read MUST finish within [`DEADLINE`].** The clock is read once at the start, and before
 //!   each request, if what is left of the deadline is less than [`REQUEST_ALLOWANCE`], the read
 //!   MUST stop and fail `incomplete`.
@@ -35,11 +35,13 @@
 //!   [`LIMIT`](crate::search::LIMIT) or more than held; the search's months; each itinerary's
 //!   duration against the search's `durations`.
 //! - **A sailings response**: its shape, row by row; the market; its `itineraryCode`; no rows; the
-//!   rows of each `sailId` agreeing; each sailing's nights; then the sailings outside the search's
-//!   months are dropped, and an itinerary left with none fails.
+//!   rows of each `sailId` agreeing; then the sailings outside the search's months are dropped, an
+//!   itinerary left with none fails, and each sailing kept MUST have its itinerary's nights. A
+//!   sailing dropped is not the search's, so its nights MUST NOT fail the read.
+//! - **Before each events call**: the same ship and departure date twice in the read fails it,
+//!   before the call is made.
 //! - **An events response**: its shape; the market; its `itineraryCode` and `packageId`; no events;
-//!   then the days, and their match with the sailing, as the `days` module describes; then the
-//!   same ship and departure date twice in the read.
+//!   then the days, and their match with the sailing, as the `days` module describes.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -64,6 +66,7 @@ pub const MAX_REQUESTS: usize = 49;
 
 /// The time one read MUST finish within (D89), 780 seconds, so that it never outlasts Lambda's 900
 /// seconds.
+// Written in minutes because pedantic clippy refuses `from_secs(780)`: 13 minutes is 780 seconds.
 pub const DEADLINE: Duration = Duration::from_mins(13);
 
 /// The most one request can take: reqwest's two 15-second windows, one for the headers and one for
@@ -257,6 +260,14 @@ impl Reader<'_> {
                     shorten(&itinerary.ship),
                     departure.start
                 );
+                // Checked before its events call, so a read already certain to fail asks nothing
+                // more of Norwegian.
+                if !seen.insert((itinerary.ship.clone(), departure.start)) {
+                    return Err(shape(format!(
+                        "{} is listed twice in the search's results.",
+                        capitalised(&whose)
+                    )));
+                }
                 let request =
                     events_request(&itinerary.code, &departure.package_id).map_err(|_| {
                         shape(format!(
@@ -266,12 +277,6 @@ impl Reader<'_> {
                 let url = request.uri().to_string();
                 let response = self.send(request)?;
                 let days = read_events(&response, &url, itinerary, departure, &whose)?;
-                if !seen.insert((itinerary.ship.clone(), departure.start)) {
-                    return Err(shape(format!(
-                        "{} is listed twice in the search's results.",
-                        capitalised(&whose)
-                    )));
-                }
                 sailings.push(Sailing {
                     cruise_line: CruiseLine::Norwegian,
                     ship: itinerary.ship.clone(),
@@ -339,8 +344,11 @@ impl Reader<'_> {
                 .map(|response| {
                     format!(
                         "{}/{}",
-                        response.cdn_cache.as_deref().unwrap_or("none"),
-                        response.upstream_service_time.as_deref().unwrap_or("none")
+                        response.cdn_cache.as_deref().map_or("none".into(), shorten),
+                        response
+                            .upstream_service_time
+                            .as_deref()
+                            .map_or("none".into(), shorten)
                     )
                 })
                 .collect();
@@ -609,18 +617,6 @@ fn read_sailings(
             departures.push(row.departure);
         }
     }
-    let nights = u16::try_from(itinerary.days).ok();
-    for departure in &departures {
-        if nights.and_then(|nights| departure.start.add_days(nights)) != Some(departure.end) {
-            return Err(shape(format!(
-                "The sailing {} of {code} runs from {} to {}, which is not its itinerary's {}.",
-                shorten(&departure.sail_id),
-                departure.start,
-                departure.end,
-                plural(itinerary.days, "day", "days")
-            )));
-        }
-    }
     let before = departures.len();
     departures
         .retain(|departure| months.contains(&(departure.start.year(), departure.start.month())));
@@ -629,6 +625,18 @@ fn read_sailings(
         return Err(shape(format!(
             "The itinerary {code} has no sailing departing in the search's months."
         )));
+    }
+    let nights = u16::try_from(itinerary.days).ok();
+    for departure in &departures {
+        if nights.and_then(|nights| departure.start.add_days(nights)) != Some(departure.end) {
+            return Err(shape(format!(
+                "The sailing {} of {code} runs from {} to {}, which is not its itinerary's {}.",
+                shorten(&departure.sail_id),
+                departure.start,
+                departure.end,
+                plural(itinerary.days, "night", "nights")
+            )));
+        }
     }
     Ok(departures)
 }
@@ -652,12 +660,13 @@ fn read_row(index: usize, row: &Value, code: &str) -> Result<Row, Failure> {
         row.get(key)
             .and_then(Value::as_str)
             .and_then(date_time)
+            .filter(|(_, time)| time.to_string() == "00:00")
             .map(|(date, _)| date)
     };
     let start = date("sailStartDate")
-        .ok_or_else(|| lacks("has no sailStartDate written YYYY-MM-DDTHH:MM"))?;
+        .ok_or_else(|| lacks("has no sailStartDate written YYYY-MM-DDT00:00"))?;
     let end =
-        date("sailEndDate").ok_or_else(|| lacks("has no sailEndDate written YYYY-MM-DDTHH:MM"))?;
+        date("sailEndDate").ok_or_else(|| lacks("has no sailEndDate written YYYY-MM-DDT00:00"))?;
     let sequence = row
         .get("sailingEventSequence")
         .and_then(Value::as_str)
