@@ -500,6 +500,7 @@ checker's constants: 3 seconds to connect, 5 an attempt, at most 3 attempts, 15 
 | Part | Calls |
 | --- | --- |
 | The owner, read once | 1 |
+| The watches, listed once: one `Query`, a call for each page of them | 1 a page |
 | Each configured search's alert: its state and its check read, its new state put | 3 a search |
 | The owner's day: its claim and the read of a lost one, the one email, and its result read, put and read again | 6 |
 | Each watch: for each of its searches, at most one a line (D2), its check and its day's changes read; its claim and the read of a lost one; its result read, put and read again | 2 × 2 + 2 + 3 = 9 a watch |
@@ -508,9 +509,9 @@ checker's constants: 3 seconds to connect, 5 an attempt, at most 3 attempts, 15 
 
 - **The watches, their recipients and the day's changes are not configuration**, so no sum bounds
   every run, and **the timeout is Lambda's longest, 900 seconds**, as the checker's and the history
-  function's are. Terry's instance, with two searches and one watch, makes 1 + 2 × 3 + 6 + 9 = 22
-  calls before its sends and version reads: 330 seconds at the full 15 each, and 360 with 30 for
-  the start, the clients and the answer, which leaves 540, 36 more calls at their full 15, for the
+  function's are. Terry's instance, with two searches and one watch, makes 1 + 1 + 2 × 3 + 6 + 9 =
+  23 calls before its sends and version reads: 345 seconds at the full 15 each, and 375 with 30 for
+  the start, the clients and the answer, which leaves 525, 35 more calls at their full 15, for the
   sends and version reads. A call within the region takes tens of milliseconds, so 900 seconds
   holds thousands. `tests/test_notifier.py` pins the sum.
 - **Running out costs a watch's day, never a duplicate**: a watch is claimed before its sends, so
@@ -538,7 +539,8 @@ invocation with the AWS CLI's retries off.
 - **Its job summary is `scripts/history_summary.py summary`**: the UTC day and the run, each
   watch's position, id, outcome, subject and sends by recipient position, each search's decision,
   state, reason and alert, and the owner's email's outcome, subject, count of alerts and send,
-  with every string from the answer escaped and any `@` word in it hidden.
+  with every id, reason and subject from the answer shown as inline code, so that no Markdown,
+  link or HTML in a watch's title is rendered, and any `@` word in it hidden.
   `tests/test_history_summary.py` tests it on an answer `crates/notifier-lambda` pins.
 - **The job MUST fail** when the role cannot be assumed, the function errs, its answer is not the
   notifier's or not for the run chosen, or any part of the run failed: a watch or a search with an
@@ -1173,7 +1175,8 @@ Actions, then the Secrets tab, then New repository secret. Add each name and its
 notifier (E0.6-T03-S01)**, from his laptop with his own AWS CLI and credentials, in a PowerShell
 window with no `AWS_EC2_METADATA_DISABLED`, as in the bootstrap. No agent MAY run them (D43, D45),
 and no workflow MAY put the items, since a workflow's inputs show on its public run page (D96).
-Every command is in `us-east-2`. The epic's demo, E0.6-T04-S01, waits for step 3.
+Every command is in `us-east-2`. The epic's demo, E0.6-T04-S01, waits for all five steps; step 3,
+SES's check of the records, MAY take the longest.
 
 **No address MAY be committed** (D92): the files of step 5 MUST be kept outside the repository's
 checkout, and nothing here is pasted into a card, a commit or a pull request.
@@ -1235,10 +1238,33 @@ address, which the owner's item holds, and each recipient's MUST be verified**, 
 In SES's console, in `US East (Ohio)`: Configuration, then Identities, then Create identity, then:
 
 1. **Identity type**: Email address, and the address in Email address.
-2. **Tags**: Add new tag, with Key `project` and Value `itinerarywatch`. **The tag MUST be added**:
-   the boundary lets the notifier send through an identity only when it carries it (D47), and SES's
-   sandbox MAY check the recipient's identity.
+2. **Tags**: Add new tag, with Key `project` and Value `itinerarywatch`. **The tag MUST be added.**
 3. **Create identity.**
+
+**Or with the AWS CLI**, one address at a time, PowerShell and bash, with the address in place of
+`<address>`:
+
+```bash
+aws sesv2 create-email-identity --email-identity <address> --tags Key=project,Value=itinerarywatch --region us-east-2
+```
+
+**Why the tag MUST be on every address's identity, as a consequence of two rules:** the
+notifier's role MAY send through a recipient's own identity, in case SES's sandbox checks it (the
+role's `SendFromTheSender`), and the boundary allows a send only through an identity tagged
+`project: itinerarywatch` (D47). **So, if the sandbox checks it, a send to an address whose
+identity lacks the tag is refused by SES as not authorized**, even though the address is verified,
+and `summary-run.yml` shows that recipient's send as failed.
+
+- **An address already verified in the account**, such as one verified before this story, MUST be
+  given the tag too: in SES's console, its page in Identities, then the Tags tab, then Manage tags,
+  then Add new tag with Key `project` and Value `itinerarywatch`, then Save changes.
+- **To check an address's tags**, PowerShell and bash:
+
+  ```bash
+  aws sesv2 get-email-identity --email-identity <address> --region us-east-2 --query "[VerifiedForSendingStatus, Tags]" --output json
+  ```
+
+  It MUST print `true` and a tag with `"Key": "project"` and `"Value": "itinerarywatch"`.
 
 - **SES then emails the address**, from Amazon Web Services, with a subject such as "Amazon Web
   Services – Email Address Verification Request in region US East (Ohio)", holding a link.
