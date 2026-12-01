@@ -1,6 +1,6 @@
 [package]
 name = "norwegian"
-description = "The Norwegian Cruise Line adapter: every sailing of a search, with its days, from the search, sailings and events calls (E0.5-T02-S01, D89); and v0.2's reader (E0.2-T03-S02) until E0.5-T03-S02."
+description = "The Norwegian Cruise Line adapter: every sailing of a search, with its days, from the search, sailings and events calls (E0.5-T02-S01, D89)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,7 +16,6 @@ reqwest = { workspace = true, features = ["rustls"] }
 sailing = { path = "../sailing" }
 serde_json.workspace = true
 url.workspace = true
-utc = { path = "../utc" }
 
 [lints]
 workspace = true
