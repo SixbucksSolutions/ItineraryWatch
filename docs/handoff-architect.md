@@ -91,7 +91,7 @@ decision or in AGENTS.md; this list says where.**
 
 ## Where it stands
 
-**As of 2026-12-01, about 6:05pm EST, with v0.6's T03 merged (D101) and Terry's steps next.**
+**As of 2026-12-01, about 6:45pm EST, with v0.6's T03 deployed (D101) and Terry's steps done.**
 If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
@@ -125,14 +125,20 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   in [docs/runs/v0.4-history.md](runs/v0.4-history.md), as scheduled checks. **If either is
   missing or failed**, that is the day's first job: read its outcome and tell Terry.
 - **v0.6, Summaries**, in [docs/epics/v0.6.md](epics/v0.6.md), approved (D98): T01 and T02 are
-  merged (D99, D100), and T03 (D101), on 2026-12-01. **Next, walk Terry through "What Terry
-  provides" one step at a time**, from `infra/README.md`'s steps: the three DKIM CNAME records from
-  the stack's outputs and a DMARC TXT record of `p=none` in Cloudflare's DNS; SES showing the domain
-  verified; his own and each recipient's address verified in SES's console, **each tagged `project:
-  itinerarywatch`** (D101); and the watch's and the owner's items put from his laptop. The family's
-  addresses and time zones go in his files only, never in the repository. **Then T04, the demo
-  (#62), on Terry's word**: ask the keeper for its plan lease, start its dev lead, "ItineraryWatch
-  v0.6 T04 dev lead (EC2)", check its model, and add `v0.6-T04`.
+  merged (D99, D100), and T03 (D101), on 2026-12-01; its first deploy was refused for
+  `ses:TagResource`, and Terry applied `itinerarywatch-cfn-exec-2` v2 at 6:21pm EST before PR #65
+  fixed it. **Terry's steps, walked through on 2026-12-01 by 6:45pm EST:** the three DKIM CNAME
+  records (DNS only) and DMARC `v=DMARC1; p=none` are in Cloudflare and resolve publicly; his own
+  address is a verified SES identity, tagged `project: itinerarywatch` (it already existed in the
+  account, and he chose to reuse it); the watch `jan-2028-caribbean`, with him as its one recipient,
+  and the owner item are in `itinerarywatch-data`. **His dad is left out until v1.0**, on Terry's
+  word. **The domain showed `PENDING` at 6:45pm EST**: check `aws sesv2 get-email-identity
+  --email-identity itinerarywatch.com` with Terry until it reads `SUCCESS`, since T04 waits on it.
+  The first scheduled run that can email is 2026-12-02 10:30am UTC. **Then T04, the demo (#62), on
+  Terry's word**: ask the keeper for its plan lease, start its dev lead, "ItineraryWatch v0.6 T04
+  dev lead (EC2)", check its model, and add `v0.6-T04`. **For v1.0:** his dad's address verified and
+  tagged, and a custom MAIL FROM domain with its SPF record, when SES leaves its sandbox (Terry
+  asked about SPF; DMARC passes through DKIM until then).
 - **Before v0.6 links a sailing in an email**: Norwegian's itinerary pages redirect a plain GET of a
   guessed URL to a generic page (`docs/runs/v0.5-norwegian.md`, "Surprises"), so the link MUST come
   from somewhere Norwegian gives it, not be built.
