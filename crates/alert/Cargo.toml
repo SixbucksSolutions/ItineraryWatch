@@ -1,0 +1,24 @@
+[package]
+name = "alert"
+description = "The owner's alert: a search's alert state, its daily decision and the day's email (E0.6-T01-S02, D9, D96)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+# The time zone library's features are set once, in the workspace's `[workspace.dependencies]`, and
+# MUST NOT be added here: they keep the system's zone database out (see the crate's rustdoc).
+[dependencies]
+history = { path = "../history" }
+jiff.workspace = true
+report = { path = "../report" }
+sailing = { path = "../sailing" }
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
