@@ -17,6 +17,7 @@ from itinerarywatch_infra.config import (
     CHECKER_FUNCTION_NAME,
     CHECKER_SCHEDULE_NAME,
     CHECKER_SCHEDULE_ROLE_NAME,
+    CHECKER_SCHEDULE_SPACING_MINUTES,
     CHECKER_SEARCHES_VARIABLE,
     CHECKER_TABLE_VARIABLE,
     CONTEXT_CHECKER_SEARCHES,
@@ -26,6 +27,7 @@ from itinerarywatch_infra.config import (
     HISTORY_EXECUTION_ROLE_NAME,
     HISTORY_FUNCTION_NAME,
     HISTORY_INVOKER_ROLE_NAME,
+    MINUTES_A_DAY,
     PROBE_EXECUTION_ROLE_NAME,
     PROBE_FUNCTION_NAME,
     PROBE_INVOKER_ROLE_NAME,
@@ -40,6 +42,8 @@ from itinerarywatch_infra.config import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from constructs import Construct
 
     from itinerarywatch_infra.config import CheckerConfig
@@ -78,16 +82,19 @@ PROBE_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
 CHECKER_MANIFEST = Path(__file__).resolve().parents[2] / "crates" / "checker-lambda" / "Cargo.toml"
 CHECKER_BINARY = "checker-lambda"
 
-# The checker's timeout is sized from its searches, which it checks one after another, never at
-# once (D66), so that Lambda never cuts off a search's read before the adapter itself gives up:
+# The checker checks one search an invocation (E0.5-T03-S01, D86), so its timeout is the slower
+# line's read, the store's calls for that search and headroom, and does not grow with the searches
+# configured. It is Lambda's longest, 900 s, a constant, so that Lambda never cuts off a read before
+# its own adapter gives up:
 #   Celebrity's read: at most 5 pages in turn (D57), each two 15 s windows, as the probe's
 #                                                                    5 x 2 x 15 s = 150 s
-#   The store's calls for that search                                              60 s
-#   One search                                                                    210 s
-# and once for the invocation, 30 s for the start, the clients and the answer:
-#   n searches: n x 210 s + 30 s; Terry's one search is 240 s.
-# Lambda's longest timeout is 900 s, so at most 4 searches MAY be listed (4 x 210 + 30 = 870 s);
-# synthesis refuses more.
+#   Norwegian's read: its own deadline (D89, `norwegian::DEADLINE`); before each request the
+#   adapter stops unless two 15 s windows are left, so the read ends within it        780 s
+#   The slower line's read                                                            780 s
+#   The store's calls for the search                                                   60 s
+#   The start, the clients and the answer                                              30 s
+#                                                                                     870 s
+# which is inside the 900 s timeout, with 30 s to spare; `tests/test_checker.py` pins the sum.
 #
 # The store's 60 s: a check makes a few calls for the search (its META item, its check read
 # twice, its state) and about four for each sailing read (its latest version, at most one seen
@@ -100,17 +107,14 @@ CHECKER_BINARY = "checker-lambda"
 # check item is written last and is the commit point (D66), so running out costs that search its
 # check for the day, never a duplicate or a lost version. The crates' limits are pinned against
 # these numbers in `tests/test_checker.py`.
-CHECKER_READS_SECONDS_PER_SEARCH = (
-    CELEBRITY_MAX_REQUESTS * REQUEST_WINDOWS * READER_REQUEST_TIMEOUT_SECONDS
-)
+CELEBRITY_READ_SECONDS = CELEBRITY_MAX_REQUESTS * REQUEST_WINDOWS * READER_REQUEST_TIMEOUT_SECONDS
+NORWEGIAN_READ_DEADLINE_SECONDS = 780
+CHECKER_READ_SECONDS = max(CELEBRITY_READ_SECONDS, NORWEGIAN_READ_DEADLINE_SECONDS)
 DYNAMODB_CALL_TIMEOUT_SECONDS = 15
 CHECKER_STORE_SECONDS_PER_SEARCH = 60
-CHECKER_SECONDS_PER_SEARCH = CHECKER_READS_SECONDS_PER_SEARCH + CHECKER_STORE_SECONDS_PER_SEARCH
 CHECKER_HEADROOM_SECONDS = 30
 LAMBDA_MAX_TIMEOUT_SECONDS = 900
-CHECKER_MAX_SEARCHES = (LAMBDA_MAX_TIMEOUT_SECONDS - CHECKER_HEADROOM_SECONDS) // (
-    CHECKER_SECONDS_PER_SEARCH
-)
+CHECKER_TIMEOUT_SECONDS = LAMBDA_MAX_TIMEOUT_SECONDS
 CHECKER_MEMORY_MIB = 256
 # One invocation at a time, so that two checks never overlap (D66).
 CHECKER_RESERVED_CONCURRENCY = 1
@@ -170,11 +174,32 @@ REHEARSAL_TABLE_ACTIONS = (
 # The history function's crate (E0.4-T03-S02), built with `--bin history-lambda`.
 HISTORY_MANIFEST = Path(__file__).resolve().parents[2] / "crates" / "history-lambda" / "Cargo.toml"
 HISTORY_BINARY = "history-lambda"
+# The most searches the checker MAY be configured with (E0.5-T03-S01): the smallest of these
+# limits, each stated in infra/README.md ("The checker"). A search is checked by its own schedule,
+# and by its own job of check-run.yml, so each limit is a count of searches:
+#   The schedules: one a search, CHECKER_SCHEDULE_SPACING_MINUTES apart, so that two invocations
+#   never overlap; more than fit in a day would run into the next day's first: 1,440 / 15  96
+#   The history function: it reads every search, 30 s each, with 30 s once, within Lambda's
+#   900 s: (900 - 30) // 30                                                               29
+#   check-run.yml: one job a search in one matrix, which GitHub caps at 256 jobs           256
+# Lambda's 4,096 bytes of environment variables are a limit on the URLs' length too, which the
+# stack checks on the JSON it writes (`_search_environment`).
+HISTORY_HEADROOM_SECONDS = 30
+GITHUB_MATRIX_MAX_JOBS = 256
+CHECKER_SEARCH_LIMITS = {
+    "the daily schedules, 15 minutes apart, that fit before the next day's first": (
+        MINUTES_A_DAY // CHECKER_SCHEDULE_SPACING_MINUTES
+    ),
+    "the history function's reads within Lambda's longest timeout": (
+        (LAMBDA_MAX_TIMEOUT_SECONDS - HISTORY_HEADROOM_SECONDS) // HISTORY_READ_SECONDS_PER_SEARCH
+    ),
+    "check-run.yml's one job a search, in a matrix GitHub caps at 256": GITHUB_MATRIX_MAX_JOBS,
+}
+CHECKER_MAX_SEARCHES = min(CHECKER_SEARCH_LIMITS.values())
 # The history function reads each configured search's history, one after another, and makes no
 # request: 30 s a search, as the rehearsal's history, for the most searches synthesis allows, and
-# 30 s for the start, the client and the answer: 4 x 30 s + 30 s = 150 s, whatever the number
+# 30 s for the start, the client and the answer: 29 x 30 s + 30 s = 900 s, whatever the number
 # configured, so that the workflow's read timeout, which MUST be longer, is one constant.
-HISTORY_HEADROOM_SECONDS = 30
 HISTORY_TIMEOUT_SECONDS = (
     CHECKER_MAX_SEARCHES * HISTORY_READ_SECONDS_PER_SEARCH + HISTORY_HEADROOM_SECONDS
 )
@@ -185,20 +210,18 @@ HISTORY_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
 HISTORY_TABLE_ACTIONS = ("dynamodb:Query",)
 
 
-def checker_timeout_seconds(searches: int) -> int:
-    """Return the checker's timeout for `searches` searches, checked one after another.
+def check_search_count(searches: int, limits: Mapping[str, int] | None = None) -> None:
+    """Refuse more searches than any of the checker's limits allows (`CHECKER_SEARCH_LIMITS`).
 
-    Raises `ValueError` when it would pass Lambda's longest timeout, 900 s.
+    Raises `ValueError`, naming the first limit passed, in `limits`' order.
     """
-    seconds = searches * CHECKER_SECONDS_PER_SEARCH + CHECKER_HEADROOM_SECONDS
-    if seconds > LAMBDA_MAX_TIMEOUT_SECONDS:
-        message = (
-            f"Context value {CONTEXT_CHECKER_SEARCHES} is not valid: {searches} searches need a"
-            f" {seconds}-second timeout, past Lambda's {LAMBDA_MAX_TIMEOUT_SECONDS}; at most"
-            f" {CHECKER_MAX_SEARCHES} MAY be listed."
-        )
-        raise ValueError(message)
-    return seconds
+    for what, most in (CHECKER_SEARCH_LIMITS if limits is None else limits).items():
+        if searches > most:
+            message = (
+                f"Context value {CONTEXT_CHECKER_SEARCHES} is not valid: {searches} searches are"
+                f" more than {what} allow; at most {most} MAY be listed."
+            )
+            raise ValueError(message)
 
 
 class AppStack(Stack):
@@ -257,7 +280,7 @@ class AppStack(Stack):
         config = checker_config(self)
         environment = self._search_environment(config)
         checker = self._checker(config, environment)
-        self._checker_schedule(checker, config)
+        self._checker_schedules(checker, config)
         rehearsal = self._rehearsal()
         history = self._history(environment)
         self._history_invoker([checker, rehearsal, history], provider, github_subject)
@@ -404,7 +427,7 @@ class AppStack(Stack):
         return environment
 
     def _checker(self, config: CheckerConfig, environment: dict[str, str]) -> lambda_.IFunction:
-        timeout = checker_timeout_seconds(len(config.searches))
+        check_search_count(len(config.searches))
         # Made here, as the probe's is, so that it has a retention and the role needs no right to
         # create one.
         log_group = logs.LogGroup(
@@ -447,7 +470,9 @@ class AppStack(Stack):
             manifest_path=str(CHECKER_MANIFEST),
             binary_name=CHECKER_BINARY,
             function_name=CHECKER_FUNCTION_NAME,
-            description="Checks each configured search once a UTC day (E0.4-T03-S01).",
+            description=(
+                "Checks the configured search its payload names once a UTC day (E0.5-T03-S01)."
+            ),
             runtime="provided.al2023",
             architecture=lambda_.Architecture.ARM_64,
             bundling=BundlingOptions(
@@ -455,7 +480,7 @@ class AppStack(Stack):
                 cargo_lambda_flags=["--locked"],
             ),
             memory_size=CHECKER_MEMORY_MIB,
-            timeout=Duration.seconds(timeout),
+            timeout=Duration.seconds(CHECKER_TIMEOUT_SECONDS),
             reserved_concurrent_executions=CHECKER_RESERVED_CONCURRENCY,
             # The schedule's invocation is asynchronous, and Lambda retries a failed one twice by
             # default: none here, so that a check cut off by the timeout is not read again (D57).
@@ -465,14 +490,14 @@ class AppStack(Stack):
             log_group=log_group,
         )
 
-    def _checker_schedule(self, checker: lambda_.IFunction, config: CheckerConfig) -> None:
-        # The schedule's role MAY invoke the checker and nothing else, and only EventBridge
-        # Scheduler in this account MAY assume it.
+    def _checker_schedules(self, checker: lambda_.IFunction, config: CheckerConfig) -> None:
+        # One role serves every schedule: it MAY invoke the checker and nothing else, and only
+        # EventBridge Scheduler in this account MAY assume it.
         role = iam.Role(
             self,
             "CheckerScheduleRole",
             role_name=CHECKER_SCHEDULE_ROLE_NAME,
-            description="Assumed by the checker's daily schedule to invoke the checker (D66).",
+            description="Assumed by the checker's daily schedules to invoke the checker (D66).",
             assumed_by=iam.ServicePrincipal(
                 "scheduler.amazonaws.com",
                 conditions={"StringEquals": {"aws:SourceAccount": self.account}},
@@ -488,24 +513,32 @@ class AppStack(Stack):
                 ),
             },
         )
-        # Once a day at the configured UTC time, with no retry and no flexible window (D66). The
-        # input is a constant: the checker ignores its payload, so it names nothing.
-        scheduler.CfnSchedule(
-            self,
-            "CheckerSchedule",
-            name=CHECKER_SCHEDULE_NAME,
-            description="Runs the checker once a day at the configured UTC time (E0.4-T03-S01).",
-            schedule_expression=config.schedule_expression,
-            schedule_expression_timezone="UTC",
-            flexible_time_window=scheduler.CfnSchedule.FlexibleTimeWindowProperty(mode="OFF"),
-            state="ENABLED",
-            target=scheduler.CfnSchedule.TargetProperty(
-                arn=checker.function_arn,
-                role_arn=role.role_arn,
-                input="{}",
-                retry_policy=scheduler.CfnSchedule.RetryPolicyProperty(maximum_retry_attempts=0),
-            ),
-        )
+        # One schedule a search (E0.5-T03-S01), each once a day, CHECKER_SCHEDULE_SPACING_MINUTES
+        # after the one before, with no retry and no flexible window (D66). Each input is the
+        # constant `{"search": n}`, the search's index, which is all the checker accepts.
+        for index in range(len(config.searches)):
+            minutes = config.schedule_minutes(index)
+            scheduler.CfnSchedule(
+                self,
+                f"CheckerSchedule{index}",
+                name=f"{CHECKER_SCHEDULE_NAME}-{index}",
+                description=(
+                    f"Runs the checker for search {index} once a day at"
+                    f" {minutes // 60:02d}:{minutes % 60:02d} UTC (E0.5-T03-S01)."
+                ),
+                schedule_expression=config.schedule_expression(index),
+                schedule_expression_timezone="UTC",
+                flexible_time_window=scheduler.CfnSchedule.FlexibleTimeWindowProperty(mode="OFF"),
+                state="ENABLED",
+                target=scheduler.CfnSchedule.TargetProperty(
+                    arn=checker.function_arn,
+                    role_arn=role.role_arn,
+                    input=json.dumps({"search": index}, separators=(",", ":")),
+                    retry_policy=scheduler.CfnSchedule.RetryPolicyProperty(
+                        maximum_retry_attempts=0
+                    ),
+                ),
+            )
 
     def _rehearsal(self) -> lambda_.IFunction:
         # Made here, as the checker's is, so that it has a retention and the role needs no right to

@@ -17,6 +17,7 @@ from app import build
 from itinerarywatch_infra.app_stack import (
     CHECKER_MAX_SEARCHES,
     CHECKER_STORE_SECONDS_PER_SEARCH,
+    CHECKER_TIMEOUT_SECONDS,
     DYNAMODB_CALL_TIMEOUT_SECONDS,
     HISTORY_MANIFEST,
     HISTORY_READ_SECONDS_PER_SEARCH,
@@ -27,7 +28,6 @@ from itinerarywatch_infra.app_stack import (
     REHEARSAL_MANIFEST,
     REHEARSAL_TABLE_ACTIONS,
     REHEARSAL_TIMEOUT_SECONDS,
-    checker_timeout_seconds,
 )
 from itinerarywatch_infra.config import REHEARSAL_TABLE_NAME
 
@@ -54,8 +54,10 @@ TERRY = (
     "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~"
     "2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD"
 )
-# Both functions' timeouts: 150 s, which each workflow's read timeout MUST pass.
-TIMEOUT_SECONDS = 150
+# The rehearsal's timeout, 150 s, and the history function's, 900 s, which each workflow's read
+# timeout MUST pass.
+REHEARSAL_SECONDS = 150
+HISTORY_SECONDS = 900
 MEMORY_MIB = 256
 RETENTION_DAYS = 30
 ONE_HOUR_IN_SECONDS = 3600
@@ -174,18 +176,18 @@ def test_the_rehearsals_timeout_is_its_store_budgets() -> None:
         + HISTORY_READ_SECONDS_PER_SEARCH
         + REHEARSAL_HEADROOM_SECONDS
     )
-    assert REHEARSAL_TIMEOUT_SECONDS == TIMEOUT_SECONDS
+    assert REHEARSAL_TIMEOUT_SECONDS == REHEARSAL_SECONDS
     # Each part holds at least two of the store's calls at their full 15 s, retries included.
     for part in (REHEARSAL_EMPTY_SECONDS, HISTORY_READ_SECONDS_PER_SEARCH):
         assert part >= 2 * DYNAMODB_CALL_TIMEOUT_SECONDS
 
 
 def test_the_history_functions_timeout_covers_the_most_searches() -> None:
-    """Four searches at 30 s each and 30 s once: 150 s, however many are configured."""
+    """29 searches at 30 s each and 30 s once: 900 s, however many are configured."""
     assert CHECKER_MAX_SEARCHES * HISTORY_READ_SECONDS_PER_SEARCH + 30 == HISTORY_TIMEOUT_SECONDS
-    assert HISTORY_TIMEOUT_SECONDS == TIMEOUT_SECONDS
+    assert HISTORY_TIMEOUT_SECONDS == HISTORY_SECONDS
     _, function = _function(_template({"checkerSearches": [TERRY]}), HISTORY)
-    assert function["Timeout"] == TIMEOUT_SECONDS
+    assert function["Timeout"] == HISTORY_SECONDS
 
 
 @pytest.mark.parametrize(
@@ -193,31 +195,54 @@ def test_the_history_functions_timeout_covers_the_most_searches() -> None:
     [
         ("rehearsal-run.yml", REHEARSAL_TIMEOUT_SECONDS),
         ("history-show.yml", HISTORY_TIMEOUT_SECONDS),
-        # The checker's timeout grows with its searches, so its workflow waits for the most.
-        ("check-run.yml", checker_timeout_seconds(CHECKER_MAX_SEARCHES)),
+        # The checker's timeout is Lambda's longest, whatever its searches (E0.5-T03-S01).
+        ("check-run.yml", CHECKER_TIMEOUT_SECONDS),
     ],
 )
 def test_each_workflow_waits_longer_than_its_function(workflow: str, timeout: int) -> None:
     """The AWS CLI's read timeout passes the function's, so a slow call is never sent again."""
     text = _workflow(workflow)
     reads = [int(seconds) for seconds in re.findall(r"--cli-read-timeout (\d+)", text)]
-    assert len(reads) == 1, "One invocation a run"
+    assert len(reads) == 1, "One invocation a job"
     assert reads[0] > timeout
     assert 'AWS_MAX_ATTEMPTS: "1"' in text
     assert text.count("aws lambda invoke") == 1
-    # The job's own timeout, in minutes, outlasts the read timeout.
-    found = re.findall(r"^    timeout-minutes: (\d+)$", text, re.MULTILINE)
+    # The invoking job's own timeout, in minutes, outlasts the read timeout. check-run.yml's first
+    # job only reads the searches, and invokes nothing.
+    jobs = text.split("\n  check:\n") if workflow == "check-run.yml" else [text]
+    found = re.findall(r"^    timeout-minutes: (\d+)$", jobs[-1], re.MULTILINE)
     minutes = [int(value) for value in found]
     assert len(minutes) == 1
     assert minutes[0] * 60 > reads[0]
 
 
-def test_the_check_workflow_sends_an_empty_payload_and_renders_the_checkers_answer() -> None:
-    """The checker ignores its payload; its answer goes through the renderer's `check` mode."""
+def test_the_check_workflow_invokes_each_search_one_at_a_time_and_renders_each_answer() -> None:
+    """One matrix job a search, one at a time, none stopping the rest, each with its index."""
     text = _workflow("check-run.yml")
     assert "CHECKER_FUNCTION: itinerarywatch-checker\n" in text
-    assert "--payload '{}'" in text
+    assert "python -m itinerarywatch_infra.checker_searches" in text
+    assert "      max-parallel: 1\n" in text
+    assert "      fail-fast: false\n" in text
+    assert "search: ${{ fromJSON(needs.searches.outputs.indexes) }}" in text
+    assert "SEARCH_INDEX: ${{ matrix.search }}" in text
+    assert '--payload "{\\"search\\":$SEARCH_INDEX}"' in text
+    assert "--payload '{}'" not in text
     assert "python3 -I scripts/history_summary.py check " in text
+    # Each job assumes the role for itself, and none names an environment.
+    assert text.count("aws-actions/configure-aws-credentials@") == 1
+    assert "\n  check:\n" in text
+    assert text.index("aws-actions/configure-aws-credentials@") > text.index("\n  check:\n")
+    assert re.search(r"^\s+environment:", text, re.MULTILINE) is None
+
+
+def test_the_check_workflows_searches_job_reads_infras_config_without_aws() -> None:
+    """The first job runs infra/'s helper with the metadata service off, and assumes no role."""
+    text = _workflow("check-run.yml")
+    searches = text.split("\n  searches:\n")[1].split("\n  check:\n")[0]
+    assert 'AWS_EC2_METADATA_DISABLED: "true"' in searches
+    assert "uv run --locked python -m itinerarywatch_infra.checker_searches" in searches
+    assert "configure-aws-credentials" not in searches
+    assert "working-directory: infra" in searches
 
 
 # The functions.
@@ -230,7 +255,7 @@ def test_each_function_is_a_rust_function_on_arm64(name: str) -> None:
     assert function["Runtime"] == "provided.al2023"
     assert function["Architectures"] == ["arm64"]
     assert function["Handler"] == "bootstrap"
-    assert function["Timeout"] == TIMEOUT_SECONDS
+    assert function["Timeout"] == {REHEARSAL: REHEARSAL_SECONDS, HISTORY: HISTORY_SECONDS}[name]
     assert function["MemorySize"] == MEMORY_MIB
     assert PROJECT_TAG in function["Tags"]
 
