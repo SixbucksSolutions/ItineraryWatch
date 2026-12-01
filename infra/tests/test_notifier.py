@@ -30,6 +30,7 @@ from itinerarywatch_infra.app_stack import (
     NOTIFIER_SEARCHES_PER_WATCH,
     NOTIFIER_TABLE_ACTIONS,
     NOTIFIER_TIMEOUT_SECONDS,
+    NOTIFIER_WATCHES_CALLS,
     check_environment_size,
 )
 from itinerarywatch_infra.config import (
@@ -209,11 +210,12 @@ def test_the_calls_are_bounded_by_the_checkers_constants() -> None:
 
 
 def test_the_timeout_is_lambdas_longest_and_holds_terrys_instances_fixed_calls() -> None:
-    """900 s; Terry's 22 calls before sends and version reads take 360 s at their bound, or less."""
+    """900 s; Terry's 23 calls before sends and version reads take 375 s at their bound, or less."""
     assert NOTIFIER_TIMEOUT_SECONDS == LAMBDA_MAX_TIMEOUT_SECONDS == TIMEOUT_SECONDS
     searches, watches = 2, 1
     fixed = (
         NOTIFIER_OWNER_CALLS
+        + NOTIFIER_WATCHES_CALLS
         + searches * NOTIFIER_ALERT_CALLS_PER_SEARCH
         + NOTIFIER_OWNER_DAY_CALLS
         + watches
@@ -223,10 +225,10 @@ def test_the_timeout_is_lambdas_longest_and_holds_terrys_instances_fixed_calls()
             + NOTIFIER_RESULT_CALLS
         )
     )
-    assert fixed == 22  # noqa: PLR2004 - The sum the comment states.
+    assert fixed == 23  # noqa: PLR2004 - The sum the comment states.
     used = fixed * DYNAMODB_CALL_TIMEOUT_SECONDS + NOTIFIER_HEADROOM_SECONDS
-    assert used == 360  # noqa: PLR2004 - The sum the comment states.
-    assert (NOTIFIER_TIMEOUT_SECONDS - used) // DYNAMODB_CALL_TIMEOUT_SECONDS == 36  # noqa: PLR2004
+    assert used == 375  # noqa: PLR2004 - The sum the comment states.
+    assert (NOTIFIER_TIMEOUT_SECONDS - used) // DYNAMODB_CALL_TIMEOUT_SECONDS == 35  # noqa: PLR2004
     # A watch holds at most one search a line, and there are two lines (D2).
     lines = (CRATES / "report" / "src" / "lib.rs").read_text(encoding="utf-8")
     enum = lines.split("pub enum CruiseLine {")[1].split("}")[0]

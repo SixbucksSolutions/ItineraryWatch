@@ -237,6 +237,7 @@ NOTIFIER_BINARY = "notifier-lambda"
 # attempts, 15 s a call in all), SES's `SendEmail` too (`crates/notifier-lambda`, `ses.rs`). A run
 # makes, at most:
 #   The owner, read once                                                               1 call
+#   The watches, listed once: one Query, a call for each page of them             1 call a page
 #   Each configured search's alert: its state and its check read, its new state put     3 calls
 #   The owner's day: its claim and the read of a lost one, the one email, and its result
 #   read, put and read again when the put's condition fails                            6 calls
@@ -247,15 +248,16 @@ NOTIFIER_BINARY = "notifier-lambda"
 #   recipient.
 # The watches, their recipients and the day's changes are not configuration, so no sum bounds every
 # run, and the timeout is Lambda's longest, 900 s, as the checker's and the history function's are.
-# Terry's instance, with its two searches and one watch, makes 1 + 2 x 3 + 6 + 9 = 22 calls before
-# its sends and version reads; at the full 15 s each that is 330 s, and with 30 s for the start, the
-# clients and the answer, 360 s, which leaves 540 s, 36 more calls at their full 15 s, for the
-# sends and version reads. A call within the region takes tens of milliseconds, so 900 s holds
-# thousands. Running out costs a watch's day, never a duplicate: a watch is claimed before its
+# Terry's instance, with its two searches and one watch, makes 1 + 1 + 2 x 3 + 6 + 9 = 23 calls
+# before its sends and version reads; at the full 15 s each that is 345 s, and with 30 s for the
+# start, the clients and the answer, 375 s, which leaves 525 s, 35 more calls at their full 15 s,
+# for the sends and version reads. A call within the region takes tens of milliseconds, so 900 s
+# holds thousands. Running out costs a watch's day, never a duplicate: a watch is claimed before its
 # sends, so one cut off after its claim is reported as a claim with no result and never sent again
 # by itself (D96), and one never reached stays unclaimed, for a later run that day, such as
 # `summary-run.yml`'s. `tests/test_notifier.py` pins the sum.
 NOTIFIER_OWNER_CALLS = 1
+NOTIFIER_WATCHES_CALLS = 1
 NOTIFIER_ALERT_CALLS_PER_SEARCH = 3
 NOTIFIER_OWNER_DAY_CALLS = 6
 NOTIFIER_SEARCHES_PER_WATCH = 2
