@@ -1,8 +1,9 @@
 # RFC 2119 keywords; the capitals are load-bearing.
 #
 # Deploys the application stack on each push to main (D43, D44, D48): it assumes the GitHub deploy
-# role through OIDC and runs `cdk deploy itinerarywatch-app` in us-east-2. No secret is used and no
-# AWS key is stored: the role's short-lived credentials come from GitHub's OIDC token.
+# role through OIDC and runs `cdk deploy itinerarywatch-app` in us-east-2. No AWS key is stored: the
+# role's short-lived credentials come from GitHub's OIDC token. It reads one repository secret,
+# `AWS_DEPLOY_ROLE_ARN`, which is not a credential (D92).
 #
 # What it MUST NOT do:
 # - Deploy `itinerarywatch-deploy-role`. That stack, GitHub's OIDC provider and the role this job
