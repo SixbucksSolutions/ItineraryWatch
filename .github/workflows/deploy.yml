@@ -88,6 +88,9 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+          # Masks the bare account id in the rest of the log, such as in the stack's ARN that the
+          # CDK prints at the end of a deploy (D92).
+          mask-aws-account-id: true
           role-session-name: itinerarywatch-deploy-${{ github.run_id }}-${{ github.run_attempt }}
           retry-max-attempts: 1
 
