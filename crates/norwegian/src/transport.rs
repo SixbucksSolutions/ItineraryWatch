@@ -20,9 +20,10 @@ use crate::{Fetch, FetchError, HttpRequest, HttpResponse};
 /// probe's timeout in `infra/` is sized from that.
 const TIMEOUT: Duration = Duration::from_secs(15);
 
-/// The real transport, for the adapter through [`sailing::Fetch`]: reqwest 0.13.5 blocking, rustls with aws-lc-rs (`reqwest/rustls`),
-/// `redirect::Policy::none()`, `retry(reqwest::retry::never())`, `no_proxy()`, a 15 s timeout, no
-/// cookie store, and gzip and brotli decompression. The body it returns is decompressed.
+/// The real transport, for the adapter through [`sailing::Fetch`]: reqwest 0.13.5 blocking, rustls
+/// with aws-lc-rs (`reqwest/rustls`), `redirect::Policy::none()`, `retry(reqwest::retry::never())`,
+/// `no_proxy()`, a 15 s timeout, no cookie store, and gzip and brotli decompression. The body it
+/// returns is decompressed.
 pub struct ReqwestFetch {
     /// The one client every request goes through.
     client: Client,

@@ -31,6 +31,8 @@
 #   repository variable is never masked; the step's `::add-mask::` masks it in the rest of the log,
 #   and nothing else echoes it. D53 accepts this while the repository is private. The job summary
 #   and the log's one `Probe response:` line hold only the probe's answer, which holds no secret.
+# - Every date and time in the job summary MUST follow D67: `2026-12-01`, `2026-12-01 10:00am UTC`,
+#   and a stop's time as `4:00pm`.
 # - Two runs never overlap, and one in progress is never cancelled.
 #
 # A failed read is an outcome, not a failure of the job: each line's `failed` outcome is shown, and
@@ -160,7 +162,16 @@ jobs:
           def line_name: {"celebrity": "Celebrity", "norwegian": "Norwegian"}[.] // .;
           def cell: tostring | gsub("\\|"; "\\|") | gsub("[\r\n]+"; " ");
           def code: cell | gsub("`"; "'") | "`\(.)`";
-          def time: if . == null then "None" else cell end;
+          def clock:
+            if type == "string" and test("^[0-9]{2}:[0-9]{2}") then
+              (.[0:2] | tonumber) as $h
+              | "\(if $h % 12 == 0 then 12 else $h % 12 end):\(.[3:5])\(if $h < 12 then "am" else "pm" end)"
+            else cell end;
+          def instant:
+            if type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}") then
+              "\(.[0:10]) \(.[11:16] | clock) UTC"
+            else cell end;
+          def time: if . == null then "None" else clock end;
           def stop:
             if .kind == "port" then
               "Port: \(.name // "no name" | cell), arrival \(.arrival | time), departure \(.departure | time)"
@@ -174,7 +185,7 @@ jobs:
             and ((.outcome == "read" and (.sailings | type == "array")) or .outcome == "failed");
           def facts:
             "- Requests: \(.requests // "None" | cell)",
-            "- Read at: \(.readAt // "None" | cell)",
+            "- Read at: \(.readAt // "None" | instant)",
             "- Search: \(.searchUrl // "None" | cell)";
           def values(f): [.responses[] | f // "none" | cell];
           def counted: group_by(.) | map("\(.[0]) \(length)") | join(", ") | if . == "" then "none" else . end;
@@ -247,12 +258,16 @@ jobs:
             missing=1
           fi
           for line in celebrity norwegian; do
+            case "$line" in
+              celebrity) name=Celebrity ;;
+              norwegian) name=Norwegian ;;
+            esac
             if ! jq -e --arg line "$line" '(.[$line] | type == "object" and ((.outcome == "read" and (.sailings | type == "array")) or .outcome == "failed")) or (.[$line] == null and any(.errors[]; .line == $line))' "$response" > /dev/null; then
-              echo "::error::A line came back with neither an outcome the summary can show nor an error: see the job summary."
+              echo "::error::$name came back with neither an outcome the summary can show nor an error: see the job summary."
               missing=1
             fi
             if jq -e --arg line "$line" '.[$line] | type == "object" and .outcome == "failed"' "$response" > /dev/null; then
-              echo "::warning::A read failed: its reason and detail are in the job summary."
+              echo "::warning::$name's read failed: its reason and detail are in the job summary."
             fi
           done
           if [ "$missing" -ne 0 ]; then

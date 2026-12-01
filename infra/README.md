@@ -71,7 +71,7 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
   from). Each invocation reads one fixed Celebrity search and one fixed Norwegian search once each,
   each through its adapter, and returns both outcomes, each line's sailings with their days or its
   failure; `crates/probe` says what it returns. (Before E0.5-T03-S02 the timeout was 165 seconds,
-  sized from v0.2's Norwegian reader, which was removed.)
+  sized from Celebrity's 5 pages, the slower line while Norwegian had v0.2's reader.)
 - **Its log group, `/aws/lambda/itinerarywatch-probe`, is made by the stack** with a 30-day
   retention, and is deleted with the stack.
 - **Its execution role, `itinerarywatch-probe-execution`, MAY write to that log group only**: one

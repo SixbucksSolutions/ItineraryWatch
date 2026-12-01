@@ -1,6 +1,6 @@
 [package]
 name = "report"
-description = "The report every ItineraryWatch probe returns, ported from v0.1."
+description = "The vocabulary the crates share, and v0.1's probe report, which no crate makes since E0.5-T03-S02."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

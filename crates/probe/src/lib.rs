@@ -9,8 +9,8 @@
 //!   [`celebrity::MAX_PAGES`] (D57), which is one request for this search's one page of results;
 //!   for Norwegian, [`norwegian::NorwegianAdapter`]'s requests, one after another, at most
 //!   [`norwegian::MAX_REQUESTS`] within [`norwegian::DEADLINE`] (D89). There MUST be no loop, no
-//!   retry and no redirect followed. Nothing here calls a cruise line a second time, and neither
-//!   half MUST make any request but its adapter's.
+//!   retry and no redirect followed. Nothing here calls a cruise line a second time, and each half
+//!   MUST NOT make any request but its adapter's.
 //! - **The searches MUST be the fixed US-market ones below** ([`CELEBRITY_SEARCH_URL`] and
 //!   [`NORWEGIAN_SEARCH_URL`]). The invocation's payload MUST be ignored, so that no caller can make
 //!   the probe read another URL. The market is checked on every read (D33).
