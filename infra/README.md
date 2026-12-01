@@ -174,11 +174,13 @@ the stories that read and write them.
   **Each has no flexible window (`OFF`) and no retry (`MaximumRetryAttempts` 0)**, and its input is
   the constant `{"search": n}`.
 - **The schedules MUST be at least 15 minutes apart**, because the function's timeout is 900
-  seconds, 15 minutes, and its reserved concurrency is 1: a search's check can run for its whole
-  timeout, so the next search's schedule MUST NOT fire before it is certainly over. Lambda would
-  queue an asynchronous invocation that arrives while another runs rather than run the two at
-  once, but the spacing keeps each search's check at its own time instead of behind the one
-  before. A search checked after midnight UTC, when the configured time is late in the day, is
+  seconds, 15 minutes, and its reserved concurrency is 1. **The reserved concurrency is what keeps
+  two checks from overlapping**: Lambda queues an asynchronous invocation that arrives while
+  another runs, and retries it for up to its maximum event age, 6 hours, rather than run the two
+  at once. **The spacing keeps each search's check at its own time** instead of behind the one
+  before: a check that starts on time ends before the next schedule fires. One that starts late,
+  through the scheduler's delivery or Lambda's queue, MAY still be running then, and the next
+  search's check then waits in the queue. A search checked after midnight UTC, when the configured time is late in the day, is
   checked for that next UTC day, once a day as every search is.
 - **The schedules invoke the function asynchronously, and Lambda retries a failed asynchronous
   invocation twice by default, so the function's own retries are turned off too**
