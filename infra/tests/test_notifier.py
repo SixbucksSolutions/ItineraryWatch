@@ -508,17 +508,17 @@ def test_the_three_dkim_records_are_the_stacks_outputs() -> None:
 def test_a_self_hosters_domain_and_sender_reach_the_identity_the_role_and_the_function() -> None:
     """`emailDomain` and `emailSender` set the identity, the From condition and the variable."""
     template = _template(
-        {"emailDomain": "mail.example.org", "emailSender": "news@mail.example.org"}
+        {"emailDomain": "mail.example.com", "emailSender": "news@mail.example.com"}
     )
     _, identity = _identity(template)
-    assert identity["EmailIdentity"] == "mail.example.org"
+    assert identity["EmailIdentity"] == "mail.example.com"
     _, role = _role(template, EXECUTION_ROLE)
     policies = {policy["PolicyName"]: policy["PolicyDocument"] for policy in role["Policies"]}
     condition = policies["SendFromTheSender"]["Statement"][0]["Condition"]
-    assert condition == {"StringEquals": {"ses:FromAddress": "news@mail.example.org"}}
+    assert condition == {"StringEquals": {"ses:FromAddress": "news@mail.example.com"}}
     _, function = _function(template)
     assert function["Environment"]["Variables"]["ITINERARYWATCH_SENDER"] == (
-        "news@mail.example.org"
+        "news@mail.example.com"
     )
 
 
@@ -526,15 +526,39 @@ def test_a_self_hosters_domain_and_sender_reach_the_identity_the_role_and_the_fu
     ("context", "words"),
     [
         ({"emailSender": "summaries@example.com"}, "emailSender .* is not at itinerarywatch.com"),
-        ({"emailSender": "summaries@sub.itinerarywatch.com"}, "emailSender .* is not at"),
-        ({"emailSender": "summaries@ITINERARYWATCH.COM"}, "emailSender .* is not at"),
+        (
+            {"emailDomain": "example.com", "emailSender": "summaries@sub.example.com"},
+            "emailSender .* is not at",
+        ),
+        (
+            {"emailDomain": "example.com", "emailSender": "summaries@EXAMPLE.COM"},
+            "emailSender .* is not at",
+        ),
         ({"emailSender": "summaries"}, "emailSender .* not a plain lowercase email address"),
-        ({"emailSender": "@itinerarywatch.com"}, "emailSender .* not a plain lowercase"),
-        ({"emailSender": "a b@itinerarywatch.com"}, "emailSender .* not a plain lowercase"),
-        ({"emailSender": "a..b@itinerarywatch.com"}, "emailSender .* not a plain lowercase"),
-        ({"emailSender": "Summaries@itinerarywatch.com"}, "emailSender .* not a plain lowercase"),
-        ({"emailSender": "a@b@itinerarywatch.com"}, "emailSender .* not a plain lowercase"),
-        ({"emailSender": "x" * 65 + "@itinerarywatch.com"}, "emailSender .* not a plain"),
+        (
+            {"emailDomain": "example.com", "emailSender": "@example.com"},
+            "emailSender .* not a plain lowercase",
+        ),
+        (
+            {"emailDomain": "example.com", "emailSender": "a b@example.com"},
+            "emailSender .* not a plain lowercase",
+        ),
+        (
+            {"emailDomain": "example.com", "emailSender": "a..b@example.com"},
+            "emailSender .* not a plain lowercase",
+        ),
+        (
+            {"emailDomain": "example.com", "emailSender": "Summaries@example.com"},
+            "emailSender .* not a plain lowercase",
+        ),
+        (
+            {"emailDomain": "example.com", "emailSender": "a@b@example.com"},
+            "emailSender .* not a plain lowercase",
+        ),
+        (
+            {"emailDomain": "example.com", "emailSender": "x" * 65 + "@example.com"},
+            "emailSender .* not a plain",
+        ),
         ({"emailDomain": "com"}, "emailDomain .* not a lowercase domain name"),
         ({"emailDomain": "Example.com"}, "emailDomain .* not a lowercase domain name"),
         ({"emailDomain": "example..com"}, "emailDomain .* not a lowercase domain name"),
@@ -544,7 +568,7 @@ def test_a_self_hosters_domain_and_sender_reach_the_identity_the_role_and_the_fu
         ({"emailDomain": "exa mple.com"}, "emailDomain .* not a lowercase domain name"),
         ({"emailDomain": "a" * 64 + ".com"}, "emailDomain .* not a lowercase domain name"),
         ({"emailDomain": ("a" * 60 + ".") * 5 + "com"}, "emailDomain .* not a lowercase domain"),
-        ({"emailDomain": "example.org"}, "emailSender .* is not at example.org"),
+        ({"emailDomain": "mail.example.com"}, "emailSender .* is not at mail.example.com"),
         ({"emailDomain": 7}, "MUST be a string"),
     ],
 )
