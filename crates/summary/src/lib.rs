@@ -35,7 +35,9 @@
 //!   `Changes found on <YYYY-MM-DD>, UTC.` A summary reports what changed on a day, which a
 //!   check's time does not change, and D96, 5 would show a check's time in each recipient's own
 //!   zone: without one, the crate takes no time zone, and one text serves every recipient of the
-//!   watch. The owner's alert (the `alert` crate, E0.6-T01-S02) is where a check's time is shown.
+//!   watch. The owner's alert (the `alert` crate, E0.6-T01-S02) is where a check's time is shown,
+//!   and that crate owns time zones: T02's notifier MAY add each check's time to a summary, in the
+//!   recipient's own zone, through it; this crate never does.
 //!
 //! # The input it refuses
 //!
