@@ -17,9 +17,9 @@
 #   main: `repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main` (D50).
 # - It MUST NOT name a GitHub environment (`environment:`): a job that does gets another `sub`,
 #   which the role's trust policy refuses.
-# - It assumes `itinerarywatch-github-history`, which MAY invoke the checker, the rehearsal and the
-#   history function and nothing else, through OIDC. No AWS key is stored. It reads
-#   one repository secret, `AWS_ACCOUNT_ID`, which is not a credential (D92).
+# - It assumes `itinerarywatch-github-history`, which MAY invoke the checker, the rehearsal, the
+#   history function and the notifier and nothing else, through OIDC. No AWS key is stored. It
+#   reads one repository secret, `AWS_ACCOUNT_ID`, which is not a credential (D92).
 # - Its only input is the step, a choice of 1 to 4, and the payload MUST be `{"step": n}` alone:
 #   the function refuses any other.
 # - It MUST invoke the rehearsal exactly once a run, synchronously (`RequestResponse`, the CLI's
