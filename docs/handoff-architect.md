@@ -12,8 +12,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 ## Start here
 
 1. **Read [AGENTS.md](../AGENTS.md), then this file, then [docs/decisions.md](decisions.md) from D1
-   to the end.** The decisions are the design; this file is how the work is run, and where it
-   stands.
+   to the end**, and, between epics, the latest epic's handoff ([Next](#next)). The decisions are
+   the design; this file is how the work is run, and where it stands.
 2. **Arm no mailbox watcher** (D56): the webdis mailboxes are retired for agents. **The keeper and
    agentspace's architect are reached with `SendMessage`.** The keeper, the laptop session
    "ItineraryWatch Agentspace keeper (laptop)" (D78), starts each architect session and can message
@@ -111,6 +111,8 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 ## Next
 
+- **Read [docs/handoff-v0.5-to-v0.6.md](handoff-v0.5-to-v0.6.md) first when starting v0.6**: it is
+  v0.5's end and v0.6's open questions in one place, with its own "Start here".
 - **v0.5 Norwegian is done** (D95): Terry walked through its demo on 2026-12-01 and accepted it
   before Norwegian's first comparison with a day before.
 - **First, the scheduled checks of 2026-12-02** (D91): Celebrity's at 10:00am UTC and Norwegian's
