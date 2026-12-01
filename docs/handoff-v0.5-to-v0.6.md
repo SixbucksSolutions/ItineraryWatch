@@ -108,8 +108,12 @@ before or while laying it out**, each with a recommendation:
   format, and in which time zone a check's time is shown.
 - **A sailing's link in an email**: Norwegian's itinerary pages redirect a plain GET of a guessed
   URL to a generic page (`docs/runs/v0.5-norwegian.md`, "Surprises"), so a link MUST come from
-  something Norwegian gives, never be built. Celebrity's search results carry their own links
-  (D5's example).
+  something Norwegian gives, never be built. **Correction, 2026-12-01:** this file said Celebrity's
+  search results carry their own links. They do not, as read: the adapter's `cruiseSearch` query
+  asks for no URL, and D5's example is a page URL Terry gave.
+
+**Settled with Terry on 2026-12-01, in D96**, and laid out as [docs/epics/v0.6.md](epics/v0.6.md)
+(D97).
 
 ## Waiting on Terry
 

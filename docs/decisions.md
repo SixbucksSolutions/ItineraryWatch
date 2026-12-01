@@ -1736,3 +1736,65 @@ asked whether to accept it now or after Norwegian's first scheduled comparison w
   Completing #27 and #48 to #54 stays Terry's.
 - **v0.6 (Summaries) is next in [docs/roadmap.md](roadmap.md).** Its stories MUST NOT be laid out
   until Terry says so (D18, D42).
+
+## D96: v0.6's six questions, settled with Terry
+
+**Terry, 2026-12-01**, asked one at a time by the architect, on his "Yes, lay them out" for v0.6
+Summaries. This settles D9's open point on the owner's alert and D67's open points for the emails.
+[docs/epics/v0.6.md](epics/v0.6.md), "The design calls", says each in full.
+
+1. **A watch and the owner are items in `itinerarywatch-data`**, put by Terry himself from his
+   laptop. Terry: "We have a database; why not store them there?", then "I mean either that or
+   Cognito as its a user DB of sorts", and, on the architect's recommendation of the table over
+   Cognito, since Clerk is the user store (D17) and Cognito is outside D47's policy, "Yes, the
+   table". A watch holds its title, its search URLs and its recipients, each an address and a time
+   zone; the owner's item, the owner's address and time zone. **No address MAY be committed**
+   (D92). The checker's searches stay in `cdk.json` (D66) until v0.7, and a watch's URL the checker
+   does not check is noted in the summary as not checked. Not chosen: Secrets Manager, a GitHub
+   secret, Cognito.
+2. **The notifier runs on its own daily schedule, 15 minutes after the last search's slot**, 10:30am
+   UTC with two searches, and decides each watch at most once a UTC day; a search with no check that
+   day counts as not checked. Terry: "I'll take your recommendation". Not chosen: the last check
+   starting the notifier, which a check that dies would leave silent.
+3. **The stack creates SES's domain identity for `itinerarywatch.com` in `us-east-2` with Easy
+   DKIM**; Terry adds its DKIM records and a DMARC record in Cloudflare, and verifies the addresses
+   while SES stays in its sandbox, until v1.0. The sender is `summaries@itinerarywatch.com`. Terry:
+   "Stack creates it".
+4. **The owner is emailed on a search's first failing day, when its reason changes, every 7 days
+   while it keeps failing, and on the day it recovers**, a day's alerts in one email. This is the
+   default until v0.9's owner settings. Terry: "Yes, that default". Not chosen: an alert every
+   failing day.
+5. **The emails follow D67's format, and a check's time is shown in the recipient's own time
+   zone**, an IANA name stored with the address, with its abbreviation, or UTC, labelled, where
+   none is stored. Terry: "Recipient's zone". Not chosen: UTC everywhere. Terry gave his and his
+   family's zones for his items; they are data for his items, not for this repository.
+6. **A summary links each line's section to the watch's search URL, and names each sailing in full,
+   with no link to a sailing's page on a cruise line's site.** Terry: "You make this call, we're
+   pushing out an MVP", and the architect chose this over a research story into each line's own
+   sailing links. Neither line's answer, as read, gives one: the Celebrity query asks for no URL,
+   and a Norwegian page URL built from a title and code was redirected. v0.8 links each sailing to
+   its history page (D11).
+
+## D97: Epic v0.6's stories, proposed
+
+**The architect, 2026-12-01**, on Terry's "Yes, lay them out", after D96.
+
+- **v0.6's description is in [docs/epics/v0.6.md](epics/v0.6.md)**: seven stories in four turns,
+  with its plan block, proposed and awaiting Terry's approval.
+- **The architect's design calls in it**, within the roadmap Terry approved (D42) and D96, each of
+  which Terry MAY overrule; the epic gives them in full:
+  - **A summary says what changed in words**, from the two versions each change names.
+  - **D7 and D9 exactly**: no change on any of a watch's searches sends nothing, even when one
+    failed; a summary sent anyway lists the searches not checked.
+  - **The emails are plain text.**
+  - **The rehearsal gains a Norwegian search** from derived recordings, so that the demo shows a
+    watch of both lines, a failure noted in a summary, an owner's alert, a quiet day and a recovery,
+    with no request to either line.
+  - **The notifier takes `{}` or `{"rehearsal": n}` and nothing else**, and a rehearsal run sends to
+    the owner only.
+  - **Each search keeps one alert state item**, so the owner's alert needs only the day's check.
+  - **`summary-run.yml` runs the notifier by hand**, and no answer, log or job summary holds an
+    address or an email's body (D92).
+  - **Nothing alerts the owner when the notifier itself fails**, an accepted gap until v0.9.
+- **What Terry provides comes between T03 and T04**: the DNS records, the verified addresses and
+  the two items, each walked through one step at a time.
