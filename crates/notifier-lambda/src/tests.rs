@@ -1,0 +1,1449 @@
+//! The notifier's tests (E0.6-T02-S01), over `history::MemoryStore`, `watch::MemoryWatchStore` and
+//! a fake [`Mailer`]: no test sends an email, makes a request or reaches AWS.
+//!
+//! Every address here is at `example.com`, and every time zone is not a US one.
+
+use std::collections::BTreeMap;
+
+use checker_lambda::{Search as ConfiguredSearch, SearchStore};
+use history::{
+    Change, Check, CheckRecord, MemoryError, MemoryStore, Outcome as CheckOutcome, SearchId,
+    SearchState, Store, UtcSeconds, Version, Write, record_check,
+};
+use rehearsal_lambda::{
+    REHEARSAL_CELEBRITY_URL, REHEARSAL_NORWEGIAN_URL, RehearsalStore, run_step,
+};
+use sailing::{
+    CruiseLine, Date, Day, Failure, FailureReason, Itinerary, Port, Sailing, SailingKey, TimeOfDay,
+};
+use serde_json::{Value, json};
+use watch::{
+    AlertState, Claim, DayResult, EmailAddress, MemoryWatchStore, Outcome as DayOutcome, Owner,
+    OwnerClaim, Recipient, Search as WatchSearch, SendResult, Watch, WatchId, WatchStore,
+};
+
+use crate::{
+    Mailer, Mode, NotifierResponse, REHEARSAL_PREFIX, REHEARSAL_WATCH_ID, Run, mode, notify,
+    rehearsal_searches,
+};
+
+/// The owner's address, which no watch's recipient shares.
+const OWNER: &str = "owner@example.com";
+
+/// The first recipient of the test watch.
+const FIRST: &str = "first@example.com";
+
+/// The second recipient of the test watch.
+const SECOND: &str = "second@example.com";
+
+/// The test watch's title.
+const TITLE: &str = "Caribbean 2028";
+
+/// A Celebrity search URL that no configured search matches: another month than the rehearsal's.
+const OTHER_CELEBRITY_URL: &str = "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-02-01~2028-02-29|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD";
+
+/// 2026-12-01 00:00:00 UTC, as whole seconds since the epoch.
+const FIRST_DAY_SECONDS: i64 = 1_796_083_200;
+
+/// What the fake mailer was given.
+struct Given {
+    to: String,
+    subject: String,
+    text: String,
+}
+
+/// A [`Mailer`] that sends nothing: it records each address, subject and text it is given, and
+/// fails for an address it is told to, with the error text it is told.
+#[derive(Default)]
+struct FakeMailer {
+    given: Vec<Given>,
+    failing: BTreeMap<String, String>,
+}
+
+impl FakeMailer {
+    /// Makes every send to `address` fail with `error`.
+    fn fail_for(&mut self, address: &str, error: &str) {
+        self.failing.insert(address.to_owned(), error.to_owned());
+    }
+
+    /// What was given for `address`, in order.
+    fn to(&self, address: &str) -> Vec<&Given> {
+        self.given
+            .iter()
+            .filter(|given| given.to == address)
+            .collect()
+    }
+
+    /// The addresses of every send, in order.
+    fn addresses(&self) -> Vec<&str> {
+        self.given.iter().map(|given| given.to.as_str()).collect()
+    }
+
+    /// Every send to an address other than the owner's.
+    fn to_recipients(&self) -> Vec<&Given> {
+        self.given
+            .iter()
+            .filter(|given| given.to != OWNER)
+            .collect()
+    }
+}
+
+impl Mailer for FakeMailer {
+    fn send(&mut self, to: &EmailAddress, subject: &str, text: &str) -> Result<(), String> {
+        let address = to.expose().to_owned();
+        let outcome = self
+            .failing
+            .get(&address)
+            .map_or(Ok(()), |e| Err(e.clone()));
+        self.given.push(Given {
+            to: address,
+            subject: subject.to_owned(),
+            text: text.to_owned(),
+        });
+        outcome
+    }
+}
+
+/// A `MemoryStore` that keeps the `META` items too and can be emptied, as the rehearsal's tests
+/// wrap it, so that `rehearsal_lambda::run_step` can fill it.
+#[derive(Default)]
+struct Memory {
+    store: MemoryStore,
+    metas: BTreeMap<SearchId, (CruiseLine, String)>,
+}
+
+impl Store for Memory {
+    type Error = MemoryError;
+
+    fn search_state(&self, search: &SearchId) -> Result<SearchState, MemoryError> {
+        self.store.search_state(search)
+    }
+
+    fn latest_versions(
+        &self,
+        keys: &[SailingKey],
+    ) -> Result<BTreeMap<SailingKey, Version>, MemoryError> {
+        self.store.latest_versions(keys)
+    }
+
+    fn version(&self, key: &SailingKey, number: u32) -> Result<Option<Version>, MemoryError> {
+        self.store.version(key, number)
+    }
+
+    fn check(&self, search: &SearchId, day: Date) -> Result<Option<CheckRecord>, MemoryError> {
+        self.store.check(search, day)
+    }
+
+    fn put(&mut self, search: &SearchId, write: &Write) -> Result<(), MemoryError> {
+        self.store.put(search, write)
+    }
+
+    fn put_check_if_absent(
+        &mut self,
+        search: &SearchId,
+        check: &CheckRecord,
+    ) -> Result<bool, MemoryError> {
+        self.store.put_check_if_absent(search, check)
+    }
+
+    fn checks(&self, search: &SearchId) -> Result<Vec<CheckRecord>, MemoryError> {
+        self.store.checks(search)
+    }
+
+    fn changes(&self, search: &SearchId) -> Result<Vec<Change>, MemoryError> {
+        self.store.changes(search)
+    }
+
+    fn versions(&self, key: &SailingKey) -> Result<Vec<Version>, MemoryError> {
+        self.store.versions(key)
+    }
+}
+
+impl SearchStore for Memory {
+    fn put_search(
+        &mut self,
+        search: &SearchId,
+        cruise_line: CruiseLine,
+        search_url: &str,
+    ) -> Result<(), MemoryError> {
+        self.metas
+            .insert(search.clone(), (cruise_line, search_url.to_owned()));
+        Ok(())
+    }
+}
+
+impl RehearsalStore for Memory {
+    fn empty(&mut self) -> Result<usize, MemoryError> {
+        let count = self.store.writes() + self.metas.len();
+        *self = Self::default();
+        Ok(count)
+    }
+}
+
+// The days, the sailings, the people and the watch.
+
+fn day(of_month: u8) -> Date {
+    Date::new(2026, 12, of_month).expect("A real date")
+}
+
+/// 10:30 UTC on the December day, after the last scheduled check.
+fn run_at(of_month: u8) -> UtcSeconds {
+    UtcSeconds(FIRST_DAY_SECONDS + (i64::from(of_month) - 1) * 86_400 + 37_800)
+}
+
+fn time(text: &str) -> TimeOfDay {
+    text.parse().expect("A real time")
+}
+
+/// A sailing departing in January 2028 that calls at Oranjestad, Aruba, leaving at
+/// `aruba_departure`.
+fn sailing(
+    line: CruiseLine,
+    ship: &str,
+    departs: u8,
+    code: &str,
+    aruba_departure: &str,
+) -> Sailing {
+    let departure = Date::new(2028, 1, departs).expect("A real date");
+    let next = departure.add_days(1).expect("A real date");
+    Sailing {
+        cruise_line: line,
+        ship: ship.to_owned(),
+        departure,
+        itinerary: Itinerary {
+            code: code.to_owned(),
+            title: "12 Night Southern Caribbean".to_owned(),
+        },
+        days: vec![
+            Day::port(
+                departure,
+                Port {
+                    name: "Fort Lauderdale, Florida".to_owned(),
+                    arrival: None,
+                    departure: Some(time("16:00")),
+                },
+            ),
+            Day::port(
+                next,
+                Port {
+                    name: "Oranjestad, Aruba".to_owned(),
+                    arrival: Some(time("08:00")),
+                    departure: Some(time(aruba_departure)),
+                },
+            ),
+        ],
+    }
+}
+
+/// Celebrity's sailing, leaving Oranjestad at `aruba_departure`.
+fn eclipse(aruba_departure: &str) -> Sailing {
+    sailing(
+        CruiseLine::Celebrity,
+        "Celebrity Eclipse",
+        17,
+        "EC12D059",
+        aruba_departure,
+    )
+}
+
+/// Norwegian's sailing, leaving Oranjestad at `aruba_departure`.
+fn joy(aruba_departure: &str) -> Sailing {
+    sailing(
+        CruiseLine::Norwegian,
+        "Norwegian Joy",
+        31,
+        "JOY9MIA",
+        aruba_departure,
+    )
+}
+
+fn failed(detail: &str) -> CheckOutcome {
+    CheckOutcome::Failed(Failure {
+        reason: FailureReason::Refused,
+        detail: detail.to_owned(),
+    })
+}
+
+fn address(text: &str) -> EmailAddress {
+    EmailAddress::new(text).expect("A real address")
+}
+
+fn owner() -> Owner {
+    Owner::new(address(OWNER), Some("Asia/Tokyo".to_owned())).expect("A real owner")
+}
+
+fn watch_id(text: &str) -> WatchId {
+    WatchId::new(text).expect("A real id")
+}
+
+/// The test watch: both rehearsal searches' URLs, and two recipients.
+fn family_watch(celebrity_url: &str) -> Watch {
+    Watch::new(
+        watch_id("family"),
+        TITLE,
+        vec![
+            WatchSearch::new(CruiseLine::Celebrity, celebrity_url).expect("A Celebrity URL"),
+            WatchSearch::new(CruiseLine::Norwegian, REHEARSAL_NORWEGIAN_URL)
+                .expect("A Norwegian URL"),
+        ],
+        vec![
+            Recipient::new(address(FIRST), Some("Asia/Tokyo".to_owned())).expect("A recipient"),
+            Recipient::new(address(SECOND), Some("Europe/Berlin".to_owned())).expect("A recipient"),
+        ],
+    )
+    .expect("A real watch")
+}
+
+/// Everything a day's run reads and writes, with the rehearsal's two searches configured.
+struct World {
+    history: MemoryStore,
+    watches: MemoryWatchStore,
+    mailer: FakeMailer,
+    searches: Vec<ConfiguredSearch>,
+}
+
+impl World {
+    /// A world holding the test watch.
+    fn new() -> Self {
+        let mut watches = MemoryWatchStore::new();
+        watches.put_watch(family_watch(REHEARSAL_CELEBRITY_URL));
+        Self {
+            history: MemoryStore::new(),
+            watches,
+            mailer: FakeMailer::default(),
+            searches: rehearsal_searches().expect("The rehearsal's two searches"),
+        }
+    }
+
+    /// The configured Celebrity search's id.
+    fn celebrity_id(&self) -> SearchId {
+        self.searches[0].id.clone()
+    }
+
+    /// The configured Norwegian search's id.
+    fn norwegian_id(&self) -> SearchId {
+        self.searches[1].id.clone()
+    }
+
+    /// Records the check of the search at `index` (0 Celebrity, 1 Norwegian) for the December day.
+    fn check(&mut self, index: usize, of_month: u8, outcome: CheckOutcome) {
+        let minutes_after_ten = [0, 900][index];
+        let check = Check {
+            day: day(of_month),
+            read_at: UtcSeconds(
+                FIRST_DAY_SECONDS + (i64::from(of_month) - 1) * 86_400 + 36_000 + minutes_after_ten,
+            ),
+            requests: 1,
+            outcome,
+        };
+        record_check(&mut self.history, &self.searches[index].id, &check)
+            .expect("The check is recorded");
+    }
+
+    /// Both searches read, Celebrity's with `eclipse` leaving Oranjestad at `celebrity`, and
+    /// Norwegian's at `norwegian`.
+    fn read(&mut self, of_month: u8, celebrity: &str, norwegian: &str) {
+        self.check(0, of_month, CheckOutcome::Read(vec![eclipse(celebrity)]));
+        self.check(1, of_month, CheckOutcome::Read(vec![joy(norwegian)]));
+    }
+
+    /// The baseline on December 2: each search lists its one sailing as first read.
+    fn baseline(&mut self) {
+        self.read(2, "23:00", "20:00");
+    }
+
+    /// The notifier's day run for the December day, with the owner stored.
+    fn run(&mut self, of_month: u8) -> NotifierResponse {
+        self.run_with_owner(of_month, Ok(Some(owner())))
+    }
+
+    fn run_with_owner(
+        &mut self,
+        of_month: u8,
+        owner: Result<Option<Owner>, String>,
+    ) -> NotifierResponse {
+        let run = Run {
+            day: day(of_month),
+            mode: Mode::Day,
+            searches: self.searches.clone(),
+            now: run_at(of_month),
+        };
+        notify(
+            &run,
+            owner,
+            &self.history,
+            &mut self.watches,
+            &mut self.mailer,
+        )
+    }
+
+    /// The result stored on the test watch's December day, if there is one.
+    fn stored(&self, of_month: u8) -> Option<DayResult> {
+        self.watches
+            .day_record(&watch_id("family"), day(of_month))
+            .and_then(|record| record.result.clone())
+    }
+}
+
+// Reading an answer.
+
+fn answer(response: &NotifierResponse) -> Value {
+    serde_json::to_value(response).expect("The answer is JSON")
+}
+
+static NULL: Value = Value::Null;
+
+/// `value[key]`, with a key that is left out read as `null`.
+fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
+    value.get(key).unwrap_or(&NULL)
+}
+
+fn watch_report(answer: &Value, at: usize) -> &Value {
+    &answer["watches"].as_array().expect("A list of watches")[at]
+}
+
+fn search_report(answer: &Value, at: usize) -> &Value {
+    &answer["searches"].as_array().expect("A list of searches")[at]
+}
+
+/// No address, of a recipient or the owner, is in the answer (D92).
+fn assert_no_address(answer: &Value) {
+    let text = serde_json::to_string(answer).expect("The answer is text");
+    assert!(!text.contains('@'), "The answer holds an address: {text}");
+    assert!(!text.contains("example.com"), "{text}");
+}
+
+fn sends_of(first: bool, second: bool) -> Vec<SendResult> {
+    let mut sends = Vec::new();
+    for (position, ok) in [(1, first), (2, second)] {
+        if ok {
+            sends.push(SendResult::succeeded(position));
+        }
+    }
+    sends
+}
+
+// A watch's day.
+
+#[test]
+fn a_change_on_one_search_sends_one_summary_to_each_recipient_in_order() {
+    let mut world = World::new();
+    world.baseline();
+    world.read(3, "22:00", "20:00");
+    let response = world.run(3);
+    let subject = "ItineraryWatch: Caribbean 2028: 1 change on 2026-12-03";
+
+    assert_eq!(world.mailer.addresses(), [FIRST, SECOND]);
+    for given in &world.mailer.given {
+        assert_eq!(given.subject, subject);
+        assert!(
+            given.text.contains("Changes found on 2026-12-03, UTC."),
+            "{}",
+            given.text
+        );
+        assert!(
+            given
+                .text
+                .contains("Oranjestad, Aruba: departs 10:00pm, was 11:00pm"),
+            "{}",
+            given.text
+        );
+    }
+    assert_eq!(world.mailer.given[0].text, world.mailer.given[1].text);
+
+    let answer = answer(&response);
+    assert_eq!(answer["day"], "2026-12-03");
+    assert_eq!(answer["mode"], "day");
+    assert_eq!(field(&answer, "step"), &Value::Null);
+    let report = watch_report(&answer, 0);
+    assert_eq!(report["position"], 1);
+    assert_eq!(report["id"], "family");
+    assert_eq!(report["alreadyClaimed"], false);
+    assert_eq!(report["outcome"], "sent");
+    assert_eq!(report["subject"], subject);
+    assert_eq!(
+        report["sends"],
+        json!([
+            { "recipient": 1, "ok": true, "error": null },
+            { "recipient": 2, "ok": true, "error": null },
+        ])
+    );
+    assert_eq!(field(report, "error"), &Value::Null);
+    assert_eq!(answer["watches"].as_array().expect("A list").len(), 1);
+    assert_no_address(&answer);
+
+    assert_eq!(
+        world.stored(3),
+        Some(
+            DayResult::new(
+                DayOutcome::Sent,
+                Some(subject.to_owned()),
+                sends_of(true, true)
+            )
+            .expect("A result")
+        )
+    );
+}
+
+#[test]
+fn each_search_is_reported_in_configured_order_with_its_state() {
+    let mut world = World::new();
+    world.baseline();
+    world.read(3, "22:00", "20:00");
+    let response = world.run(3);
+    let answer = answer(&response);
+
+    let searches = answer["searches"].as_array().expect("A list of searches");
+    assert_eq!(searches.len(), 2);
+    for (index, id) in [world.celebrity_id(), world.norwegian_id()]
+        .iter()
+        .enumerate()
+    {
+        let report = &searches[index];
+        assert_eq!(report["index"], index);
+        assert_eq!(report["id"], id.as_str());
+        assert_eq!(report["decision"], "decided");
+        assert_eq!(report["state"], "healthy");
+        assert_eq!(field(report, "reason"), &Value::Null);
+        assert_eq!(field(report, "alert"), &Value::Null);
+        assert_eq!(field(report, "error"), &Value::Null);
+    }
+    assert_eq!(answer["owner"]["outcome"], "quiet");
+    assert_eq!(answer["owner"]["alerts"], 0);
+    assert_eq!(answer["owner"]["alreadyClaimed"], false);
+}
+
+#[test]
+fn a_day_of_reads_with_no_change_is_quiet_and_sends_nothing() {
+    let mut world = World::new();
+    world.baseline();
+    world.read(3, "23:00", "20:00");
+    let response = world.run(3);
+
+    assert!(world.mailer.given.is_empty());
+    let answer = answer(&response);
+    let report = watch_report(&answer, 0);
+    assert_eq!(report["outcome"], "quiet");
+    assert_eq!(report["alreadyClaimed"], false);
+    assert_eq!(field(report, "subject"), &Value::Null);
+    assert_eq!(report["sends"], json!([]));
+    assert_eq!(
+        world.stored(3),
+        Some(DayResult::new(DayOutcome::Quiet, None, Vec::new()).expect("A result"))
+    );
+    assert_no_address(&answer);
+}
+
+#[test]
+fn a_failed_search_and_no_change_sends_the_users_nothing_but_alerts_the_owner() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(0, 3, failed("detail-secret-xyz"));
+    world.check(1, 3, CheckOutcome::Read(vec![joy("20:00")]));
+    let response = world.run(3);
+
+    assert!(world.mailer.to_recipients().is_empty());
+    let answer = answer(&response);
+    let report = watch_report(&answer, 0);
+    assert_eq!(report["outcome"], "failures_only");
+    assert_eq!(report["sends"], json!([]));
+    assert_eq!(
+        world.stored(3),
+        Some(DayResult::new(DayOutcome::FailuresOnly, None, Vec::new()).expect("A result"))
+    );
+
+    // The owner's alert covers it (D9): one email, which holds the detail, and an answer which
+    // does not.
+    let to_owner = world.mailer.to(OWNER);
+    assert_eq!(to_owner.len(), 1);
+    assert_eq!(
+        to_owner[0].subject,
+        "ItineraryWatch: 1 search alert on 2026-12-03"
+    );
+    assert!(to_owner[0].text.contains("Celebrity: started failing."));
+    assert!(to_owner[0].text.contains("detail-secret-xyz"));
+    let celebrity = search_report(&answer, 0);
+    assert_eq!(celebrity["decision"], "decided");
+    assert_eq!(celebrity["state"], "failing");
+    assert_eq!(celebrity["reason"], "refused");
+    assert_eq!(celebrity["alert"], "started_failing");
+    assert_eq!(answer["owner"]["outcome"], "sent");
+    assert_eq!(answer["owner"]["alerts"], 1);
+    assert_eq!(answer["owner"]["ok"], true);
+    assert_no_address(&answer);
+    assert!(
+        !serde_json::to_string(&answer)
+            .expect("Text")
+            .contains("detail-secret-xyz"),
+        "A failure's detail is not in the answer"
+    );
+}
+
+#[test]
+fn a_search_with_no_check_and_no_change_is_failures_only() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(1, 3, CheckOutcome::Read(vec![joy("20:00")]));
+    let response = world.run(3);
+
+    assert!(world.mailer.to_recipients().is_empty());
+    let answer = answer(&response);
+    assert_eq!(watch_report(&answer, 0)["outcome"], "failures_only");
+    assert_eq!(
+        world.stored(3),
+        Some(DayResult::new(DayOutcome::FailuresOnly, None, Vec::new()).expect("A result"))
+    );
+    let celebrity = search_report(&answer, 0);
+    assert_eq!(celebrity["state"], "failing");
+    assert_eq!(celebrity["reason"], "no_check");
+    assert_eq!(celebrity["alert"], "started_failing");
+}
+
+#[test]
+fn a_url_the_checker_does_not_check_is_listed_as_not_checked_beside_a_changed_one() {
+    let mut world = World::new();
+    world.watches.put_watch(family_watch(OTHER_CELEBRITY_URL));
+    world.baseline();
+    world.read(3, "23:00", "22:00");
+    let response = world.run(3);
+
+    assert_eq!(world.mailer.addresses(), [FIRST, SECOND]);
+    let text = &world.mailer.given[0].text;
+    assert_eq!(
+        world.mailer.given[0].subject,
+        "ItineraryWatch: Caribbean 2028: 1 change on 2026-12-03"
+    );
+    assert!(
+        text.contains(
+            "Not checked today:\n- Celebrity: this search is not one ItineraryWatch checks yet.\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("Oranjestad, Aruba: departs 10:00pm, was 8:00pm"),
+        "{text}"
+    );
+    assert!(
+        !text.contains(OTHER_CELEBRITY_URL),
+        "No section for it: {text}"
+    );
+    let answer = answer(&response);
+    assert_eq!(watch_report(&answer, 0)["outcome"], "sent");
+    assert_no_address(&answer);
+}
+
+#[test]
+fn a_search_with_no_check_is_not_checked_in_a_summary_and_alerts_the_owner() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(1, 3, CheckOutcome::Read(vec![joy("22:00")]));
+    let response = world.run(3);
+
+    let to_recipients = world.mailer.to_recipients();
+    assert_eq!(to_recipients.len(), 2);
+    assert!(
+        to_recipients[0]
+            .text
+            .contains("Not checked today:\n- Celebrity: no check ran today.\n"),
+        "{}",
+        to_recipients[0].text
+    );
+
+    let to_owner = world.mailer.to(OWNER);
+    assert_eq!(to_owner.len(), 1);
+    assert_eq!(
+        to_owner[0].subject,
+        "ItineraryWatch: 1 search alert on 2026-12-03"
+    );
+    assert!(to_owner[0].text.contains("Celebrity: started failing."));
+    assert!(
+        to_owner[0].text.contains("(no_check)"),
+        "{}",
+        to_owner[0].text
+    );
+    assert!(to_owner[0].text.contains("No check ran on 2026-12-03."));
+
+    let answer = answer(&response);
+    let celebrity = search_report(&answer, 0);
+    assert_eq!(celebrity["reason"], "no_check");
+    assert_eq!(celebrity["alert"], "started_failing");
+    assert_eq!(search_report(&answer, 1)["state"], "healthy");
+    assert_eq!(answer["owner"]["outcome"], "sent");
+    assert_eq!(answer["owner"]["alerts"], 1);
+    assert_no_address(&answer);
+}
+
+#[test]
+fn a_second_run_on_the_same_day_sends_nothing_and_returns_what_the_first_decided() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(0, 3, failed("The site refused the request"));
+    world.check(1, 3, CheckOutcome::Read(vec![joy("22:00")]));
+    let first = answer(&world.run(3));
+    assert_eq!(world.mailer.given.len(), 3, "Two summaries and one alert");
+    assert_eq!(watch_report(&first, 0)["outcome"], "sent");
+    assert_eq!(first["owner"]["outcome"], "sent");
+
+    let second = answer(&world.run(3));
+
+    assert_eq!(world.mailer.given.len(), 3, "Nothing is sent again");
+    let report = watch_report(&second, 0);
+    assert_eq!(report["alreadyClaimed"], true);
+    assert_eq!(report["outcome"], "sent");
+    assert_eq!(report["subject"], watch_report(&first, 0)["subject"]);
+    assert_eq!(report["sends"], watch_report(&first, 0)["sends"]);
+    assert_eq!(second["owner"]["alreadyClaimed"], true);
+    assert_eq!(second["owner"]["outcome"], "sent");
+    assert_eq!(second["owner"]["subject"], first["owner"]["subject"]);
+    for at in 0..2 {
+        assert_eq!(search_report(&second, at)["decision"], "already_decided");
+    }
+    assert_no_address(&second);
+}
+
+#[test]
+fn a_second_quiet_run_returns_quiet_claimed() {
+    let mut world = World::new();
+    world.baseline();
+    world.read(3, "23:00", "20:00");
+    world.run(3);
+    let second = answer(&world.run(3));
+
+    assert!(world.mailer.given.is_empty());
+    let report = watch_report(&second, 0);
+    assert_eq!(report["alreadyClaimed"], true);
+    assert_eq!(report["outcome"], "quiet");
+}
+
+#[test]
+fn a_day_claimed_with_no_result_is_reported_and_never_sent() {
+    let mut world = World::new();
+    world.baseline();
+    world.read(3, "22:00", "20:00");
+    let claim = world
+        .watches
+        .claim_day(&watch_id("family"), day(3), run_at(3))
+        .expect("The store claims");
+    assert_eq!(claim, Claim::Claimed);
+
+    let response = world.run(3);
+
+    assert!(world.mailer.to_recipients().is_empty());
+    let answer = answer(&response);
+    let report = watch_report(&answer, 0);
+    assert_eq!(report["outcome"], "no_result");
+    assert_eq!(report["alreadyClaimed"], true);
+    assert_eq!(field(report, "subject"), &Value::Null);
+    assert_eq!(report["sends"], json!([]));
+    assert_eq!(
+        world.stored(3),
+        None,
+        "No result is written on another's claim"
+    );
+    assert_no_address(&answer);
+}
+
+#[test]
+fn an_owner_day_claimed_with_no_result_sends_no_alert() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(0, 3, failed("The site refused the request"));
+    world.check(1, 3, CheckOutcome::Read(vec![joy("20:00")]));
+    let claim = world
+        .watches
+        .claim_owner_day(day(3), run_at(3))
+        .expect("The store claims");
+    assert_eq!(claim, OwnerClaim::Claimed);
+
+    let response = world.run(3);
+
+    assert!(world.mailer.to(OWNER).is_empty());
+    let answer = answer(&response);
+    assert_eq!(answer["owner"]["outcome"], "no_result");
+    assert_eq!(answer["owner"]["alreadyClaimed"], true);
+    assert_eq!(watch_report(&answer, 0)["outcome"], "failures_only");
+    assert_no_address(&answer);
+}
+
+#[test]
+fn a_send_that_fails_for_one_recipient_does_not_stop_the_other() {
+    let mut world = World::new();
+    world.baseline();
+    world.read(3, "22:00", "20:00");
+    world
+        .mailer
+        .fail_for(SECOND, &format!("Email address is not verified: {SECOND}"));
+    let response = world.run(3);
+
+    assert_eq!(world.mailer.addresses(), [FIRST, SECOND]);
+    let answer = answer(&response);
+    let report = watch_report(&answer, 0);
+    assert_eq!(report["outcome"], "sent");
+    let sends = json!([
+        { "recipient": 1, "ok": true, "error": null },
+        { "recipient": 2, "ok": false, "error": "Email address is not verified: <address>" },
+    ]);
+    assert_eq!(report["sends"], sends);
+    assert_no_address(&answer);
+
+    let stored = world.stored(3).expect("The result is stored");
+    assert_eq!(stored.outcome(), DayOutcome::Sent);
+    assert_eq!(
+        stored.sends(),
+        [
+            SendResult::succeeded(1),
+            SendResult::failed(2, "Email address is not verified: <address>"),
+        ]
+    );
+    let text = serde_json::to_string(&stored).expect("The result is JSON");
+    assert!(!text.contains(SECOND), "{text}");
+    assert!(!text.contains('@'), "{text}");
+}
+
+#[test]
+fn a_send_that_fails_for_the_owner_is_recorded_and_hidden() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(0, 3, failed("The site refused the request"));
+    world.check(1, 3, CheckOutcome::Read(vec![joy("20:00")]));
+    world
+        .mailer
+        .fail_for(OWNER, &format!("Email address is not verified: {OWNER}"));
+    let response = world.run(3);
+
+    let answer = answer(&response);
+    assert_eq!(answer["owner"]["outcome"], "send_failed");
+    assert_eq!(answer["owner"]["ok"], false);
+    assert_eq!(
+        answer["owner"]["error"],
+        "Email address is not verified: <address>"
+    );
+    assert_no_address(&answer);
+
+    // Not sent again by a second run: the day is the first run's.
+    let second = world.run(3);
+    assert_eq!(world.mailer.to(OWNER).len(), 1);
+    let second = self::answer(&second);
+    assert_eq!(second["owner"]["outcome"], "send_failed");
+    assert_eq!(second["owner"]["alreadyClaimed"], true);
+}
+
+/// Day 3's Celebrity failure, Norwegian read, then day 4 with Celebrity still failing, after the
+/// owner's day 3 was not delivered: day 4 MUST alert the owner again, and store the state then.
+fn assert_the_next_day_alerts_again(world: &mut World) {
+    assert_eq!(
+        world
+            .watches
+            .alert_state(&world.celebrity_id())
+            .expect("The state reads"),
+        None,
+        "An alerting search's state is not stored until its email is delivered"
+    );
+    assert_eq!(
+        world
+            .watches
+            .alert_state(&world.norwegian_id())
+            .expect("The state reads"),
+        Some(AlertState::healthy(day(3))),
+        "A state with no alert due is stored as the day is settled"
+    );
+
+    world.check(0, 4, failed("The site refused the request"));
+    world.check(1, 4, CheckOutcome::Read(vec![joy("20:00")]));
+    let fourth = answer(&world.run(4));
+    let delivered: Vec<&Given> = world
+        .mailer
+        .to(OWNER)
+        .into_iter()
+        .filter(|given| given.subject.ends_with("2026-12-04"))
+        .collect();
+    assert_eq!(delivered.len(), 1, "Day 4 tells the owner once");
+    assert_eq!(
+        delivered[0].subject,
+        "ItineraryWatch: 1 search alert on 2026-12-04"
+    );
+    assert!(
+        delivered[0].text.contains("Celebrity: started failing."),
+        "{}",
+        delivered[0].text
+    );
+    assert_eq!(fourth["owner"]["outcome"], "sent");
+    assert_eq!(fourth["owner"]["alreadyClaimed"], false);
+    assert_eq!(search_report(&fourth, 0)["decision"], "decided");
+    assert_eq!(search_report(&fourth, 0)["alert"], "started_failing");
+    assert_eq!(
+        world
+            .watches
+            .alert_state(&world.celebrity_id())
+            .expect("The state reads"),
+        Some(AlertState::failing("refused", day(4), day(4), day(4)).expect("A failing state")),
+        "Delivered on day 4, its state is stored"
+    );
+    assert_no_address(&fourth);
+}
+
+#[test]
+fn a_failed_owner_send_stores_no_alerting_state_and_the_next_day_alerts_again() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(0, 3, failed("The site refused the request"));
+    world.check(1, 3, CheckOutcome::Read(vec![joy("20:00")]));
+    world
+        .mailer
+        .fail_for(OWNER, &format!("Email address is not verified: {OWNER}"));
+    let third = answer(&world.run(3));
+    assert_eq!(third["owner"]["outcome"], "send_failed");
+    assert_eq!(search_report(&third, 0)["alert"], "started_failing");
+
+    // A second run that day loses the claim: nothing is sent, and still nothing alerting stored.
+    let again = answer(&world.run(3));
+    assert_eq!(again["owner"]["alreadyClaimed"], true);
+    assert_eq!(world.mailer.to(OWNER).len(), 1);
+
+    world.mailer.failing.clear();
+    assert_the_next_day_alerts_again(&mut world);
+    assert_eq!(world.mailer.to(OWNER).len(), 2);
+}
+
+#[test]
+fn a_lost_owner_claim_stores_no_alerting_state_and_the_next_day_alerts_again() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(0, 3, failed("The site refused the request"));
+    world.check(1, 3, CheckOutcome::Read(vec![joy("20:00")]));
+    let claim = world
+        .watches
+        .claim_owner_day(day(3), run_at(3))
+        .expect("The store claims");
+    assert_eq!(claim, OwnerClaim::Claimed);
+    let third = answer(&world.run(3));
+    assert_eq!(third["owner"]["outcome"], "no_result");
+    assert_eq!(third["owner"]["alreadyClaimed"], true);
+    assert_eq!(search_report(&third, 0)["alert"], "started_failing");
+    assert!(
+        world.mailer.to(OWNER).is_empty(),
+        "A claim with no result is never sent again by itself"
+    );
+
+    assert_the_next_day_alerts_again(&mut world);
+    assert_eq!(world.mailer.to(OWNER).len(), 1);
+}
+
+#[test]
+fn an_owner_not_stored_cannot_be_alerted() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(0, 3, failed("The site refused the request"));
+    world.check(1, 3, CheckOutcome::Read(vec![joy("20:00")]));
+    let response = world.run_with_owner(3, Ok(None));
+
+    assert!(world.mailer.given.is_empty());
+    let answer = answer(&response);
+    assert_eq!(answer["owner"]["outcome"], "no_owner");
+    assert_eq!(watch_report(&answer, 0)["outcome"], "failures_only");
+}
+
+#[test]
+fn a_malformed_watch_is_one_error_and_the_good_one_beside_it_is_decided() {
+    let mut world = World::new();
+    world.watches.put_unreadable_watch(
+        "bad-watch",
+        "The item holds nobody@example.com and is not a watch",
+    );
+    world.baseline();
+    world.read(3, "22:00", "20:00");
+    let response = world.run(3);
+
+    let answer = answer(&response);
+    let watches = answer["watches"].as_array().expect("A list of watches");
+    assert_eq!(watches.len(), 2);
+    let bad = &watches[0];
+    assert_eq!(bad["position"], 1);
+    assert_eq!(bad["id"], "bad-watch");
+    assert_eq!(bad["outcome"], "error");
+    assert!(
+        field(bad, "error")
+            .as_str()
+            .is_some_and(|sentence| !sentence.is_empty()),
+        "A sentence says why"
+    );
+    assert_eq!(bad["sends"], json!([]));
+    let good = &watches[1];
+    assert_eq!(good["position"], 2);
+    assert_eq!(good["id"], "family");
+    assert_eq!(good["outcome"], "sent");
+    assert_eq!(world.mailer.addresses(), [FIRST, SECOND]);
+    assert_no_address(&answer);
+    assert!(
+        !serde_json::to_string(&answer)
+            .expect("Text")
+            .contains("nobody"),
+        "The malformed item's address is hidden"
+    );
+}
+
+#[test]
+fn a_watch_whose_summary_cannot_be_made_is_left_unclaimed_and_the_other_is_still_sent() {
+    const THIRD: &str = "third@example.com";
+    let mut world = World::new();
+    // A title with a newline, which the watch crate keeps and the summary refuses; its id sorts
+    // first, so the good watch is decided after it.
+    let bad = Watch::new(
+        watch_id("aa-bad"),
+        "Bad\ntitle",
+        vec![
+            WatchSearch::new(CruiseLine::Celebrity, REHEARSAL_CELEBRITY_URL)
+                .expect("A Celebrity URL"),
+        ],
+        vec![Recipient::new(address(THIRD), None).expect("A recipient")],
+    )
+    .expect("The watch crate keeps the title");
+    world.watches.put_watch(bad);
+    world.baseline();
+    world.read(3, "22:00", "20:00");
+    let response = world.run(3);
+
+    assert_eq!(world.mailer.addresses(), [FIRST, SECOND]);
+    let answer = answer(&response);
+    let report = watch_report(&answer, 0);
+    assert_eq!(report["id"], "aa-bad");
+    assert_eq!(report["outcome"], "error");
+    assert_eq!(report["alreadyClaimed"], false);
+    assert_eq!(report["sends"], json!([]));
+    assert!(
+        world
+            .watches
+            .day_record(&watch_id("aa-bad"), day(3))
+            .is_none(),
+        "A watch that cannot be decided is not claimed, so a later run decides it"
+    );
+    assert_eq!(watch_report(&answer, 1)["outcome"], "sent");
+    assert_no_address(&answer);
+}
+
+#[test]
+fn a_claim_that_fails_sends_nothing_and_a_later_run_sends_it_once() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(0, 3, failed("The site refused the request"));
+    world.check(1, 3, CheckOutcome::Read(vec![joy("22:00")]));
+    world.watches.cut_off_after(0);
+    let first = answer(&world.run(3));
+
+    assert!(
+        world.mailer.given.is_empty(),
+        "Nothing is sent before a claim"
+    );
+    assert_eq!(watch_report(&first, 0)["outcome"], "error");
+    assert_eq!(first["owner"]["outcome"], "error");
+    assert_eq!(world.stored(3), None);
+    assert!(world.watches.owner_day_record(day(3)).is_none());
+    assert_eq!(
+        world
+            .watches
+            .alert_state(&world.celebrity_id())
+            .expect("The state reads"),
+        None,
+        "No state is stored while the owner's day is not settled"
+    );
+    assert_no_address(&first);
+
+    // Once the store takes writes again, the day is decided once, and the alert is not lost.
+    world.watches.reconnect();
+    let second = answer(&world.run(3));
+    assert_eq!(world.mailer.addresses(), [FIRST, SECOND, OWNER]);
+    assert_eq!(watch_report(&second, 0)["outcome"], "sent");
+    assert_eq!(second["owner"]["outcome"], "sent");
+    assert_eq!(search_report(&second, 0)["alert"], "started_failing");
+    world.run(3);
+    assert_eq!(world.mailer.given.len(), 3, "Nothing is sent again");
+}
+
+// The owner's alert, over four days.
+
+#[test]
+fn the_owner_is_alerted_once_when_a_search_starts_failing_and_again_when_it_recovers() {
+    let mut world = World::new();
+    world.baseline();
+
+    // Day 3: Celebrity fails.
+    world.check(0, 3, failed("The site refused the request"));
+    world.check(1, 3, CheckOutcome::Read(vec![joy("20:00")]));
+    let third = answer(&world.run(3));
+    assert_eq!(world.mailer.to(OWNER).len(), 1);
+    assert_eq!(search_report(&third, 0)["alert"], "started_failing");
+    assert_eq!(third["owner"]["outcome"], "sent");
+    assert_eq!(
+        world
+            .watches
+            .alert_state(&world.celebrity_id())
+            .expect("The state reads"),
+        Some(AlertState::failing("refused", day(3), day(3), day(3)).expect("A failing state"))
+    );
+    assert_eq!(
+        world
+            .watches
+            .alert_state(&world.norwegian_id())
+            .expect("The state reads"),
+        Some(AlertState::healthy(day(3)))
+    );
+
+    // Day 3 again: nothing is sent to anyone.
+    let again = answer(&world.run(3));
+    assert_eq!(world.mailer.given.len(), 1);
+    assert_eq!(again["owner"]["alreadyClaimed"], true);
+    assert_eq!(search_report(&again, 0)["decision"], "already_decided");
+
+    // Day 4: still failing, with the owner told the day before, so no email (not yet 7 days).
+    world.check(0, 4, failed("The site refused the request"));
+    world.check(1, 4, CheckOutcome::Read(vec![joy("20:00")]));
+    let fourth = answer(&world.run(4));
+    assert_eq!(world.mailer.given.len(), 1);
+    assert_eq!(fourth["owner"]["outcome"], "quiet");
+    assert_eq!(fourth["owner"]["alreadyClaimed"], false);
+    let celebrity = search_report(&fourth, 0);
+    assert_eq!(celebrity["decision"], "decided");
+    assert_eq!(celebrity["state"], "failing");
+    assert_eq!(celebrity["reason"], "refused");
+    assert_eq!(field(celebrity, "alert"), &Value::Null);
+
+    // Day 5: Celebrity is read again.
+    world.check(0, 5, CheckOutcome::Read(vec![eclipse("23:00")]));
+    world.check(1, 5, CheckOutcome::Read(vec![joy("20:00")]));
+    let fifth = answer(&world.run(5));
+    let to_owner = world.mailer.to(OWNER);
+    assert_eq!(to_owner.len(), 2);
+    assert_eq!(
+        to_owner[1].subject,
+        "ItineraryWatch: 1 search alert on 2026-12-05"
+    );
+    assert!(to_owner[1].text.contains("Celebrity: recovered."));
+    assert!(
+        to_owner[1]
+            .text
+            .contains("It had failed for 2 days, since 2026-12-03."),
+        "{}",
+        to_owner[1].text
+    );
+    let celebrity = search_report(&fifth, 0);
+    assert_eq!(celebrity["state"], "healthy");
+    assert_eq!(celebrity["alert"], "recovered");
+    assert_eq!(fifth["owner"]["outcome"], "sent");
+    assert_eq!(watch_report(&fifth, 0)["outcome"], "quiet");
+    assert!(world.mailer.to_recipients().is_empty());
+    assert_no_address(&fifth);
+}
+
+#[test]
+fn the_owners_email_shows_a_check_in_the_owners_own_zone() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(0, 3, failed("The site refused the request"));
+    world.check(1, 3, CheckOutcome::Read(vec![joy("20:00")]));
+    world.run(3);
+
+    // Celebrity's check was made at 10:00am UTC, which is 7:00pm in Tokyo.
+    let to_owner = world.mailer.to(OWNER);
+    assert!(
+        to_owner[0].text.contains("Checked: 2026-12-03 7:00pm JST"),
+        "{}",
+        to_owner[0].text
+    );
+}
+
+// The payload.
+
+#[test]
+fn an_empty_object_is_the_days_run_and_a_step_from_1_to_4_is_a_rehearsal() {
+    assert_eq!(mode(&json!({})).expect("The day's run"), Mode::Day);
+    for number in 1..=4 {
+        let step = rehearsal_lambda::Step::new(number).expect("A step");
+        assert_eq!(
+            mode(&json!({ "rehearsal": number })).expect("A rehearsal"),
+            Mode::Rehearsal(step)
+        );
+    }
+}
+
+#[test]
+fn any_other_payload_is_refused_and_its_text_is_not_repeated() {
+    for payload in [
+        json!([]),
+        json!("x"),
+        json!(null),
+        json!(5),
+        json!(-1),
+        json!(true),
+        json!("2"),
+        json!(2.0),
+        json!({ "rehearsal": 0 }),
+        json!({ "rehearsal": 5 }),
+        json!({ "rehearsal": -1 }),
+        json!({ "rehearsal": 256 }),
+        json!({ "rehearsal": "2" }),
+        json!({ "rehearsal": 2.0 }),
+        json!({ "rehearsal": 2.5 }),
+        json!({ "rehearsal": null }),
+        json!({ "rehearsal": true }),
+        json!({ "rehearsal": [2] }),
+        json!({ "rehearsal": 1, "x": 1 }),
+        json!({ "rehearsal": 1, "secret-key-zz": 1 }),
+        json!({ "x": 1 }),
+        json!({ "search": 0 }),
+        json!({ "step": 2 }),
+        json!({ "Rehearsal": 2 }),
+        json!({ "secret-key-zz": 1 }),
+        json!(["secret-value-zz"]),
+        json!("secret-value-zz"),
+    ] {
+        let refused = mode(&payload).expect_err(&format!("{payload} is refused"));
+        let text = format!("{refused:?}");
+        assert!(!text.contains("secret-key-zz"), "{text}");
+        assert!(!text.contains("secret-value-zz"), "{text}");
+    }
+}
+
+// The rehearsal, end to end.
+
+/// What one rehearsal step sent: each email's subject and text, and the answer.
+struct StepRan {
+    answer: Value,
+    emails: Vec<Given>,
+}
+
+/// Steps 1 to `last` of the rehearsal in order, each followed by the notifier on the step's day,
+/// with the rehearsal's watch store made fresh at step 1, as step 1 empties the table. Returns
+/// what each step sent, and the watch store after the last.
+fn rehearse(last: u8) -> (Vec<StepRan>, MemoryWatchStore) {
+    let searches = rehearsal_searches().expect("The rehearsal's two searches");
+    let mut history = Memory::default();
+    let mut watches = MemoryWatchStore::new();
+    let mut ran = Vec::new();
+    for number in 1..=last {
+        let step = rehearsal_lambda::Step::new(number).expect("A step");
+        run_step(&mut history, step).expect("The step returns an answer");
+        if number == 1 {
+            watches = MemoryWatchStore::new();
+        }
+        let mut mailer = FakeMailer::default();
+        let run = Run {
+            day: step.day(),
+            mode: Mode::Rehearsal(step),
+            searches: searches.clone(),
+            now: UtcSeconds(step.read_at().0 + 1800),
+        };
+        let owner = Owner::new(address(OWNER), Some("Asia/Tokyo".to_owned())).expect("An owner");
+        let response = notify(&run, Ok(Some(owner)), &history, &mut watches, &mut mailer);
+        ran.push(StepRan {
+            answer: answer(&response),
+            emails: mailer.given,
+        });
+    }
+    (ran, watches)
+}
+
+/// The rehearsal watch's title, as it heads each summary's subject.
+const REHEARSAL_TITLE: &str = "Jan 2028 Caribbean";
+
+/// A rehearsal email's subject: `Rehearsal: ItineraryWatch: <rest>`.
+fn rehearsal_subject(rest: &str) -> String {
+    format!("{REHEARSAL_PREFIX}ItineraryWatch: {rest}")
+}
+
+/// The one email whose subject is `subject`.
+fn the_email<'a>(step: &'a StepRan, subject: &str) -> &'a Given {
+    let found: Vec<&Given> = step
+        .emails
+        .iter()
+        .filter(|given| given.subject == subject)
+        .collect();
+    assert_eq!(found.len(), 1, "One email has the subject {subject}");
+    found[0]
+}
+
+/// Every email of the step went to the owner alone, and its subject starts `Rehearsal: `.
+fn assert_owner_only(step: &StepRan) {
+    for given in &step.emails {
+        assert_eq!(given.to, OWNER);
+        assert!(
+            given.subject.starts_with(REHEARSAL_PREFIX),
+            "{}",
+            given.subject
+        );
+    }
+}
+
+#[test]
+fn rehearsal_step_1_sends_nothing() {
+    let (ran, watches) = rehearse(1);
+    let step = &ran[0];
+    assert!(step.emails.is_empty());
+    assert_eq!(step.answer["mode"], "rehearsal");
+    assert_eq!(step.answer["step"], 1);
+    assert_eq!(step.answer["day"], "2026-12-01");
+    let report = watch_report(&step.answer, 0);
+    assert_eq!(report["id"], REHEARSAL_WATCH_ID);
+    assert_eq!(report["outcome"], "quiet");
+    assert_eq!(step.answer["owner"]["outcome"], "quiet");
+    assert_eq!(step.answer["searches"].as_array().expect("A list").len(), 2);
+    assert_no_address(&step.answer);
+    let record = watches
+        .day_record(&watch_id(REHEARSAL_WATCH_ID), day(1))
+        .expect("The day is claimed");
+    assert_eq!(
+        record.result,
+        Some(DayResult::new(DayOutcome::Quiet, None, Vec::new()).expect("A result"))
+    );
+}
+
+#[test]
+fn rehearsal_step_2_sends_the_owner_one_summary_of_celebritys_changes() {
+    let (ran, watches) = rehearse(2);
+    let step = &ran[1];
+    assert_eq!(step.emails.len(), 1);
+    assert_owner_only(step);
+    let subject = rehearsal_subject(&format!("{REHEARSAL_TITLE}: 3 changes on 2026-12-02"));
+    let text = &the_email(step, &subject).text;
+    for line in [
+        "Jan 2028 Caribbean\nChanges found on 2026-12-02, UTC.\n",
+        "Changed: Celebrity Eclipse, departs 2028-01-17: ",
+        "  2028-01-20: Oranjestad, Aruba: departs 10:00pm, was 11:00pm\n",
+        "New: Celebrity Eclipse, 2028-01-08 to 2028-01-17: ",
+        "(EC09D138)\n",
+        "Removed: Celebrity Eclipse, 2028-01-05 to 2028-01-17: ",
+        "(EC12D058)\n",
+        "Norwegian\nhttps://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14\nNo changes.\n",
+        "\nItineraryWatch checks each search once a day and writes only when something changed.\n",
+    ] {
+        assert!(text.contains(line), "{line:?} is not in\n{text}");
+    }
+    assert!(!text.contains("Not checked today"), "{text}");
+
+    let answer = &step.answer;
+    assert_eq!(answer["step"], 2);
+    let report = watch_report(answer, 0);
+    assert_eq!(report["outcome"], "sent");
+    assert_eq!(report["subject"], subject);
+    assert_eq!(
+        report["sends"],
+        json!([{ "recipient": 1, "ok": true, "error": null }])
+    );
+    assert_eq!(answer["owner"]["outcome"], "quiet");
+    assert_no_address(answer);
+    let record = watches
+        .day_record(&watch_id(REHEARSAL_WATCH_ID), day(2))
+        .expect("The day is claimed");
+    assert_eq!(
+        record.result,
+        Some(
+            DayResult::new(
+                DayOutcome::Sent,
+                Some(subject),
+                vec![SendResult::succeeded(1)]
+            )
+            .expect("A result")
+        )
+    );
+}
+
+#[test]
+fn rehearsal_step_3_sends_norwegians_change_noting_celebrity_and_an_alert_for_celebrity() {
+    let (ran, watches) = rehearse(3);
+    let step = &ran[2];
+    assert_eq!(step.emails.len(), 2);
+    assert_owner_only(step);
+
+    let summary_subject = rehearsal_subject(&format!("{REHEARSAL_TITLE}: 1 change on 2026-12-03"));
+    let summary = &the_email(step, &summary_subject).text;
+    for line in [
+        "Jan 2028 Caribbean\nChanges found on 2026-12-03, UTC.\n",
+        "Norwegian\nhttps://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14\nChanged: Norwegian Joy, departs 2028-01-31: ",
+        "(JOY9MIANASCBRORJWILFMHMIA)\n",
+        "  2028-02-04: Oranjestad, Aruba: departs 10:00pm, was 8:00pm\n",
+        "Not checked today:\n- Celebrity: couldn't be checked today (the site answered for another market).\n",
+    ] {
+        assert!(summary.contains(line), "{line:?} is not in\n{summary}");
+    }
+    assert!(
+        !summary.contains("Celebrity\nhttps"),
+        "Celebrity has no section: {summary}"
+    );
+
+    let alert_subject = rehearsal_subject("1 search alert on 2026-12-03");
+    let alert = &the_email(step, &alert_subject).text;
+    for line in [
+        "Search alerts for the UTC day 2026-12-03.\n",
+        "Celebrity: started failing.\n",
+        "Reason: the site answered for another market, or did not say which (other_market).\n",
+        "Detail: ",
+        "Checked: 2026-12-03 7:00pm JST\n",
+    ] {
+        assert!(alert.contains(line), "{line:?} is not in\n{alert}");
+    }
+
+    let answer = &step.answer;
+    let report = watch_report(answer, 0);
+    assert_eq!(report["outcome"], "sent");
+    assert_eq!(report["subject"], summary_subject);
+    let celebrity = search_report(answer, 0);
+    assert_eq!(celebrity["state"], "failing");
+    assert_eq!(celebrity["reason"], "other_market");
+    assert_eq!(celebrity["alert"], "started_failing");
+    assert_eq!(search_report(answer, 1)["state"], "healthy");
+    assert_eq!(answer["owner"]["outcome"], "sent");
+    assert_eq!(answer["owner"]["alerts"], 1);
+    assert_eq!(answer["owner"]["subject"], alert_subject);
+    assert_no_address(answer);
+    assert!(
+        !serde_json::to_string(answer)
+            .expect("Text")
+            .contains("priced in CAD"),
+        "A failure's detail is not in the answer"
+    );
+    let record = watches
+        .day_record(&watch_id(REHEARSAL_WATCH_ID), day(3))
+        .expect("The day is claimed");
+    assert_eq!(
+        record
+            .result
+            .as_ref()
+            .and_then(|result| result.subject().map(str::to_owned)),
+        Some(summary_subject)
+    );
+}
+
+#[test]
+fn rehearsal_step_4_sends_only_the_note_that_celebrity_is_back() {
+    let (ran, watches) = rehearse(4);
+    let step = &ran[3];
+    assert_eq!(step.emails.len(), 1);
+    assert_owner_only(step);
+    let subject = rehearsal_subject("1 search alert on 2026-12-04");
+    let text = &the_email(step, &subject).text;
+    for line in [
+        "Search alerts for the UTC day 2026-12-04.\n",
+        "Celebrity: recovered.\n",
+        "It had failed for 1 day, since 2026-12-03.\n",
+        "Checked: 2026-12-04 7:00pm JST\n",
+    ] {
+        assert!(text.contains(line), "{line:?} is not in\n{text}");
+    }
+
+    let answer = &step.answer;
+    let report = watch_report(answer, 0);
+    assert_eq!(report["outcome"], "quiet", "No summary: the day is quiet");
+    assert_eq!(field(report, "subject"), &Value::Null);
+    let celebrity = search_report(answer, 0);
+    assert_eq!(celebrity["state"], "healthy");
+    assert_eq!(celebrity["alert"], "recovered");
+    assert_eq!(answer["owner"]["outcome"], "sent");
+    assert_eq!(answer["owner"]["subject"], subject);
+    assert_no_address(answer);
+    let record = watches
+        .day_record(&watch_id(REHEARSAL_WATCH_ID), day(4))
+        .expect("The day is claimed");
+    assert_eq!(
+        record.result,
+        Some(DayResult::new(DayOutcome::Quiet, None, Vec::new()).expect("A result"))
+    );
+}

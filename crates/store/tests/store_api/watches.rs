@@ -9,7 +9,9 @@ use std::collections::HashMap;
 use aws_sdk_dynamodb::types::AttributeValue;
 use history::{Store, UtcSeconds};
 use sailing::CruiseLine;
-use watch::{AlertState, Claim, DayResult, Outcome, ResultWrite, SendResult, WatchId, WatchStore};
+use watch::{
+    AlertState, Claim, DayResult, Outcome, OwnerClaim, ResultWrite, SendResult, WatchId, WatchStore,
+};
 
 use crate::common::{change, date, day, key, listing, read_record, search, span};
 
@@ -108,7 +110,12 @@ fn every_watch_is_listed_in_the_order_of_its_id_and_only_watches_are() {
             ("sk".to_owned(), s("DAY#x")),
         ]),
     );
-    let watches = store.watches().expect("Watches read");
+    let watches: Vec<watch::Watch> = store
+        .watches()
+        .expect("Watches read")
+        .into_iter()
+        .map(|watch| watch.expect("A valid watch"))
+        .collect();
     let ids: Vec<&str> = watches.iter().map(|watch| watch.id().as_str()).collect();
     assert_eq!(ids, ["autumn", "jan-2028", "x"]);
     let first = &watches[0];
@@ -131,22 +138,45 @@ fn the_owner_is_read_from_its_item() {
 }
 
 #[test]
-fn an_item_that_breaks_a_rule_is_refused_and_its_error_holds_no_address() {
+fn an_item_that_breaks_a_rule_is_refused_on_its_own_and_its_error_holds_no_address() {
     let harness = start!();
     let (store, table) = harness.store_and_table();
     let mut item = watch_item("fine");
     // Its id disagrees with its sort key.
     item.insert("id".to_owned(), s("other"));
     harness.put_item(&table, item);
-    let error = store.watches().expect_err("The watch is refused");
-    assert!(error.to_string().starts_with("The item "), "{error}");
+    harness.put_item(&table, watch_item("good"));
+    let watches = store.watches().expect("The watches read");
+    assert_eq!(watches.len(), 2);
+    let refused = watches[0].as_ref().expect_err("The watch is refused");
+    assert_eq!(refused.id, "fine");
+    assert!(
+        refused.why.starts_with("Its attributes give the keys "),
+        "{refused}"
+    );
+    assert_eq!(
+        watches[1].as_ref().map(|watch| watch.id().as_str()),
+        Ok("good")
+    );
 
     let (store, table) = harness.store_and_table();
     let mut item = watch_item("fine");
     item.insert("sk".to_owned(), s("WATCH#Bad Id"));
     item.insert("id".to_owned(), s("Bad Id"));
     harness.put_item(&table, item);
-    assert!(store.watches().is_err());
+    let mut item = watch_item("fine");
+    item.insert("sk".to_owned(), s("WATCH#someone@example.com"));
+    item.insert("title".to_owned(), s(""));
+    harness.put_item(&table, item);
+    let watches = store.watches().expect("The watches read");
+    assert_eq!(watches.len(), 2);
+    assert!(watches.iter().all(Result::is_err));
+    let ids: Vec<&str> = watches
+        .iter()
+        .filter_map(|watch| watch.as_ref().err().map(|refused| refused.id.as_str()))
+        .collect();
+    assert_eq!(ids, ["Bad Id", "<address>"]);
+    assert!(!format!("{watches:?}").contains("example.com"));
 
     let (store, table) = harness.store_and_table();
     let mut item = owner_item();
@@ -238,6 +268,61 @@ fn a_result_is_written_once_and_only_on_a_claim() {
     );
     assert_eq!(record.result, Some(sent()), "The first result stayed");
     assert_eq!(harness.keys(&table).len(), 1);
+}
+
+#[test]
+fn the_owners_day_is_claimed_once_and_its_result_written_once() {
+    let harness = start!();
+    let (mut store, table) = harness.store_and_table();
+    let today = date(2026, 12, 3);
+    assert_eq!(
+        store.record_owner_result(today, &quiet()).expect("Refused"),
+        ResultWrite::NoClaim
+    );
+    assert_eq!(
+        store
+            .claim_owner_day(today, UtcSeconds(7))
+            .expect("Claimed"),
+        OwnerClaim::Claimed
+    );
+    assert_eq!(
+        harness.keys(&table),
+        [("OWNER".to_owned(), "DAY#2026-12-03".to_owned())]
+    );
+    let OwnerClaim::AlreadyClaimed(record) = store
+        .claim_owner_day(today, UtcSeconds(8))
+        .expect("The second claim reads")
+    else {
+        panic!("The day was claimed");
+    };
+    assert_eq!(
+        (record.day, record.claimed_at, record.result),
+        (today, UtcSeconds(7), None)
+    );
+    assert_eq!(
+        store.record_owner_result(today, &sent()).expect("Written"),
+        ResultWrite::Written
+    );
+    assert_eq!(
+        store.record_owner_result(today, &quiet()).expect("Refused"),
+        ResultWrite::AlreadyRecorded
+    );
+    let OwnerClaim::AlreadyClaimed(record) = store
+        .claim_owner_day(today, UtcSeconds(9))
+        .expect("The claim reads")
+    else {
+        panic!("The day was claimed");
+    };
+    assert_eq!(record.claimed_at, UtcSeconds(7));
+    assert_eq!(record.result, Some(sent()));
+    // The owner's day is apart from a watch's, and from the owner's item.
+    assert_eq!(
+        store
+            .claim_day(&id("owner"), today, UtcSeconds(1))
+            .expect("Claimed"),
+        Claim::Claimed
+    );
+    assert_eq!(store.owner().expect("The owner reads"), None);
 }
 
 #[test]
@@ -367,9 +452,13 @@ fn each_watch_item_is_stored_under_the_documented_keys() {
     store
         .put_alert_state(&search("abc123"), &AlertState::healthy(day(3)))
         .expect("Put");
+    store
+        .claim_owner_day(date(2026, 12, 3), UtcSeconds(1))
+        .expect("Claimed");
     let mut expected: Vec<(String, String)> = [
         ("WATCHES", "WATCH#jan-2028"),
         ("OWNER", "META"),
+        ("OWNER", "DAY#2026-12-03"),
         ("WATCH#jan-2028", "DAY#2026-12-03"),
         ("SEARCH#abc123", "ALERT"),
     ]
@@ -379,5 +468,5 @@ fn each_watch_item_is_stored_under_the_documented_keys() {
     expected.sort();
     assert_eq!(harness.keys(&table), expected);
     // The rehearsal's step 1 empties every kind of item.
-    assert_eq!(store.delete_every_item().expect("Emptied"), 4);
+    assert_eq!(store.delete_every_item().expect("Emptied"), 5);
 }

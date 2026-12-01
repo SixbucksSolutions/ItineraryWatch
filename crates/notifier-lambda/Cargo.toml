@@ -1,0 +1,40 @@
+[package]
+name = "notifier-lambda"
+description = "The notifier Lambda function: each watch's daily summary to its recipients and the owner's alert, through SES, from the history and the watches in DynamoDB (E0.6-T02-S01, D6, D7, D9, D96)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+# The owner's alert: each search's decision and the day's email.
+alert = { path = "../alert" }
+# The DynamoDB client the store calls through, built with the checker's bounded configuration.
+aws-sdk-dynamodb.workspace = true
+# The SES v2 client the real `Mailer` sends through, bounded as the DynamoDB client is.
+aws-sdk-sesv2.workspace = true
+# Each line's adapter gives a watch's URL its canonical form, which matches it to a configured search.
+celebrity = { path = "../celebrity" }
+checker = { path = "../checker" }
+# The checker's configuration, its bounded client configuration and its UTC day.
+checker-lambda = { path = "../checker-lambda" }
+history = { path = "../history" }
+lambda_runtime = "1.5.0"
+norwegian = { path = "../norwegian" }
+# The rehearsal's table, its steps' days and its two searches.
+rehearsal-lambda = { path = "../rehearsal-lambda" }
+report = { path = "../report" }
+sailing = { path = "../sailing" }
+serde.workspace = true
+serde_json.workspace = true
+store = { path = "../store" }
+summary = { path = "../summary" }
+# The runtime lambda_runtime runs on; the run is on its blocking pool, and the SDKs' calls run on
+# its handle.
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+watch = { path = "../watch" }
+
+[lints]
+workspace = true

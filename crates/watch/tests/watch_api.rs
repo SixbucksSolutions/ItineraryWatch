@@ -9,8 +9,8 @@ use sailing::Date;
 use serde_json::json;
 use watch::{
     AlertState, Claim, DayResult, EmailAddress, MemoryWatchError, MemoryWatchStore, Outcome, Owner,
-    Recipient, RecordError, ResultWrite, Search, SendResult, Watch, WatchId, WatchStore,
-    hide_addresses,
+    OwnerClaim, Recipient, RecordError, ResultWrite, Search, SendResult, UnreadableWatch, Watch,
+    WatchId, WatchStore, hide_addresses,
 };
 
 const CELEBRITY: &str = "https://www.celebritycruises.com/cruises?search=nights:9~11|visiting:CARI";
@@ -156,6 +156,12 @@ mod addresses {
             "Email address is not verified. The following identities failed the check: \
              <address>, <<address>>, \"<address>\"."
         );
+        // A sentence's full stop after an address is kept; the address's own dots are not.
+        assert_eq!(
+            hide_addresses("Email address is not verified: one@example.com."),
+            "Email address is not verified: <address>."
+        );
+        assert_eq!(hide_addresses("To a.b@example.com..."), "To <address>...");
         assert_eq!(hide_addresses("Throttled"), "Throttled");
         assert_eq!(hide_addresses(""), "");
     }
@@ -342,7 +348,7 @@ mod results {
                 "subject": "Subject",
                 "sends": [
                     {"recipient": 1, "ok": true, "error": null},
-                    {"recipient": 2, "ok": false, "error": "Not verified: <address>"},
+                    {"recipient": 2, "ok": false, "error": "Not verified: <address>."},
                 ],
             })
         );
@@ -495,12 +501,105 @@ mod memory {
             .watches()
             .expect("Watches")
             .iter()
-            .map(|watch| watch.id().as_str().to_owned())
+            .map(|watch| watch.as_ref().expect("A watch").id().as_str().to_owned())
             .collect();
         assert_eq!(ids, ["a", "b"]);
         let owner = Owner::new(email("owner@example.com"), None).expect("An owner");
         store.set_owner(owner.clone());
         assert_eq!(store.owner(), Ok(Some(owner)));
+    }
+
+    #[test]
+    fn an_unreadable_item_is_read_in_its_place_beside_the_good_ones_with_no_address() {
+        let mut store = MemoryWatchStore::new();
+        store.put_watch(watch("c"));
+        store.put_watch(watch("a"));
+        store.put_unreadable_watch("b", "Its recipient one@example.com is malformed");
+        let watches = store.watches().expect("Watches");
+        assert_eq!(watches.len(), 3);
+        assert_eq!(
+            watches[0].as_ref().map(|watch| watch.id().as_str()),
+            Ok("a")
+        );
+        assert_eq!(
+            watches[1],
+            Err(UnreadableWatch {
+                id: "b".to_owned(),
+                why: "Its recipient <address> is malformed".to_owned(),
+            })
+        );
+        assert_eq!(
+            watches[2].as_ref().map(|watch| watch.id().as_str()),
+            Ok("c")
+        );
+        // An unreadable item replaces the watch with its id, and a watch the unreadable item.
+        store.put_unreadable_watch("a", "Broken");
+        store.put_watch(watch("b"));
+        let readable: Vec<bool> = store
+            .watches()
+            .expect("Watches")
+            .iter()
+            .map(Result::is_ok)
+            .collect();
+        assert_eq!(readable, [false, true, true]);
+        let hidden = UnreadableWatch::new("x@example.com", "y");
+        assert_eq!(hidden.id, "<address>");
+        assert!(!hidden.to_string().contains("example.com"));
+    }
+
+    #[test]
+    fn the_owners_day_is_claimed_once_and_its_result_written_once() {
+        let mut store = MemoryWatchStore::new();
+        let d = day("2026-12-03");
+        let sent = DayResult::new(
+            Outcome::Sent,
+            Some("S".to_owned()),
+            vec![SendResult::succeeded(1)],
+        )
+        .expect("A result");
+        assert_eq!(
+            store.record_owner_result(d, &sent),
+            Ok(ResultWrite::NoClaim)
+        );
+        assert_eq!(
+            store.claim_owner_day(d, UtcSeconds(5)),
+            Ok(OwnerClaim::Claimed)
+        );
+        let Ok(OwnerClaim::AlreadyClaimed(record)) = store.claim_owner_day(d, UtcSeconds(6)) else {
+            panic!("The day was claimed");
+        };
+        assert_eq!(
+            (record.day, record.claimed_at, record.result),
+            (d, UtcSeconds(5), None)
+        );
+        assert_eq!(
+            store.record_owner_result(d, &sent),
+            Ok(ResultWrite::Written)
+        );
+        assert_eq!(
+            store.record_owner_result(d, &sent),
+            Ok(ResultWrite::AlreadyRecorded)
+        );
+        assert_eq!(
+            store
+                .owner_day_record(d)
+                .and_then(|record| record.result.clone()),
+            Some(sent)
+        );
+        // A watch's day and the owner's are apart.
+        assert_eq!(
+            store.claim_day(&id("w"), d, UtcSeconds(7)),
+            Ok(Claim::Claimed)
+        );
+        assert_eq!(
+            store.claim_owner_day(day("2026-12-04"), UtcSeconds(8)),
+            Ok(OwnerClaim::Claimed)
+        );
+        store.cut_off_after(0);
+        assert_eq!(
+            store.claim_owner_day(day("2026-12-05"), UtcSeconds(9)),
+            Err(MemoryWatchError::CutOff)
+        );
     }
 
     #[test]

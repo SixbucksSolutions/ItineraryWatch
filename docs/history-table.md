@@ -5,9 +5,10 @@ RFC 2119 keywords; the capitals are load-bearing.
 **This is the item layout of `itinerarywatch-data`**, the one DynamoDB table (D37) that holds each
 search's checks, listings and changes and each sailing's versions (D10, D11), as epic v0.4 sets it
 out in "The design calls in this epic" (D66), and, since epic v0.6 (D96), the watches, the owner,
-each watch's days and each search's alert state. It is for the stories that read and write the table:
-E0.4-T02-S01's store and E0.4-T03's functions. The table itself is made by the application stack
-(E0.4-T01-S03); [infra/README.md](../infra/README.md), "The tables", says how.
+each watch's days, the owner's days and each search's alert state. It is for the stories that
+read and write the table: E0.4-T02-S01's store and E0.4-T03's functions. The table itself is made
+by the application stack (E0.4-T01-S03); [infra/README.md](../infra/README.md), "The tables",
+says how.
 
 - **The table is keyed by two strings, `pk` (partition) and `sk` (sort), and has no index.** Every
   read in this epic is a `GetItem` or a `Query` on one `pk`, so none is needed.
@@ -31,6 +32,7 @@ E0.4-T02-S01's store and E0.4-T03's functions. The table itself is made by the a
 | A watch | `WATCHES` | `WATCH#<watch id>` | Its title, its searches and its recipients; put by Terry (E0.6-T01-S03, D96) |
 | The owner | `OWNER` | `META` | The owner's address and time zone; put by Terry (D96) |
 | A watch's day | `WATCH#<watch id>` | `DAY#<YYYY-MM-DD>` | Who claimed the watch's UTC day and when, and what the notifier did, once it recorded it (D96) |
+| The owner's day | `OWNER` | `DAY#<YYYY-MM-DD>` | When the notifier claimed the owner's UTC day, and what it did with the day's alert email, once it recorded it (E0.6-T02-S01) |
 
 - **`<id>` is the search's id: the SHA-256 of its canonical form's UTF-8 bytes, written as 64
   lowercase hexadecimal digits** (E0.4-T02-S02), which the `checker` crate's `search_id` computes.
@@ -217,6 +219,10 @@ with one `Query` of `pk = WATCHES`, `sk` beginning with `WATCH#`, every page.
   its `sk`, whose title is empty, that has no search, two searches for one line, a URL off its
   line's site or no recipient, that has a field this table does not list, or whose `timeZone` is
   empty. **A time zone's name is checked no further than that** when it is read.
+- **Each watch's item MUST be read on its own** (E0.6-T02-S01, D99): an item a store refuses is
+  given back in its place, as unreadable, with its id as its `sk` holds it after `WATCH#` and why,
+  every `@` word of both hidden, and **the other watches MUST still be read**, so that one item
+  typed wrong never silences the rest. Only a failure of the `Query` itself fails the read.
 - **An address MUST NOT be committed, logged or shown** (D92). A store's error text for an
   unreadable item hides every word that holds an `@`.
 
@@ -253,7 +259,35 @@ with one `Query` of `pk = WATCHES`, `sk` beginning with `WATCH#`, every page.
   claim, one with a result is already recorded, and one with neither is a claim made again, which
   is an error and writes nothing.
 - **No attribute of a day holds an address** (D92): a recipient is its position, and an error text
-  has every word that holds an `@` replaced by `<address>` before it is stored.
+  has every word that holds an `@` replaced by `<address>` before it is stored, the full stops that
+  end such a word kept after it, since they end the sentence.
+
+### The owner's day
+
+**The notifier claims it before it sends the owner's alert email, so that the owner is emailed at
+most once a UTC day** (E0.6-T02-S01, D96). It is a watch's day without the watch, and **holds no
+address** (D92).
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `day` | `S` | The UTC day, as in its `sk` |
+| `claimedAt` | `N` | When the day was claimed, in whole seconds since the Unix epoch |
+| `result` | `M` or `NULL` | `NULL` until the notifier records what it did, then a watch's day's result: `outcome` `sent` with `sends` holding the one send, recipient 1, the owner, with its `ok` and SES's error text, and `subject` the email's; or `outcome` `quiet`, with `subject` `NULL` and `sends` empty, on a day with no alert |
+
+- **It is claimed and its result written with exactly a watch's day's conditions**: the claim on
+  `attribute_not_exists(pk)` with `result` `NULL`, every day, whether or not there is an alert,
+  and the result by a conditioned `PutItem` of the whole item, so that no role needs another
+  action than the history's four (D47).
+- **Only the run that claims the day MAY send the email**, and only when the day has an alert. A
+  run that finds the day claimed MUST send nothing, and reports the stored result, or that there is
+  none: **a claim with no result is reported, never sent again by itself.**
+- **A search's alert state MUST NOT record an alert as told until the owner was told**: the
+  notifier stores an alerting search's new state only when its run claimed this day and SES
+  accepted the email. After a failed send or a claim lost, the state stays as it was, and the next
+  day's run alerts again (`crates/README.md`, "`notifier-lambda`").
+- **A read refuses an item whose fields do not give back its `pk` and `sk`.** It sits under the
+  owner's `pk` beside the owner's `META` item, which `GetItem` reads by its own key, so neither is
+  read as the other.
 
 ## How a check is written
 
@@ -279,4 +313,5 @@ with one `Query` of `pk = WATCHES`, `sk` beginning with `WATCH#`, every page.
 | Every watch | `Query` on `pk = WATCHES`, `sk` beginning with `WATCH#`, every page |
 | The owner | `GetItem` of `OWNER`, `META` |
 | A watch's day | `GetItem` of `WATCH#<watch id>`, `DAY#<YYYY-MM-DD>` |
+| The owner's day | `GetItem` of `OWNER`, `DAY#<YYYY-MM-DD>` |
 | A search's alert state | `GetItem` of `SEARCH#<id>`, `ALERT` |

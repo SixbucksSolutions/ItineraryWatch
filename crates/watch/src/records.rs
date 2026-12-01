@@ -411,3 +411,36 @@ impl TryFrom<OwnerWire> for Owner {
         Self::new(wire.email, wire.time_zone)
     }
 }
+
+/// A watch's item that could not be read as a [`Watch`]: its id as stored and why, as a sentence.
+///
+/// [`WatchStore::watches`](crate::WatchStore::watches) gives one in a watch's place, so that one
+/// malformed item never hides the others (D99). **Both texts have every word that holds an `@`
+/// replaced by `<address>`** ([`hide_addresses`](crate::hide_addresses)) when made with
+/// [`UnreadableWatch::new`], since Terry types the item by hand (D92).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnreadableWatch {
+    /// The item's id as stored, which MAY break [`WatchId`]'s rule.
+    pub id: String,
+    /// Why the item is not a watch, as a sentence.
+    pub why: String,
+}
+
+impl UnreadableWatch {
+    /// The unreadable item `id`, refused for `why`, each with its `@` words hidden.
+    #[must_use]
+    pub fn new(id: &str, why: &str) -> Self {
+        Self {
+            id: crate::hide_addresses(id),
+            why: crate::hide_addresses(why),
+        }
+    }
+}
+
+impl fmt::Display for UnreadableWatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "The watch {:?} cannot be read: {}", self.id, self.why)
+    }
+}
+
+impl std::error::Error for UnreadableWatch {}

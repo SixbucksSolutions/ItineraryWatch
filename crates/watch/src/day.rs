@@ -186,3 +186,29 @@ pub enum ResultWrite {
     /// The day's claim already holds a result, which is unchanged.
     AlreadyRecorded,
 }
+
+/// The owner's UTC day as stored: when the notifier claimed it and, once recorded, what it did
+/// with the day's alert email (`docs/history-table.md`, "The owner's day").
+///
+/// It is a watch's day without the watch, and **holds no address** (D92): the one send, if any, is
+/// recipient 1, the owner. A record with no `result` is reported, and never sent again by itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct OwnerDayRecord {
+    /// The UTC day.
+    pub day: Date,
+    /// When the day was claimed.
+    pub claimed_at: UtcSeconds,
+    /// What the notifier did, once it recorded it: [`Outcome::Sent`] with the one send, or
+    /// [`Outcome::Quiet`] with none.
+    pub result: Option<DayResult>,
+}
+
+/// What [`WatchStore::claim_owner_day`](crate::WatchStore::claim_owner_day) found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OwnerClaim {
+    /// The day was free, and is now this caller's.
+    Claimed,
+    /// The day was already claimed: the stored record, with its result if one was recorded.
+    AlreadyClaimed(OwnerDayRecord),
+}
