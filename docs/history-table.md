@@ -278,9 +278,9 @@ address** (D92).
   `attribute_not_exists(pk)` with `result` `NULL`, every day, whether or not there is an alert,
   and the result by a conditioned `PutItem` of the whole item, so that no role needs another
   action than the history's four (D47).
-- **Only the run that claims the day sends the email**, and only when the day has an alert. A run
-  that finds the day claimed sends nothing, and reports the stored result, or that there is none:
-  **a claim with no result is reported, never sent again by itself.**
+- **Only the run that claims the day MAY send the email**, and only when the day has an alert. A
+  run that finds the day claimed MUST send nothing, and reports the stored result, or that there is
+  none: **a claim with no result is reported, never sent again by itself.**
 - **A read refuses an item whose fields do not give back its `pk` and `sk`.** It sits under the
   owner's `pk` beside the owner's `META` item, which `GetItem` reads by its own key, so neither is
   read as the other.

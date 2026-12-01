@@ -881,6 +881,83 @@ fn a_malformed_watch_is_one_error_and_the_good_one_beside_it_is_decided() {
     );
 }
 
+#[test]
+fn a_watch_whose_summary_cannot_be_made_is_left_unclaimed_and_the_other_is_still_sent() {
+    const THIRD: &str = "third@example.com";
+    let mut world = World::new();
+    // A title with a newline, which the watch crate keeps and the summary refuses; its id sorts
+    // first, so the good watch is decided after it.
+    let bad = Watch::new(
+        watch_id("aa-bad"),
+        "Bad\ntitle",
+        vec![
+            WatchSearch::new(CruiseLine::Celebrity, REHEARSAL_CELEBRITY_URL)
+                .expect("A Celebrity URL"),
+        ],
+        vec![Recipient::new(address(THIRD), None).expect("A recipient")],
+    )
+    .expect("The watch crate keeps the title");
+    world.watches.put_watch(bad);
+    world.baseline();
+    world.read(3, "22:00", "20:00");
+    let response = world.run(3);
+
+    assert_eq!(world.mailer.addresses(), [FIRST, SECOND]);
+    let answer = answer(&response);
+    let report = watch_report(&answer, 0);
+    assert_eq!(report["id"], "aa-bad");
+    assert_eq!(report["outcome"], "error");
+    assert_eq!(report["alreadyClaimed"], false);
+    assert_eq!(report["sends"], json!([]));
+    assert!(
+        world
+            .watches
+            .day_record(&watch_id("aa-bad"), day(3))
+            .is_none(),
+        "A watch that cannot be decided is not claimed, so a later run decides it"
+    );
+    assert_eq!(watch_report(&answer, 1)["outcome"], "sent");
+    assert_no_address(&answer);
+}
+
+#[test]
+fn a_claim_that_fails_sends_nothing_and_a_later_run_sends_it_once() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(0, 3, failed("The site refused the request"));
+    world.check(1, 3, CheckOutcome::Read(vec![joy("22:00")]));
+    world.watches.cut_off_after(0);
+    let first = answer(&world.run(3));
+
+    assert!(
+        world.mailer.given.is_empty(),
+        "Nothing is sent before a claim"
+    );
+    assert_eq!(watch_report(&first, 0)["outcome"], "error");
+    assert_eq!(first["owner"]["outcome"], "error");
+    assert_eq!(world.stored(3), None);
+    assert!(world.watches.owner_day_record(day(3)).is_none());
+    assert_eq!(
+        world
+            .watches
+            .alert_state(&world.celebrity_id())
+            .expect("The state reads"),
+        None,
+        "No state is stored while the owner's day is not settled"
+    );
+    assert_no_address(&first);
+
+    // Once the store takes writes again, the day is decided once, and the alert is not lost.
+    world.watches.reconnect();
+    let second = answer(&world.run(3));
+    assert_eq!(world.mailer.addresses(), [FIRST, SECOND, OWNER]);
+    assert_eq!(watch_report(&second, 0)["outcome"], "sent");
+    assert_eq!(second["owner"]["outcome"], "sent");
+    assert_eq!(search_report(&second, 0)["alert"], "started_failing");
+    world.run(3);
+    assert_eq!(world.mailer.given.len(), 3, "Nothing is sent again");
+}
+
 // The owner's alert, over four days.
 
 #[test]
