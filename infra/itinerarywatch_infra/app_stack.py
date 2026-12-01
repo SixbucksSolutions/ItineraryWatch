@@ -232,8 +232,9 @@ class AppStack(Stack):
     stack. It holds the probe (E0.2-T04-S01) too: a Rust Lambda function that reads one fixed
     Celebrity search and one fixed Norwegian search, its log group, and the role `probe-run.yml`
     assumes to invoke it (D51). And it holds the checker (E0.4-T03-S01): a Rust Lambda function
-    that checks each configured search once into the data table, its log group, and the
-    EventBridge Scheduler schedule that runs it once a day, with the schedule's own role. And it
+    that checks one configured search an invocation into the data table, its log group, and an
+    EventBridge Scheduler schedule for each search that runs it for that search once a day
+    (E0.5-T03-S01), with the schedules' one role. And it
     holds the rehearsal and the history function (E0.4-T03-S02), each with its log group and its
     role, and the role `rehearsal-run.yml`, `history-show.yml` and `check-run.yml` assume to invoke
     them and the checker. Later stories add the rest of the backend (D34).
@@ -482,7 +483,7 @@ class AppStack(Stack):
             memory_size=CHECKER_MEMORY_MIB,
             timeout=Duration.seconds(CHECKER_TIMEOUT_SECONDS),
             reserved_concurrent_executions=CHECKER_RESERVED_CONCURRENCY,
-            # The schedule's invocation is asynchronous, and Lambda retries a failed one twice by
+            # A schedule's invocation is asynchronous, and Lambda retries a failed one twice by
             # default: none here, so that a check cut off by the timeout is not read again (D57).
             retry_attempts=0,
             environment=environment,

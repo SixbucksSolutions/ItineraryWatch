@@ -10,7 +10,7 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 
 | Stack | Holds |
 | --- | --- |
-| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51); and the checker (E0.4-T03-S01), which is the function `itinerarywatch-checker`, its log group, its execution role `itinerarywatch-checker-execution`, the schedule `itinerarywatch-checker-daily` that runs it once a day, and that schedule's role `itinerarywatch-checker-schedule`; and the rehearsal and the history function (E0.4-T03-S02), which are the functions `itinerarywatch-rehearsal` and `itinerarywatch-history`, their log groups, their execution roles `itinerarywatch-rehearsal-execution` and `itinerarywatch-history-execution`, and the role `itinerarywatch-github-history` that `rehearsal-run.yml`, `history-show.yml` and `check-run.yml` assume to invoke them and the checker |
+| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51); and the checker (E0.4-T03-S01), which is the function `itinerarywatch-checker`, its log group, its execution role `itinerarywatch-checker-execution`, the schedules `itinerarywatch-checker-daily-<n>`, one for each configured search, that each run it once a day (E0.5-T03-S01), and the schedules' one role `itinerarywatch-checker-schedule`; and the rehearsal and the history function (E0.4-T03-S02), which are the functions `itinerarywatch-rehearsal` and `itinerarywatch-history`, their log groups, their execution roles `itinerarywatch-rehearsal-execution` and `itinerarywatch-history-execution`, and the role `itinerarywatch-github-history` that `rehearsal-run.yml`, `history-show.yml` and `check-run.yml` assume to invoke them and the checker |
 | `itinerarywatch-deploy-role` | GitHub's OIDC provider for `token.actions.githubusercontent.com`, and the role `itinerarywatch-github-deploy`, which only this repository's `main` branch MAY assume |
 
 - **The deploy role's trust policy** has one statement: it accepts
@@ -137,13 +137,16 @@ the stories that read and write them.
   import from S3, and replicas, none of which the tables use. **A table that starts to use one MUST
   widen the policy and the boundary first** (D47).
 
-### The checker (E0.4-T03-S01, D66)
+### The checker (E0.4-T03-S01, E0.5-T03-S01, D66, D86)
 
 - **`itinerarywatch-checker` is a Rust Lambda function**, built from `crates/checker-lambda` by
   `RustFunction` with `cargo lambda build --release --arm64 --bin checker-lambda --locked`, on
-  `provided.al2023` on arm64, with 256 MB, as the probe is. Each invocation checks every
-  configured search once, one after another, into `itinerarywatch-data`; `crates/README.md` says
-  what it returns. **Its payload is ignored**, and it MUST NOT be invoked from the host.
+  `provided.al2023` on arm64, with 256 MB, as the probe is. **Each invocation checks one
+  configured search, the one its payload names**, into `itinerarywatch-data`, through the adapter
+  of its line, Celebrity's or Norwegian's; `crates/README.md` says what it returns. **Its payload
+  MUST be exactly `{"search": n}`**, `n` the search's 0-based index in `checkerSearches`, and the
+  function refuses any other before any check, so that no caller can make it read another URL. It
+  MUST NOT be invoked from the host.
 - **Its reserved concurrency is 1**, so that two checks never overlap (D66).
   **The account's Lambda concurrency limit MUST leave room for it**: Lambda refuses a reservation
   that would leave less than its minimum unreserved, so on an account whose limit is still the
@@ -163,49 +166,66 @@ the stories that read and write them.
   attached. `tests/test_checker.py` reads the store's source and checks that its calls are exactly
   those four and the one `Scan`, which only the rehearsal makes, and that the checker's crate never
   calls it.
-- **The schedule, `itinerarywatch-checker-daily`, is an EventBridge Scheduler schedule** in the
-  `default` group that invokes the checker once a day, `cron(<minute> <hour> * * ? *)` in the time
-  zone `UTC`, at 10:00 UTC unless `checkerScheduleTime` says otherwise. **It has no flexible
-  window (`OFF`) and no retry (`MaximumRetryAttempts` 0)**, and its input is the constant `{}`.
-- **The schedule invokes the function asynchronously, and Lambda retries a failed asynchronous
+- **Each configured search has its own schedule, `itinerarywatch-checker-daily-<n>`**, `n` its
+  index, an EventBridge Scheduler schedule in the `default` group that invokes the checker once a
+  day, `cron(<minute> <hour> * * ? *)` in the time zone `UTC`. **The first runs at 10:00 UTC
+  unless `checkerScheduleTime` says otherwise, and each next one 15 minutes after the one before**,
+  wrapping past midnight into the next UTC day: Terry's two run at 10:00am and 10:15am UTC.
+  **Each has no flexible window (`OFF`) and no retry (`MaximumRetryAttempts` 0)**, and its input is
+  the constant `{"search": n}`.
+- **The schedules MUST be at least 15 minutes apart**, because the function's timeout is 900
+  seconds, 15 minutes, and its reserved concurrency is 1: a search's check can run for its whole
+  timeout, so the next search's schedule MUST NOT fire before it is certainly over. Lambda would
+  queue an asynchronous invocation that arrives while another runs rather than run the two at
+  once, but the spacing keeps each search's check at its own time instead of behind the one
+  before. A search checked after midnight UTC, when the configured time is late in the day, is
+  checked for that next UTC day, once a day as every search is.
+- **The schedules invoke the function asynchronously, and Lambda retries a failed asynchronous
   invocation twice by default, so the function's own retries are turned off too**
   (`AWS::Lambda::EventInvokeConfig`, `MaximumRetryAttempts` 0): an invocation cut off by its
   timeout MUST NOT read Celebrity again (D57).
-- **The schedule's role, `itinerarywatch-checker-schedule`, MAY invoke the checker and nothing
+- **The schedules' one role, `itinerarywatch-checker-schedule`, MAY invoke the checker and nothing
   else**: one inline policy allows `lambda:InvokeFunction` on the checker function's ARN. Only
   `scheduler.amazonaws.com` MAY assume it, on the condition that `aws:SourceAccount` is the stack's
   own account.
 - **Both roles carry `itinerarywatch-boundary`**, which already allows what each uses (`TableData`,
-  `WriteLogs` and `InvokeFunctions`), and the tag `project: itinerarywatch`. The schedule takes no
-  tags, since `AWS::Scheduler::Schedule` has none; its name carries the prefix.
-- **`.github/workflows/check-run.yml` invokes the checker by hand (E0.4-T04-S01)**, the same
-  invocation the schedule makes, through `itinerarywatch-github-history` ("The rehearsal and the
-  history function"), and writes each search's outcome to its job summary. **It invokes it once a
-  run, synchronously, with the AWS CLI's retries off**, so that a search is never read twice by
-  one run (D57). A search already checked that UTC day, by the schedule or an earlier run, is
-  refused as `already_checked`, with no request made. **A re-run is refused only for a search whose
-  check was written that day**, a read or a failed read (D9): **a search whose outcome was `error`
-  has no check, so a re-run reads it from its cruise line again**, a second live read that day,
-  which MUST be counted as a run wherever runs are limited, as a story's are. **Since the
-  reserved concurrency is 1, a run while the schedule's check is running is refused by Lambda**,
-  and the job fails with nothing checked.
+  `WriteLogs` and `InvokeFunctions`), and the tag `project: itinerarywatch`. A schedule takes no
+  tags, since `AWS::Scheduler::Schedule` has none; each one's name carries the prefix.
+- **`.github/workflows/check-run.yml` invokes the checker by hand (E0.4-T04-S01, E0.5-T03-S01)**,
+  the same invocations the schedules make, through `itinerarywatch-github-history` ("The rehearsal
+  and the history function"), and writes each search's outcome to its job's summary. **It invokes it
+  once for each configured search a run, one after another and never two at once, synchronously,
+  with the AWS CLI's retries off**, so that a search is never read twice by one run (D57). Its first
+  job reads the searches of the commit it runs on with
+  `python -m itinerarywatch_infra.checker_searches`, which reads `cdk.json`'s context as
+  `cdk deploy` does, else the defaults, and refuses what synthesis refuses; a matrix of one job a
+  search, `max-parallel: 1`, `fail-fast: false`, then invokes each in index order, each job assuming
+  the role afresh, so that no invocation outlives the role's one-hour session and no job meets
+  GitHub's 6-hour limit. **A failed search does not stop the later ones**: each is invoked, and the
+  run fails after every search was tried. A search already checked that UTC day, by its schedule or
+  an earlier run, is refused as `already_checked`, with no request made. **A re-run is refused only
+  for a search whose check was written that day**, a read or a failed read (D9): **a search whose
+  outcome was `error` has no check, so a re-run reads it from its cruise line again**, a second live
+  read that day, which MUST be counted as a run wherever runs are limited, as a story's are. **Since
+  the reserved concurrency is 1, an invocation while a schedule's check is running is refused by
+  Lambda**, and that search's job fails with nothing checked.
 
 #### Its timeout
 
-**The function's timeout is sized from the number of searches, since it checks them one after
-another**, so that Lambda never cuts off a read before the adapter itself gives up
-(`app_stack.py` shows the sum):
+**The function's timeout is 900 seconds, Lambda's longest, a constant**: it checks one search an
+invocation, so its timeout is the slower line's read, the store's calls for that search and
+headroom, and does not grow with the searches configured. Lambda then never cuts off a read before
+the adapter itself gives up (`app_stack.py` shows the sum):
 
 | Part | Seconds |
 | --- | --- |
 | Celebrity's read of one search: at most 5 pages in turn (D57), each up to two 15-second windows, as the probe's | 150 |
-| The store's calls for that search | 60 |
-| One search | 210 |
+| Norwegian's read of one search: its 780-second deadline (D89), before which the adapter stops unless a request's two 15-second windows are left | 780 |
+| The slower line's read | 780 |
+| The store's calls for the search | 60 |
 | Once for the invocation: the start, the clients and the answer | 30 |
+| In all, inside the 900-second timeout | 870 |
 
-- **So `n` searches get `n × 210 + 30` seconds**: Terry's one search gets 240, and 4 searches get
-  870. **Lambda's longest timeout is 900 seconds, so at most 4 searches MAY be listed**, and
-  synthesis refuses a fifth.
 - **The store's 60 seconds**: a check makes a few calls for its search and about four for each
   sailing it reads, plus one for each change. **Every call is bounded by the client the function
   builds**: it connects within 3 seconds, an attempt takes at most 5, and a call at most 15 with
@@ -214,13 +234,34 @@ another**, so that Lambda never cuts off a read before the adapter itself gives 
   15. **It is not sized for every call at its worst**: the check item is written last and is the
   commit point (D66), so a check cut off in its writes is finished by the next one, and running
   out costs that search its check for the day, never a duplicate or a lost version.
-- **`tests/test_checker.py` pins the arithmetic against the crates' own constants**: the transport's
-  15-second timeout and `MAX_PAGES` in `celebrity`, and `DYNAMODB_CALL_TIMEOUT` in
-  `checker-lambda`. A change to any of them fails the tests until the sum here is changed too.
-- **`check-run.yml`'s read timeout, 900 seconds, MUST be longer than the function's timeout for
-  the most searches synthesis allows**, 870, so that it is one constant whatever `checkerSearches`
-  lists, and the job's 25 minutes longer still. `tests/test_rehearsal_and_history.py` checks both
-  in the workflow file.
+- **`tests/test_checker.py` pins the arithmetic against the crates' own constants**: the
+  transports' 15-second timeout in `celebrity` and `norwegian`, `MAX_PAGES` in `celebrity`,
+  `DEADLINE` (780 seconds) and `REQUEST_ALLOWANCE` (30) in `norwegian`, and `DYNAMODB_CALL_TIMEOUT`
+  in `checker-lambda`. A change to any of them fails the tests until the sum here is changed too.
+- **`check-run.yml`'s read timeout, 960 seconds, MUST be longer than the function's 900**, and
+  each job's 25 minutes longer still. `tests/test_rehearsal_and_history.py` checks both in the
+  workflow file.
+
+#### The most searches
+
+**The stack MUST refuse more searches than any of these limits allows, and the most it allows is
+the smallest of them, 29** (`CHECKER_SEARCH_LIMITS` in `app_stack.py`, each tested in
+`tests/test_checker.py`):
+
+| Limit | Searches |
+| --- | --- |
+| The schedules, 15 minutes apart, that fit in a day before the next day's first: 1,440 minutes / 15 | 96 |
+| The history function's reads, 30 seconds a search and 30 once, within Lambda's 900 seconds: (900 - 30) / 30, rounded down | 29 |
+| `check-run.yml`'s one job a search, in one matrix, which GitHub caps at 256 jobs | 256 |
+
+- **The history function's limit binds**: its timeout is sized for the most searches, 29 × 30 +
+  30 = 900 seconds, Lambda's longest, so that `history-show.yml`'s read timeout is one constant.
+- **Lambda's 4,096 bytes of environment variables also limit the searches**, by the length of
+  their URLs rather than their number: synthesis refuses searches whose JSON would pass it. About
+  20 of Terry's longer Celebrity URLs fill it.
+- **The searches' order is part of the configuration**: a search's index names it in its
+  schedule's input and in `check-run.yml`, so a search added later SHOULD be appended, and Terry's
+  Celebrity search MUST keep index 0.
 
 #### Its searches, in context
 
@@ -229,8 +270,8 @@ set in `cdk.json`'s `context` block or with `-c key=value`:
 
 | Context key | Default | Holds |
 | --- | --- | --- |
-| `checkerSearches` | Terry's Jan 2028 Caribbean search (D2) | The search URLs, as a JSON list; with `-c`, a string holding that list |
-| `checkerScheduleTime` | `10:00` | The UTC time of day the schedule runs the checker, as `HH:MM`, from `00:00` to `23:59` |
+| `checkerSearches` | Terry's two Jan 2028 Caribbean searches (D2): his Celebrity search, then his Norwegian search (E0.5-T03-S01) | The search URLs, as a JSON list; with `-c`, a string holding that list |
+| `checkerScheduleTime` | `10:00` | The UTC time of day the first search's schedule runs the checker, as `HH:MM`, from `00:00` to `23:59`; each next search's runs 15 minutes later |
 
 **Synthesis MUST refuse, by raising before any template is written**:
 
@@ -247,8 +288,8 @@ set in `cdk.json`'s `context` block or with `-c key=value`:
   or any other parameter but a tracking one, such as `utm_source` or `gclid`, which is ignored.
 - **Two URLs of one search**, by the adapter's canonical form, such as one with a tracking
   parameter and one without, since they share one id and one history.
-- **More than 4 searches**, whose timeout would pass 900 seconds, or searches whose JSON would pass
-  Lambda's 4 KB of environment variables.
+- **More than 29 searches** ("The most searches"), or searches whose JSON would pass Lambda's 4 KB
+  of environment variables.
 - **A time that is not `HH:MM`**, such as `9:00`, `24:00` or `10:00Z`.
 
 **How synth knows what the Rust adapters refuse**: `itinerarywatch_infra/searches.py` mirrors each
@@ -261,14 +302,15 @@ as a dot segment in the path, a port written `0443` or a query that is not UTF-8
 percent-decoded. **One table of cases for each line, `fixtures/celebrity/search-urls.json` and
 `fixtures/norwegian/search-urls.json`, is run by both sides**: by the line's crate's test through
 its `canonical_search`, and by `tests/test_searches.py` through the Python check, so that the two
-cannot drift without a test failing. **Until the checker reads Norwegian (E0.5-T03-S01),
-`checker_config` MUST refuse a Norwegian search**, though the URL check accepts it: the deployed
-function has only the Celebrity adapter, refuses its whole configuration as it starts if one is
-listed, and its timeout is sized for Celebrity's requests only. E0.5-T03-S01 removes the refusal.
+cannot drift without a test failing. **The checker reads Norwegian from E0.5-T03-S01**, so
+`checker_config` accepts a Norwegian search the URL check accepts, as it accepts a Celebrity one;
+until then it refused one.
 
 #### No policy change
 
-**The execution policy and the boundary needed no widening for the checker.**
+**The execution policy and the boundary needed no widening for the checker**, nor for one schedule
+a search (E0.5-T03-S01): each schedule's name starts with `itinerarywatch-`, which the policy's
+`schedule/*/itinerarywatch-*` already matches, and the schedules share the one role.
 `tests/test_policies.py` lists every call CloudFormation makes to create, update and delete the
 checker's resources and checks that the policy allows each one:
 
@@ -282,7 +324,8 @@ checker's resources and checks that the policy allows each one:
   `RolesWithBoundary` and `Roles`, as the probe's.
 - **The schedule**: `scheduler:CreateSchedule`, `scheduler:GetSchedule`,
   `scheduler:UpdateSchedule` and `scheduler:DeleteSchedule` on
-  `schedule/default/itinerarywatch-checker-daily`, under `Schedules`, and `iam:PassRole` of its
+  `schedule/default/itinerarywatch-checker-daily-0` and every other `itinerarywatch-*` schedule,
+  under `Schedules`, and `iam:PassRole` of its
   role to `scheduler.amazonaws.com`, under `PassRoles`. Its list handler's `scheduler:ListSchedules`
   is never called by a deploy, and is left out, as the tables' `ListTables` is.
 
@@ -308,7 +351,7 @@ checker's resources and checks that the policy allows each one:
   another `logs:CreateLogStream` and `logs:PutLogEvents` on its log group. **It cannot reach the
   data table.**
 - **`itinerarywatch-history` is a Rust Lambda function**, built from `crates/history-lambda` with
-  `--bin history-lambda`, with 256 MB and a 150-second timeout. **It only reads**: each configured
+  `--bin history-lambda`, with 256 MB and a 900-second timeout. **It only reads**: each configured
   search's checks, listings and changes, and each listed sailing's versions, from
   `itinerarywatch-data`. **Its environment is the checker's**, the same `ITINERARYWATCH_SEARCHES`
   and `ITINERARYWATCH_TABLE` from the same `checkerSearches` context, so that it shows what the
@@ -338,17 +381,18 @@ checker's resources and checks that the policy allows each one:
 | --- | --- | --- |
 | Step 1 empties the table: one `Scan` page and a `DeleteItem` for each of its about 25 items | 30 | Not done |
 | The step's check, as the checker's store budget for one search | 60 | Not done |
-| A search's history: 3 queries and one for each sailing it listed | 30 | 30 for each of at most 4 searches |
+| A search's history: 3 queries and one for each sailing it listed | 30 | 30 for each of at most 29 searches |
 | Once: the start, the client and the answer | 30 | 30 |
-| In all | 150 | 150 |
+| In all | 150 | 900 |
 
 - **Each 30 seconds holds two calls at their full 15**, and hundreds at the tens of milliseconds a
   call takes within the region. Running out costs a step its answer, never the history: a check cut
   off is finished by the next (D66), and step 1 MAY be run again.
 - **The history function's timeout is sized for the most searches synthesis allows**, so that it is
-  one constant whatever the context lists, and **each workflow's read timeout, 180 seconds, MUST be
-  longer than its function's**, which `tests/test_rehearsal_and_history.py` checks in the workflow
-  files, with `check-run.yml`'s ("The checker").
+  one constant whatever the context lists, and **each workflow's read timeout MUST be longer than
+  its function's**: `rehearsal-run.yml`'s is 180 seconds and `history-show.yml`'s 960, which
+  `tests/test_rehearsal_and_history.py` checks in the workflow files, with `check-run.yml`'s ("The
+  checker"). `history-show.yml` shows every configured search, Norwegian's included.
 - **Each of the three workflows writes its function's answer to its job summary through
   `scripts/history_summary.py`**, in its `check`, `rehearsal` or `history` mode, with every date
   and time in D67's format, such as `2026-12-01 10:00am UTC`, and fails when the answer is not
@@ -979,8 +1023,8 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
 | `githubBranch` | `main` | The one branch allowed to deploy |
 | `@aws-cdk/core:bootstrapQualifier` | `itinwatch` | The qualifier given to `cdk bootstrap --qualifier`, if it was another one |
 | `githubOidcProviderExists` | `false` | `true` if the account already has GitHub's OIDC provider: an account holds one provider per URL, so the stack then uses it instead of creating a second |
-| `checkerSearches` | Terry's Jan 2028 Caribbean search (D2) | The instance's own Celebrity search URLs, at most 4 ("The checker") |
-| `checkerScheduleTime` | `10:00` | The UTC time of day the checker runs, as `HH:MM` |
+| `checkerSearches` | Terry's two Jan 2028 Caribbean searches (D2), Celebrity's then Norwegian's | The instance's own Celebrity and Norwegian search URLs, at most 29 ("The checker") |
+| `checkerScheduleTime` | `10:00` | The UTC time of day the first search's schedule runs the checker, as `HH:MM` |
 
 - **The self-hoster's repository MUST have GitHub's immutable OIDC subject switched on**
   (`use_immutable_subject: true` in that call), since the trust policy names that form only.
