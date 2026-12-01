@@ -134,11 +134,11 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   and the owner item are in `itinerarywatch-data`. **His dad is left out until v1.0**, on Terry's
   word. **The domain showed `PENDING` at 6:45pm EST**: check `aws sesv2 get-email-identity
   --email-identity itinerarywatch.com` with Terry until it reads `SUCCESS`, since T04 waits on it.
-  The first scheduled run that can email is 2026-12-02 10:30am UTC. **Then T04, the demo (#62), on
-  Terry's word**: ask the keeper for its plan lease, start its dev lead, "ItineraryWatch v0.6 T04
-  dev lead (EC2)", check its model, and add `v0.6-T04`. **For v1.0:** his dad's address verified and
-  tagged, and a custom MAIL FROM domain with its SPF record, when SES leaves its sandbox (Terry
-  asked about SPF; DMARC passes through DKIM until then).
+  The first scheduled run that can email is 2026-12-02 10:30am UTC. **T04, the demo (#62), started
+  on Terry's word** ("Start T04", 6:46pm EST): ask the keeper for its plan lease, start its dev
+  lead, "ItineraryWatch v0.6 T04 dev lead (EC2)", check its model, and add `v0.6-T04`. **For v1.0:**
+  his dad's address verified and tagged, and a custom MAIL FROM domain with its SPF record, when SES
+  leaves its sandbox (Terry asked about SPF; DMARC passes through DKIM until then).
 - **Before v0.6 links a sailing in an email**: Norwegian's itinerary pages redirect a plain GET of a
   guessed URL to a generic page (`docs/runs/v0.5-norwegian.md`, "Surprises"), so the link MUST come
   from somewhere Norwegian gives it, not be built.
