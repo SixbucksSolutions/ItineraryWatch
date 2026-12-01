@@ -116,7 +116,10 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   sailings and nothing reported as new. **Read them through `history-show.yml`**: ask Terry to run
   it once from
   `https://github.com/SixbucksSolutions/ItineraryWatch/actions/workflows/history-show.yml`, or run
-  it once yourself with `gh workflow run history-show.yml --ref main` and read its summary. Record
+  it once yourself with `gh workflow run history-show.yml --ref main`. **Its answer is only in the
+  job summary, which GitHub's API does not return**, so read it from the run's page in Terry's
+  Chrome (Claude in Chrome, `get_page_text`), or ask Terry to paste it. **Done on 2026-12-01**: both
+  checks read, with no change, and recorded. Record
   Celebrity's check in [docs/runs/v0.4-history.md](runs/v0.4-history.md) and both in
   [docs/runs/v0.5-norwegian.md](runs/v0.5-norwegian.md), as scheduled checks, not as T04's runs.
   **If either is missing or failed**, that is the day's first job: read its outcome through
