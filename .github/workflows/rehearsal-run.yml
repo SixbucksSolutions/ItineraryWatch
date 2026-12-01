@@ -24,9 +24,8 @@
 #   longer than the function's 150, so that a slow step is never sent again. A run MAY be re-run
 #   by hand; a step run again is refused as already checked, and still shows the history.
 # - It MUST NOT print the account id, the role's ARN or a credential itself. The first step's `env:`
-#   header, which GitHub prints before the step runs, shows the account id in clear, because a
-#   repository variable is never masked; the step's `::add-mask::` masks it in the rest of the log,
-#   and nothing else echoes it. D53 accepts this while the repository is private. The job summary
+#   header, which GitHub prints before the step runs, shows the account id only as `***`, since
+#   it is a repository secret, which GitHub masks everywhere (D92); nothing else echoes it. The job summary
 #   and the log's one `Rehearsal response:` line hold only the step's answer, which holds no secret.
 # - Every date and time in the job summary MUST follow D67: `2026-12-01`, `2026-12-01 10:00am UTC`.
 # - Two runs never overlap, and one in progress is never cancelled.
@@ -74,18 +73,18 @@ jobs:
     timeout-minutes: 10
     steps:
       # Masks the account id for the rest of the log, and fails before any AWS step, with the
-      # cause, when the variable is missing or is not an account id.
+      # cause, when the secret is missing or is not an account id.
       - name: Check that the account is configured
         env:
-          AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
         run: |
           if [ -z "$AWS_ACCOUNT_ID" ]; then
-            echo "::error::The repository variable AWS_ACCOUNT_ID is empty or not set. Terry sets it in step 8 of the bootstrap in infra/README.md."
+            echo "::error::The repository secret AWS_ACCOUNT_ID is empty or not set. Terry sets it in step 8 of the bootstrap in infra/README.md."
             exit 1
           fi
           echo "::add-mask::$AWS_ACCOUNT_ID"
           if ! [[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]; then
-            echo "::error::The repository variable AWS_ACCOUNT_ID is not a 12-digit account id."
+            echo "::error::The repository secret AWS_ACCOUNT_ID is not a 12-digit account id."
             exit 1
           fi
 
@@ -110,7 +109,7 @@ jobs:
       - name: Assume the history role
         uses: aws-actions/configure-aws-credentials@v6
         with:
-          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/itinerarywatch-github-history
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/itinerarywatch-github-history
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: itinerarywatch-rehearsal-run-${{ github.run_id }}-${{ github.run_attempt }}
           retry-max-attempts: 1
