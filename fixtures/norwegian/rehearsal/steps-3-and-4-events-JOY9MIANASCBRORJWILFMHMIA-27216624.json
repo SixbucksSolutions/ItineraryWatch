@@ -1,0 +1,286 @@
+{
+  "itineraryCode": "JOY9MIANASCBRORJWILFMHMIA",
+  "packageId": "27216624",
+  "itineraryDetails": {
+    "code": "JOY9MIANASCBRORJWILFMHMIA",
+    "bundleType": "cruise",
+    "title": "9-Day Caribbean Round-Trip Miami: Aruba, Jamaica & Domincan Republic",
+    "ship": {
+      "code": "JOY",
+      "title": "Norwegian Joy",
+      "maxStateroomCapacity": 8
+    },
+    "duration": {
+      "itinerary": 9,
+      "cruising": 9
+    },
+    "startingLocation": "Miami, Florida",
+    "embarkationPort": {
+      "code": "MIA",
+      "title": "Miami, Florida",
+      "cityName": "Miami"
+    },
+    "disembarkationPort": {
+      "code": "MIA",
+      "title": "Miami, Florida",
+      "cityName": "Miami"
+    },
+    "portsOfCall": [
+      {
+        "code": "FMH",
+        "title": "Falmouth, Jamaica",
+        "cityName": "Falmouth"
+      },
+      {
+        "code": "NAS",
+        "title": "Nassau, Bahamas",
+        "cityName": "Nassau"
+      },
+      {
+        "code": "CBR",
+        "title": "Cabo Rojo, Dominican Republic",
+        "cityName": "Cabo Rojo"
+      },
+      {
+        "code": "WIL",
+        "title": "Willemstad, Curaçao",
+        "cityName": "Willemstad"
+      },
+      {
+        "code": "ORJ",
+        "title": "Oranjestad, Aruba",
+        "cityName": "Oranjestad"
+      }
+    ],
+    "destinations": [
+      {
+        "code": "CARIBBEAN",
+        "title": "Caribbean"
+      }
+    ]
+  },
+  "events": [
+    {
+      "eventOrder": 1,
+      "date": "2028-01-31T16:00",
+      "relativeCalendarDay": 1,
+      "cruisingDay": 1,
+      "event": "DEPARTURE",
+      "title": "Miami, Florida",
+      "description": "NCL's cruises from Miami offer an unforgettable way to\nescape to the Caribbean, The Bahamas, the Panama Canal and beyond and sail from\nthe cruise capital of the world. For 60 years, <a href=\"http://www.ncl.com/\" rel=\"nofollow\">Norwegian\nCruise Line</a> has called Miami home, delivering vacations filled with endless\nways to make every moment your own. Whether you're looking for a weekend cruise\nor a longer getaway, with NCL, you'll enjoy award-winning dining, dazzling\nentertainment and unique onboard activities that appeal to every type of guest,\nall while discovering incredible destinations around the world. And with one of\nthe largest fleets in the world sailing out of PortMiami, including some of\nNCL's newest ships, you can easily find a cruise that's right for you. Plus,\nwhen your vacation begins in the heart of the Magic City, you can explore\niconic sights and neighborhoods like South Beach, Little Havana, Art Deco\narchitecture and more before or after your sailing. There's no single way to\nexperience an NCL cruise — that's why it's different out here.<br>",
+      "portCode": "MIA",
+      "portTag": "Amazing medley of cultures and flashy urban settings.",
+      "isTender": false,
+      "isEmbarkation": true,
+      "isDisembarkation": false,
+      "isIdlCrossing": false
+    },
+    {
+      "eventOrder": 2,
+      "date": "2028-02-01T07:00",
+      "relativeCalendarDay": 2,
+      "cruisingDay": 2,
+      "event": "ARRIVAL",
+      "title": "Nassau, Bahamas",
+      "description": "From the waterfront to the end of Bay Street, you'll find some of the best duty-free shopping and a charming mix of architecture, both old and new. But there's plenty to do besides shopping - swim with the dolphins, try your luck in a casino or snorkel with colorful fish. Explore all the activities you can enjoy on your Norwegian Bahamas cruise vacation.",
+      "portCode": "NAS",
+      "portTag": "Swim with dolphins, shop for deals, and discover pastel-colored buildings.",
+      "isTender": false,
+      "isEmbarkation": false,
+      "isDisembarkation": false,
+      "isIdlCrossing": false
+    },
+    {
+      "eventOrder": 3,
+      "date": "2028-02-01T15:00",
+      "relativeCalendarDay": 2,
+      "cruisingDay": 2,
+      "event": "DEPARTURE",
+      "title": "Nassau, Bahamas",
+      "description": "From the waterfront to the end of Bay Street, you'll find some of the best duty-free shopping and a charming mix of architecture, both old and new. But there's plenty to do besides shopping - swim with the dolphins, try your luck in a casino or snorkel with colorful fish. Explore all the activities you can enjoy on your Norwegian Bahamas cruise vacation.",
+      "portCode": "NAS",
+      "portTag": "Swim with dolphins, shop for deals, and discover pastel-colored buildings.",
+      "isTender": false,
+      "isEmbarkation": false,
+      "isDisembarkation": false,
+      "isIdlCrossing": false
+    },
+    {
+      "eventOrder": 4,
+      "date": "2028-02-02T00:00",
+      "relativeCalendarDay": 3,
+      "cruisingDay": 3,
+      "event": "AT_SEA",
+      "description": "AT SEA",
+      "portCode": "",
+      "portTag": "",
+      "isTender": false,
+      "isEmbarkation": false,
+      "isDisembarkation": false,
+      "isIdlCrossing": false
+    },
+    {
+      "eventOrder": 5,
+      "date": "2028-02-03T09:00",
+      "relativeCalendarDay": 4,
+      "cruisingDay": 4,
+      "event": "ARRIVAL",
+      "title": "Cabo Rojo, Dominican Republic",
+      "description": "Trade the glittering resorts, bustling promenades and city centers of other Caribbean ports for the refreshingly untamed landscapes of the Pedernales Province. Situated in the southwestern corner of the Dominican Republic near the border of Haiti, Cabo Rojo in this region is a nature lover’s dream destination. Travel from the unspoiled beaches, lagoons and mangrove forests dotting the coastline to dramatic mountains and hidden caverns beckoning you inland. Whether you wish to hike, snorkel, kayak, bird watch or sunbathe, finding your slice of paradise in the Pedernales Province is a breeze.",
+      "portCode": "CBR",
+      "portTag": "Beautiful beaches, wildlife reserves and candy-pink salt flats.",
+      "isTender": false,
+      "isEmbarkation": false,
+      "isDisembarkation": false,
+      "isIdlCrossing": false
+    },
+    {
+      "eventOrder": 6,
+      "date": "2028-02-03T16:00",
+      "relativeCalendarDay": 4,
+      "cruisingDay": 4,
+      "event": "DEPARTURE",
+      "title": "Cabo Rojo, Dominican Republic",
+      "description": "Trade the glittering resorts, bustling promenades and city centers of other Caribbean ports for the refreshingly untamed landscapes of the Pedernales Province. Situated in the southwestern corner of the Dominican Republic near the border of Haiti, Cabo Rojo in this region is a nature lover’s dream destination. Travel from the unspoiled beaches, lagoons and mangrove forests dotting the coastline to dramatic mountains and hidden caverns beckoning you inland. Whether you wish to hike, snorkel, kayak, bird watch or sunbathe, finding your slice of paradise in the Pedernales Province is a breeze.",
+      "portCode": "CBR",
+      "portTag": "Beautiful beaches, wildlife reserves and candy-pink salt flats.",
+      "isTender": false,
+      "isEmbarkation": false,
+      "isDisembarkation": false,
+      "isIdlCrossing": false
+    },
+    {
+      "eventOrder": 7,
+      "date": "2028-02-04T11:00",
+      "relativeCalendarDay": 5,
+      "cruisingDay": 5,
+      "event": "ARRIVAL",
+      "title": "Oranjestad, Aruba",
+      "description": "Incredibly white sands and cobalt blue seas make the small island of Aruba a popular destination. In the bustling freeport town of Oranjestad, sherbet-colored Dutch colonial buildings, draped in bougainvillea, oleander and hibiscus are simply picturesque. Small, but informative museums relate the island's history.",
+      "portCode": "ORJ",
+      "portTag": "Sunny beaches and lively island life.",
+      "isTender": false,
+      "isEmbarkation": false,
+      "isDisembarkation": false,
+      "isIdlCrossing": false
+    },
+    {
+      "eventOrder": 8,
+      "date": "2028-02-04T22:00",
+      "relativeCalendarDay": 5,
+      "cruisingDay": 5,
+      "event": "DEPARTURE",
+      "title": "Oranjestad, Aruba",
+      "description": "Incredibly white sands and cobalt blue seas make the small island of Aruba a popular destination. In the bustling freeport town of Oranjestad, sherbet-colored Dutch colonial buildings, draped in bougainvillea, oleander and hibiscus are simply picturesque. Small, but informative museums relate the island's history.",
+      "portCode": "ORJ",
+      "portTag": "Sunny beaches and lively island life.",
+      "isTender": false,
+      "isEmbarkation": false,
+      "isDisembarkation": false,
+      "isIdlCrossing": false
+    },
+    {
+      "eventOrder": 9,
+      "date": "2028-02-05T07:00",
+      "relativeCalendarDay": 6,
+      "cruisingDay": 6,
+      "event": "ARRIVAL",
+      "title": "Willemstad, Curaçao",
+      "description": "Walk around this quaint harbor town and you'll think you've travelled back in time to Old Amsterdam. Admire the colorful Dutch architecture and take advantage of the excellent shopping. Relax on 17-century veranda with a drink made with the famous Curaçao liqueur.",
+      "portCode": "WIL",
+      "portTag": "Vibrant harbor energy and beautiful colonial architecture.",
+      "isTender": false,
+      "isEmbarkation": false,
+      "isDisembarkation": false,
+      "isIdlCrossing": false
+    },
+    {
+      "eventOrder": 10,
+      "date": "2028-02-05T19:00",
+      "relativeCalendarDay": 6,
+      "cruisingDay": 6,
+      "event": "DEPARTURE",
+      "title": "Willemstad, Curaçao",
+      "description": "Walk around this quaint harbor town and you'll think you've travelled back in time to Old Amsterdam. Admire the colorful Dutch architecture and take advantage of the excellent shopping. Relax on 17-century veranda with a drink made with the famous Curaçao liqueur.",
+      "portCode": "WIL",
+      "portTag": "Vibrant harbor energy and beautiful colonial architecture.",
+      "isTender": false,
+      "isEmbarkation": false,
+      "isDisembarkation": false,
+      "isIdlCrossing": false
+    },
+    {
+      "eventOrder": 11,
+      "date": "2028-02-06T00:00",
+      "relativeCalendarDay": 7,
+      "cruisingDay": 7,
+      "event": "AT_SEA",
+      "description": "AT SEA",
+      "portCode": "",
+      "portTag": "",
+      "isTender": false,
+      "isEmbarkation": false,
+      "isDisembarkation": false,
+      "isIdlCrossing": false
+    },
+    {
+      "eventOrder": 12,
+      "date": "2028-02-07T07:00",
+      "relativeCalendarDay": 8,
+      "cruisingDay": 8,
+      "event": "ARRIVAL",
+      "title": "Falmouth, Jamaica",
+      "description": "With white sandy beaches, crystal clear water and blue skies, it’s easy to relax in Jamaica. Aside from breathtaking beaches, Falmouth is also known for its 19th century Georgian architecture. The most popular dish on the island is cooked with jerk. Jerk, native to Jamaica, is a zesty mixture of spices that’s used as a rub to flavor meats, seafood and shellfish.",
+      "portCode": "FMH",
+      "portTag": "Lush tropical paradise and relaxing local culture.",
+      "isTender": false,
+      "isEmbarkation": false,
+      "isDisembarkation": false,
+      "isIdlCrossing": false
+    },
+    {
+      "eventOrder": 13,
+      "date": "2028-02-07T15:00",
+      "relativeCalendarDay": 8,
+      "cruisingDay": 8,
+      "event": "DEPARTURE",
+      "title": "Falmouth, Jamaica",
+      "description": "With white sandy beaches, crystal clear water and blue skies, it’s easy to relax in Jamaica. Aside from breathtaking beaches, Falmouth is also known for its 19th century Georgian architecture. The most popular dish on the island is cooked with jerk. Jerk, native to Jamaica, is a zesty mixture of spices that’s used as a rub to flavor meats, seafood and shellfish.",
+      "portCode": "FMH",
+      "portTag": "Lush tropical paradise and relaxing local culture.",
+      "isTender": false,
+      "isEmbarkation": false,
+      "isDisembarkation": false,
+      "isIdlCrossing": false
+    },
+    {
+      "eventOrder": 14,
+      "date": "2028-02-08T00:00",
+      "relativeCalendarDay": 9,
+      "cruisingDay": 9,
+      "event": "AT_SEA",
+      "description": "AT SEA",
+      "portCode": "",
+      "portTag": "",
+      "isTender": false,
+      "isEmbarkation": false,
+      "isDisembarkation": false,
+      "isIdlCrossing": false
+    },
+    {
+      "eventOrder": 15,
+      "date": "2028-02-09T07:00",
+      "relativeCalendarDay": 10,
+      "cruisingDay": 10,
+      "event": "ARRIVAL",
+      "title": "Miami, Florida",
+      "description": "NCL's cruises from Miami offer an unforgettable way to\nescape to the Caribbean, The Bahamas, the Panama Canal and beyond and sail from\nthe cruise capital of the world. For 60 years, <a href=\"http://www.ncl.com/\" rel=\"nofollow\">Norwegian\nCruise Line</a> has called Miami home, delivering vacations filled with endless\nways to make every moment your own. Whether you're looking for a weekend cruise\nor a longer getaway, with NCL, you'll enjoy award-winning dining, dazzling\nentertainment and unique onboard activities that appeal to every type of guest,\nall while discovering incredible destinations around the world. And with one of\nthe largest fleets in the world sailing out of PortMiami, including some of\nNCL's newest ships, you can easily find a cruise that's right for you. Plus,\nwhen your vacation begins in the heart of the Magic City, you can explore\niconic sights and neighborhoods like South Beach, Little Havana, Art Deco\narchitecture and more before or after your sailing. There's no single way to\nexperience an NCL cruise — that's why it's different out here.<br>",
+      "portCode": "MIA",
+      "portTag": "Amazing medley of cultures and flashy urban settings.",
+      "isTender": false,
+      "isEmbarkation": false,
+      "isDisembarkation": true,
+      "isIdlCrossing": false
+    }
+  ]
+}

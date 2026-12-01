@@ -142,25 +142,29 @@ REHEARSAL_MANIFEST = (
 )
 REHEARSAL_BINARY = "rehearsal-lambda"
 
-# The rehearsal makes no request: its responses are compiled into it. Its timeout is its DynamoDB
-# calls, each bounded as the checker's are (`DYNAMODB_CALL_TIMEOUT`, 15 s a call with its retries):
+# The rehearsal makes no request: its responses are compiled into it. Since E0.6-T01-S04 each step
+# checks two searches, Celebrity's and Norwegian's. Its timeout is its DynamoDB calls, each bounded
+# as the checker's are (`DYNAMODB_CALL_TIMEOUT`, 15 s a call with its retries):
 #   Step 1 empties the table: one Scan page and a DeleteItem an item. After step 4 the table holds
-#   about 25 items (the search, 4 checks, 7 listings, 3 changes, 8 versions)               30 s
-#   The step's check, as the checker's store budget for one search                          60 s
-#   The search's history: 3 queries and one a sailing listed, about 10                    30 s
+#   about 34 items (2 searches, 8 checks, 8 listings, 4 changes, 10 versions)                30 s
+#   Each search's check, as the checker's store budget for one search             2 x 60 s = 120 s
+#   Each search's history: 3 queries and one a sailing listed                     2 x 30 s =  60 s
 #   The start, the client and the answer                                                    30 s
-#                                                                                         150 s
+#   A margin above that sizing, the architect's call                                        60 s
+#                                                                                         300 s
 # Each 30 s holds two calls at their full 15 s, and hundreds at the tens of milliseconds a call
 # takes within the region. Running out costs the step, never the history: a check cut off is
 # finished by the next one (D66), and step 1 MAY be run again.
+REHEARSAL_SEARCHES = 2
 REHEARSAL_EMPTY_SECONDS = 30
 HISTORY_READ_SECONDS_PER_SEARCH = 30
 REHEARSAL_HEADROOM_SECONDS = 30
+REHEARSAL_MARGIN_SECONDS = 60
 REHEARSAL_TIMEOUT_SECONDS = (
     REHEARSAL_EMPTY_SECONDS
-    + CHECKER_STORE_SECONDS_PER_SEARCH
-    + HISTORY_READ_SECONDS_PER_SEARCH
+    + REHEARSAL_SEARCHES * (CHECKER_STORE_SECONDS_PER_SEARCH + HISTORY_READ_SECONDS_PER_SEARCH)
     + REHEARSAL_HEADROOM_SECONDS
+    + REHEARSAL_MARGIN_SECONDS
 )
 REHEARSAL_MEMORY_MIB = 256
 # One step at a time: two steps at once would race on the one table (step 1 empties it).

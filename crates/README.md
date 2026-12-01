@@ -17,7 +17,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 | `http-check` | A binary of one-request checks of the Rust HTTP client (D35, E0.2-T02-S02): a TLS fingerprint echo, Akamai's echo, and one search per cruise line, each on a chosen TLS backend. Its record, with the client chosen and why: [`docs/research/rust-http-client.md`](../docs/research/rust-http-client.md) |
 | `norwegian` | The Norwegian adapter (E0.5-T02-S01, D89): a `/vacations` search URL in, the search, a sailings call for each itinerary and an events call for each of its sailings in the search's months out, one after another, at most 49 requests within a 780-second deadline, and every sailing of the search, with its days from its events, out as the common record (D57, D59), or a failure with its reason (D9). The market (D33) is checked on every response, the filters' echo, the durations and each sailing's nights, dates and `sailingEventSequence` are checked, a sailing outside the search's months is dropped and counted, and `read_with_cache` reports every response's `cdn-cache` and `x-envoy-upstream-service-time`, which a failure's detail also ends with. v0.2's reader (E0.2-T03-S02), `read`, its `Fetch` trait and its tests were removed in E0.5-T03-S02 when the probe moved to the adapter: the crate's one way to read a search is the adapter, and it uses `sailing`'s `Fetch`, `FetchError`, `HttpRequest` and `HttpResponse`, which it re-exports as `celebrity` does. A search's canonical form (E0.5-T01-S02), from `canonical_search`, is `norwegian:destinations=<D>&dates=<T>&durations=<U>` in that order, each value as the URL gives it, encoded as the request encodes it, from the same parse as the request: the `sort`, ignored tracking parameters such as `utm_*`, the fragment and the parameters' order are left out, and the values are never reordered, split or changed in case. `fixtures/norwegian/search-urls.json` is run by its test and by `infra/`'s Python mirror. `examples/read_once.rs` reads one search live through the adapter |
 | `probe` | The probe Lambda function (E0.2-T04-S01, E0.3-T03-S01, E0.5-T03-S02): each invocation reads one fixed US-market Celebrity search through the Celebrity adapter and one fixed Norwegian search through the Norwegian adapter's `read_with_cache`, once each, each inside `spawn_blocking` (D50), and returns `{"celebrity": {...}, "norwegian": {...}, "errors": [...]}`: each adapter's sailings, with their days, or failure, with its request count, in its line's place, and Norwegian's also with every response's `cdn-cache` and `x-envoy-upstream-service-time` and the count of sailings dropped for departing outside the search's months (D89); and an error for a line with no outcome. A line's read is the one generic `LineRead` type. The application stack deploys it as `itinerarywatch-probe` with an 810-second timeout, above Norwegian's 780-second deadline, and `.github/workflows/probe-run.yml` invokes it (D51) |
-| `rehearsal-lambda` | The rehearsal Lambda function (E0.4-T03-S02): each invocation runs one step, `{"step": n}` with `n` from 1 to 4 and nothing else, as one check of the fixed rehearsal search (Terry's, D2) through `checker_lambda::check_one`, with a `Fetch` that answers the adapter's one request from the step's recorded response in `fixtures/celebrity/rehearsal/`, compiled into the binary, and never reaches the network, on a simulated UTC day (step `n` on 2026-12-0`n`, read at 10:00 UTC), into `itinerarywatch-rehearsal` only, fixed in code. Step 1 empties that table first. It returns the step, its day, how many items step 1 deleted, its outcome in the checker's JSON, and the search's history in `history-view`'s JSON. The stack deploys it as `itinerarywatch-rehearsal`, and `.github/workflows/rehearsal-run.yml` invokes it |
+| `rehearsal-lambda` | The rehearsal Lambda function (E0.4-T03-S02, E0.6-T01-S04): each invocation runs one step, `{"step": n}` with `n` from 1 to 4 and nothing else, as one check of each of two fixed searches, Terry's Celebrity search (`REHEARSAL_CELEBRITY_URL`, D2) and then his Norwegian one (`REHEARSAL_NORWEGIAN_URL`), through `checker_lambda::check_one_reporting`, with a `Fetch` for each that answers the adapter's expected requests from the step's responses, Celebrity's in `fixtures/celebrity/rehearsal/` and Norwegian's, derived from the recordings of 2026-11-30, in `fixtures/norwegian/rehearsal/`, compiled into the binary, and never reaches the network, on a simulated UTC day (step `n` on 2026-12-0`n`, Celebrity read at 10:00 UTC and Norwegian at 10:15 UTC, D91), into `itinerarywatch-rehearsal` only, fixed in code. Step 1 empties that table first. It returns the step, its day, how many items step 1 deleted, each search's outcome in the checker's JSON as `outcomes` (Celebrity's first), and the searches' history in `history-view`'s JSON. The stack deploys it as `itinerarywatch-rehearsal`, and `.github/workflows/rehearsal-run.yml` invokes it |
 | `report` | The vocabulary the crates share, ported from v0.1's `report.ts` (removed with v0.1's Worker in E0.2-T02-S03) with its JSON wire format unchanged: `CruiseLine`, the D9 `FailureReason` and `redirect_sentence`, which the adapters use, and v0.1's `ProbeReport`, which no crate makes since the probe's Norwegian half moved to the adapter (E0.5-T03-S02), kept so that v0.1's wire format still reads |
 | `sailing` | The common sailing record and the adapter interface (E0.3-T01-S02, D57), in D5's terms and no cruise line's: a sailing's cruise line, ship, departure date, itinerary and days. Each day holds an ordered list of one or more stops (E0.3-T01-S03, D59): a port with its local arrival and departure times, scenic cruising with its local start and end times, each time absent when the line does not list it, or a day at sea, which MUST be the day's only stop and is refused beside another, on build and on read. Two records with the same days and stops, in the same order, compare equal (D10), a sailing is identified by its line, ship and departure date (D11), and an adapter returns every sailing of a search or a failure with its reason (D9), and gives a search's canonical form, which two URLs share exactly when it reads them as the same search (E0.4-T02-S02). It holds no cruise line's code and makes no request |
 | `store` | The history's and the watches' DynamoDB store (E0.4-T02-S01, E0.6-T01-S03, D37, D66, D75, D96): `DynamoStore`, the `history` crate's `Store` and the `watch` crate's `WatchStore` over one table in [`docs/history-table.md`](../docs/history-table.md)'s layout, through a client its caller builds, so that it holds no credential of its own and never builds one, and the search's `META` item, and `delete_every_item` (which empties every kind of item), the one `Scan`, with which the rehearsal's step 1 empties its own table and which MUST NOT be called on another. Every read is consistent and every query reads every page but the one for the latest version, which asks for one item; a version is put on the condition that its number holds no other record, and the check only if none is stored for its day. `encode_sailing_key` and `decode_sailing_key` write and parse a sailing key in a table key, one pass each. Its methods run the SDK on a Tokio runtime's handle, and MUST be called from outside that runtime's async context, such as from `spawn_blocking`. It reads Terry's watch items (`WATCHES`, `WATCH#<id>`) and the owner's (`OWNER`, `META`), refusing one whose id or fields break the `watch` crate's rules or do not give back its keys and hiding every `@` word in its error; claims a watch's day with `attribute_not_exists(pk)` and writes its result once by a conditioned `PutItem`, so that the store still makes only the history's four calls; and keeps each search's alert state at `SEARCH#<id>`, `ALERT`, which no history read picks up |
@@ -167,25 +167,53 @@ cargo lambda build --release --arm64 --locked
   Lambda runtime reads it into `StepRequest` before the handler runs, so a payload with another
   field, a repeated one, no step, a step of another type (`"2"`, `2.0`, `null`) or out of range is
   a function error with its reason, and nothing is read or written.
-- **It MUST make no request.** `RecordedFetch` holds no HTTP client: it answers one request, a
-  `POST` to Celebrity's `/cruises/graph` for page 1 of the rehearsal search's filters, with the
-  step's recorded response, and refuses any other, such as a second page, which it has no
-  recording of. The adapter reads a refusal as a failed read, so it would be recorded as a failed
-  check (D9); the four recordings each fit on one page, so it never is.
-- **Each step is a check on its own simulated UTC day**, fixed so that every run shows the same
-  days and times: step `n` is checked for 2026-12-0`n`, read at 10:00 UTC that day.
+- **It MUST make no request.** It holds no HTTP client, and has two `Fetch`es. `RecordedFetch`
+  answers one request, a `POST` to Celebrity's `/cruises/graph` for page 1 of the rehearsal
+  search's filters, with the step's recorded response, and refuses any other, such as a second
+  page, which it has no recording of. `RecordedNorwegianFetch` answers the three requests the
+  Norwegian adapter makes for the rehearsal's Norwegian search, **in the adapter's order and once
+  each**, each a `GET` of exactly its URL with no body and `Cookie: ak_country=USA` (D33): the
+  search, Joy's sailings call and Joy's events call. It answers them with the step's derived
+  responses from `fixtures/norwegian/rehearsal/` and the status and headers of the recorded
+  responses they come from, and refuses any other request, one out of its turn or a fourth. The
+  adapter reads a refusal as a failed read, so it would be recorded as a failed check (D9); the
+  responses are made to be asked for exactly, so it never is.
+- **The rehearsal's two search URLs are `pub` constants**, for the notifier's rehearsal watch
+  (E0.6-T02-S01), in the order of each step's checks, of the answer's `outcomes` and of its
+  history's `searches`: `REHEARSAL_CELEBRITY_URL`, Terry's search, and `REHEARSAL_NORWEGIAN_URL`,
+  `https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14`, the
+  filters of the recorded search with no `sort`, whose search id is
+  `2ff0fe2a8d5c7d6911d7be25685ca8c843055344f397d19ad4ea4810d62b2dfe`. `REHEARSAL_URLS` holds both,
+  and `infra/`'s tests check that synth's mirror accepts each.
+- **Each step is two checks on its own simulated UTC day**, fixed so that every run shows the same
+  days and times: step `n` is checked for 2026-12-0`n`, Celebrity's search read at 10:00 UTC that
+  day and Norwegian's at 10:15 UTC, as the checker's schedules are 15 minutes apart (D91).
 - **Step 1 empties `itinerarywatch-rehearsal` first**, every item, with
   `store::DynamoStore::delete_every_item`, so the rehearsal MAY be run again from the start.
-- **A step is an ordinary check, so the check routine decides one run out of order or twice**, and
-  each returns the history as it then stands: a step run again is `already_checked`; a step whose
-  day has no check, run after a later step that read, is `not_after_last_success`; a step after a
-  skipped one is compared with the last successful check; and a later step on an empty table is
-  its baseline, or, for step 3, a failed check alone. Nothing is fetched for a refusal, and nothing
-  is written but the search's item, unchanged.
-  **The demo is steps 1 to 4 in order**: the baseline, one changed (a port's time), one new and one
-  removed, a failed read (another market) that adds nothing, and no change.
-- **Its tests run over `history::MemoryStore` and the recordings**, so they make no request and
-  reach no AWS. One of them pins step 4's answer, run in order, in
+- **A step is an ordinary check of each search, so the check routine decides each one run out of
+  order or twice**, and each step returns the history as it then stands: a step run again is
+  `already_checked` for both searches; a step whose day has no check, run after a later step that
+  read, is `not_after_last_success` for both; a step after a skipped one is compared with each
+  search's last successful check; and a later step on an empty table is each search's baseline,
+  or, for Celebrity's step 3, a failed check alone. Nothing is fetched for a refusal, and nothing
+  is written but the searches' items, unchanged.
+  **The demo is steps 1 to 4 in order**, which show:
+  1. Both searches' baselines.
+  2. Celebrity's one sailing changed (a port's time), one new and one removed; Norwegian's one
+     sailing unchanged.
+  3. Celebrity's failed read (another market), which adds nothing; Norwegian's sailing with one
+     port's time changed: Oranjestad's departure 10:00pm, was 8:00pm
+     (`fixtures/norwegian/README.md`).
+  4. No change on either.
+- **Its answer is `{"step", "day", "emptied", "outcomes", "history"}`.** `outcomes` is a list of
+  each search's outcome in the checker's JSON (`checker_lambda::SearchOutcome`), Celebrity's first
+  and Norwegian's second; a Norwegian outcome also has `responses` and `droppedOutsideMonths`,
+  exactly as a Norwegian search's outcome in the checker's answer does, and a Celebrity outcome
+  has neither. Before E0.6-T01-S04 the answer held one `search` object, which is now the first of
+  `outcomes`, unchanged. `history` is `history-view`'s JSON for the two searches, in the same
+  order.
+- **Its tests run over `history::MemoryStore` and the recorded and derived responses**, so they
+  make no request and reach no AWS. One of them pins step 4's answer, run in order, in
   `infra/tests/data/rehearsal-step-4.json`, which `scripts/history_summary.py`'s tests render;
   `ITINERARYWATCH_WRITE_ANSWER=1` writes it again after a change to the answer's shape. **It MUST
   NOT be invoked from the host**: `rehearsal-run.yml` invokes it.

@@ -2,7 +2,8 @@
 
 They render two answers the crates pin, so that the renderer and the functions' JSON cannot drift
 without a test failing: `data/rehearsal-step-4.json`, which `crates/rehearsal-lambda` writes from
-steps 1 to 4 run in order, and `data/checker-answer.json`, which `crates/checker-lambda` writes:
+steps 1 to 4 run in order, with its two searches' outcomes (E0.6-T01-S04), and
+`data/checker-answer.json`, which `crates/checker-lambda` writes:
 six searches, one for each outcome the checker's JSON has (a read with three changes, a failed
 read, `already_checked`, `not_after_last_success`, `error`, and a Norwegian failed read with its
 responses' cache values, E0.5-T03-S01). An invocation's answer holds one search; the renderer is
@@ -114,6 +115,7 @@ def test_no_date_or_time_in_a_summary_uses_a_t_or_a_leading_zero() -> None:
     assert "11:00pm" in times, "The pattern finds a time the summary is known to hold"
     assert all(re.fullmatch(r"([1-9]|1[0-2]):[0-5]\d(am|pm)", time) for time in times), times
     assert "2026-12-03 10:00am UTC" in text
+    assert "2026-12-04 10:15am UTC" in text, "Norwegian's read, 15 minutes after Celebrity's"
 
 
 def test_a_cell_never_breaks_its_table() -> None:
@@ -139,22 +141,68 @@ def test_a_sentence_ends_with_one_full_stop(text: str, ended: str) -> None:
 # The rehearsal's summary, from step 4's real answer.
 
 
-def test_the_rehearsal_shows_the_step_its_day_and_its_outcome() -> None:
-    """Step 4: its simulated day, no emptying, a read of 6 sailings and no change."""
+def test_the_rehearsal_shows_the_step_its_day_and_each_searchs_outcome() -> None:
+    """Step 4: its simulated day, no emptying, and a read and no change on each search."""
     text = _rehearsal(_answer())
     assert text.startswith("## Rehearsal step 4\n")
     assert "- Simulated day: 2026-12-04" in text
     assert "- Emptied first: no, only step 1 empties the rehearsal's table" in text
-    assert "- Outcome: checked. Read, 6 sailings." in text
-    assert "- Read at: 2026-12-04 10:00am UTC" in text
-    assert "- Changes reported: 0" in text
+    assert "- Searches checked: 2" in text
+    celebrity, norwegian = text.split("### This step's check of search ")[1:]
+    assert celebrity.startswith("1: https://www.celebritycruises.com/cruises?search=")
+    assert "- Outcome: checked. Read, 6 sailings." in celebrity
+    assert "- Read at: 2026-12-04 10:00am UTC" in celebrity
+    assert "- Requests: 1, each made to the rehearsal's own responses, none to a cruise line" in (
+        celebrity
+    )
+    assert "- Changes reported: 0" in celebrity
+    assert "cache values" not in celebrity.split("### The rehearsal")[0]
+    assert norwegian.startswith("2: https://www.ncl.com/vacations?destinations=CARIBBEAN")
+    assert "- Outcome: checked. Read, 1 sailing." in norwegian
+    assert "- Read at: 2026-12-04 10:15am UTC" in norwegian
+    assert "- Requests: 3, each made to the rehearsal's own responses, none to a cruise line" in (
+        norwegian
+    )
+    assert "- Changes reported: 0" in norwegian
+
+
+def test_a_norwegian_outcome_shows_its_responses_cache_values() -> None:
+    """The Norwegian search shows each response's cache values, as the checker's summary does."""
+    text = _rehearsal(_answer())
+    section = text.split("#### Its responses' cache values\n", 1)[1].split("###", 1)[0]
+    assert "- Sailings dropped for departing outside the search's months: 0" in section
+    assert "| 1 | `https://www.ncl.com/api/v2/vacations/search?" in section
+    assert "| HIT | None |" in section
+    assert "JOY9MIANASCBRORJWILFMHMIA?dates=Jan-2028` | REVALIDATE | None |" in section
+    assert "package/27216624` | REVALIDATE | None |" in section
+    assert text.count("#### Its responses' cache values") == 1, "Celebrity has none"
 
 
 def test_the_history_shows_each_check_with_its_result() -> None:
-    """Four checks, step 3's failed with its reason and detail."""
+    """Four checks of each search, Celebrity's step 3 failed with its reason and detail."""
     text = _rehearsal(_answer())
     assert "| 2026-12-01 | 2026-12-01 10:00am UTC | 1 | Read, 6 sailings |" in text
     assert "| 2026-12-03 | 2026-12-03 10:00am UTC | 1 | Failed, reason `other_market`: " in text
+    assert "| 2026-12-01 | 2026-12-01 10:15am UTC | 3 | Read, 1 sailing |" in text
+    assert "| 2026-12-03 | 2026-12-03 10:15am UTC | 3 | Read, 1 sailing |" in text
+
+
+def test_the_history_shows_norwegians_listing_and_its_one_change() -> None:
+    """Joy's sailing is listed throughout, and step 3's change takes it from version 1 to 2."""
+    text = _rehearsal(_answer())
+    assert "| Norwegian Joy, departing 2028-01-31 | Yes | 2026-12-01 | 2026-12-04 | 2 |" in text
+    assert "| 2026-12-03 | Norwegian Joy, departing 2028-01-31 | `changed` | 1 | 2 |" in text
+
+
+def test_norwegians_versions_differ_in_oranjestads_departure() -> None:
+    """Step 3 moves Oranjestad's departure from 8:00pm to 10:00pm, the line's local time."""
+    text = _rehearsal(_answer())
+    section = text.split("#### Norwegian Joy, departing 2028-01-31\n", 1)[1]
+    first, second = section.split("##### Version 2", 1)
+    assert "Oranjestad, Aruba, arrival 11:00am, departure 8:00pm" in first
+    assert "Oranjestad, Aruba, arrival 11:00am, departure 10:00pm" in second
+    assert "- First read: 2026-12-03 10:15am UTC" in second
+    assert "- Last read: 2026-12-04 10:15am UTC" in second
 
 
 def test_the_history_shows_each_listing() -> None:
@@ -184,7 +232,8 @@ def test_each_sailings_versions_show_their_days_and_stops() -> None:
     assert "- First read: 2026-12-02 10:00am UTC" in second
     assert "- Last read: 2026-12-04 10:00am UTC" in second
     assert "| Day | Date | Stops |" in first
-    assert text.count("##### Version ") == 8  # noqa: PLR2004 - 7 sailings, one changed.
+    # 7 Celebrity sailings, one changed, and Norwegian's one sailing, changed.
+    assert text.count("##### Version ") == 10  # noqa: PLR2004 - 8 sailings, two changed.
 
 
 @pytest.mark.parametrize(
@@ -213,22 +262,46 @@ def test_each_sailings_versions_show_their_days_and_stops() -> None:
 def test_a_refused_or_failed_step_says_so(search: dict[str, Any], line: str) -> None:
     """Each outcome the checker's JSON has is a sentence, and the history still follows."""
     answer = _answer()
-    answer["search"] = {"searchUrl": "u", "searchId": "i", **search}
+    answer["outcomes"] = [{"searchUrl": "u", "searchId": "i", **search}]
     text = _rehearsal(answer)
     assert line in text
-    assert "### This step's changes" not in text
-    assert "### The rehearsal search's history after the step" in text
+    assert "- Searches checked: 1" in text
+    assert "This step's changes" not in text
+    assert "### The rehearsal searches' history after the step" in text
+
+
+def test_each_search_is_refused_or_checked_for_itself() -> None:
+    """Celebrity's can be refused and Norwegian's read, each with its own outcome sentence."""
+    answer = _answer()
+    answer["outcomes"][0] = {"searchUrl": "u", "searchId": "i", "outcome": "already_checked"}
+    text = _rehearsal(answer)
+    first, second = text.split("### This step's check of search ")[1:]
+    assert "- Outcome: already checked." in first
+    assert "- Outcome: checked. Read, 1 sailing." in second
+
+
+def test_a_step_that_checked_no_search_says_so() -> None:
+    """An empty list is said, not left blank."""
+    answer = _answer()
+    answer["outcomes"] = []
+    text = _rehearsal(answer)
+    assert "- Searches checked: 0" in text
+    assert "No search was checked." in text
 
 
 def test_step_1_says_what_it_emptied_and_a_steps_changes_are_tabled() -> None:
     """Step 1's count, and a step's own changes in their table."""
     answer = _answer()
     answer["emptied"] = 23
-    answer["search"]["changes"] = copy.deepcopy(answer["history"]["searches"][0]["changes"])
+    answer["outcomes"][0]["changes"] = copy.deepcopy(answer["history"]["searches"][0]["changes"])
+    answer["outcomes"][1]["changes"] = copy.deepcopy(answer["history"]["searches"][1]["changes"])
     text = _rehearsal(answer)
     assert "- Emptied first: 23 items deleted from the rehearsal's table" in text
-    mine = text.split("### This step's changes\n", 1)[1].split("###", 1)[0]
-    assert mine.count("| 2026-12-02 |") == 3  # noqa: PLR2004 - step 2's three.
+    celebrity, norwegian = text.split("#### This step's changes\n")[1:]
+    celebrity = celebrity.split("###", 1)[0]
+    assert celebrity.count("| 2026-12-02 |") == 3  # noqa: PLR2004 - step 2's three.
+    norwegian = norwegian.split("#### Its responses", 1)[0]
+    assert norwegian.count("| 2026-12-03 | Norwegian Joy,") == 1
 
 
 # The history function's summary.
@@ -240,7 +313,9 @@ def test_the_history_shows_every_search_and_every_sailing() -> None:
     text = _history(history)
     assert text.startswith("## History\n")
     assert "### Search: https://www.celebritycruises.com/cruises?search=" in text
+    assert "### Search: https://www.ncl.com/vacations?destinations=CARIBBEAN" in text
     assert text.count("#### Celebrity ") == 7  # noqa: PLR2004 - 7 sailings.
+    assert text.count("#### Norwegian ") == 1
 
 
 def test_an_empty_history_says_so() -> None:
