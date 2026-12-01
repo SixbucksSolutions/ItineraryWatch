@@ -143,7 +143,7 @@ the stories that read and write them.
   import from S3, and replicas, none of which the tables use. **A table that starts to use one MUST
   widen the policy and the boundary first** (D47).
 
-### The checker (E0.4-T03-S01, E0.5-T03-S01, D66, D86)
+### The checker (E0.4-T03-S01, E0.5-T03-S01, D66, D86, D91)
 
 - **`itinerarywatch-checker` is a Rust Lambda function**, built from `crates/checker-lambda` by
   `RustFunction` with `cargo lambda build --release --arm64 --bin checker-lambda --locked`, on
@@ -191,7 +191,7 @@ the stories that read and write them.
 - **The schedules invoke the function asynchronously, and Lambda retries a failed asynchronous
   invocation twice by default, so the function's own retries are turned off too**
   (`AWS::Lambda::EventInvokeConfig`, `MaximumRetryAttempts` 0): an invocation cut off by its
-  timeout MUST NOT read Celebrity again (D57).
+  timeout MUST NOT read its search's cruise line again (D57, D89).
 - **The schedules' one role, `itinerarywatch-checker-schedule`, MAY invoke the checker and nothing
   else**: one inline policy allows `lambda:InvokeFunction` on the checker function's ARN. Only
   `scheduler.amazonaws.com` MAY assume it, on the condition that `aws:SourceAccount` is the stack's
