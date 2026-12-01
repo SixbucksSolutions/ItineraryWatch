@@ -31,14 +31,18 @@
 //! - **Dates and times follow D67**: a date `YYYY-MM-DD`, a time `h:mm` then `am` or `pm`, with
 //!   no leading zero and no space. A port's or a scenic cruising's time is the line's local time,
 //!   with no zone (D57).
-//! - **A summary shows no check's time, only its UTC day.** The crate takes no time zone: the
-//!   `alert` crate (E0.6-T01-S02) owns time zones, and T02's notifier MAY add each check's time in
-//!   the recipient's own zone with it (D96, 5).
+//! - **A summary shows no check's time, only the UTC day its checks are for**, headed
+//!   `Changes found on <YYYY-MM-DD>, UTC.` A summary reports what changed on a day, which a
+//!   check's time does not change, and D96, 5 would show a check's time in each recipient's own
+//!   zone: without one, the crate takes no time zone, and one text serves every recipient of the
+//!   watch. The owner's alert (the `alert` crate, E0.6-T01-S02) is where a check's time is shown.
 //!
 //! # The input it refuses
 //!
 //! [`summarize`] returns a [`SummaryError`], never a panic, when the input does not hold together:
-//! the title is empty after trimming; two searches share a cruise line (D2); a change is dated
+//! the title is empty after trimming; the title, after trimming, or a search's URL holds a control
+//! character, such as a newline, which would break the email's subject header or the text's
+//! lines; two searches share a cruise line (D2); a change is dated
 //! another day; a change's version numbers do not fit its kind; a change's record is missing
 //! where it names a version, or present where it names none; or a record is of another sailing
 //! than its change's, or of another line than its search's. Anything else is accepted.
@@ -135,12 +139,34 @@ impl fmt::Display for Side {
     }
 }
 
+/// Which input a [`SummaryError::ControlCharacter`] is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    /// The watch's title, after trimming.
+    Title,
+    /// The watch's search URL for this cruise line.
+    Url(CruiseLine),
+}
+
+impl fmt::Display for Field {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Title => f.write_str("The watch's title"),
+            Self::Url(line) => write!(f, "The watch's {} search URL", words::line_name(*line)),
+        }
+    }
+}
+
 /// Why a summary cannot be made. Its `Display` text is for a person, and starts with a capital.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SummaryError {
     /// The watch's title is empty after trimming.
     EmptyTitle,
+    /// The watch's title, after trimming, or one of its search URLs holds a control character
+    /// ([`char::is_control`]), such as a newline: one in the title would break the email's subject
+    /// header, and one in either would break the text's lines. The character is not named.
+    ControlCharacter(Field),
     /// Two of the watch's searches are for this cruise line: a watch holds at most one search a
     /// line (D2).
     LineRepeated(CruiseLine),
@@ -213,6 +239,7 @@ impl fmt::Display for SummaryError {
         }
         match self {
             Self::EmptyTitle => f.write_str("The watch's title is empty"),
+            Self::ControlCharacter(field) => write!(f, "{field} holds a control character"),
             Self::LineRepeated(line) => write!(
                 f,
                 "Two of the watch's searches are for {}, and a watch holds at most one a line",
@@ -278,6 +305,9 @@ pub fn summarize(
     let title = title.trim();
     if title.is_empty() {
         return Err(SummaryError::EmptyTitle);
+    }
+    if has_control(title) {
+        return Err(SummaryError::ControlCharacter(Field::Title));
     }
     check(day, searches)?;
 
@@ -364,6 +394,11 @@ const fn kind_rank(kind: ChangeKind) -> u8 {
     }
 }
 
+/// Whether `text` holds a control character, such as a newline or a carriage return.
+fn has_control(text: &str) -> bool {
+    text.chars().any(char::is_control)
+}
+
 /// Every refusal [`summarize`] makes but the title's, in the order the searches and their
 /// changes are given.
 fn check(day: Date, searches: &[SearchDay]) -> Result<(), SummaryError> {
@@ -373,6 +408,9 @@ fn check(day: Date, searches: &[SearchDay]) -> Result<(), SummaryError> {
             .any(|earlier| earlier.line == search.line)
         {
             return Err(SummaryError::LineRepeated(search.line));
+        }
+        if has_control(&search.url) {
+            return Err(SummaryError::ControlCharacter(Field::Url(search.line)));
         }
         let SearchStatus::Read(changes) = &search.status else {
             continue;

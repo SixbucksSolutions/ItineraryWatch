@@ -106,9 +106,9 @@ fn a_new_or_removed_sailing_with_no_days_has_its_departure_alone() {
 }
 
 #[test]
-fn a_new_sailing_ends_on_its_last_days_date_not_its_greatest() {
-    // The last day in the record's order is the last day.
-    let ship = celebrity("Celebrity Beyond", 20, vec![sea(20), sea(21), sea(22)]);
+fn a_new_sailing_ends_on_its_latest_days_date() {
+    // The end is the latest of the days' dates, whatever the record's order of its days.
+    let ship = celebrity("Celebrity Beyond", 20, vec![sea(20), sea(22), sea(21)]);
     let text = text_of(&[read(
         CruiseLine::Celebrity,
         vec![new_change(report_day(), &ship)],

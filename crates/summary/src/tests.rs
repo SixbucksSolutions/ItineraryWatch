@@ -5,7 +5,7 @@ use report::{CruiseLine, FailureReason};
 use sailing::{Date, Day, Failure, Itinerary, Port, Sailing, ScenicCruising, Stop, TimeOfDay};
 
 use crate::words::{self, differences, failure_words, stop, time};
-use crate::{DayChange, SearchDay, SearchStatus, Side, Summary, SummaryError, summarize};
+use crate::{DayChange, Field, SearchDay, SearchStatus, Side, Summary, SummaryError, summarize};
 
 const CELEBRITY_URL: &str = "https://www.celebritycruises.com/cruises?search=nights:9~11|startDate:2028-01-01~2028-01-31&country=USA&currency=USD";
 const NORWEGIAN_URL: &str =
@@ -645,6 +645,78 @@ fn refusal(title: &str, searches: &[SearchDay]) -> SummaryError {
 #[test]
 fn an_empty_title_is_refused_even_on_a_quiet_day() {
     assert_eq!(refusal(" \t\n", &[]), SummaryError::EmptyTitle);
+}
+
+#[test]
+fn a_title_or_url_holding_a_control_character_is_refused() {
+    let changed = [search(
+        CruiseLine::Celebrity,
+        SearchStatus::Read(vec![any_new()]),
+    )];
+    for title in [
+        "Caribbean\n2028",
+        "Caribbean\r\nBcc: x",
+        "Caribbean\t2028",
+        "A\u{7f}B",
+    ] {
+        assert_eq!(
+            refusal(title, &changed),
+            SummaryError::ControlCharacter(Field::Title),
+            "{title:?}"
+        );
+        // Even on a quiet day.
+        assert_eq!(
+            refusal(title, &[]),
+            SummaryError::ControlCharacter(Field::Title)
+        );
+    }
+    // The title is trimmed first, so a newline at its end is no refusal.
+    assert!(summarize(" Caribbean 2028\n", today(), &changed).is_ok());
+
+    let mut bad_url = search(CruiseLine::Norwegian, SearchStatus::NoCheck);
+    bad_url.url.push_str("\r\nX-Injected: 1");
+    let error = refusal("Caribbean", &[changed[0].clone(), bad_url]);
+    assert_eq!(
+        error,
+        SummaryError::ControlCharacter(Field::Url(CruiseLine::Norwegian))
+    );
+    assert_eq!(
+        error.to_string(),
+        "The watch's Norwegian search URL holds a control character"
+    );
+    assert_eq!(
+        SummaryError::ControlCharacter(Field::Title).to_string(),
+        "The watch's title holds a control character"
+    );
+}
+
+#[test]
+fn a_days_lines_are_added_removed_times_then_reordered() {
+    let before = eclipse(vec![day(
+        "2028-01-19",
+        vec![
+            port("Colón, Panama", at("17:00"), at("21:00")),
+            scenic("Panama Canal", at("06:00"), at("15:00")),
+            port("Portobelo, Panama", None, None),
+        ],
+    )]);
+    let after = eclipse(vec![day(
+        "2028-01-19",
+        vec![
+            port("Cartagena, Colombia", None, at("18:00")),
+            scenic("Panama Canal", at("06:00"), at("14:00")),
+            port("Colón, Panama", at("17:00"), at("21:00")),
+        ],
+    )]);
+    assert_eq!(
+        differences(&before, &after),
+        [
+            "2028-01-19: added Cartagena, Colombia, departs 6:00pm",
+            "2028-01-19: removed Portobelo, Panama",
+            "2028-01-19: Panama Canal: ends 2:00pm, was 3:00pm",
+            "2028-01-19: stops reordered: Cartagena, Colombia, Panama Canal, Colón, Panama",
+        ]
+    );
 }
 
 #[test]

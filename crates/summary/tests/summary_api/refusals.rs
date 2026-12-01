@@ -236,6 +236,27 @@ fn a_title_empty_after_trimming_is_refused() {
 }
 
 #[test]
+fn a_title_or_url_holding_a_control_character_is_refused() {
+    // A newline in the subject would break the email's header; the text never names the character.
+    let searches = [read(
+        CruiseLine::Celebrity,
+        vec![new_change(report_day(), &beyond())],
+    )];
+    for title in ["Caribbean\nBcc: x", "Caribbean\r2028", "Caribbean\u{0}"] {
+        let error = refused(title, &searches);
+        assert_sentence(&error);
+        assert!(!error.to_string().contains("Bcc"), "{error}");
+        // Even when there would be no summary.
+        assert_sentence(&refused(title, &[quiet(CruiseLine::Celebrity)]));
+    }
+    let mut url = no_check(CruiseLine::Norwegian);
+    url.url.push('\n');
+    let error = refused(TITLE, &[searches[0].clone(), url]);
+    assert_sentence(&error);
+    assert!(error.to_string().contains("Norwegian"), "{error}");
+}
+
+#[test]
 fn a_refusal_in_one_search_is_a_refusal_whatever_the_others_hold() {
     let mut bad = new_change(report_day(), &beyond());
     bad.before = Some(beyond());
