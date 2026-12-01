@@ -1,0 +1,17 @@
+[package]
+name = "summary"
+description = "A watch's daily summary, its subject and plain text, from the day's checks and changes (E0.6-T01-S01, D6, D7, D9, D96)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+history = { path = "../history" }
+report = { path = "../report" }
+sailing = { path = "../sailing" }
+
+[lints]
+workspace = true
