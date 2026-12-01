@@ -585,12 +585,14 @@ call CloudFormation makes for the notifier's resources and the identity, and che
 - **`AWS::SES::EmailIdentity`'s handlers**, from CloudFormation's registry schema for `us-east-2`
   (`aws-ses-emailidentity.json` in
   <https://schema.cloudformation.us-east-2.amazonaws.com/CloudformationSchema.zip>): create calls
-  `ses:CreateEmailIdentity` and `ses:TagResource`, allowed by `EmailCreate` only with the project
-  tag in the request, and `ses:PutEmailIdentityMailFromAttributes`,
-  `ses:PutEmailIdentityFeedbackAttributes`, `ses:PutEmailIdentityDkimAttributes` and
-  `ses:UntagResource`, allowed by `EmailOwned` only on an identity tagged `project:
-  itinerarywatch`, which it is from its create, since its schema tags on create
-  (`tagOnCreate`); and `ses:GetEmailIdentity` and `ses:ListTagsForResource`, allowed by
+  `ses:CreateEmailIdentity`, allowed by `EmailCreate` only with the project tag in the request, and
+  `ses:PutEmailIdentityMailFromAttributes`, `ses:PutEmailIdentityFeedbackAttributes`,
+  `ses:PutEmailIdentityDkimAttributes`, `ses:TagResource` and `ses:UntagResource`, allowed by
+  `EmailOwned` only on an identity tagged `project: itinerarywatch`, which it is from its create,
+  since its schema tags on create (`tagOnCreate`). **`ses:TagResource` MUST be in `EmailOwned`**
+  as well as in `EmailCreate`: the create handler tags the identity again after creating it, with
+  tags its create request did not carry, and the first deploy was refused without it (D101); and
+  `ses:GetEmailIdentity` and `ses:ListTagsForResource`, allowed by
   `EmailRead` with no condition. Read calls the last two; update calls the same `Put*` calls,
   `ses:PutEmailIdentityConfigurationSetAttributes` and `ses:PutEmailIdentityDkimSigningAttributes`
   too, under `EmailOwned`; delete calls `ses:DeleteEmailIdentity`, under `EmailOwned`. The list

@@ -1910,3 +1910,9 @@ D100.
 - **Accepted for now:** SES's sandbox sends at most one email a second, and the SDK's retry is left
   to absorb a throttled send; pacing the sends would be a Rust change. A failed `aws lambda invoke`
   gets no job-summary note, as in the other workflows.
+- **The first deploy of the SES identity was refused** (run 46765939000, 2026-12-01): its create
+  handler calls `ses:TagResource` after the create, with tags the create's request did not carry,
+  and the execution policy allowed it only with the project tag in the request. The stack rolled
+  back cleanly. **`itinerarywatch-cfn-exec-2`'s `EmailOwned` now allows `ses:TagResource` on an
+  identity tagged `project: itinerarywatch`**, as it already allowed `ses:UntagResource`; Terry
+  applies that version before the fix is merged (D47).
