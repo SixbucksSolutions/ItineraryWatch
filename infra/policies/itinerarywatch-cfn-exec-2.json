@@ -92,6 +92,7 @@
         "ses:DeleteConfigurationSet*",
         "ses:PutConfigurationSet*",
         "ses:*ConfigurationSetEventDestination",
+        "ses:TagResource",
         "ses:UntagResource"
       ],
       "Resource": [

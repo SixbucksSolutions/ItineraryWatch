@@ -493,15 +493,25 @@ def test_api_tags_are_changed_without_a_condition() -> None:
     [
         ("ses:CreateEmailIdentity", IDENTITY),
         ("ses:CreateConfigurationSet", CONFIGURATION_SET),
-        ("ses:TagResource", IDENTITY),
     ],
 )
 def test_creating_email_resources_needs_the_project_tag_in_the_request(
     action: str,
     resource: str,
 ) -> None:
-    """An SES identity or configuration set MAY be created or tagged only with the project tag."""
+    """An SES identity or configuration set MAY be created only with the project tag."""
     assert _conditions(EXECUTION, action, resource) == [REQUEST_TAG]
+
+
+@pytest.mark.parametrize("resource", [IDENTITY, CONFIGURATION_SET])
+def test_tagging_email_resources_needs_the_project_tag(resource: str) -> None:
+    """An SES resource MAY be tagged with the project tag in the request, or once it carries it.
+
+    The identity's create handler calls `ses:TagResource` after the create, for tags the create's
+    request did not carry, such as CloudFormation's own: without `EmailOwned`'s resource-tag
+    allowance, the first deploy of the identity was refused (run 46765939000, D101).
+    """
+    assert _conditions(EXECUTION, "ses:TagResource", resource) == [REQUEST_TAG, RESOURCE_TAG]
 
 
 @pytest.mark.parametrize(
@@ -991,7 +1001,8 @@ def test_the_execution_policy_allows_the_notifiers_deploy(action: str, resource:
 # `aws-ses-emailidentity.json`, read 2026-12-01), each with the condition the execution policy
 # puts on it. The list handler's `ses:ListEmailIdentities` is left out, as the tables' `ListTables`
 # and the schedules' `ListSchedules` are: a deploy never calls it. Create passes the tags in its
-# request (`tagOnCreate`), so every later call of the create finds the identity tagged.
+# request (`tagOnCreate`), so every later call of the create finds the identity tagged, and its
+# `ses:TagResource`, for tags the create's request did not carry, is allowed by the identity's tag.
 EMAIL_IDENTITY_HANDLERS = {
     "create": [
         "ses:CreateEmailIdentity",
@@ -1019,7 +1030,6 @@ EMAIL_IDENTITY_HANDLERS = {
 }
 EMAIL_IDENTITY_CONDITIONS = {
     "ses:CreateEmailIdentity": REQUEST_TAG,
-    "ses:TagResource": REQUEST_TAG,
     "ses:GetEmailIdentity": None,
     "ses:ListTagsForResource": None,
 }
@@ -1037,9 +1047,13 @@ def test_the_execution_policy_allows_the_identitys_handlers(handler: str, action
     """Each action of each handler is allowed once, on the tag condition it MUST meet (D47).
 
     A create's request carries the project tag; every other change needs the identity's own tag,
-    which the create put on it; a read needs none.
+    which the create put on it; a read needs none. `ses:TagResource` alone is allowed twice: with
+    the project tag in its request, or on an identity that carries it.
     """
     assert handler in {"create", "read", "update", "delete"}
+    if action == "ses:TagResource":
+        assert _conditions(EXECUTION, action, IDENTITY) == [REQUEST_TAG, RESOURCE_TAG]
+        return
     expected = EMAIL_IDENTITY_CONDITIONS.get(action, RESOURCE_TAG)
     assert _conditions(EXECUTION, action, IDENTITY) == [expected]
 
