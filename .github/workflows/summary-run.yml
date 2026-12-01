@@ -165,7 +165,7 @@ jobs:
             {
               echo "## Summary run"
               echo
-              echo "The notifier failed ($kind). Its answer is not shown, since it MAY hold a failure's detail; its log group, /aws/lambda/itinerarywatch-notifier, says why."
+              echo "The notifier failed ($kind). Its answer is not shown, since it can hold a failure's detail; its log group, /aws/lambda/itinerarywatch-notifier, says why."
             } >> "$GITHUB_STEP_SUMMARY"
             echo "::error::The notifier failed ($kind)."
             exit 1
@@ -180,9 +180,9 @@ jobs:
             {
               echo "## Summary run"
               echo
-              echo "The notifier's answer is not the notifier's, or not for the run chosen, so nothing is shown."
+              echo "The answer is not the notifier's, or not for the run chosen, so nothing is shown."
             } >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::The notifier's answer is not the notifier's for the run chosen."
+            echo "::error::The answer is not the notifier's, or not for the run chosen."
             exit 1
           fi
           cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
