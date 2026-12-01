@@ -23,10 +23,9 @@ RFC 2119 keywords; the capitals are load-bearing.
    left unpushed on the host on 2026-11-30.
 4. **Send the keeper one line with `SendMessage`** saying the architect has started, or, after a
    `/clear`, that it is back with fresh context.
-5. **Check the checker's first scheduled runs** (D85, D91) before anything else: Terry's Celebrity
-   search at 2026-12-01 10:00am UTC and his Norwegian search at 10:15am UTC. See
-   [Next](#next). If either is missing or failed, that is the day's first job.
-6. **Then ask Terry whether to start v0.5's T04, the demo** (card #54): see [Next](#next).
+5. **Check the scheduled checks of each day since the last record** (D91), before anything else:
+   see [Next](#next). If one is missing or failed, that is the day's first job.
+6. **Then ask Terry whether to lay out v0.6's stories** (D18, D42): see [Next](#next).
 
 ## How the work is run
 
@@ -92,19 +91,18 @@ decision or in AGENTS.md; this list says where.**
 
 ## Where it stands
 
-**As of 2026-12-01, about 12:30pm EST, with all of v0.5's turns merged (D87 to D94),
-and its demo next.**
+**As of 2026-12-01, about 1:00pm EST, with v0.5 done (D95) and v0.6 next.**
 If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
 | --- | --- |
-| The design | D1 to D94. The repository is public, under the MIT License (D92). On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
+| The design | D1 to D95. The repository is public, under the MIT License (D92). On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
 | v0.1 | Aborted in T04 (D36). Its research and runs are in `docs/research/` and `docs/runs/`, and its Worker and secrets are gone |
 | The roadmap | v0.2 to v1.0, approved (D42), in [docs/roadmap.md](roadmap.md) |
 | v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17), T02 (#19, #20, #24) and T03 (#21, #22, #18) merged: the Rust workspace and CDK app, the client check, v0.1's teardown, the scoped policies, both readers (D50) and the deploy workflow. The first deploy through OIDC is green (run 46319824367, 2026-11-29), with an empty application stack. T04 (#23) merged on 2026-11-30 (PRs #28 to #30): the probe, its role (D51) and the AWS verdict, `docs/reach.md`. **Done (D55)**: Terry ran the probe himself on 2026-11-30 (run 5) and accepted the verdict; the keeper moves #15 to Ready For Review and stops the `v0.2` milestone, and completing #15 is Terry's |
 | v0.3 Celebrity | Epic card #25, [docs/epics/v0.3.md](epics/v0.3.md) (D57 to D59). T01 (#33, #34, #37; PRs #31 to #33): the research on Celebrity's days, the `sailing` crate, and days with several stops (D59). T02 (#35; PR #34): the Celebrity adapter (D61). T03 (#36; PRs #35, #36): the probe runs the adapter, and two runs are recorded in `docs/runs/v0.3-celebrity.md`, the Eclipse sailing matching its page on all 13 days. **Done (D62)**: Terry ran the probe himself (run 17) and checked the Eclipse sailing and the Panama Canal day; the keeper moves #25 to Ready For Review and stops `v0.3`, and completing #25 and #36 is Terry's. The architect's lease is kept (D63) |
 | v0.4 History | Epic card #26, [docs/epics/v0.4.md](epics/v0.4.md) (D66 to D69). T01 (#38 to #42; PRs #37 to #41): the `history` crate (D75, D76), v0.3's cleanups, the tables `itinerarywatch-data` and `itinerarywatch-rehearsal`, the rehearsal's recorded responses, and the Markdown checks (D69, D77). T02 (#43, #44; PRs #42, #43): the `checker` library with each search's id, and the `store` crate over DynamoDB. T03 (#45, #46; PRs #44, #45): `itinerarywatch-checker` with its daily schedule at 10:00 UTC, and the rehearsal and history functions with `rehearsal-run.yml` and `history-show.yml`. T04 (#47; PRs #46, #47): `check-run.yml` and the run record, `docs/runs/v0.4-history.md`. **Done (D85)**: Terry ran the rehearsal's four steps, `history-show.yml` and `check-run.yml` himself and accepted the demo; the keeper moves #26 to Ready For Review and stops `v0.4`, and completing #26 and #47 is Terry's. The schedule's first check is due 2026-12-01 10:00am UTC |
-| v0.5 Norwegian | Epic card #27, [docs/epics/v0.5.md](epics/v0.5.md), approved (D87) and in progress; milestone `v0.5` running. T01 (#48 to #50; PRs #48 to #50): Celebrity's two checks (D88), Norwegian's search URL and canonical form, and the research on Norwegian's days, `docs/research/norwegian-days.md`, which found the events call and changed the read (D89). T02 (#51; PR #51): the Norwegian adapter (D90), one live read of 27 requests. T03 (#52, #53; PRs #52 to #54): the checker checks one search an invocation, with a schedule a search 15 minutes apart (D91), Terry's Norwegian search configured, and the probe on the adapter, its one run recorded in `docs/runs/v0.5-norwegian.md`. Every turn's dev lead is archived and its milestone removed. **Next: T04, the demo** (#54) |
+| v0.5 Norwegian | Epic card #27, [docs/epics/v0.5.md](epics/v0.5.md), approved (D87). **Done (D95)**: Terry walked through the demo on 2026-12-01 and accepted it; the keeper moves #27 to Ready For Review and stops `v0.5`, and completing #27 and #48 to #54 is Terry's. T01 (#48 to #50; PRs #48 to #50): Celebrity's two checks (D88), Norwegian's search URL and canonical form, and the research on Norwegian's days, `docs/research/norwegian-days.md`, which found the events call and changed the read (D89). T02 (#51; PR #51): the Norwegian adapter (D90), one live read of 27 requests. T03 (#52, #53; PRs #52 to #54): the checker checks one search an invocation, with a schedule a search 15 minutes apart (D91), Terry's Norwegian search configured, and the probe on the adapter, its one run recorded in `docs/runs/v0.5-norwegian.md`. T04 (#54; PR #57): the demo's runs and record, `docs/runs/v0.5-norwegian.md`. Every turn's dev lead is archived and its milestone removed |
 | AWS | The Sixbucks account (D46) bootstrapped by Terry (D48): the scoped policies (D47), `CDKToolkit-itinwatch`, the OIDC role `itinerarywatch-github-deploy`, and the repository variables `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN`. The application stack holds the two tables, the probe, the checker and its two schedules (D91), the rehearsal and history functions, and the GitHub roles `itinerarywatch-github-probe` and `itinerarywatch-github-history`. The account's Lambda limit is 1,000 |
 | The domain | `itinerarywatch.com` on Cloudflare Registrar and DNS, transfer-locked (D39) |
 | The host | `m`, the architect's lease, kept across turns and epics for a full day and released only on Terry's word (D63, D64), or by agentspace's backstop after 2 hours with nothing typed by Terry (D70); each turn's lease is sized from its plan and released once its work is merged. The host's disk survives a stop |
@@ -113,39 +111,24 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 ## Next
 
-- **First, the checker's first scheduled runs, 2026-12-01** (D85, D91). Celebrity's search (index
-  0) runs at 10:00am UTC: its second check, compared with 2026-11-30's, almost certainly with no
-  change. Norwegian's (index 1) runs at 10:15am UTC: its first check, its baseline, with 13
-  sailings and nothing reported as new. **Read them through `history-show.yml`**: ask Terry to run
-  it once from
-  `https://github.com/SixbucksSolutions/ItineraryWatch/actions/workflows/history-show.yml`, or run
-  it once yourself with `gh workflow run history-show.yml --ref main`. **Its answer is only in the
-  job summary, which GitHub's API does not return**, so read it from the run's page in Terry's
-  Chrome (Claude in Chrome, `get_page_text`), or ask Terry to paste it. **Done on 2026-12-01**: both
-  checks read, with no change, and recorded. Record
-  Celebrity's check in [docs/runs/v0.4-history.md](runs/v0.4-history.md) and both in
-  [docs/runs/v0.5-norwegian.md](runs/v0.5-norwegian.md), as scheduled checks, not as T04's runs.
-  **If either is missing or failed**, that is the day's first job: read its outcome through
-  `history-show.yml` and tell Terry. These are the first runs of T03's checker, deployed
-  2026-12-01 about 2:10am UTC, so a failure is likelier to be the new code than the cruise line.
-- **T04 is merged and closed, 2026-12-01** (PR #57, `docs/runs/v0.5-norwegian.md` complete), its
-  dev lead archived and `v0.5-T04` removed. **Next: walk Terry through v0.5's demo** one step per
-  turn (D62): `history-show.yml` showing both searches; and the Norwegian Joy of 2028-01-04,
-  checked day by day in his browser against its page on ncl.com, since a plain GET of the page was
-  redirected (the record's "Surprises"). The epic ends on his word (D84); then remove `v0.5` from
-  the milestone file before the keeper's stop.
-- **v0.5's T04, the demo** (card #54, E0.5-T04-S01): the runner, the record
-  writer and the reviewer of the plan block; at most 2 runs of `check-run.yml` (each now one job a
-  search) and 2 of `history-show.yml`; one Norwegian sailing checked day by day against its page on
-  Norwegian's site (at most 2 GETs), such as the Joy of 2028-01-04 whose days
-  `docs/runs/v0.5-norwegian.md` lists; and `crates/README.md` and `infra/README.md` brought up to
-  date. **A `check-run.yml` run on a day the schedules already checked is refused as already
-  checked**, with no request made (D66), so the demo's checks are most useful as `history-show.yml`
-  over the scheduled checks. **A job summary is not readable from the host** (GitHub's API does not
-  return it): the runner reads it from the run's page in Terry's Chrome (Claude in Chrome,
-  `get_page_text`), or the record waits on the architect. After T04, walk Terry through the demo
-  one step per turn (D62), and
-  the epic ends on his word (D84).
+- **v0.5 Norwegian is done** (D95): Terry walked through its demo on 2026-12-01 and accepted it
+  before Norwegian's first comparison with a day before.
+- **First, the scheduled checks of 2026-12-02** (D91): Celebrity's at 10:00am UTC and Norwegian's
+  at 10:15am UTC, **Norwegian's first comparison with a day before**, almost certainly with no
+  change. Read them through one run of `history-show.yml` (`gh workflow run history-show.yml --ref
+  main`). **Its answer is only in the job summary, which GitHub's API does not return**: read it
+  from the run's page in Terry's Chrome (Claude in Chrome, `get_page_text`), or ask Terry to paste
+  it. Record Norwegian's in [docs/runs/v0.5-norwegian.md](runs/v0.5-norwegian.md) and Celebrity's
+  in [docs/runs/v0.4-history.md](runs/v0.4-history.md), as scheduled checks. **If either is
+  missing or failed**, that is the day's first job: read its outcome and tell Terry.
+- **Then v0.6, Summaries** ([docs/roadmap.md](roadmap.md)): the notifier on SES, the daily summary
+  per watch (D6), silence on a quiet day (D7), and the failure notes and owner's alert (D9). Its
+  stories MUST NOT be laid out until Terry says so (D18, D42). It needs SES in `us-east-2` with
+  `itinerarywatch.com` verified through Cloudflare's DNS, and the family's addresses verified while
+  SES is in its sandbox (the roadmap's "What Terry provides").
+- **Before v0.6 links a sailing in an email**: Norwegian's itinerary pages redirect a plain GET of a
+  guessed URL to a generic page (`docs/runs/v0.5-norwegian.md`, "Surprises"), so the link MUST come
+  from somewhere Norwegian gives it, not be built.
 - **From 2026-12-01, D80 applies** (D81 set it aside for 2026-11-30 only): between turns the
   architect's lease is `s`, the host is resized at each turn's boundary, and that ends the
   architect's session, so bring this file up to date and push it before each turn's close, and

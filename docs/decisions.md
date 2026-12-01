@@ -1714,3 +1714,25 @@ projects"), relayed by the keeper and confirmed by Terry to the architect: "Yes,
   before the dev lead builds.
 - **The checks come before the turn's milestone is added** (D82), so that a turn's clock never runs
   on a dev lead at the wrong model.
+
+## D95: v0.5's demo is done
+
+**Terry, 2026-12-01**: "accepted as done now", after walking through v0.5's demo step by step, and
+asked whether to accept it now or after Norwegian's first scheduled comparison with a day before.
+
+- **He ran `history-show.yml` himself** and saw both searches: Celebrity's two checks, of
+  2026-11-30 and of 2026-12-01 10:00am UTC, each 6 sailings with no change; and Norwegian's one
+  check, 2026-12-01 10:15am UTC, 27 requests and 13 sailings, its baseline. ("yes, all correct")
+- **He checked the Norwegian Joy of 2028-01-04 (`JOY10MIAORJWILCBRFMHGECMIA`) day by day** in his
+  browser against its page on Norwegian's site, after T04's plain GET of a guessed page URL was
+  redirected (`docs/runs/v0.5-norwegian.md`), and found all 11 days matching. ("yes, all days
+  match")
+- **The epic's last demo sentence, a scheduled check comparing each line's sailings with the day
+  before, is met for Celebrity** (2026-12-01) and is due for Norwegian on 2026-12-02 10:15am UTC.
+  Terry accepted before it, as he did for v0.4 (D85). **The next architect MUST check it first**,
+  and record it in `docs/runs/v0.5-norwegian.md`.
+- **Epic v0.5 is done.** The keeper moves epic card #27 to Ready For Review, and the architect
+  removes the `v0.5` milestone from `scripts/milestones.json` before the keeper stops it (D84).
+  Completing #27 and #48 to #54 stays Terry's.
+- **v0.6 (Summaries) is next in [docs/roadmap.md](roadmap.md).** Its stories MUST NOT be laid out
+  until Terry says so (D18, D42).
