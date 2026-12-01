@@ -1,7 +1,8 @@
 //! Norwegian Cruise Line: a user's `/vacations` search URL in, and every sailing of the search,
 //! with its days, out, as the common record (D57, D59), through [`NorwegianAdapter`]'s
-//! [`sailing::Adapter`] (E0.5-T02-S01); or a failure with its reason (D9). It also holds v0.2's
-//! reader, [`read`], which the probe uses until E0.5-T03-S02 moves it to the adapter.
+//! [`sailing::Adapter`] (E0.5-T02-S01); or a failure with its reason (D9). It is the only way this
+//! crate reads a search: v0.2's reader was removed when the probe moved to the adapter
+//! (E0.5-T03-S02).
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -26,62 +27,31 @@
 //!   every sailings call and every events call, and `USD` on every itinerary and sailing row. Every
 //!   request states it with `Cookie: ak_country=USA`, and sends no other cookie.
 //!
-//! v0.2's reader (E0.2-T03-S02), kept unchanged until E0.5-T03-S02:
-//!
-//! - [`read`] MUST make one search request, then at most one sailings request for each of the
-//!   first 3 itineraries (D23), and no more, with no loop and no retry.
-//! - A report MUST be a read only when the response is positively recognised as the search's own
-//!   results (D9): JSON with a `total` and `itineraries`, the market checked (D33) and the filters
-//!   echoed. Every other response is a failed report with its reason.
-//! - The market MUST be checked on every read: the search's response MUST say `x-nclh-country: us`
-//!   and price every itinerary in `USD`, and each sailings response MUST say `x-nclh-country: us`.
-//!
 //! [`canonical_search`] gives a search's canonical form (E0.5-T01-S02), which the adapter's
 //! `Adapter::canonical_search` returns, and which `infra/itinerarywatch_infra/searches.py` mirrors
 //! for `cdk synth`. The shared table `fixtures/norwegian/search-urls.json` is run by both, so that
 //! the two cannot drift without a test failing.
 //!
-//! [`ReqwestFetch`] is the real transport for both: it implements [`sailing::Fetch`] for the
-//! adapter and this crate's own [`Fetch`] for v0.2's reader.
+//! [`ReqwestFetch`] is the real transport: it implements [`sailing::Fetch`], which this crate
+//! re-exports with the request and response types, as the `celebrity` crate does.
 
 mod adapter;
 mod clock;
 mod days;
-mod read;
+mod response;
 mod search;
 mod transport;
-
-use std::time::SystemTime;
 
 pub use adapter::{
     DEADLINE, MAX_REQUESTS, NorwegianAdapter, NorwegianRead, REQUEST_ALLOWANCE, ResponseCache,
 };
 pub use clock::{Clock, MonotonicClock};
+pub use sailing::{Fetch, FetchError, HttpRequest, HttpResponse};
 pub use transport::ReqwestFetch;
 
-/// A request a reader makes: the `http` crate's type, body as bytes.
-pub type HttpRequest = http::Request<Vec<u8>>;
-
-/// A response a reader reads: the `http` crate's type, body as bytes.
-pub type HttpResponse = http::Response<Vec<u8>>;
-
-/// Makes exactly one HTTP request: no redirect followed, no retry, no cookie kept, no proxy.
-pub trait Fetch {
-    /// Makes the one request and returns its whole response.
-    ///
-    /// # Errors
-    ///
-    /// A `FetchError` when no response came back: DNS, TLS, a reset or a timeout.
-    fn fetch(&self, request: HttpRequest) -> Result<HttpResponse, FetchError>;
-}
-
-/// Why no response came back. Its text is for a person, and MUST NOT hold a secret.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FetchError(pub String);
-
-/// The URL given is not a search this reader can read: another site, another path, a missing or
-/// unsupported parameter, another market. It is the caller's mistake, not a failed read, so it is
-/// not a `ProbeReport`.
+/// The URL given is not a search this adapter can read: another site, another path, a missing or
+/// unsupported parameter, another market. It is the caller's mistake, not a failed read; the
+/// adapter returns its sentence as [`sailing::ReadError::NotASearch`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchUrlError(String);
 
@@ -100,7 +70,7 @@ impl std::fmt::Display for SearchUrlError {
 
 impl std::error::Error for SearchUrlError {}
 
-/// The search request this reader makes for a user's search URL, without sending it.
+/// The search request the adapter makes for a user's search URL, without sending it.
 ///
 /// For `https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc`
 /// it is a GET of
@@ -110,7 +80,7 @@ impl std::error::Error for SearchUrlError {}
 ///
 /// # Errors
 ///
-/// A `SearchUrlError` when `search_url` is not a search this reader can read: another scheme,
+/// A `SearchUrlError` when `search_url` is not a search this adapter can read: another scheme,
 /// host, port or path than `https://www.ncl.com/vacations`, a user name or password, a missing,
 /// empty or repeated `destinations`, `dates` or `durations`, a parameter other than those three,
 /// `sort` and a tracking parameter such as `utm_source` or `gclid` (which is ignored), or a
@@ -151,23 +121,4 @@ pub fn search_request(search_url: &str) -> Result<HttpRequest, SearchUrlError> {
 /// A `SearchUrlError` exactly when [`search_request`] refuses `search_url`.
 pub fn canonical_search(search_url: &str) -> Result<String, SearchUrlError> {
     Ok(search::Search::parse(search_url)?.canonical())
-}
-
-/// Reads one search: makes its requests through `fetch` and reads them into a report. Every
-/// response other than one positively recognised as the search's results is a `Failed` report
-/// with its reason (D9). `fetched_at` is when the search request is sent; the report's
-/// `fetchedAt` is it in UTC as `YYYY-MM-DDTHH:MM:SSZ` (whole seconds).
-///
-/// # Errors
-///
-/// A `SearchUrlError` when `search_url` is not a search this reader can read; then nothing is
-/// fetched.
-pub fn read(
-    search_url: &str,
-    fetch: &impl Fetch,
-    fetched_at: SystemTime,
-) -> Result<report::ProbeReport, SearchUrlError> {
-    let search = search::Search::parse(search_url)?;
-    let request = search.request()?;
-    Ok(read::read(search_url, &search, request, fetch, fetched_at))
 }

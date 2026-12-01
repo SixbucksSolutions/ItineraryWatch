@@ -62,11 +62,16 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 
 - **`itinerarywatch-probe` is a Rust Lambda function**, built from `crates/probe` by
   `cargo-lambda-cdk`'s `RustFunction` (D35, D38) with `cargo lambda build --release --arm64 --bin
-  probe --locked`, on the `provided.al2023` runtime on arm64, with 256 MB and a 165-second timeout.
-  A request can take two 15-second windows, one for the headers and one for the body, so the
-  slower line, Celebrity's 5 pages, takes at most 150 seconds, and the timeout adds one more window
-  (`app_stack.py` shows the sum). Each invocation reads one fixed Celebrity search and one fixed
-  Norwegian search once each and returns both reports; `crates/probe` says what it returns.
+  probe --locked`, on the `provided.al2023` runtime on arm64, with 256 MB and an 810-second timeout.
+  A request can take two 15-second windows, one for the headers and one for the body. The two
+  lines are read at once, so the slower one sets the time: Celebrity's 5 pages take at most 150
+  seconds, and Norwegian's read stops at its adapter's 780-second deadline (D89), so the timeout
+  is 780 seconds plus 30 for the client's start, the runtime and the answer, under Lambda's 900
+  (`app_stack.py` shows the sum, and `tests/test_probe.py` pins the crates' limits it is sized
+  from). Each invocation reads one fixed Celebrity search and one fixed Norwegian search once each,
+  each through its adapter, and returns both outcomes, each line's sailings with their days or its
+  failure; `crates/probe` says what it returns. (Before E0.5-T03-S02 the timeout was 165 seconds,
+  sized from Celebrity's 5 pages, the slower line while Norwegian had v0.2's reader.)
 - **Its log group, `/aws/lambda/itinerarywatch-probe`, is made by the stack** with a 30-day
   retention, and is deleted with the stack.
 - **Its execution role, `itinerarywatch-probe-execution`, MAY write to that log group only**: one
@@ -80,9 +85,10 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
   one.** Its one permission is `lambda:InvokeFunction` on the probe function, and its sessions last
   one hour at most.
 - **`probe-run.yml` invokes the probe once a run, synchronously, with the AWS CLI's retries off,
-  and its read timeout, 195 seconds, MUST be longer than the probe's 165**, so that a slow read is
-  neither sent again nor cut off while the probe still runs. `tests/test_probe.py` checks it in the
-  workflow file against `PROBE_TIMEOUT`.
+  and its read timeout, 840 seconds, MUST be longer than the probe's 810**, so that a slow read is
+  neither sent again nor cut off while the probe still runs, and **the job's timeout, 20 minutes,
+  MUST be above the read timeout with room for the job's other steps**. `tests/test_probe.py`
+  checks both in the workflow file against `PROBE_TIMEOUT`.
 - **Both roles carry `itinerarywatch-boundary`**, which allows what each uses (`InvokeFunctions` and
   `WriteLogs`), and the tag `project: itinerarywatch`. CI creates them within the execution policy,
   so Terry deploys nothing by hand; `tests/test_policies.py` lists each call CloudFormation makes
