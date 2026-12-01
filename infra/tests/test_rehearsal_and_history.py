@@ -495,12 +495,13 @@ def test_every_name_this_story_sets_has_the_project_prefix() -> None:
 
 @pytest.mark.parametrize("workflow", ["rehearsal-run.yml", "history-show.yml", "check-run.yml"])
 def test_each_workflow_runs_by_hand_on_main_with_the_history_role(workflow: str) -> None:
-    """Dispatch only, the main guard, no environment, OIDC with no secret, the account masked."""
+    """Dispatch only, the main guard, no environment, OIDC, the account id the one secret (D92)."""
     text = _workflow(workflow)
     assert re.search(r"^on:\n  workflow_dispatch:", text, re.MULTILINE)
     assert "    if: github.ref == 'refs/heads/main'\n" in text
     assert not re.search(r"^\s+environment:", text, re.MULTILINE), "Only a comment names it"
-    assert "secrets." not in text
+    assert set(re.findall(r"secrets\.(\w+)", text)) == {"AWS_ACCOUNT_ID"}, "No other secret"
+    assert "vars." not in text, "A variable is printed in clear in the log (D92)"
     assert "id-token: write" in text
     assert f"role/{INVOKER_ROLE}\n" in text
     assert "mask-aws-account-id: true" in text
