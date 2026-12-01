@@ -1618,3 +1618,34 @@ cache. [docs/epics/v0.5.md](epics/v0.5.md), "The design calls", says each in ful
   events calls) in 5.8 seconds, 13 sailings, none dropped; 23 responses `REVALIDATE` and 4 `HIT`.
   It matched `docs/research/norwegian-days.md` in every respect checked, so the second live read
   the story allowed was not made.
+
+## D91: The checker's schedules, one a search, 15 minutes apart
+
+**The architect, 2026-12-01**, for E0.5-T03-S01 (PR #53), within D86 and D89, and from its dev
+lead's open points.
+
+- **Each configured search has its own EventBridge Scheduler schedule,
+  `itinerarywatch-checker-daily-<n>`, invoking the checker with `{"search": n}`**, with no retry and
+  no flexible window, replacing D66's one schedule. **They MUST be 15 minutes apart**, from the
+  configured time, 10:00 UTC: Terry's Celebrity search (index 0) at 10:00am UTC and his Norwegian
+  search (index 1) at 10:15am UTC. **Why:** the checker's reserved concurrency is 1 and its timeout
+  900 seconds, so two invocations MUST NOT overlap, and a Norwegian read can take up to 780 seconds
+  (D89).
+- **At most 29 searches MAY be configured**, the smallest of three limits: 96 schedules 15 minutes
+  apart in a day, 29 in the history function's 900-second timeout at 30 seconds a search, and 256
+  jobs in a GitHub matrix. Lambda's 4,096 bytes of variables still bound them too. The stack refuses
+  more, and `infra/README.md` states each limit.
+- **The checker's timeout is 900 seconds**: the Norwegian read's 780, 60 for the store and 30 for
+  the start. **The history function's timeout is 900 seconds too**, sized for 29 searches.
+- **`check-run.yml` runs one job a search**, a matrix with `max-parallel: 1`, each invoking the
+  checker once, synchronously, with no retry, and checking that the answer's `searchIndex` is its
+  own. A run's configured searches are read from `infra/` at the run's commit, with no AWS
+  credential.
+- **The checker's answer is `{"day", "searchIndex", "searches": [one outcome]}`**; a Norwegian
+  outcome adds `responses` (each response's `cdnCache` and `upstreamServiceTime`) and
+  `droppedOutsideMonths` (D90). A Celebrity outcome's keys, its search's id and its stored record
+  are unchanged, and tests pin them.
+- **A stored Norwegian failure's detail still ends with D90's cache sentence.** `responses` carries
+  the same values, so a later story MAY drop the sentence.
+- **Deployed 2026-12-01 about 2:10am UTC** (deploy run 46558237164), which created both schedules
+  and deleted D66's one. **Their first runs are 2026-12-01 10:00am and 10:15am UTC.**
