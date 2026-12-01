@@ -92,8 +92,8 @@ decision or in AGENTS.md; this list says where.**
 
 ## Where it stands
 
-**As of 2026-11-30, about 9:30pm EST, with v0.5's T01 to T03 merged (D87 to D91), and the host
-about to be stopped for the night on Terry's word.**
+**As of 2026-12-01, about 12:30pm EST, with all of v0.5's turns merged (D87 to D94),
+and its demo next.**
 If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
@@ -128,10 +128,12 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   **If either is missing or failed**, that is the day's first job: read its outcome through
   `history-show.yml` and tell Terry. These are the first runs of T03's checker, deployed
   2026-12-01 about 2:10am UTC, so a failure is likelier to be the new code than the cruise line.
-- **T04 is approved: Terry said "Start T04" at 11:46am EST on 2026-12-01.** The architect asked
-  the keeper for T04's plan lease then. If this session ended at the lease's resize (D80), the next
-  architect starts T04's dev lead from a card, with a brief built from the bullet below and the
-  handoff's checklist, checks its model (D94), then adds `v0.5-T04` (cap 2 hours, ticket #54).
+- **T04 is merged and closed, 2026-12-01** (PR #57, `docs/runs/v0.5-norwegian.md` complete), its
+  dev lead archived and `v0.5-T04` removed. **Next: walk Terry through v0.5's demo** one step per
+  turn (D62): `history-show.yml` showing both searches; and the Norwegian Joy of 2028-01-04,
+  checked day by day in his browser against its page on ncl.com, since a plain GET of the page was
+  redirected (the record's "Surprises"). The epic ends on his word (D84); then remove `v0.5` from
+  the milestone file before the keeper's stop.
 - **v0.5's T04, the demo** (card #54, E0.5-T04-S01): the runner, the record
   writer and the reviewer of the plan block; at most 2 runs of `check-run.yml` (each now one job a
   search) and 2 of `history-show.yml`; one Norwegian sailing checked day by day against its page on
