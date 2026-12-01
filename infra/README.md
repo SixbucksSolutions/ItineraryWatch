@@ -1240,8 +1240,8 @@ In SES's console, in `US East (Ohio)`: Configuration, then Identities, then Crea
    sandbox MAY check the recipient's identity.
 3. **Create identity.**
 
-- **SES then emails the address** from `no-reply-aws@amazon.com`, with a subject such as "Amazon
-  Web Services – Email Address Verification Request in region US East (Ohio)", holding a link.
+- **SES then emails the address**, from Amazon Web Services, with a subject such as "Amazon Web
+  Services – Email Address Verification Request in region US East (Ohio)", holding a link.
   **The address's owner MUST click that link**, within 24 hours, or the request lapses and is made
   again with Send verification email on the identity's page. Each family member clicks the one
   sent to them.
