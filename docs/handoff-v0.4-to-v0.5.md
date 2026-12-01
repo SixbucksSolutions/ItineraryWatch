@@ -3,7 +3,9 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 > **Written 2026-11-30, about 3:00pm EST, by the architect that ran v0.4**, for the architect that
-> starts v0.5 after Terry's `/clear` (D65), in this session or a new one. It assumes you have read
+> starts v0.5 after Terry's `/clear` (D65), in this session or a new one. **v0.5's T01 to T03
+> ran from it on 2026-11-30; from T04 on, [docs/handoff-architect.md](handoff-architect.md) is the
+> one to start from, and this file is history.** It assumes you have read
 > [AGENTS.md](../AGENTS.md). It is a snapshot of one epic's end; the standing handoff is
 > [docs/handoff-architect.md](handoff-architect.md), and where they disagree, that file,
 > AGENTS.md and `docs/decisions.md` win, and the disagreement is a bug to fix here.
