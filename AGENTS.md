@@ -70,6 +70,20 @@ design calls (D2).
   `AWS_EC2_METADATA_DISABLED=true`** and no other AWS credential in its environment. Deploys go
   through GitHub's OIDC only.
 
+## Models by role
+
+**Terry, 2026-12-01: "I've flipped all agentspace keepers to sonnet/medium. Architects and dev leads
+stay opus/high"** (D94, and his global instructions' "Models by role in agentspace projects").
+
+- **The keeper MUST run at Sonnet/medium.** **The architect and every dev lead MUST run at
+  Opus/high.** A subagent runs at the model and effort its plan block names.
+- **A started session inherits its starter's model and effort, and `start_session` ignores a higher
+  one.** So **once any dev lead is running, whoever started it MUST check its model and effort with
+  `get_session`**, and MUST raise them to Opus/high with `set_session_model` and
+  `set_session_effort` if they are lower, then check again. A dev lead started from a card the
+  architect proposed is the architect's to check. **If the app refuses, Terry MUST be asked to set
+  them before the dev lead builds anything.**
+
 ## Building on the host
 
 - **Each worktree on the agentspace host MUST build into its own target directory** (D73), outside

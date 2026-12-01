@@ -1698,3 +1698,19 @@ agentspace's turn-cap backstop extension (agentspace's D129 and D130). This amen
   plan block's `budget_minutes`, in hours.
 - **The 5-hour backstop of 2026-11-30 evening** (handoff) was agentspace's interim answer to the
   same need, and ends when agentspace says so.
+
+## D94: Models by role: the keeper Sonnet/medium, the architect and dev leads Opus/high
+
+**Terry, 2026-12-01**: "I've flipped all agentspace keepers to sonnet/medium. Architects and dev
+leads stay opus/high", a standing order in his global instructions ("Models by role in agentspace
+projects"), relayed by the keeper and confirmed by Terry to the architect: "Yes, record it".
+
+- **ItineraryWatch's keeper MUST run at Sonnet/medium, and its architect and every dev lead at
+  Opus/high.** [AGENTS.md](../AGENTS.md), "Models by role", says it for every agent.
+- **A started session inherits its starter's model and effort**, and `start_session` ignores a
+  higher one, so **once a dev lead is running, its starter MUST check both with `get_session`** and
+  raise them to Opus/high if they are lower. A dev lead started from the architect's card is the
+  architect's to check; one the keeper starts is the keeper's. If the app refuses, Terry sets them
+  before the dev lead builds.
+- **The checks come before the turn's milestone is added** (D82), so that a turn's clock never runs
+  on a dev lead at the wrong model.

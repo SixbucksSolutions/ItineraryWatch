@@ -54,6 +54,9 @@ decision or in AGENTS.md; this list says where.**
   instead. **A brief MUST say to work each story on a branch in the dev lead's own worktree**, one
   story at a time there, or in worktrees made inside it, and **MUST say that a subagent refused a
   tool MUST NOT go around it**, but hands its fix to the dev lead.
+- **Checking a dev lead's model (D94):** once it is running, `get_session` MUST show
+  `claude-opus-*` and effort `high`; raise it with `set_session_model` and `set_session_effort` if
+  not, then check again, and only then add the turn's milestone. If the app refuses, ask Terry.
 - **Naming a dev lead (D78):** its `start_session` title MUST be
   `ItineraryWatch v<epic> T<nn> dev lead (EC2)`, such as "ItineraryWatch v0.4 T02 dev lead (EC2)".
 - **Starting a dev lead:** the app refuses `start_session` on a turn that a peer's message began,
@@ -95,7 +98,7 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
 | --- | --- |
-| The design | D1 to D92. The repository is public, under the MIT License (D92). On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
+| The design | D1 to D94. The repository is public, under the MIT License (D92). On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
 | v0.1 | Aborted in T04 (D36). Its research and runs are in `docs/research/` and `docs/runs/`, and its Worker and secrets are gone |
 | The roadmap | v0.2 to v1.0, approved (D42), in [docs/roadmap.md](roadmap.md) |
 | v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17), T02 (#19, #20, #24) and T03 (#21, #22, #18) merged: the Rust workspace and CDK app, the client check, v0.1's teardown, the scoped policies, both readers (D50) and the deploy workflow. The first deploy through OIDC is green (run 46319824367, 2026-11-29), with an empty application stack. T04 (#23) merged on 2026-11-30 (PRs #28 to #30): the probe, its role (D51) and the AWS verdict, `docs/reach.md`. **Done (D55)**: Terry ran the probe himself on 2026-11-30 (run 5) and accepted the verdict; the keeper moves #15 to Ready For Review and stops the `v0.2` milestone, and completing #15 is Terry's |
