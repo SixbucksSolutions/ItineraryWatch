@@ -1239,7 +1239,7 @@ linter.
 - **While its PR is open, the architect SHOULD hold its own edits to `docs/` until it merges**, or
   rebase it, since it touches every Markdown file.
 
-## D70: agentspace releases every lease after 2 hours with no word from Terry
+## D70: agentspace releases every lease after 2 hours with no word from Terry (a running turn's cap added by D93)
 
 **Terry, through agentspace's D122**, as the keeper relayed it on 2026-11-30. It is agentspace's
 rule, recorded here because it bounds D63's and D64's long-lived architect lease.
@@ -1680,3 +1680,21 @@ This settles D3's "whether and when this repository is made public" and D53's op
   no sign-in. The first clean deploy log, kept, is run 46691514330.
 - **Open, for Terry**: a public repository on this plan can protect `main`, which D50 could not, so
   that only a merged PR changes it.
+
+## D93: A running turn's cap holds agentspace's idle backstop off
+
+**Terry, 2026-12-01, 11:09am EST**, as the keeper relayed it: he opted ItineraryWatch in to
+agentspace's turn-cap backstop extension (agentspace's D129 and D130). This amends D70.
+
+- **Once agentspace's card #0297 is installed, agentspace's keeper enforces D70's 2-hour idle
+  backstop itself, and adds every running turn's `cap_hours` to its deadline**, so that a turn is
+  not cut off while it is within its budget, with no word from Terry.
+- **It reads the caps from a verbatim copy of `scripts/milestones.json` on the laptop**,
+  `%USERPROFILE%\.agentspace\milestones\itinerarywatch.json`. **`scripts/report-milestones.ps1`
+  MUST keep that copy byte for byte equal to the file**: each pass, it rewrites the copy whenever
+  their hashes differ, creating its folder if needed, so the copy cannot drift from what the
+  reporter reports. A failed copy does not stop the reporting.
+- **So a turn's milestone MUST carry its turn's budget as `cap_hours`** (D84), as it always has: the
+  plan block's `budget_minutes`, in hours.
+- **The 5-hour backstop of 2026-11-30 evening** (handoff) was agentspace's interim answer to the
+  same need, and ends when agentspace says so.

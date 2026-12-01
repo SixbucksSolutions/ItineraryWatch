@@ -17,6 +17,10 @@
 # minutes have passed since its last report, or when 10 minutes have passed regardless. It exits on
 # a swimcoach authentication or config failure (exit 5 or 6), which is Terry's to fix.
 #
+# Each pass it also keeps a verbatim copy of milestones.json at
+# %USERPROFILE%\.agentspace\milestones\itinerarywatch.json, from which agentspace's keeper reads
+# each running turn's cap_hours to hold its idle backstop off (D93). -DryRun leaves it untouched.
+#
 # milestones.json:
 # - A milestone's `tickets` are its story cards, never the epic card.
 # - `cap_hours` is its wall-clock budget: the sum of its turns' budget_minutes for a release, the
@@ -35,6 +39,19 @@ $Board = '0f5ee483-43ae-4600-ab80-bc54f28f87ed'
 $Localswim = 'C:\Projects\localswim\localswim.exe'
 $Swimcoach = 'C:\Projects\swimcoach\bin\swimcoach.cmd'
 $Config = Join-Path $PSScriptRoot 'milestones.json'
+# agentspace's keeper reads each running turn's cap_hours from this copy, to hold its idle backstop
+# off while a turn runs (D93). It MUST be a verbatim copy of $Config, so it is rewritten whenever its
+# bytes differ, whoever changed either file.
+$AgentspaceCopy = Join-Path $env:USERPROFILE '.agentspace\milestones\itinerarywatch.json'
+
+function Sync-AgentspaceCopy {
+  $fresh = (Test-Path $AgentspaceCopy) -and
+    ((Get-FileHash $AgentspaceCopy -Algorithm SHA256).Hash -eq (Get-FileHash $Config -Algorithm SHA256).Hash)
+  if ($fresh) { return }
+  New-Item -ItemType Directory -Force (Split-Path $AgentspaceCopy) | Out-Null
+  Copy-Item -LiteralPath $Config -Destination $AgentspaceCopy -Force
+  Write-Output "$(Get-ClockStamp) Copied milestones.json to agentspace's copy."
+}
 
 function Get-Cards {
   . C:\Projects\claude-localswim-watcher\lib\env.ps1
@@ -106,6 +123,12 @@ function Get-ClockStamp {
 function Get-Time($v) { if ($v -is [DateTime]) { $v.ToUniversalTime() } else { ([DateTimeOffset]::Parse("$v")).UtcDateTime } }
 while ($true) {
   $milestones = (Get-Content $Config -Raw | ConvertFrom-Json -DateKind String).milestones
+  # Copied each pass the file is read, before the board, so that a pass with no board still keeps
+  # agentspace's copy current. A failed copy MUST NOT stop the reporting.
+  if (-not $DryRun) {
+    try { Sync-AgentspaceCopy }
+    catch { Write-Output "$(Get-ClockStamp) Could not copy milestones.json to agentspace's copy: $($_.Exception.Message)" }
+  }
   try { $cards = @(Get-Cards) }
   catch [System.IO.IOException] {
     $stamp = Get-ClockStamp
