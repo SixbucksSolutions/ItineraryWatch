@@ -1,5 +1,6 @@
 {
   "day": "2026-12-01",
+  "searchIndex": 0,
   "searches": [
     {
       "changes": [
@@ -83,6 +84,35 @@
       "outcome": "error",
       "searchId": "49b90f91fb38655d0c7e93a7921a11e1971fc895ec7a6eb8a8f384281e34fcc3",
       "searchUrl": "https://www.celebritycruises.com/cruises?search=nights:9|visiting:CARI"
+    },
+    {
+      "changes": [],
+      "check": {
+        "day": "2026-12-01",
+        "readAt": 1796119200,
+        "requests": 2,
+        "result": {
+          "detail": "Joy's sailings call got no response.",
+          "outcome": "failed",
+          "reason": "unreachable"
+        }
+      },
+      "droppedOutsideMonths": 2,
+      "outcome": "checked",
+      "responses": [
+        {
+          "cdnCache": "HIT",
+          "upstreamServiceTime": "156",
+          "url": "https://www.ncl.com/api/v2/vacations/search?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc&filterConfig=search-filters-configuration&limit=24&offset=0"
+        },
+        {
+          "cdnCache": null,
+          "upstreamServiceTime": null,
+          "url": "https://www.ncl.com/api/vacations/events/JOY9MIANASCBRORJWILFMHMIA/package/27216624"
+        }
+      ],
+      "searchId": "2ff0fe2a8d5c7d6911d7be25685ca8c843055344f397d19ad4ea4810d62b2dfe",
+      "searchUrl": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc"
     }
   ]
 }

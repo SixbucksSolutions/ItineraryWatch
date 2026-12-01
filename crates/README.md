@@ -9,8 +9,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 | --- | --- |
 | `celebrity` | The Celebrity adapter (E0.3-T02-S01): a Celebrity search URL in, its `cruiseSearch` GraphQL query (D24) asked one page of 24 cruises after another, at most 5 pages (D57), with the search's sort and the market stated in headers (D33, D50), and every sailing out as a `sailing::Sailing` with its days and their stops (D59), or a failure with its reason (D9), with the market checked on every sailing, each sailing's own itinerary code checked against its cruise's, and its cruise's `sailingNights` checked against its days less one, a day of several stops counting as one (D61, E0.5-T01-S03). A search of more than 120 cruises is `incomplete`. A search's canonical form (E0.4-T02-S02) is `celebrity:country=USA&currency=USD&search=` and the filters as sent, from the same parse as the read: the `sort`, ignored parameters such as `utm_*`, and an absent market's spelling are left out, and the filters are never reordered. `examples/read_once.rs` reads one search through the adapter with one real request per page, and MUST NOT be run in a loop |
 | `checker` | The check routine (E0.4-T02-S02): `check_search` checks one search for a given UTC day, with the time from a `Clock` (`SystemClock` for the Lambda function), through its line's adapter and a `Fetch`, and records it with `history::record_check` in any `history::Store`. It is refused before any request when the day is already checked or is not after the last successful check; a failed read is recorded as a check (D9). `search_id` is the search's id, the SHA-256 of its adapter's canonical form in lowercase hex (`docs/history-table.md`). It makes no request of its own and reads no clock but the `Clock` it is given |
-| `checker-lambda` | The checker Lambda function (E0.4-T03-S01): each invocation checks every configured search once, one after another, each inside `spawn_blocking` (D50), through `checker::check_search` with the Celebrity adapter, its real `ReqwestFetch`, `checker::SystemClock` and `store::DynamoStore`, for the UTC day the clock reads as the invocation starts, after putting the search's `META` item; and returns `{"day": ..., "searches": [...]}`, each search `checked` with its check and changes, `already_checked`, `not_after_last_success` or an `error` with its kind and sentence. The searches and the table come from its environment, set by the application stack, and its payload is ignored. The stack deploys it as `itinerarywatch-checker`; a daily EventBridge Scheduler schedule invokes it, and `.github/workflows/check-run.yml` invokes it by hand |
-| `history-lambda` | The history Lambda function (E0.4-T03-S02): each invocation reads every configured search's history with `history_view::history_of` from `store::DynamoStore` over the data table, on the blocking pool, and returns it in `history-view`'s JSON. Its searches and its table come from the checker's variables, read and checked by `checker_lambda::config_from`, and its payload is ignored. It writes nothing. The stack deploys it as `itinerarywatch-history`, and `.github/workflows/history-show.yml` invokes it |
+| `checker-lambda` | The checker Lambda function (E0.4-T03-S01, E0.5-T03-S01): each invocation checks the one configured search its payload, `{"search": n}`, names by its 0-based index, inside `spawn_blocking` (D50), through `checker::check_search` with the adapter of the search's line, `CelebrityAdapter` or, through `NorwegianAdapter::read_with_cache`, the Norwegian adapter, with that line's real `ReqwestFetch` (`LineFetch`), `checker::SystemClock` and `store::DynamoStore`, for the UTC day the clock reads as the invocation starts, after putting the search's `META` item; and returns `{"day": ..., "searchIndex": n, "searches": [...]}`, its one search `checked` with its check and changes, `already_checked`, `not_after_last_success` or an `error` with its kind and sentence, and, for a Norwegian read, each response's cache values as `responses` and `droppedOutsideMonths` (D90). The searches and the table come from its environment, set by the application stack, and any other payload is refused before any check. The stack deploys it as `itinerarywatch-checker`; a daily EventBridge Scheduler schedule for each search invokes it, and `.github/workflows/check-run.yml` invokes it by hand, once for each search |
+| `history-lambda` | The history Lambda function (E0.4-T03-S02): each invocation reads every configured search's history with `history_view::history_of` from `store::DynamoStore` over the data table, on the blocking pool, and returns it in `history-view`'s JSON. Its searches, Celebrity's and Norwegian's, and its table come from the checker's variables, read and checked by `checker_lambda::config_from`, and its payload is ignored. It writes nothing. The stack deploys it as `itinerarywatch-history`, and `.github/workflows/history-show.yml` invokes it |
 | `history-view` | The history as the rehearsal and the history function return it (E0.4-T03-S02): `history_of` reads, through four of `history::Store`'s methods only, each a `Query` over `DynamoDB`, each search's last successful day, checks, listings (with their first and last listed days, D76) and changes, and every sailing those searches listed, once, with its versions, in one JSON shape. It writes nothing, and its tests run over `history::MemoryStore` |
 | `history` | The sailing history and its comparison (E0.4-T01-S01, D10, D11, D66, D75): `compare`, a pure function from a search's state (the day of its last successful check and its listings, each with the version it last saw and the spans it was listed), the latest versions of the sailings a check read, the versions the search saw where they are not the latest, and the check's outcome, to the writes that record it: new versions, listings, changes `new`, `changed` or `removed`, and the check, last, which `check_record` builds for a caller that returns it. A sailing is `changed` for a search only when its record differs by content from the version that search saw (D75), and `compare` returns an error rather than guess when that version is missing. A search's first successful check is its baseline and reports nothing; a failed check stores only its check (D9). The `Store` trait holds the reads and writes, whose reads of a search's state and of versions MUST be strongly consistent; `MemoryStore` is the in-memory one, which a test can cut off after a given number of writes; and `record_check` refuses a day already checked, then writes in order, the check only if none exists for its day. Its rustdoc says how the writes' order and keys let the next check finish one cut off halfway, on the same UTC day or a later one, with no duplicate version or change. It makes no request and reads no clock |
 | `http-check` | A binary of one-request checks of the Rust HTTP client (D35, E0.2-T02-S02): a TLS fingerprint echo, Akamai's echo, and one search per cruise line, each on a chosen TLS backend. Its record, with the client chosen and why: [`docs/research/rust-http-client.md`](../docs/research/rust-http-client.md) |
@@ -103,42 +103,55 @@ cargo lambda build --release --arm64 --locked
 
 - **Its searches and its table come from its environment only**: `ITINERARYWATCH_SEARCHES`, a
   JSON list of search URLs, and `ITINERARYWATCH_TABLE`, the table's name, which the application
-  stack sets from CDK context (`infra/README.md`, "The checker"). **The invocation's payload is
-  ignored**, so that no caller can make it read another URL or write another table.
-- **A missing or malformed configuration refuses the whole invocation before any check**: no
-  item is written and no request made. The searches MUST be a non-empty JSON list of URLs the
-  Celebrity adapter accepts, the only adapter until v0.5, with no two of one search, and the
-  table's name one DynamoDB allows. The DynamoDB client's region and credentials are Lambda's own
-  variables, read for each invocation; a missing one refuses it too.
-- **The searches are checked one after another, in the order configured, never at once**, each on
-  the blocking pool, where its HTTP client is built and dropped and `DynamoStore`'s calls run on
-  the runtime's handle. A check that panics is an `error` of kind `stopped`, and the next search
-  is still checked. The stack gives the function a reserved concurrency of 1, so two invocations
-  never overlap (D66).
+  stack sets from CDK context (`infra/README.md`, "The checker"). **The invocation's payload MUST
+  be exactly `{"search": n}`** (`search_index`), `n` the 0-based index of a configured search, so
+  that no caller can make it read another URL or write another table (D66, D86).
+- **A missing or malformed configuration or payload refuses the whole invocation before any
+  check**: no item is written and no request made. The searches MUST be a non-empty JSON list of
+  URLs, each on Celebrity's site or Norwegian's and accepted by that line's adapter, with no two
+  of one search, and the table's name one DynamoDB allows. The payload is refused when it is not
+  an object, has no `search` or another key beside it, its `search` is not a whole number from 0
+  (a string, `1.0`, `true`, `null` or a negative number), or it names no configured search. The
+  DynamoDB client's region and credentials are Lambda's own variables, read for each invocation; a
+  missing one refuses it too.
+- **One search is checked an invocation**, on the blocking pool, where its line's HTTP client is
+  built and dropped and `DynamoStore`'s calls run on the runtime's handle. A check that panics is
+  an `error` of kind `stopped`. The stack gives each search its own daily schedule, 15 minutes
+  apart, and the function a reserved concurrency of 1, so two invocations never overlap (D66).
+- **A Celebrity search is read by `CelebrityAdapter` exactly as before v0.5**: its id, line, URL,
+  `META` item, stored check and answer are unchanged, and a test pins Terry's search's id,
+  `3068bd77...`. **A Norwegian search is read through `NorwegianAdapter::read_with_cache`**, with
+  the real monotonic clock, and its outcome adds `responses`, each response's `url`, `cdnCache` and
+  `upstreamServiceTime` in request order, and `droppedOutsideMonths`, so that a stale copy from
+  Akamai's cache can be spotted (D89, D90). The stored check is what `check_search` stores for any
+  line; a failed read's detail still ends with D90's cache sentence.
 - **Each search's `META` item, its cruise line and URL (`docs/history-table.md`), is put before its
   check**, whole, so that putting it again changes nothing. Nothing else writes it.
 - **Every DynamoDB call is bounded**: the client connects within 3 s, each attempt takes at most
   5 s, and each call at most 15 s with at most 3 attempts, the SDK's standard retry
   (`DYNAMODB_CALL_TIMEOUT` and its neighbours in `src/lib.rs`). The stack sizes the function's
   timeout on them, and `infra/tests/test_checker.py` pins the call's timeout.
-- **A log line names the search by its id, its outcome, the check's result and reason, and its
-  counts of sailings, requests and changes, or an error's kind**, and MUST NOT hold a secret, a
-  credential, a response's headers or body, Celebrity's failure detail or an error's sentence;
-  those are in the answer only.
+- **A log line names the search by its index and id, its outcome, the check's result and reason,
+  and its counts of sailings, requests, changes and, for Norwegian, responses, or an error's
+  kind**, and MUST NOT hold a secret, a credential, a response's headers or body, a line's failure
+  detail, a cache value, the payload or an error's sentence; those are in the answer only.
 - **Its tests run over `history::MemoryStore` and a fake `Fetch` serving the rehearsal's recorded
-  responses**, so they make no request and reach no AWS. One of them pins an answer with every
-  outcome, five searches, in `infra/tests/data/checker-answer.json`, which
+  responses and Norwegian's responses recorded on 2026-11-30**, so they make no request and reach
+  no AWS. One of them pins an answer with every outcome, six searches, the last a Norwegian failed
+  read with its cache values, in `infra/tests/data/checker-answer.json`, which
   `scripts/history_summary.py`'s tests render; `ITINERARYWATCH_WRITE_ANSWER=1` writes it again
   after a change to the answer's shape. **It MUST NOT be invoked from the host**, or in a loop: an
-  invocation is a live read of every configured search. The schedule invokes it once a UTC day,
-  and `check-run.yml` by hand, once a run; a search whose check was written that day is refused as
-  `already_checked`, with no request made, and a search that came back `error` is read again.
-- **`check-run.yml`'s job summary shows its answer through `scripts/history_summary.py`'s `check`
-  mode**: the UTC day, then each search's outcome, with its count of sailings, requests and a table
-  of its changes on a read, its D9 reason and detail on a failed read, the refusal on
-  `already_checked` or `not_after_last_success`, and the kind and sentence on an `error`. The job
-  fails on an `error`, whose search has no check, so that a re-run reads it again; a refusal or a
-  failed read raises a warning.
+  invocation is a live read of the search it names. Each search's schedule invokes it once a UTC
+  day, and `check-run.yml` by hand, once for each search a run; a search whose check was written
+  that day is refused as `already_checked`, with no request made, and a search that came back
+  `error` is read again.
+- **`check-run.yml`'s job summaries show its answers through `scripts/history_summary.py`'s `check`
+  mode**, one a search: the UTC day, the search's index, then its outcome, with its count of
+  sailings, requests and a table of its changes on a read, its D9 reason and detail on a failed
+  read, the refusal on `already_checked` or `not_after_last_success`, the kind and sentence on an
+  `error`, and a table of each response's cache values for a Norwegian read. A search's job fails on
+  an `error`, whose search has no check, so that a re-run reads it again; a refusal or a failed read
+  raises a warning.
 
 ## `rehearsal-lambda`
 

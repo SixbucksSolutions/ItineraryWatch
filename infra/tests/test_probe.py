@@ -108,8 +108,9 @@ def test_the_stack_holds_the_probe_the_checker_and_nothing_else() -> None:
     """The probe's function, log group, role and invoker role, and no OIDC provider (D51).
 
     Beside them are the two tables (E0.4-T01-S03), which `test_tables.py` checks; the checker's
-    function, its asynchronous invocation's settings, its log group, its role, its schedule and
-    the schedule's role (E0.4-T03-S01), which `test_checker.py` checks; and the rehearsal's
+    function, its asynchronous invocation's settings, its log group, its role, a schedule for each
+    of Terry's two searches (E0.5-T03-S01) and the schedules' one role (E0.4-T03-S01), which
+    `test_checker.py` checks; and the rehearsal's
     function, its asynchronous invocation's settings, its log group and its role, the history
     function, its log group and its role, and the role GitHub assumes to invoke them and the
     checker (E0.4-T03-S02), which `test_rehearsal_and_history.py` checks.
@@ -123,7 +124,7 @@ def test_the_stack_holds_the_probe_the_checker_and_nothing_else() -> None:
         "AWS::Lambda::EventInvokeConfig",
         *["AWS::Lambda::Function"] * 4,
         *["AWS::Logs::LogGroup"] * 4,
-        "AWS::Scheduler::Schedule",
+        *["AWS::Scheduler::Schedule"] * 2,
     ]
 
 

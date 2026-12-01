@@ -803,9 +803,10 @@ CHECKER_FUNCTION = f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:itinerarywatch-
 CHECKER_LOG_GROUP = f"arn:aws:logs:us-east-2:{ACCOUNT}:log-group:/aws/lambda/itinerarywatch-checker"
 CHECKER_EXECUTION_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-checker-execution"
 CHECKER_SCHEDULE_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-checker-schedule"
-# A schedule with no group named is in the `default` group, and its ARN names the group.
+# A schedule with no group named is in the `default` group, and its ARN names the group. Each
+# search has its own schedule (E0.5-T03-S01), named with its index; the first is checked here.
 CHECKER_SCHEDULE = (
-    f"arn:aws:scheduler:us-east-2:{ACCOUNT}:schedule/default/itinerarywatch-checker-daily"
+    f"arn:aws:scheduler:us-east-2:{ACCOUNT}:schedule/default/itinerarywatch-checker-daily-0"
 )
 
 

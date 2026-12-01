@@ -1,45 +1,58 @@
-//! The checker Lambda function's logic (E0.4-T03-S01): every configured search checked once, one
-//! after another, through [`checker::check_search`] into the history's store, and each search's
-//! outcome returned.
+//! The checker Lambda function's logic (E0.4-T03-S01, E0.5-T03-S01): one configured search
+//! checked an invocation, the one its payload names, through [`checker::check_search`] into the
+//! history's store, and its outcome returned.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
 //! - **The searches and the table MUST come from the function's configuration only**:
 //!   [`SEARCHES_VARIABLE`], a JSON list of search URLs, and [`TABLE_VARIABLE`], the table's name,
-//!   both set by the application stack. **The invocation's payload MUST be ignored**, so that no
-//!   caller can make the checker read another URL or write another table.
-//! - **A configuration that is missing or malformed MUST refuse the whole invocation before any
-//!   check starts** ([`Refused`]): no search is checked, no item is written and no request is made.
-//!   A search URL is malformed when the Celebrity adapter, the only one until v0.5, refuses it, and
-//!   two URLs the adapter reads as one search are a duplicate.
+//!   both set by the application stack. **The payload MUST be exactly `{"search": n}`**, where `n`
+//!   is the 0-based index of a configured search ([`search_index`]), so that no caller can make the
+//!   checker read another URL or write another table (D66, D86): it names a search only by its
+//!   place in the configuration.
+//! - **A configuration or a payload that is missing or malformed MUST refuse the whole invocation
+//!   before any check starts** ([`Refused`]): no search is checked, no item is written and no
+//!   request is made. A search URL is malformed when the adapter of the line whose site it is on,
+//!   Celebrity's or Norwegian's, refuses it, or when it is on neither site; two URLs an adapter
+//!   reads as one search are a duplicate. A payload is malformed when it is not an object, has no
+//!   `search` or any other key, its `search` is not a whole number from 0, or names no configured
+//!   search.
 //! - **The UTC day MUST be read once, from the clock, as the invocation starts** ([`utc_day`]),
-//!   and every search is checked for that day.
-//! - **The searches MUST be checked one after another, never at once**, in the order configured,
-//!   each inside `tokio::task::spawn_blocking` (D50), since the adapter is blocking and
-//!   `store::DynamoStore`'s methods MUST be called from outside the runtime's async context. Each
-//!   search's HTTP client is built and dropped on that blocking thread.
-//! - **Each search's `META` item, its cruise line and URL, is put before its check**, whole, so
+//!   and the search is checked for that day.
+//! - **The search MUST be checked inside `tokio::task::spawn_blocking`** (D50), since the adapters
+//!   are blocking and `store::DynamoStore`'s methods MUST be called from outside the runtime's async
+//!   context. Its HTTP client, its line's own ([`LineFetch`]), is built and dropped on that blocking
+//!   thread.
+//! - **A search is read by its line's adapter**: a Celebrity search by `CelebrityAdapter`, exactly
+//!   as before v0.5, and a Norwegian one by `NorwegianAdapter::read_with_cache`, whose every
+//!   response's cache values the answer shows (D89, D90).
+//! - **The search's `META` item, its cruise line and URL, is put before its check**, whole, so
 //!   that writing it again changes nothing (`docs/history-table.md`). Nothing else writes it.
 //! - **A search that cannot be checked MUST be an outcome in the answer, never a panic of the
-//!   function or a refusal of the others**: a refused check ([`SearchResult::AlreadyChecked`],
+//!   function**: a refused check ([`SearchResult::AlreadyChecked`],
 //!   [`SearchResult::NotAfterLastSuccess`]), or an error with its sentence
 //!   ([`SearchResult::Error`]). A failed read is a check (D9), not an error.
 //! - **Every `DynamoDB` call MUST be bounded** by [`dynamodb_config`]'s timeouts and retries, so
 //!   that the stack's timeout for the function is sized on real limits (`infra/README.md`).
 //!
-//! The answer is one JSON object, the UTC day and each search's outcome, in the order configured:
+//! The answer is one JSON object: the UTC day, the index of the search checked, and a list of its
+//! one outcome, the shape `scripts/history_summary.py` renders:
 //!
 //! ```json
 //! {
 //!   "day": "2026-12-01",
+//!   "searchIndex": 1,
 //!   "searches": [
-//!     { "searchUrl": "https://www.celebritycruises.com/cruises?search=...",
-//!       "searchId": "3068bd7776131a9fe07cfb37be2865921697776327d1ca81d1fdc859016defd4",
+//!     { "searchUrl": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&...",
+//!       "searchId": "...",
 //!       "outcome": "checked",
-//!       "check": { "day": "2026-12-01", "readAt": 1796119200, "requests": 1,
-//!                  "result": { "outcome": "read", "sailings": 6 } },
+//!       "check": { "day": "2026-12-01", "readAt": 1796119200, "requests": 27,
+//!                  "result": { "outcome": "read", "sailings": 13 } },
 //!       "changes": [ { "day": "2026-12-01", "key": "...", "kind": "new",
-//!                      "before": null, "after": 1 } ] }
+//!                      "before": null, "after": 1 } ],
+//!       "responses": [ { "url": "https://www.ncl.com/api/v2/vacations/search?...",
+//!                        "cdnCache": "HIT", "upstreamServiceTime": "156" } ],
+//!       "droppedOutsideMonths": 0 }
 //!   ]
 //! }
 //! ```
@@ -50,9 +63,14 @@
 //!   reported, none for a baseline or a failed read; **`already_checked`** when the search has a
 //!   check for the day; **`not_after_last_success`** with `lastSuccess`; or **`error`** with its
 //!   `kind` and its `error` sentence. Nothing was fetched for the two refusals.
+//! - **`responses` and `droppedOutsideMonths` are there exactly when a Norwegian read ran**
+//!   ([`CacheReport`]): each response's URL, its `cdn-cache` (`cdnCache`) and its
+//!   `x-envoy-upstream-service-time` (`upstreamServiceTime`), each `null` when absent, in request
+//!   order, and the sailings dropped for departing outside the search's months. A Celebrity
+//!   search's outcome has neither, so its answer is as it was before v0.5.
 
+use std::cell::RefCell;
 use std::fmt;
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
 use aws_sdk_dynamodb::config::retry::RetryConfig;
@@ -61,8 +79,12 @@ use aws_sdk_dynamodb::config::{BehaviorVersion, Credentials, Region};
 use celebrity::CelebrityAdapter;
 use checker::{CheckError, Clock, check_search, search_id};
 use history::{Change, CheckRecord, SearchId, Store, UtcSeconds};
-use sailing::{Adapter, CruiseLine, Date, Fetch, FetchError, ReadError};
+use norwegian::{MonotonicClock, NorwegianAdapter};
+use sailing::{
+    Adapter, CruiseLine, Date, Fetch, FetchError, HttpRequest, HttpResponse, ReadError, Sailing,
+};
 use serde::Serialize;
+use serde_json::Value;
 use store::{DynamoStore, StoreError};
 
 /// The environment variable that holds the searches: a JSON list of search URLs.
@@ -124,6 +146,8 @@ pub enum Refused {
         /// Why, as a sentence.
         why: String,
     },
+    /// The invocation's payload is not `{"search": n}` with `n` a configured search's index.
+    Payload(String),
     /// The clock reads before 1970-01-01, which a working clock never does.
     Clock,
 }
@@ -139,6 +163,10 @@ impl fmt::Display for Refused {
                 f,
                 "The function's {variable} is malformed, so no search was checked: {why}"
             ),
+            Self::Payload(why) => write!(
+                f,
+                "The invocation's payload is refused, so no search was checked: {why}"
+            ),
             Self::Clock => {
                 f.write_str("The clock reads before 1970-01-01, so no search was checked.")
             }
@@ -153,8 +181,9 @@ impl std::error::Error for Refused {}
 /// # Errors
 ///
 /// [`Refused::Missing`] when [`SEARCHES_VARIABLE`] or [`TABLE_VARIABLE`] is not set, and
-/// [`Refused::Malformed`] when the searches are not a non-empty JSON list of distinct searches the
-/// Celebrity adapter accepts, or the table's name is not one `DynamoDB` allows.
+/// [`Refused::Malformed`] when the searches are not a non-empty JSON list of distinct searches,
+/// each accepted by the adapter of the line whose site it is on, Celebrity's or Norwegian's, or the
+/// table's name is not one `DynamoDB` allows.
 pub fn config_from(lookup: impl Fn(&str) -> Option<String>) -> Result<Config, Refused> {
     let searches = lookup(SEARCHES_VARIABLE).ok_or(Refused::Missing(SEARCHES_VARIABLE))?;
     let table = lookup(TABLE_VARIABLE).ok_or(Refused::Missing(TABLE_VARIABLE))?;
@@ -169,25 +198,30 @@ pub fn config_from(lookup: impl Fn(&str) -> Option<String>) -> Result<Config, Re
     Ok(Config { searches, table })
 }
 
-/// The searches in `text`, a JSON list of search URLs, each read by the Celebrity adapter.
+/// The searches in `text`, a JSON list of search URLs, each read by its line's adapter.
 fn searches_from(text: &str) -> Result<Vec<Search>, String> {
     let urls: Vec<String> = serde_json::from_str(text)
         .map_err(|_| "It is not a JSON list of search URLs.".to_owned())?;
     if urls.is_empty() {
         return Err("It lists no search.".to_owned());
     }
-    let adapter = CelebrityAdapter;
     let mut searches: Vec<Search> = Vec::with_capacity(urls.len());
     for (index, url) in urls.into_iter().enumerate() {
         let number = index + 1;
-        let canonical = adapter.canonical_search(&url).map_err(|error| {
+        let Some(line) = line_of(&url) else {
+            return Err(format!(
+                "Search {number} is not on a cruise line's site with an adapter: only \
+                 Celebrity's and Norwegian's."
+            ));
+        };
+        let canonical = adapter_of(line).canonical_search(&url).map_err(|error| {
             let sentence = match error {
                 ReadError::NotASearch(sentence) => sentence,
                 ReadError::Failed(failure) => failure.detail,
             };
             format!(
-                "Search {number} is not one the Celebrity adapter, the only one until v0.5, can \
-                 read: {sentence}"
+                "Search {number} is not one the {} adapter can read: {sentence}",
+                line_name(line)
             )
         })?;
         let id = search_id(&canonical);
@@ -200,10 +234,71 @@ fn searches_from(text: &str) -> Result<Vec<Search>, String> {
         searches.push(Search {
             url,
             id,
-            cruise_line: adapter.cruise_line(),
+            cruise_line: line,
         });
     }
     Ok(searches)
+}
+
+/// The line whose site `url` is on, by its host alone, or `None` for a site with no adapter or
+/// text that is not a URL. The line's adapter then judges the rest, so that it alone says what it
+/// reads.
+fn line_of(url: &str) -> Option<CruiseLine> {
+    let parsed = url::Url::parse(url).ok()?;
+    match parsed.host_str()? {
+        "www.celebritycruises.com" => Some(CruiseLine::Celebrity),
+        "www.ncl.com" | "ncl.com" => Some(CruiseLine::Norwegian),
+        _ => None,
+    }
+}
+
+/// The adapter that reads `line`'s searches.
+fn adapter_of(line: CruiseLine) -> &'static dyn Adapter {
+    match line {
+        CruiseLine::Celebrity => &CelebrityAdapter,
+        CruiseLine::Norwegian => &NorwegianAdapter,
+    }
+}
+
+/// The line's name, for a sentence.
+const fn line_name(line: CruiseLine) -> &'static str {
+    match line {
+        CruiseLine::Celebrity => "Celebrity",
+        CruiseLine::Norwegian => "Norwegian",
+    }
+}
+
+/// The index of the search the payload names, out of `configured` searches.
+///
+/// The payload MUST be a JSON object with one key, `search`, whose value is a whole number from 0
+/// below `configured`. A float, even `1.0`, a string, a boolean, `null` and a negative number are
+/// refused. No sentence repeats what the payload holds but a number, so that the log line a refusal
+/// writes holds nothing a caller chose.
+///
+/// # Errors
+///
+/// [`Refused::Payload`] with why, for any other payload.
+pub fn search_index(payload: &Value, configured: usize) -> Result<usize, Refused> {
+    let refuse = |why: &str| Err(Refused::Payload(why.to_owned()));
+    let Value::Object(fields) = payload else {
+        return refuse("It is not a JSON object.");
+    };
+    let Some(search) = fields.get("search") else {
+        return refuse("It has no `search`.");
+    };
+    if fields.len() != 1 {
+        return refuse("It holds a key other than `search`.");
+    }
+    let Some(index) = search.as_u64() else {
+        return refuse("Its `search` is not a whole number from 0.");
+    };
+    match usize::try_from(index) {
+        Ok(index) if index < configured => Ok(index),
+        _ => Err(Refused::Payload(format!(
+            "Its `search`, {index}, is not a configured search's index: {configured} are \
+             configured, numbered from 0."
+        ))),
+    }
 }
 
 /// The table's name, if it is one `DynamoDB` allows: 3 to 255 letters, digits, `_`, `-` and `.`.
@@ -286,12 +381,16 @@ impl SearchStore for DynamoStore {
     }
 }
 
-/// What one invocation returns: the UTC day and each search's outcome, in the order configured.
+/// What one invocation returns: the UTC day, the index of the search checked, and its outcome.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CheckerResponse {
-    /// The UTC day every search was checked for.
+    /// The UTC day the search was checked for.
     pub day: Date,
-    /// Each search's outcome.
+    /// The 0-based index of the search checked, as the payload named it.
+    #[serde(rename = "searchIndex")]
+    pub search_index: usize,
+    /// The search's outcome, the list's one entry: a list, so that the answer keeps the shape it
+    /// had when every search was checked in one invocation.
     pub searches: Vec<SearchOutcome>,
 }
 
@@ -306,6 +405,42 @@ pub struct SearchOutcome {
     /// What became of its check.
     #[serde(flatten)]
     pub result: SearchResult,
+    /// A Norwegian read's cache values, when one ran; `None`, and absent on the wire, otherwise.
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub cache: Option<CacheReport>,
+}
+
+/// What a Norwegian read reports beside its result (D89, D90), from
+/// `NorwegianAdapter::read_with_cache`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheReport {
+    /// Each response's cache values, in request order; a request with no response has none.
+    pub responses: Vec<ResponseCache>,
+    /// How many distinct sailings were dropped for departing outside the search's months.
+    pub dropped_outside_months: usize,
+}
+
+/// One response's cache values, which tell two copies of one URL apart (D89).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResponseCache {
+    /// The request's URL, exactly as sent.
+    pub url: String,
+    /// The `desc` of `server-timing`'s `cdn-cache` entry, such as `HIT`, or `None`.
+    pub cdn_cache: Option<String>,
+    /// `x-envoy-upstream-service-time`, as sent, such as `156`, or `None`.
+    pub upstream_service_time: Option<String>,
+}
+
+impl From<norwegian::ResponseCache> for ResponseCache {
+    fn from(response: norwegian::ResponseCache) -> Self {
+        Self {
+            url: response.url,
+            cdn_cache: response.cdn_cache,
+            upstream_service_time: response.upstream_service_time,
+        }
+    }
 }
 
 /// What became of one search's check. On the wire it is tagged by `outcome`.
@@ -387,9 +522,74 @@ impl ErrorKind {
     }
 }
 
+/// The Norwegian adapter, through [`Adapter`], keeping what `read_with_cache` reports beside the
+/// result. Its `read` is exactly `NorwegianAdapter`'s, with the real [`MonotonicClock`].
+#[derive(Default)]
+struct NorwegianReporting {
+    /// What the last read reported, once one has run.
+    report: RefCell<Option<CacheReport>>,
+}
+
+impl Adapter for NorwegianReporting {
+    fn cruise_line(&self) -> CruiseLine {
+        NorwegianAdapter.cruise_line()
+    }
+
+    fn read(&self, search_url: &str, fetch: &dyn Fetch) -> Result<Vec<Sailing>, ReadError> {
+        let read = NorwegianAdapter.read_with_cache(search_url, fetch, &MonotonicClock::new());
+        *self.report.borrow_mut() = Some(CacheReport {
+            responses: read
+                .responses
+                .into_iter()
+                .map(ResponseCache::from)
+                .collect(),
+            dropped_outside_months: read.dropped_outside_months,
+        });
+        read.result
+    }
+
+    fn canonical_search(&self, search_url: &str) -> Result<String, ReadError> {
+        NorwegianAdapter.canonical_search(search_url)
+    }
+}
+
+/// The real HTTP client of one line: each adapter's own transport, both reqwest's blocking client
+/// as its crate configures it.
+pub enum LineFetch {
+    /// Celebrity's client.
+    Celebrity(celebrity::ReqwestFetch),
+    /// Norwegian's client.
+    Norwegian(norwegian::ReqwestFetch),
+}
+
+impl LineFetch {
+    /// Builds `line`'s client. It MUST be called on the blocking thread that uses it (D50).
+    ///
+    /// # Errors
+    ///
+    /// A [`FetchError`] when the client cannot be built.
+    pub fn new(line: CruiseLine) -> Result<Self, FetchError> {
+        match line {
+            CruiseLine::Celebrity => celebrity::ReqwestFetch::new().map(Self::Celebrity),
+            CruiseLine::Norwegian => norwegian::ReqwestFetch::new()
+                .map(Self::Norwegian)
+                .map_err(|error| FetchError(error.0)),
+        }
+    }
+}
+
+impl Fetch for LineFetch {
+    fn fetch(&self, request: HttpRequest) -> Result<HttpResponse, FetchError> {
+        match self {
+            Self::Celebrity(fetch) => Fetch::fetch(fetch, request),
+            Self::Norwegian(fetch) => Fetch::fetch(fetch, request),
+        }
+    }
+}
+
 /// Checks one search for the UTC day `day`, on the calling thread: puts its `META` item, then,
 /// with the HTTP client `fetch` or why it could not be built, runs [`checker::check_search`]
-/// through the Celebrity adapter, with `clock` for the time the read starts.
+/// through the adapter of the search's line, with `clock` for the time the read starts.
 pub fn check_one<S, F>(
     store: &mut S,
     search: &Search,
@@ -401,14 +601,35 @@ where
     S: SearchStore,
     F: Fetch,
 {
+    check_one_reporting(store, search, fetch, day, clock).0
+}
+
+/// [`check_one`], and what a Norwegian read reported beside its result, when one ran.
+pub fn check_one_reporting<S, F>(
+    store: &mut S,
+    search: &Search,
+    fetch: Result<F, FetchError>,
+    day: Date,
+    clock: &dyn Clock,
+) -> (SearchResult, Option<CacheReport>)
+where
+    S: SearchStore,
+    F: Fetch,
+{
     if let Err(error) = store.put_search(&search.id, search.cruise_line, &search.url) {
-        return SearchResult::error(ErrorKind::Store, format!("The store failed: {error}"));
+        let error = SearchResult::error(ErrorKind::Store, format!("The store failed: {error}"));
+        return (error, None);
     }
     let fetch = match fetch {
         Ok(fetch) => fetch,
-        Err(error) => return SearchResult::error(ErrorKind::Client, error.0),
+        Err(error) => return (SearchResult::error(ErrorKind::Client, error.0), None),
     };
-    match check_search(store, &CelebrityAdapter, &search.url, &fetch, day, clock) {
+    let norwegian = NorwegianReporting::default();
+    let adapter: &dyn Adapter = match search.cruise_line {
+        CruiseLine::Celebrity => &CelebrityAdapter,
+        CruiseLine::Norwegian => &norwegian,
+    };
+    let result = match check_search(store, adapter, &search.url, &fetch, day, clock) {
         Ok(checked) => SearchResult::Checked {
             check: checked.record,
             changes: checked.changes,
@@ -426,19 +647,21 @@ where
         Err(error @ CheckError::Inconsistent(_)) => {
             SearchResult::error(ErrorKind::Inconsistent, error.to_string())
         }
-    }
+    };
+    (result, norwegian.report.into_inner())
 }
 
-/// Checks every search for the UTC day the clock reads now, one after another, each with
-/// [`check_one`] on the blocking pool and a client from `make_fetch`, and gathers the outcomes in
-/// order. A check that panics becomes an [`ErrorKind::Stopped`] error, and the next search is
-/// still checked.
+/// Checks the search at `index` of `searches` for the UTC day the clock reads now, with
+/// [`check_one_reporting`] on the blocking pool and a client from `make_fetch` for the search's
+/// line. A check that panics becomes an [`ErrorKind::Stopped`] error.
 ///
 /// # Errors
 ///
-/// [`Refused::Clock`] when the clock reads before 1970-01-01; then nothing is checked.
-pub async fn check_searches<S, F, M, C>(
+/// [`Refused::Payload`] when `index` is not a search's index, and [`Refused::Clock`] when the clock
+/// reads before 1970-01-01; then nothing is checked.
+pub async fn check_search_at<S, F, M, C>(
     searches: Vec<Search>,
+    index: usize,
     store: S,
     make_fetch: M,
     clock: C,
@@ -446,41 +669,46 @@ pub async fn check_searches<S, F, M, C>(
 where
     S: SearchStore + Send + 'static,
     F: Fetch,
-    M: Fn() -> Result<F, FetchError> + Clone + Send + 'static,
-    C: Clock + Clone + Send + 'static,
+    M: FnOnce(CruiseLine) -> Result<F, FetchError> + Send + 'static,
+    C: Clock + Send + 'static,
 {
+    let configured = searches.len();
+    let Some(search) = searches.into_iter().nth(index) else {
+        return Err(Refused::Payload(format!(
+            "Its `search`, {index}, is not a configured search's index: {configured} are \
+             configured, numbered from 0."
+        )));
+    };
     let day = utc_day(clock.now()).ok_or(Refused::Clock)?;
-    let store = Arc::new(Mutex::new(store));
-    let mut outcomes = Vec::with_capacity(searches.len());
-    for search in searches {
-        let task = {
-            let (store, make_fetch, clock, search) = (
-                Arc::clone(&store),
-                make_fetch.clone(),
-                clock.clone(),
-                search.clone(),
-            );
-            tokio::task::spawn_blocking(move || {
-                let mut store = store.lock().unwrap_or_else(PoisonError::into_inner);
-                check_one(&mut *store, &search, make_fetch(), day, &clock)
-            })
-        };
-        // Awaited before the next search starts: the searches never run at once.
-        let result = task.await.unwrap_or_else(|error| {
-            SearchResult::error(
-                ErrorKind::Stopped,
-                format!("The check stopped before it returned: {error}"),
+    let task = {
+        let search = search.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut store = store;
+            check_one_reporting(
+                &mut store,
+                &search,
+                make_fetch(search.cruise_line),
+                day,
+                &clock,
             )
-        });
-        outcomes.push(SearchOutcome {
+        })
+    };
+    let (result, cache) = task.await.unwrap_or_else(|error| {
+        let stopped = SearchResult::error(
+            ErrorKind::Stopped,
+            format!("The check stopped before it returned: {error}"),
+        );
+        (stopped, None)
+    });
+    Ok(CheckerResponse {
+        day,
+        search_index: index,
+        searches: vec![SearchOutcome {
             search_url: search.url,
             search_id: search.id,
             result,
-        });
-    }
-    Ok(CheckerResponse {
-        day,
-        searches: outcomes,
+            cache,
+        }],
     })
 }
 

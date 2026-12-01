@@ -8,11 +8,7 @@ from typing import TYPE_CHECKING
 
 from aws_cdk import Environment
 
-from itinerarywatch_infra.searches import (
-    NORWEGIAN_CANONICAL_PREFIX,
-    SearchUrlError,
-    canonical_search,
-)
+from itinerarywatch_infra.searches import SearchUrlError, canonical_search
 
 if TYPE_CHECKING:
     from constructs import Construct
@@ -65,8 +61,10 @@ REHEARSAL_TABLE_NAME = f"{NAME_PREFIX}-rehearsal"
 TABLE_PARTITION_KEY = "pk"
 TABLE_SORT_KEY = "sk"
 
-# The checker (E0.4-T03-S01): its function, its execution role, and the daily schedule that invokes
-# it through a role of its own, which MAY invoke the checker and nothing else.
+# The checker (E0.4-T03-S01): its function, its execution role, and the daily schedules that invoke
+# it through one role of their own, which MAY invoke the checker and nothing else. Each configured
+# search has its own schedule (E0.5-T03-S01), named with this prefix and the search's 0-based index:
+# `itinerarywatch-checker-daily-0`, `itinerarywatch-checker-daily-1`, and so on.
 CHECKER_FUNCTION_NAME = f"{NAME_PREFIX}-checker"
 CHECKER_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-checker-execution"
 CHECKER_SCHEDULE_NAME = f"{NAME_PREFIX}-checker-daily"
@@ -84,15 +82,28 @@ HISTORY_INVOKER_ROLE_NAME = f"{NAME_PREFIX}-github-history"
 CHECKER_SEARCHES_VARIABLE = "ITINERARYWATCH_SEARCHES"
 CHECKER_TABLE_VARIABLE = "ITINERARYWATCH_TABLE"
 # The searches the checker reads are configuration until v0.7 (D3, D66). Terry's instance reads his
-# Jan 2028 Caribbean search (D2), which MUST be moved to a later month before January 2028.
+# two searches for his Jan 2028 Caribbean trip (D2, docs/epics/v0.5.md): his Celebrity search, which
+# MUST keep index 0, and then his Norwegian search. Both MUST be moved to a later month before
+# January 2028. A search's index is its place in this list, which its schedule's payload names, so
+# a search added later MUST be appended.
 DEFAULT_CHECKER_SEARCHES = (
     (
         "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~"
         "2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD"
     ),
+    (
+        "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14"
+        "&sort=duration_desc"
+    ),
 )
-# When the schedule runs the checker each day, as `HH:MM` in UTC (D66).
+# When the first search's schedule runs the checker each day, as `HH:MM` in UTC (D66). Each later
+# search's runs `CHECKER_SCHEDULE_SPACING_MINUTES` after the one before it.
 DEFAULT_CHECKER_SCHEDULE_TIME = "10:00"
+# The minutes between two searches' schedules (E0.5-T03-S01): the checker's timeout, 900 seconds,
+# so that two invocations never overlap under its reserved concurrency of 1 (infra/README.md).
+CHECKER_SCHEDULE_SPACING_MINUTES = 15
+# The minutes in a UTC day, past which a schedule's time wraps to the next day.
+MINUTES_A_DAY = 24 * 60
 
 CONTEXT_GITHUB_REPOSITORY = "githubRepository"
 CONTEXT_GITHUB_BRANCH = "githubBranch"
@@ -141,20 +152,29 @@ class DeployRoleConfig:
 
 @dataclass(frozen=True)
 class CheckerConfig:
-    """What the checker needs to know about an instance: its searches and when to run."""
+    """What the checker needs to know about an instance: its searches and when the first runs."""
 
     searches: tuple[str, ...]
     schedule_hour: int
     schedule_minute: int
 
-    @property
-    def schedule_expression(self) -> str:
-        """EventBridge Scheduler's cron expression for once a day at the configured time.
+    def schedule_minutes(self, index: int) -> int:
+        """Return the minutes after midnight UTC of search `index`'s daily schedule.
+
+        The first search runs at the configured time, and each next one
+        `CHECKER_SCHEDULE_SPACING_MINUTES` later, wrapping past midnight into the next UTC day.
+        """
+        start = self.schedule_hour * 60 + self.schedule_minute
+        return (start + index * CHECKER_SCHEDULE_SPACING_MINUTES) % MINUTES_A_DAY
+
+    def schedule_expression(self, index: int) -> str:
+        """Return EventBridge Scheduler's cron expression for search `index`, once a day.
 
         Its fields are minutes, hours, day of month, month, day of week and year; the schedule's
         time zone, UTC, is set beside it.
         """
-        return f"cron({self.schedule_minute} {self.schedule_hour} * * ? *)"
+        hour, minute = divmod(self.schedule_minutes(index), 60)
+        return f"cron({minute} {hour} * * ? *)"
 
 
 def environment() -> Environment:
@@ -272,12 +292,8 @@ def checker_config(scope: Construct) -> CheckerConfig:
 
     Synthesis stops on an empty list, a URL of no line with URL rules (Celebrity's and
     Norwegian's), a URL its line's rules would refuse, two URLs of one search, or a time that is not
-    `HH:MM`. The stack refuses too many searches for Lambda's longest timeout.
-
-    **A Norwegian search MUST be refused here until the checker reads Norwegian (E0.5-T03-S01)**,
-    though `canonical_search` accepts it: the deployed checker has only the Celebrity adapter,
-    refuses its whole configuration as it starts if one is listed, and its timeout is sized for
-    Celebrity's requests only.
+    `HH:MM`. The stack refuses more searches than the checker's limits allow
+    (`app_stack.check_search_count`).
     """
     urls = _context_searches(scope)
     if not urls:
@@ -288,12 +304,6 @@ def checker_config(scope: Construct) -> CheckerConfig:
             canonical = canonical_search(url)
         except SearchUrlError as error:
             raise _invalid(CONTEXT_CHECKER_SEARCHES, f"search {number}: {error}") from None
-        if canonical.startswith(NORWEGIAN_CANONICAL_PREFIX):
-            why = (
-                f"search {number} is Norwegian's, and the checker reads Norwegian only from"
-                " E0.5-T03-S01."
-            )
-            raise _invalid(CONTEXT_CHECKER_SEARCHES, why)
         if canonical in canonical_forms:
             first = canonical_forms.index(canonical) + 1
             why = f"search {number} is the same search as search {first}."

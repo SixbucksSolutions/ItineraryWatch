@@ -1,6 +1,6 @@
 [package]
 name = "checker-lambda"
-description = "The checker Lambda function: checks every configured search once, one after another, through the check routine into the DynamoDB store (E0.4-T03-S01)."
+description = "The checker Lambda function: checks the one configured search its payload names, through its line's adapter and the check routine into the DynamoDB store (E0.4-T03-S01, E0.5-T03-S01)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,6 +18,8 @@ history = { path = "../history" }
 # The Rust runtime for AWS Lambda's `provided.al2023`; its default `tracing` feature writes the
 # function's log lines.
 lambda_runtime = "1.5.0"
+# The Norwegian adapter, for a Norwegian search (E0.5-T03-S01).
+norwegian = { path = "../norwegian" }
 sailing = { path = "../sailing" }
 serde.workspace = true
 serde_json.workspace = true
@@ -25,6 +27,8 @@ store = { path = "../store" }
 # The runtime lambda_runtime runs on; each check runs on its blocking pool (D50), and the store's
 # calls run on its handle.
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+# A search URL's host, which picks the adapter that reads it.
+url.workspace = true
 utc = { path = "../utc" }
 
 [dev-dependencies]

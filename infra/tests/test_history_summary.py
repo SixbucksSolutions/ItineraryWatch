@@ -3,8 +3,10 @@
 They render two answers the crates pin, so that the renderer and the functions' JSON cannot drift
 without a test failing: `data/rehearsal-step-4.json`, which `crates/rehearsal-lambda` writes from
 steps 1 to 4 run in order, and `data/checker-answer.json`, which `crates/checker-lambda` writes:
-five searches, one for each outcome the checker's JSON has (a read with three changes, a failed
-read, `already_checked`, `not_after_last_success` and `error`).
+six searches, one for each outcome the checker's JSON has (a read with three changes, a failed
+read, `already_checked`, `not_after_last_success`, `error`, and a Norwegian failed read with its
+responses' cache values, E0.5-T03-S01). An invocation's answer holds one search; the renderer is
+tested on every kind at once.
 """
 
 import copy
@@ -251,13 +253,14 @@ def test_an_empty_history_says_so() -> None:
 # The checker's summary.
 
 
-def test_the_check_shows_the_day_and_every_search() -> None:
-    """The UTC day, then the five searches in the order the checker answered."""
+def test_the_check_shows_the_day_the_search_index_and_every_search() -> None:
+    """The UTC day and the search's index, then the searches in the order the checker answered."""
     text = _check(_checker_answer())
-    assert text.startswith("## Check run\n")
+    assert text.startswith("## Check run: search 0\n")
     assert "- UTC day checked: 2026-12-01" in text
-    assert "- Searches: 5" in text
-    assert text.count("\n### Search: ") == 5  # noqa: PLR2004 - one for each outcome.
+    assert "- Search index: 0, counted from 0 in the configured list" in text
+    assert "- Searches: 6" in text
+    assert text.count("\n### Search: ") == 6  # noqa: PLR2004 - one for each outcome.
     assert _section(text, 1).startswith("https://www.celebritycruises.com/cruises?search=")
     assert "- Search id: `3068bd77" in _section(text, 1)
     assert _section(text, 5).startswith(
@@ -319,6 +322,52 @@ def test_a_refused_or_failed_check_says_so(number: int, line: str) -> None:
     assert "#### Its changes" not in section
 
 
+def test_a_norwegian_read_shows_each_responses_cache_values() -> None:
+    """The sixth search: Norwegian's, with its dropped sailings and a row a response (D90)."""
+    section = _section(_check(_checker_answer()), 6)
+    assert section.startswith("https://www.ncl.com/vacations?destinations=CARIBBEAN")
+    assert "- Outcome: checked. Failed, reason `unreachable`:" in section
+    assert "#### Its responses' cache values" in section
+    assert "- Sailings dropped for departing outside the search's months: 2" in section
+    assert "| Response | URL | cdn-cache | x-envoy-upstream-service-time |" in section
+    assert (
+        "| 1 | `https://www.ncl.com/api/v2/vacations/search?destinations=CARIBBEAN&dates=Jan-2028"
+        "&durations=15,9-14&sort=duration_desc&filterConfig=search-filters-configuration&limit=24"
+        "&offset=0` | HIT | 156 |"
+    ) in section
+    assert (
+        "| 2 | `https://www.ncl.com/api/vacations/events/JOY9MIANASCBRORJWILFMHMIA/package/27216624`"
+        " | None | None |"
+    ) in section
+
+
+def test_a_celebrity_search_shows_no_cache_values() -> None:
+    """Only a Norwegian read reports them, so no Celebrity section has the table."""
+    text = _check(_checker_answer())
+    for number in range(1, 6):
+        assert "cache values" not in _section(text, number)
+
+
+def test_a_norwegian_read_with_no_response_says_so() -> None:
+    """A read whose first request got no response has an empty list, which is said."""
+    answer = _checker_answer()
+    norwegian = answer["searches"][5]
+    norwegian["responses"] = []
+    norwegian["droppedOutsideMonths"] = 0
+    section = _section(_check(answer), 6)
+    assert "No response came back." in section
+    assert "| Response |" not in section
+
+
+def test_an_answer_with_no_search_index_is_still_shown() -> None:
+    """An answer from before E0.5-T03-S01 has no `searchIndex`: the heading names no search."""
+    answer = _checker_answer()
+    del answer["searchIndex"]
+    text = _check(answer)
+    assert text.startswith("## Check run\n")
+    assert "- Search index:" not in text
+
+
 def test_an_errors_sentence_is_kept_safe_and_ends_with_one_full_stop() -> None:
     """A `|` in the sentence is escaped, and a sentence's own full stop is not doubled."""
     answer = {
@@ -359,6 +408,20 @@ def test_no_search_checked_says_so() -> None:
         (
             {"day": "2026-12-04", "searches": [{"outcome": "skipped"}]},
             "A search's outcome is not one the summary knows.",
+        ),
+        (
+            {
+                "day": "2026-12-04",
+                "searches": [{"outcome": "already_checked", "responses": {}}],
+            },
+            "The answer's search's responses is not a list.",
+        ),
+        (
+            {
+                "day": "2026-12-04",
+                "searches": [{"outcome": "already_checked", "responses": ["x"]}],
+            },
+            "The answer's response is not an object.",
         ),
         (
             {"day": "2026-12-04", "searches": [{"outcome": "checked", "changes": []}]},
