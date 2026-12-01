@@ -58,11 +58,10 @@
 #   and each that came back `error` is read again. A schedule's invocation, which is asynchronous,
 #   waits in Lambda's queue while a run's check is running, and then runs.
 # - It MUST NOT print the account id, the role's ARN or a credential itself. Each `check` job's first
-#   step's `env:` header, which GitHub prints before the step runs, shows the account id in clear,
-#   because a repository variable is never masked; the step's `::add-mask::` masks it in the rest of
-#   the log, and nothing else echoes it. D53 accepts this while the repository is private. The job
-#   summary and the log's one `Checker response:` line hold only the checker's answer, which holds
-#   no secret.
+#   step's `env:` header, which GitHub prints before the step runs, shows the account id only as
+#   `***`, since it is a repository secret, which GitHub masks everywhere (D92); nothing else
+#   echoes it. The job summary and the log's one `Checker response:` line hold only the checker's
+#   answer, which holds no secret.
 # - Every date and time in the job summary MUST follow D67: `2026-12-01`, `2026-12-01 10:00am UTC`.
 # - Two runs never overlap, and one in progress is never cancelled.
 #
@@ -158,18 +157,18 @@ jobs:
       SEARCH_INDEX: ${{ matrix.search }}
     steps:
       # Masks the account id for the rest of the log, and fails before any AWS step, with the
-      # cause, when the variable is missing or is not an account id.
+      # cause, when the secret is missing or is not an account id.
       - name: Check that the account is configured
         env:
-          AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
         run: |
           if [ -z "$AWS_ACCOUNT_ID" ]; then
-            echo "::error::The repository variable AWS_ACCOUNT_ID is empty or not set. Terry sets it in step 8 of the bootstrap in infra/README.md."
+            echo "::error::The repository secret AWS_ACCOUNT_ID is empty or not set. Terry sets it in step 8 of the bootstrap in infra/README.md."
             exit 1
           fi
           echo "::add-mask::$AWS_ACCOUNT_ID"
           if ! [[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]; then
-            echo "::error::The repository variable AWS_ACCOUNT_ID is not a 12-digit account id."
+            echo "::error::The repository secret AWS_ACCOUNT_ID is not a 12-digit account id."
             exit 1
           fi
 
@@ -184,7 +183,7 @@ jobs:
       - name: Assume the history role
         uses: aws-actions/configure-aws-credentials@v6
         with:
-          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/itinerarywatch-github-history
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/itinerarywatch-github-history
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: itinerarywatch-check-run-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.search }}
           retry-max-attempts: 1

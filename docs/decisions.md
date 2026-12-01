@@ -925,7 +925,7 @@ Lambda function.
   lease, told agentspace (D1), added the `v0.2-T04` milestone (D31) and moved the card to In
   Progress.
 
-## D53: Two points the probe's first deploy left open
+## D53: Two points the probe's first deploy left open (the account id's settled by D92)
 
 **The architect, 2026-11-29**, on the open points in E0.2-T04-S01's first PR (#28).
 
@@ -1649,3 +1649,26 @@ lead's open points.
   the same values, so a later story MAY drop the sentence.
 - **Deployed 2026-12-01 about 2:10am UTC** (deploy run 46558237164), which created both schedules
   and deleted D66's one. **Their first runs are 2026-12-01 10:00am and 10:15am UTC.**
+
+## D92: The repository is public, and the account id is a secret
+
+**Terry, 2026-12-01**: "Itinerary watch should be a public repo with MIT license", and then, asked
+how to handle the account id in the old Actions logs before going public, "Mask, delete old logs".
+This settles D3's "whether and when this repository is made public" and D53's open point.
+
+- **`SixbucksSolutions/ItineraryWatch` MUST be public, under the MIT License** (D3). `LICENSE`,
+  the README, `crates/Cargo.toml` and `package.json` already said MIT; nothing else changes.
+- **The audit before it**, of all 273 commits: no key, token or private key in any version of any
+  file, and the account id in no file and no commit message. **Kept as they are, since removing them
+  would rewrite `main`, which deploys (D50, D54)**: Terry's address on his commits, the host's
+  private VPC hostname on 236 older commits, and a past host's public address in two commits of
+  2026-11-29 that `fccb0e7` removed from `docs/research/norwegian-301.md` the same day.
+- **`AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` MUST be repository secrets, not variables**, so that
+  GitHub masks them in every log. Neither is a credential, but a variable is printed in clear in
+  every log that reads it, and a public repository's logs are public. This replaces
+  `infra/README.md`'s "variables, not secrets". A self-hosted instance sets them as secrets too.
+- **The logs of every earlier run of `deploy.yml`, `probe-run.yml`, `rehearsal-run.yml`,
+  `history-show.yml` and `check-run.yml` are deleted**, since each printed the account id in clear.
+  The runs themselves are kept, so the links in `docs/runs/` still open them, with their
+  conclusions; their step logs are gone. **The deletion cannot be undone.**
+- **No workflow MAY print the account id**, the role's ARN or a credential in any other way.

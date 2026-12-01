@@ -38,9 +38,8 @@ log (D51).
   E0.5-T03-S02 the function's timeout is 810 seconds. The workflow turns the AWS CLI's retries off,
   so that a slow run is not sent again.
 - **Two runs never overlap**, and one in progress is never cancelled.
-- **It uses no secret.** It reads the repository variable `AWS_ACCOUNT_ID` to build the role's ARN.
-  The first step's `env:` header, which GitHub prints before the step runs, shows it, and the step
-  masks it in the rest of the log, as D53 accepts while the repository is private. The summary and
+- **It uses one secret, the account id.** It reads the repository secret `AWS_ACCOUNT_ID` to build
+  the role's ARN, and GitHub masks it everywhere in the log (D92). The summary and
   the log's `Probe response:` line hold only the probe's answer.
 - **A failed read does not fail the run**: it is an outcome, with its reason, which the record
   needs. The run fails when the role cannot be assumed, the function errs, or a line comes back

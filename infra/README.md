@@ -624,7 +624,7 @@ it first ran on, so re-running an older one would deploy older code over newer. 
 bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is built on them.
 
 - **What the job does**, in order: it checks out the repository; stops with an error, before any
-  AWS step, if the repository variable `AWS_DEPLOY_ROLE_ARN` is empty; assumes that role through
+  AWS step, if the repository secret `AWS_DEPLOY_ROLE_ARN` is empty; assumes that role through
   GitHub's OIDC token (`aws-actions/configure-aws-credentials`, with no access key and a session
   named for the run) in `us-east-2`; sets up `uv` and Node as `infra.yml` does; runs
   `uv sync --locked`; installs the Rust toolchain and `cargo-lambda` as `rust.yml` does; and runs,
@@ -655,22 +655,23 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   toolchain from `crates/rust-toolchain.toml` and `cargo-lambda` with `ziglang`, as `rust.yml`
   installs them, before the deploy step, and fails if `cargo lambda --version` does.
 
-### The two repository variables
+### The two repository secrets
 
-| Variable | Read by | Holds |
+| Secret | Read by | Holds |
 | --- | --- | --- |
 | `AWS_DEPLOY_ROLE_ARN` | `deploy.yml` | The ARN of `itinerarywatch-github-deploy`, from the deploy-role stack's `DeployRoleArn` output |
 | `AWS_ACCOUNT_ID` | `probe-run.yml`, `check-run.yml`, `rehearsal-run.yml` and `history-show.yml` | The account's id |
 
 - **`AWS_ACCOUNT_ID` is not needed to deploy**: the role's ARN already holds the account, and the CDK
   CLI takes the account from the credentials. **Each workflow that invokes a function builds its
-  role's ARN from it**, `arn:aws:iam::<account>:role/<role>`. The first step's `env:` header shows
-  it, and the step masks it in the rest of the log, as D53 accepts while the repository is
-  private. The role is `itinerarywatch-github-probe` for `probe-run.yml`, and
+  role's ARN from it**, `arn:aws:iam::<account>:role/<role>`. GitHub masks a secret everywhere, so
+  the logs show it only as `***`. The role is `itinerarywatch-github-probe` for `probe-run.yml`, and
   `itinerarywatch-github-history` for `check-run.yml`, `rehearsal-run.yml` and `history-show.yml`.
   It MUST NOT be used to put an account into the CDK app's environment.
-- **Both are variables, not secrets** (step 8). An empty `AWS_DEPLOY_ROLE_ARN` fails the job's
-  check step, before any AWS step, with a message that says so.
+- **Both are secrets, not variables** (step 8, D92). Neither is a credential, but the repository is
+  public (D92), and a variable is printed in clear in every log that reads it, which would show the
+  account id to anyone. An empty `AWS_DEPLOY_ROLE_ARN` fails the job's check step, before any AWS
+  step, with a message that says so.
 
 ### What a failed deploy means
 
@@ -933,7 +934,7 @@ npx --yes aws-cdk@2.1149.0 deploy itinerarywatch-deploy-role
 **When a merged change alters the deploy-role stack, such as its trust policy, Terry redeploys it
 from his laptop**, as in step 6, with the same identity and from `infra/` on an up-to-date `main`.
 CI MUST NOT deploy it, and no agent MAY. The CDK CLI shows the IAM change and asks for approval;
-Terry reads it, then answers `y`. The role keeps its name and ARN, so the repository variables do
+Terry reads it, then answers `y`. The role keeps its name and ARN, so the repository secrets do
 not change. **The failed deploy run is then run again**; only the newest run on `main` MAY be run
 again, since a re-run deploys its original commit.
 
@@ -959,29 +960,29 @@ ROLE_ARN=$(aws cloudformation describe-stacks --stack-name itinerarywatch-deploy
 echo "$ROLE_ARN"
 ```
 
-### 8. Set the two repository variables
+### 8. Set the two repository secrets
 
-**They MUST be GitHub Actions variables, not secrets**: neither is a secret, and a variable stays
-readable in the workflow logs that need it. The deploy workflow reads `AWS_DEPLOY_ROLE_ARN` only
-(see "Deploys"); the workflows that invoke a function read `AWS_ACCOUNT_ID` ("The two repository
-variables").
+**They MUST be GitHub Actions secrets, not variables** (D92): neither is a credential, but a
+variable is printed in clear in every workflow log that reads it, and a public repository's logs
+are public. The deploy workflow reads `AWS_DEPLOY_ROLE_ARN` only (see "Deploys"); the workflows
+that invoke a function read `AWS_ACCOUNT_ID` ("The two repository secrets").
 
 PowerShell:
 
 ```powershell
-gh variable set AWS_ACCOUNT_ID --repo SixbucksSolutions/ItineraryWatch --body $AccountId
-gh variable set AWS_DEPLOY_ROLE_ARN --repo SixbucksSolutions/ItineraryWatch --body $RoleArn
+gh secret set AWS_ACCOUNT_ID --repo SixbucksSolutions/ItineraryWatch --body $AccountId
+gh secret set AWS_DEPLOY_ROLE_ARN --repo SixbucksSolutions/ItineraryWatch --body $RoleArn
 ```
 
 Bash:
 
 ```bash
-gh variable set AWS_ACCOUNT_ID --repo SixbucksSolutions/ItineraryWatch --body "$ACCOUNT_ID"
-gh variable set AWS_DEPLOY_ROLE_ARN --repo SixbucksSolutions/ItineraryWatch --body "$ROLE_ARN"
+gh secret set AWS_ACCOUNT_ID --repo SixbucksSolutions/ItineraryWatch --body "$ACCOUNT_ID"
+gh secret set AWS_DEPLOY_ROLE_ARN --repo SixbucksSolutions/ItineraryWatch --body "$ROLE_ARN"
 ```
 
 **In the web interface instead:** the repository, then Settings, then Secrets and variables, then
-Actions, then the Variables tab, then New repository variable. Add each name and its value there.
+Actions, then the Secrets tab, then New repository secret. Add each name and its value there.
 
 ## Changing a policy later
 
