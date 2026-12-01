@@ -409,9 +409,15 @@ def _minutes(expression: str) -> int:
     return int(match.group(2)) * 60 + int(match.group(1))
 
 
-@pytest.mark.parametrize("time", ["10:00", "23:40", "00:00", "23:59"])
-def test_the_most_searches_are_each_fifteen_minutes_apart_even_past_midnight(time: str) -> None:
-    """29 schedules, each 15 minutes after the one before, wrapping past midnight, none twice."""
+# The latest first time with the most searches: their 29 slots and the notifier's after them end
+# before 24:00 UTC (D101).
+LATEST_WITH_MOST = MINUTES_A_DAY - 1 - CHECKER_MAX_SEARCHES * CHECKER_SCHEDULE_SPACING_MINUTES
+
+
+@pytest.mark.parametrize("time", ["10:00", "00:00", "16:44"])
+def test_the_most_searches_are_each_fifteen_minutes_apart_in_one_day(time: str) -> None:
+    """29 schedules, each 15 minutes after the one before, all in one UTC day, none twice."""
+    assert divmod(LATEST_WITH_MOST, 60) == (16, 44)
     searches = [_search(n) for n in range(1, CHECKER_MAX_SEARCHES + 1)]
     template = _template({"checkerSearches": searches, "checkerScheduleTime": time})
     schedules = _schedules(template)
@@ -420,27 +426,29 @@ def test_the_most_searches_are_each_fifteen_minutes_apart_even_past_midnight(tim
     hour, minute = (int(part) for part in time.split(":"))
     assert minutes[0] == hour * 60 + minute
     for before, after in itertools.pairwise(minutes):
-        assert (after - before) % MINUTES_A_DAY == CHECKER_SCHEDULE_SPACING_MINUTES
+        assert after - before == CHECKER_SCHEDULE_SPACING_MINUTES
         assert 0 <= after < MINUTES_A_DAY
     assert len(set(minutes)) == len(minutes)
     inputs = [json.loads(schedule["Target"]["Input"]) for schedule in schedules]
     assert inputs == [{"search": index} for index in range(CHECKER_MAX_SEARCHES)]
-    # The last is still before the next day's first, a whole spacing or more.
-    assert (minutes[0] - minutes[-1]) % MINUTES_A_DAY >= CHECKER_SCHEDULE_SPACING_MINUTES
 
 
 @pytest.mark.parametrize(
-    ("time", "expressions"),
+    ("time", "searches"),
     [
-        ("23:30", ["cron(30 23 * * ? *)", "cron(45 23 * * ? *)", "cron(0 0 * * ? *)"]),
-        ("23:59", ["cron(59 23 * * ? *)", "cron(14 0 * * ? *)", "cron(29 0 * * ? *)"]),
+        ("16:45", CHECKER_MAX_SEARCHES),
+        ("23:30", 2),
+        ("23:59", 2),
+        ("23:45", 1),
+        ("23:31", 3),
     ],
 )
-def test_a_schedule_past_midnight_wraps_to_the_next_day(time: str, expressions: list[str]) -> None:
-    """A later search's time wraps past 23:59 into the next UTC day, never to 24:00."""
-    searches = [_search(n) for n in range(1, 4)]
-    schedules = _schedules(_template({"checkerSearches": searches, "checkerScheduleTime": time}))
-    assert [schedule["ScheduleExpression"] for schedule in schedules] == expressions
+def test_synthesis_refuses_a_time_whose_slots_reach_the_next_day(time: str, searches: int) -> None:
+    """No search's schedule or the notifier's MAY wrap past midnight into the next day (D101)."""
+    urls = [_search(n) for n in range(1, searches + 1)]
+    context = {"checkerSearches": urls, "checkerScheduleTime": time}
+    with pytest.raises(ValueError, match=r"checkerScheduleTime is not valid: .* past 24:00 UTC"):
+        build({"aws:cdk:bundling-stacks": [], **context})
 
 
 def test_the_schedule_role_may_only_invoke_the_checker() -> None:
@@ -510,7 +518,7 @@ def test_one_schedule_role_serves_every_schedule() -> None:
     [
         ("06:30", "cron(30 6 * * ? *)"),
         ("00:00", "cron(0 0 * * ? *)"),
-        ("23:59", "cron(59 23 * * ? *)"),
+        ("23:29", "cron(29 23 * * ? *)"),
     ],
 )
 def test_the_schedule_time_comes_from_context(time: str, expression: str) -> None:

@@ -176,7 +176,7 @@ the stories that read and write them.
   index, an EventBridge Scheduler schedule in the `default` group that invokes the checker once a
   day, `cron(<minute> <hour> * * ? *)` in the time zone `UTC`. **The first runs at 10:00 UTC
   unless `checkerScheduleTime` says otherwise, and each next one 15 minutes after the one before**,
-  wrapping past midnight into the next UTC day: Terry's two run at 10:00am and 10:15am UTC.
+  all in one UTC day (D101): Terry's two run at 10:00am and 10:15am UTC.
   **Each has no flexible window (`OFF`) and no retry (`MaximumRetryAttempts` 0)**, and its input is
   the constant `{"search": n}`.
 - **The schedules MUST be at least 15 minutes apart**, because the function's timeout is 900
@@ -186,8 +186,8 @@ the stories that read and write them.
   at once. **The spacing keeps each search's check at its own time** instead of behind the one
   before: a check that starts on time ends before the next schedule fires. One that starts late,
   through the scheduler's delivery or Lambda's queue, MAY still be running then, and the next
-  search's check then waits in the queue. A search checked after midnight UTC, when the configured
-  time is late in the day, is checked for that next UTC day, once a day as every search is.
+  search's check then waits in the queue. No schedule is configured past midnight UTC: synthesis
+  refuses a time from which a search's slot or the notifier's would reach 24:00 UTC (D101).
 - **The schedules invoke the function asynchronously, and Lambda retries a failed asynchronous
   invocation twice by default, so the function's own retries are turned off too**
   (`AWS::Lambda::EventInvokeConfig`, `MaximumRetryAttempts` 0): an invocation cut off by its
@@ -279,7 +279,7 @@ set in `cdk.json`'s `context` block or with `-c key=value`:
 | Context key | Default | Holds |
 | --- | --- | --- |
 | `checkerSearches` | Terry's two Jan 2028 Caribbean searches (D2): his Celebrity search, then his Norwegian search (E0.5-T03-S01) | The search URLs, as a JSON list; with `-c`, a string holding that list |
-| `checkerScheduleTime` | `10:00` | The UTC time of day the first search's schedule runs the checker, as `HH:MM`, from `00:00` to `23:59`; each next search's runs 15 minutes later |
+| `checkerScheduleTime` | `10:00` | The UTC time of day the first search's schedule runs the checker, as `HH:MM`, from `00:00` to `23:59`; each next search's runs 15 minutes later, and the notifier's 15 minutes after the last, all before 24:00 UTC (D101) |
 
 **Synthesis MUST refuse, by raising before any template is written**:
 
@@ -298,6 +298,12 @@ set in `cdk.json`'s `context` block or with `-c key=value`:
   parameter and one without, since they share one id and one history.
 - **More than 29 searches** ("The most searches"), or searches whose JSON would pass Lambda's 4 KB
   of environment variables.
+- **A `checkerScheduleTime` from which the notifier's slot reaches 24:00 UTC** (D101): the
+  configured time plus 15 minutes for each configured search MUST be 23:59 UTC or earlier, so that
+  every search's check and the notifier's run fall in one UTC day. The notifier decides the UTC day
+  its clock reads, and a run past midnight would decide the next day before any of its checks,
+  every search not checked. With Terry's two searches the latest time is `23:29`, the notifier
+  then at 11:59pm UTC; with 29 it is `16:44`.
 - **A time that is not `HH:MM`**, such as `9:00`, `24:00` or `10:00Z`.
 
 **How synth knows what the Rust adapters refuse**: `itinerarywatch_infra/searches.py` mirrors each
@@ -479,8 +485,8 @@ the boundary (`RolesWithBoundary`, `Roles`), all named `itinerarywatch-*`. At ru
   - **`WriteOwnLogs`**: `logs:CreateLogStream` and `logs:PutLogEvents` on its log group.
 - **Its schedule, `itinerarywatch-notifier-daily`, runs it once a day in the slot after the last
   search's** (D91, D96): the checker's configured time plus 15 minutes for each configured search,
-  `cron(30 10 * * ? *)` in `UTC` with Terry's two searches from 10:00, so 10:30am UTC, wrapping
-  past midnight into the next UTC day as a search's does. **It has no flexible window (`OFF`) and
+  `cron(30 10 * * ? *)` in `UTC` with Terry's two searches from 10:00, so 10:30am UTC, and
+  always in the same UTC day as every search's (D101). **It has no flexible window (`OFF`) and
   no retry (`MaximumRetryAttempts` 0)**, its input is the constant `{}`, and it is in the `default`
   group. It does not depend on any check having run: a search with no check that day counts as
   not checked (D96).
@@ -1372,7 +1378,7 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
 | `@aws-cdk/core:bootstrapQualifier` | `itinwatch` | The qualifier given to `cdk bootstrap --qualifier`, if it was another one |
 | `githubOidcProviderExists` | `false` | `true` if the account already has GitHub's OIDC provider: an account holds one provider per URL, so the stack then uses it instead of creating a second |
 | `checkerSearches` | Terry's two Jan 2028 Caribbean searches (D2), Celebrity's then Norwegian's | The instance's own Celebrity and Norwegian search URLs, at most 29 ("The checker") |
-| `checkerScheduleTime` | `10:00` | The UTC time of day the first search's schedule runs the checker, as `HH:MM` |
+| `checkerScheduleTime` | `10:00` | The UTC time of day the first search's schedule runs the checker, as `HH:MM`, early enough that the notifier's slot, 15 minutes a search later, is before 24:00 UTC (D101) |
 | `emailDomain` | `itinerarywatch.com` | The domain the instance sends email from, which the stack makes SES's identity; its owner adds the DKIM records in its DNS ("After the notifier's first deploy") |
 | `emailSender` | `summaries@itinerarywatch.com` | The address every email is sent from, which MUST be at `emailDomain` |
 

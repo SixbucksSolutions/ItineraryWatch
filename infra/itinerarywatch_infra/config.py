@@ -120,7 +120,8 @@ DEFAULT_CHECKER_SCHEDULE_TIME = "10:00"
 # The minutes between two searches' schedules (E0.5-T03-S01): the checker's timeout, 900 seconds,
 # so that two invocations never overlap under its reserved concurrency of 1 (infra/README.md).
 CHECKER_SCHEDULE_SPACING_MINUTES = 15
-# The minutes in a UTC day, past which a schedule's time wraps to the next day.
+# The minutes in a UTC day. Every search's schedule and the notifier's MUST fall before its end
+# (`checker_config`), so that none wraps into the next UTC day.
 MINUTES_A_DAY = 24 * 60
 
 CONTEXT_GITHUB_REPOSITORY = "githubRepository"
@@ -191,10 +192,11 @@ class CheckerConfig:
         """Return the minutes after midnight UTC of search `index`'s daily schedule.
 
         The first search runs at the configured time, and each next one
-        `CHECKER_SCHEDULE_SPACING_MINUTES` later, wrapping past midnight into the next UTC day.
+        `CHECKER_SCHEDULE_SPACING_MINUTES` later. `checker_config` refuses a time from which any
+        search's slot or the notifier's would reach 24:00 UTC, so every one is in the same UTC day.
         """
         start = self.schedule_hour * 60 + self.schedule_minute
-        return (start + index * CHECKER_SCHEDULE_SPACING_MINUTES) % MINUTES_A_DAY
+        return start + index * CHECKER_SCHEDULE_SPACING_MINUTES
 
     def schedule_expression(self, index: int) -> str:
         """Return EventBridge Scheduler's cron expression for search `index`, once a day.
@@ -210,7 +212,9 @@ class CheckerConfig:
 
         It is the slot after the last search's (D91, D96): the configured time plus
         `CHECKER_SCHEDULE_SPACING_MINUTES` for each configured search, so 10:30 with two searches
-        from 10:00, wrapping past midnight as a search's time does.
+        from 10:00. It MUST be in the same UTC day as every search's (`checker_config`), since the
+        notifier decides the UTC day its clock reads, and would otherwise decide a day before any
+        of that day's checks.
         """
         return self.schedule_minutes(len(self.searches))
 
@@ -348,9 +352,10 @@ def checker_config(scope: Construct) -> CheckerConfig:
     """Read and check the checker's searches and schedule time from the app's context.
 
     Synthesis stops on an empty list, a URL of no line with URL rules (Celebrity's and
-    Norwegian's), a URL its line's rules would refuse, two URLs of one search, or a time that is not
-    `HH:MM`. The stack refuses more searches than the checker's limits allow
-    (`app_stack.check_search_count`).
+    Norwegian's), a URL its line's rules would refuse, two URLs of one search, a time that is not
+    `HH:MM`, or a time from which the notifier's slot, after every search's, would reach 24:00 UTC
+    (D101): every search's check and the notifier's run MUST fall in one UTC day. The stack
+    refuses more searches than the checker's limits allow (`app_stack.check_search_count`).
     """
     urls = _context_searches(scope)
     if not urls:
@@ -372,11 +377,20 @@ def checker_config(scope: Construct) -> CheckerConfig:
         raise _invalid(
             CONTEXT_CHECKER_SCHEDULE_TIME, f"{time!r} is not HH:MM, from 00:00 to 23:59."
         )
-    return CheckerConfig(
+    config = CheckerConfig(
         searches=tuple(urls),
         schedule_hour=int(match["hour"]),
         schedule_minute=int(match["minute"]),
     )
+    if config.notifier_minutes >= MINUTES_A_DAY:
+        latest = MINUTES_A_DAY - 1 - len(urls) * CHECKER_SCHEDULE_SPACING_MINUTES
+        why = (
+            f"{time!r} with {len(urls)} search(es) puts the notifier's run at or past 24:00 UTC, "
+            "in the next UTC day, before any of that day's checks; with these searches it MUST be "
+            f"{latest // 60:02}:{latest % 60:02} or earlier."
+        )
+        raise _invalid(CONTEXT_CHECKER_SCHEDULE_TIME, why)
+    return config
 
 
 def email_config(scope: Construct) -> EmailConfig:

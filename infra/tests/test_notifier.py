@@ -419,9 +419,9 @@ def test_the_schedule_runs_the_notifier_after_the_last_search_with_no_retry() ->
         ("10:00", 1, "cron(15 10 * * ? *)"),
         ("10:00", 3, "cron(45 10 * * ? *)"),
         ("06:30", 2, "cron(0 7 * * ? *)"),
-        ("23:30", 2, "cron(0 0 * * ? *)"),
-        ("23:59", 1, "cron(14 0 * * ? *)"),
-        ("23:50", 3, "cron(35 0 * * ? *)"),
+        ("23:14", 2, "cron(44 23 * * ? *)"),
+        ("23:29", 2, "cron(59 23 * * ? *)"),
+        ("23:44", 1, "cron(59 23 * * ? *)"),
         ("00:00", CHECKER_MAX_SEARCHES, "cron(15 7 * * ? *)"),
     ],
 )
@@ -430,7 +430,7 @@ def test_the_schedule_follows_the_checkers_time_and_searches(
     searches: int,
     expression: str,
 ) -> None:
-    """The checker's time plus 15 minutes a search, wrapping past midnight to the next day."""
+    """The checker's time plus 15 minutes a search, in the same UTC day as every search's."""
     urls = [_search(n) for n in range(1, searches + 1)]
     template = _template({"checkerSearches": urls, "checkerScheduleTime": time})
     schedule = _schedule(template)
@@ -443,11 +443,23 @@ def test_the_schedule_follows_the_checkers_time_and_searches(
     ]
     assert len(checker) == searches
     hour, minute = (int(part) for part in time.split(":"))
-    last = (hour * 60 + minute + (searches - 1) * CHECKER_SCHEDULE_SPACING_MINUTES) % MINUTES_A_DAY
+    last = hour * 60 + minute + (searches - 1) * CHECKER_SCHEDULE_SPACING_MINUTES
     notifier = _minutes(expression)
     assert last in checker
-    assert (notifier - last) % MINUTES_A_DAY == CHECKER_SCHEDULE_SPACING_MINUTES
+    assert notifier - last == CHECKER_SCHEDULE_SPACING_MINUTES
+    assert notifier < MINUTES_A_DAY
     assert notifier not in checker
+
+
+@pytest.mark.parametrize(
+    ("time", "searches"),
+    [("23:30", 2), ("23:45", 1), ("23:59", 1), ("16:45", CHECKER_MAX_SEARCHES)],
+)
+def test_a_notifier_slot_past_midnight_is_refused(time: str, searches: int) -> None:
+    """At 24:00 UTC or later the notifier would decide the next day before its checks (D101)."""
+    urls = [_search(n) for n in range(1, searches + 1)]
+    with pytest.raises(ValueError, match=r"checkerScheduleTime is not valid: .*MUST be"):
+        _template({"checkerSearches": urls, "checkerScheduleTime": time})
 
 
 def test_the_schedule_role_may_only_invoke_the_notifier() -> None:
