@@ -1,7 +1,32 @@
-//! Norwegian Cruise Line's reader (E0.2-T03-S02): a user's `/vacations` search URL in, the search
-//! API's response read into a [`report::ProbeReport`] out.
+//! Norwegian Cruise Line: a user's `/vacations` search URL in, and every sailing of the search,
+//! with its days, out, as the common record (D57, D59), through [`NorwegianAdapter`]'s
+//! [`sailing::Adapter`] (E0.5-T02-S01); or a failure with its reason (D9). It also holds v0.2's
+//! reader, [`read`], which the probe uses until E0.5-T03-S02 moves it to the adapter.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
+//!
+//! The adapter (D89):
+//!
+//! - **A read MUST be the search, then, for each itinerary it lists, one sailings call, and one
+//!   events call for each of its sailings in the search's months**, one after another, in the
+//!   search's order, each events call with the sailing row's own `packageId`. The adapter module
+//!   says the order of every request and every check.
+//! - **A read MUST make at most [`MAX_REQUESTS`] requests and MUST finish within [`DEADLINE`]**:
+//!   before each request, a read that knows it needs more requests, or has less than
+//!   [`REQUEST_ALLOWANCE`] of the deadline left, MUST stop and fail `incomplete`. A test MAY give
+//!   the read its own [`Clock`].
+//! - **A read MUST take what Akamai's cache serves and MUST NOT try to get round it**: no request
+//!   MAY carry a cache-busting parameter, or any parameter Norwegian's own site does not send.
+//!   [`NorwegianAdapter::read_with_cache`] reports every response's `cdn-cache` and
+//!   `x-envoy-upstream-service-time` beside the read, and a failure's detail ends with them.
+//! - **A sailing's days MUST come from its events, and MUST match the sailing** (its dates, its
+//!   nights and its `sailingEventSequence`), or the read fails `unexpected_shape`. An event the
+//!   adapter does not know MUST fail the read rather than be guessed at.
+//! - **The market MUST be checked on every response** (D33): `x-nclh-country: us` on the search,
+//!   every sailings call and every events call, and `USD` on every itinerary and sailing row. Every
+//!   request states it with `Cookie: ak_country=USA`, and sends no other cookie.
+//!
+//! v0.2's reader (E0.2-T03-S02), kept unchanged until E0.5-T03-S02:
 //!
 //! - [`read`] MUST make one search request, then at most one sailings request for each of the
 //!   first 3 itineraries (D23), and no more, with no loop and no retry.
@@ -11,21 +36,27 @@
 //! - The market MUST be checked on every read: the search's response MUST say `x-nclh-country: us`
 //!   and price every itinerary in `USD`, and each sailings response MUST say `x-nclh-country: us`.
 //!
-//! The shape of this crate's public API is shared with the `celebrity` reader, so that the probe
-//! drives both the same way.
+//! [`canonical_search`] gives a search's canonical form (E0.5-T01-S02), which the adapter's
+//! `Adapter::canonical_search` returns, and which `infra/itinerarywatch_infra/searches.py` mirrors
+//! for `cdk synth`. The shared table `fixtures/norwegian/search-urls.json` is run by both, so that
+//! the two cannot drift without a test failing.
 //!
-//! [`canonical_search`] gives a search's canonical form (E0.5-T01-S02), which the Norwegian
-//! adapter's `Adapter::canonical_search` (E0.5-T02-S01) MUST return, and which
-//! `infra/itinerarywatch_infra/searches.py` mirrors for `cdk synth`. The shared table
-//! `fixtures/norwegian/search-urls.json` is run by both, so that the two cannot drift without a
-//! test failing.
+//! [`ReqwestFetch`] is the real transport for both: it implements [`sailing::Fetch`] for the
+//! adapter and this crate's own [`Fetch`] for v0.2's reader.
 
+mod adapter;
+mod clock;
+mod days;
 mod read;
 mod search;
 mod transport;
 
 use std::time::SystemTime;
 
+pub use adapter::{
+    DEADLINE, MAX_REQUESTS, NorwegianAdapter, NorwegianRead, REQUEST_ALLOWANCE, ResponseCache,
+};
+pub use clock::{Clock, MonotonicClock};
 pub use transport::ReqwestFetch;
 
 /// A request a reader makes: the `http` crate's type, body as bytes.

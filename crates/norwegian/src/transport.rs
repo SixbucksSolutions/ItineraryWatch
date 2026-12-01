@@ -20,7 +20,8 @@ use crate::{Fetch, FetchError, HttpRequest, HttpResponse};
 /// probe's timeout in `infra/` is sized from that.
 const TIMEOUT: Duration = Duration::from_secs(15);
 
-/// The real transport: reqwest 0.13.5 blocking, rustls with aws-lc-rs (`reqwest/rustls`),
+/// The real transport, for v0.2's reader through this crate's [`Fetch`] and for the adapter through
+/// [`sailing::Fetch`]: reqwest 0.13.5 blocking, rustls with aws-lc-rs (`reqwest/rustls`),
 /// `redirect::Policy::none()`, `retry(reqwest::retry::never())`, `no_proxy()`, a 15 s timeout, no
 /// cookie store, and gzip and brotli decompression. The body it returns is decompressed.
 pub struct ReqwestFetch {
@@ -72,6 +73,14 @@ impl Fetch for ReqwestFetch {
         builder
             .body(body.to_vec())
             .map_err(|error| FetchError(format!("The response could not be kept: {error}")))
+    }
+}
+
+/// The same one request, for the adapter: [`sailing::Fetch`]'s request and response are this
+/// crate's own types, the `http` crate's, and only the error type differs.
+impl sailing::Fetch for ReqwestFetch {
+    fn fetch(&self, request: HttpRequest) -> Result<HttpResponse, sailing::FetchError> {
+        Fetch::fetch(self, request).map_err(|FetchError(text)| sailing::FetchError(text))
     }
 }
 
