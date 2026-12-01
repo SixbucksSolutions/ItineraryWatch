@@ -47,7 +47,8 @@ pub const fn line_name(line: CruiseLine) -> &'static str {
 /// 3. For a search that is failing, its reason in a few lowercase words and its snake-case name
 ///    (`Reason: the site refused the request (refused).`), and for a reason that changed, the
 ///    reason before.
-/// 4. For a failed check, its `detail` as the line wrote it, on one line (`Detail: ...`).
+/// 4. For a failed check, its `detail` as the line wrote it, on one line (`Detail: ...`), unless
+///    it is empty or only white space.
 /// 5. When the check ran, its time (`Checked: 2026-12-03 11:00am CET`, D67), in `zone`, or in UTC,
 ///    labelled, where `zone` is `None`; and when no check ran, a line that says so.
 ///
@@ -108,7 +109,9 @@ fn block(day: Date, alert: &Alert, zone: Option<&Zone>) -> String {
     }
     if let Some(detail) = &alert.detail {
         let one_line = detail.split_whitespace().collect::<Vec<_>>().join(" ");
-        lines.push(format!("Detail: {one_line}"));
+        if !one_line.is_empty() {
+            lines.push(format!("Detail: {one_line}"));
+        }
     }
     lines.push(match alert.checked_at {
         Some(at) => format!("Checked: {}", format_time(at, zone)),
@@ -203,7 +206,7 @@ mod tests {
              \n\
              Celebrity: started failing.\n\
              https://www.example.com/cruises?country=USA&search=aruba\n\
-             Reason: the site answered for another market (other_market).\n\
+             Reason: the site answered for another market, or did not say which (other_market).\n\
              Detail: The site answered for Canada.\n\
              Checked: 2026-12-03 11:00am CET\n"
         );
@@ -222,6 +225,13 @@ mod tests {
             email.text
         );
         assert!(!email.text.contains("03T"), "{}", email.text);
+    }
+
+    #[test]
+    fn a_detail_of_only_white_space_gives_no_detail_line() {
+        let alerts = [started(FailureReason::Refused, " \n\t")];
+        let email = render(date("2026-12-03"), &alerts, None).expect("An email");
+        assert!(!email.text.contains("Detail:"), "{}", email.text);
     }
 
     #[test]

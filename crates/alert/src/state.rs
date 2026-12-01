@@ -63,7 +63,9 @@ impl AlertReason {
                 "the answer did not repeat the search's filters"
             }
             Self::Failure(FailureReason::Incomplete) => "the answer held only part of the results",
-            Self::Failure(FailureReason::OtherMarket) => "the site answered for another market",
+            Self::Failure(FailureReason::OtherMarket) => {
+                "the site answered for another market, or did not say which"
+            }
             Self::Failure(FailureReason::EmptyUnconfirmed) => {
                 "the results were empty and the site did not say so"
             }
@@ -202,7 +204,7 @@ impl AlertState {
 
 /// The state's JSON: every field written, `reason`, `since` and `lastTold` possibly `null`.
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Wire {
     failing: bool,
     #[serde(default)]
@@ -372,6 +374,9 @@ mod tests {
             r#"{"failing":false}"#,
             r#"{"failing":false,"lastDay":"2026-02-30"}"#,
             r#"{"failing":"no","lastDay":"2026-12-04"}"#,
+            // A field the contract does not name, and a field twice.
+            r#"{"failing":false,"reason":null,"since":null,"lastTold":null,"lastDay":"2026-12-04","last_day":"2026-12-04"}"#,
+            r#"{"failing":false,"lastDay":"2026-12-04","lastDay":"2026-12-05"}"#,
         ];
         for json in refused {
             assert!(

@@ -73,6 +73,9 @@ pub fn format_time(at: UtcSeconds, zone: Option<&Zone>) -> String {
         None => (Offset::UTC, "UTC".to_owned()),
     };
     let local = offset.to_datetime(timestamp);
+    if local.year() < 1 {
+        return format!("{} seconds since the epoch, UTC", at.0);
+    }
     let hour = local.hour();
     let (twelve, am_pm) = match hour {
         0 => (12, "am"),
@@ -297,12 +300,21 @@ mod tests {
             format_time(UtcSeconds(i64::MAX), None),
             "9223372036854775807 seconds since the epoch, UTC"
         );
+        // Years before 1 are in jiff's range, and are not shown as a date either.
+        let earliest = Timestamp::MIN.as_second();
+        assert_eq!(
+            format_time(UtcSeconds(earliest), None),
+            format!("{earliest} seconds since the epoch, UTC")
+        );
+        assert_eq!(
+            format_time(at("0001-01-01T00:00:00Z"), None),
+            "0001-01-01 12:00am UTC"
+        );
     }
 
     /// **The time zones MUST NOT depend on the system's zone database.** `jiff` reads
     /// `/usr/share/zoneinfo` and `TZDIR` only through the features named here, so the manifests
-    /// MUST NOT turn one on. The crate's tests also pass with `TZDIR` pointing at an empty
-    /// directory (the rustdoc's "The system's time zone database is not used").
+    /// MUST NOT turn one on (the rustdoc's "The system's time zone database is not used").
     #[test]
     fn the_manifests_keep_the_system_zone_database_out() {
         let workspace = include_str!("../../Cargo.toml");
@@ -326,5 +338,16 @@ mod tests {
             .find(|line| line.starts_with("jiff"))
             .expect("The crate's jiff line");
         assert_eq!(own_line, "jiff.workspace = true");
+    }
+
+    /// **The database `jiff` uses is the bundled one**, whatever turned on `jiff`'s features: a
+    /// feature that another crate of the build turns on, which the manifests' test cannot see,
+    /// makes `jiff` prefer the system's `/usr/share/zoneinfo`, where it exists, and fails this.
+    #[test]
+    fn the_database_in_use_is_the_bundled_one() {
+        assert_eq!(
+            format!("{:?}", jiff::tz::db()),
+            "TimeZoneDatabase(Bundled(available))"
+        );
     }
 }

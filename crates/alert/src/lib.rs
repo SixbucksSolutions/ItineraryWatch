@@ -49,7 +49,8 @@
 //! `tzdb-concatenated`) is built: the code that would read them is compiled out, since Lambda's
 //! runtime may lack the database. **A feature of `jiff` MUST NOT be added in this crate's own
 //! `Cargo.toml` or in the workspace's without checking that none of those three comes with it**; a
-//! test fails when one of them is named.
+//! test fails when one of them is named, and another when the database `jiff` uses is not the
+//! bundled one, which also catches one turned on by another crate of the build.
 
 mod days;
 mod decide;
