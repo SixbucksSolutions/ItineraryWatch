@@ -1798,3 +1798,21 @@ Summaries. This settles D9's open point on the owner's alert and D67's open poin
   - **Nothing alerts the owner when the notifier itself fails**, an accepted gap until v0.9.
 - **What Terry provides comes between T03 and T04**: the DNS records, the verified addresses and
   the two items, each walked through one step at a time.
+
+## D98: Epic v0.6 is approved and starts
+
+**Terry, 2026-12-01**: "Approve, start T01". This approves [docs/epics/v0.6.md](epics/v0.6.md) and
+its plan block as D97 proposed them, with every design call in it, and starts its T01.
+
+- **v0.6's epic card MUST be in In Progress with the epic's description and its one
+  `agentspace-plan` block, and its seven stories MUST have cards in Ready For Work**, made by the
+  keeper as Bot (D21). **The `v0.6` milestone starts when the epic card enters In Progress** (D84),
+  with a cap of 10 hours, the plan's budgets summed: the architect adds it to
+  `scripts/milestones.json` once the keeper gives the cards' numbers.
+- **T01's dev lead starts once the keeper has made T01's plan lease and told agentspace's architect
+  (D1)**, and has said so with its GO-AHEAD. **The `v0.6-T01` milestone is added, and T01's four
+  cards move to In Progress, only once the dev lead is running and its model and effort are checked**
+  (D82, D84, D94).
+- **D80 applies**: the keeper releases the architect's `s` lease, makes T01's plan lease and then
+  remakes the architect's at `s`, which ends the architect's session if the host is resized. So the
+  architect brought `docs/handoff-architect.md` up to date with this decision.
