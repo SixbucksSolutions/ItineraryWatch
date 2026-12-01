@@ -35,6 +35,10 @@ const SEARCH_API: &str = "https://www.ncl.com/api/v2/vacations/search";
 /// The sailings API the site's "View Dates" grid calls, one itinerary at a time (D23).
 const SAILINGS_API: &str = "https://www.ncl.com/api/vacations/sailings/";
 
+/// The events API the site's itinerary drawer calls, one itinerary and package at a time: a
+/// sailing's days (D89, docs/research/norwegian-days.md). It takes no query.
+const EVENTS_API: &str = "https://www.ncl.com/api/vacations/events/";
+
 /// The duration buckets the site offers, labelled in days (D24).
 pub(crate) const DURATIONS: [&str; 4] = ["1-4", "5-8", "9-14", "15"];
 
@@ -244,6 +248,20 @@ impl Search {
         );
         get(&url).map_err(|_| url)
     }
+}
+
+/// The events request for one itinerary's package, with no query (D89). The adapter MUST check
+/// that both values are non-empty ASCII alphanumeric before it calls this; each is still encoded.
+pub(crate) fn events_request(
+    itinerary_code: &str,
+    package_id: &str,
+) -> Result<HttpRequest, String> {
+    let url = format!(
+        "{EVENTS_API}{}/package/{}",
+        encode(itinerary_code),
+        encode(package_id)
+    );
+    get(&url).map_err(|_| url)
 }
 
 /// A GET of `url` with [`HEADERS`] and an empty body.

@@ -1,6 +1,6 @@
 [package]
 name = "norwegian"
-description = "Norwegian Cruise Line's reader: one search read into a probe report (E0.2-T03-S02, D23, D24, D33)."
+description = "The Norwegian Cruise Line adapter: every sailing of a search, with its days, from the search, sailings and events calls (E0.5-T02-S01, D89); and v0.2's reader (E0.2-T03-S02) until E0.5-T03-S02."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,6 +13,7 @@ http.workspace = true
 report = { path = "../report" }
 # Rustls with aws-lc-rs, which cross-compiles to arm64 Lambda (docs/research/rust-http-client.md).
 reqwest = { workspace = true, features = ["rustls"] }
+sailing = { path = "../sailing" }
 serde_json.workspace = true
 url.workspace = true
 utc = { path = "../utc" }

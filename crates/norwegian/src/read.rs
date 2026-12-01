@@ -11,6 +11,9 @@
 //!   each of the first [`SAILINGS_CALLS`] itineraries, once (D23). A failed sailings call MUST NOT
 //!   fail the search's read: its itinerary is listed without a departure date, and a note says
 //!   why.
+//! - The adapter (E0.5-T02-S01) runs this module's recognition, market and echo checks on its own
+//!   responses, so **a change to them MUST keep both v0.2's reader and the adapter as their
+//!   documentation says**.
 
 use std::collections::BTreeSet;
 use std::time::SystemTime;
@@ -28,22 +31,23 @@ use crate::{Fetch, FetchError, HttpRequest, HttpResponse};
 const SAILINGS_CALLS: usize = 3;
 
 /// The country the search's market is in, as `x-nclh-country` names it.
-const COUNTRY: &str = "us";
+pub(crate) const COUNTRY: &str = "us";
 
 /// The currency the search's market prices in, as `currencyCode` names it.
-const CURRENCY: &str = "USD";
+pub(crate) const CURRENCY: &str = "USD";
 
 /// Why a response is not what the reader looks for, and the one sentence that says so.
 #[derive(Debug)]
-struct Failure {
+pub(crate) struct Failure {
     /// The report's reason.
-    reason: FailureReason,
+    pub(crate) reason: FailureReason,
     /// The sentence for the report's `detail`.
-    detail: String,
+    pub(crate) detail: String,
 }
 
 impl Failure {
-    fn new(reason: FailureReason, detail: impl Into<String>) -> Self {
+    /// A failure with its reason and its one sentence.
+    pub(crate) fn new(reason: FailureReason, detail: impl Into<String>) -> Self {
         Self {
             reason,
             detail: detail.into(),
@@ -53,9 +57,9 @@ impl Failure {
 
 /// One itinerary as the search lists it.
 #[derive(Debug)]
-struct Itinerary {
+pub(crate) struct Itinerary {
     /// The itinerary's code, such as `GEM9MIANPICBRORJWILFMHMIA`.
-    code: String,
+    pub(crate) code: String,
     /// The ship's name, or its code when the response names none.
     ship: String,
     /// The ship's code, such as `GEM`.
@@ -80,11 +84,11 @@ impl Itinerary {
 
 /// The search's results, as the response lists them.
 #[derive(Debug)]
-struct Listing {
+pub(crate) struct Listing {
     /// How many itineraries the site says the search has.
-    total: u64,
+    pub(crate) total: u64,
     /// The itineraries the response held, in its order.
-    itineraries: Vec<Itinerary>,
+    pub(crate) itineraries: Vec<Itinerary>,
 }
 
 /// Sends the search request, then the sailings requests a read allows, and reads them.
@@ -216,7 +220,7 @@ fn read_listing(
 }
 
 /// The body of a response positively recognised as JSON from the site's API, or why it is not.
-fn recognise(response: &HttpResponse, request_url: &str) -> Result<Value, Failure> {
+pub(crate) fn recognise(response: &HttpResponse, request_url: &str) -> Result<Value, Failure> {
     let status = response.status().as_u16();
     if matches!(status, 401 | 403 | 429) {
         return Err(Failure::new(
@@ -285,7 +289,7 @@ fn is_maintenance(lowercased: &str) -> bool {
 }
 
 /// The search response's `total` and itineraries, or why the body does not hold them.
-fn parse_listing(body: &Value) -> Result<Listing, Failure> {
+pub(crate) fn parse_listing(body: &Value) -> Result<Listing, Failure> {
     let total = body.get("total").and_then(Value::as_u64).ok_or_else(|| {
         Failure::new(
             FailureReason::UnexpectedShape,
@@ -334,7 +338,7 @@ fn itinerary(value: &Value) -> Option<Itinerary> {
 }
 
 /// The check that the response is the US market in US dollars (D33).
-fn check_market(country: Option<&str>, listing: &Listing) -> Result<(), Failure> {
+pub(crate) fn check_market(country: Option<&str>, listing: &Listing) -> Result<(), Failure> {
     let Some(country) = country else {
         return Err(Failure::new(
             FailureReason::OtherMarket,
@@ -376,7 +380,7 @@ fn check_market(country: Option<&str>, listing: &Listing) -> Result<(), Failure>
 }
 
 /// The check that the response selected exactly the filters the search asked for.
-fn check_echo(search: &Search, body: &Value) -> Result<(), Failure> {
+pub(crate) fn check_echo(search: &Search, body: &Value) -> Result<(), Failure> {
     for filter in FILTERS {
         let Some(requested) = search.requested(filter) else {
             continue;
@@ -609,7 +613,7 @@ fn http_facts(response: &HttpResponse) -> HttpFacts {
 }
 
 /// The `desc` of Akamai's `server-timing: cdn-cache` entry, such as `HIT`, when present.
-fn cache_status(response: &HttpResponse) -> Option<String> {
+pub(crate) fn cache_status(response: &HttpResponse) -> Option<String> {
     response
         .headers()
         .get_all("server-timing")
@@ -631,7 +635,7 @@ fn cache_status(response: &HttpResponse) -> Option<String> {
 }
 
 /// A header's value, trimmed, when it is present and readable as text.
-fn header<'a>(response: &'a HttpResponse, name: &str) -> Option<&'a str> {
+pub(crate) fn header<'a>(response: &'a HttpResponse, name: &str) -> Option<&'a str> {
     response
         .headers()
         .get(name)
@@ -658,14 +662,14 @@ fn join(values: &BTreeSet<&str>) -> String {
 }
 
 /// `count` and the noun for it, singular or plural.
-fn plural(count: u64, one: &str, many: &str) -> String {
+pub(crate) fn plural(count: u64, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
 /// The one sentence a `detail` gives when no response came back, with the transport's own text
 /// after a colon: "No response came back: the request failed: …". The text's first letter is
 /// lowered unless it starts an acronym such as "DNS", so the whole reads as one sentence.
-fn no_response(text: &str) -> String {
+pub(crate) fn no_response(text: &str) -> String {
     let text = text.trim();
     let mut chars = text.chars();
     let text = match (chars.next(), chars.next()) {
