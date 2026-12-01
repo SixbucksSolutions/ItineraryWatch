@@ -15,7 +15,7 @@ ASSUMING = sorted(
 )
 
 
-def test_the_workflows_that_assume_a_role_are_the_five_known() -> None:
+def test_the_workflows_that_assume_a_role_are_the_six_known() -> None:
     """A new one MUST be added here on purpose, so that it is held to these rules."""
     assert ASSUMING == [
         "check-run.yml",
@@ -23,6 +23,7 @@ def test_the_workflows_that_assume_a_role_are_the_five_known() -> None:
         "history-show.yml",
         "probe-run.yml",
         "rehearsal-run.yml",
+        "summary-run.yml",
     ]
 
 

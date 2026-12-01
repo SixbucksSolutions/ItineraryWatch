@@ -1,15 +1,16 @@
-"""The application stack: the tables, and the functions with their schedule and roles."""
+"""The application stack: the tables, the functions with their schedules and roles, and SES."""
 
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from aws_cdk import Duration, Environment, IStackSynthesizer, RemovalPolicy, Stack
+from aws_cdk import CfnOutput, Duration, Environment, IStackSynthesizer, RemovalPolicy, Stack
 from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_scheduler as scheduler
+from aws_cdk import aws_ses as ses
 from cargo_lambda_cdk import BundlingOptions, RustFunction
 
 from itinerarywatch_infra.config import (
@@ -28,6 +29,11 @@ from itinerarywatch_infra.config import (
     HISTORY_FUNCTION_NAME,
     HISTORY_INVOKER_ROLE_NAME,
     MINUTES_A_DAY,
+    NOTIFIER_EXECUTION_ROLE_NAME,
+    NOTIFIER_FUNCTION_NAME,
+    NOTIFIER_SCHEDULE_NAME,
+    NOTIFIER_SCHEDULE_ROLE_NAME,
+    NOTIFIER_SENDER_VARIABLE,
     PROBE_EXECUTION_ROLE_NAME,
     PROBE_FUNCTION_NAME,
     PROBE_INVOKER_ROLE_NAME,
@@ -39,6 +45,7 @@ from itinerarywatch_infra.config import (
     TABLE_PARTITION_KEY,
     TABLE_SORT_KEY,
     checker_config,
+    email_config,
 )
 
 if TYPE_CHECKING:
@@ -46,7 +53,7 @@ if TYPE_CHECKING:
 
     from constructs import Construct
 
-    from itinerarywatch_infra.config import CheckerConfig
+    from itinerarywatch_infra.config import CheckerConfig, EmailConfig
 
 # The probe crate's manifest, in the Cargo workspace beside this folder. cargo-lambda-cdk builds
 # it with `cargo lambda build --release --arm64 --bin probe --locked` (D35, D38).
@@ -219,6 +226,72 @@ HISTORY_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
 # is a Query, on the data table alone.
 HISTORY_TABLE_ACTIONS = ("dynamodb:Query",)
 
+# The notifier's crate (E0.6-T02-S01, E0.6-T03-S01), built as the checker is, with
+# `--bin notifier-lambda`.
+NOTIFIER_MANIFEST = (
+    Path(__file__).resolve().parents[2] / "crates" / "notifier-lambda" / "Cargo.toml"
+)
+NOTIFIER_BINARY = "notifier-lambda"
+# The notifier makes no request to a cruise line: its time is its calls, each bounded as the
+# checker's DynamoDB calls are (`DYNAMODB_CALL_TIMEOUT`: 3 s to connect, 5 s an attempt, at most 3
+# attempts, 15 s a call in all), SES's `SendEmail` too (`crates/notifier-lambda`, `ses.rs`). A run
+# makes, at most:
+#   The owner, read once                                                               1 call
+#   The watches, listed once: one Query, a call for each page of them             1 call a page
+#   Each configured search's alert: its state and its check read, its new state put     3 calls
+#   The owner's day: its claim and the read of a lost one, the one email, and its result
+#   read, put and read again when the put's condition fails                            6 calls
+#   Each watch: for each of its searches, at most one a line (D2), its check and its day's
+#   changes read; its claim and the read of a lost one; its result read, put and read
+#   again                                                                    2 x 2 + 2 + 3 = 9 calls
+#   and, beyond those, two version reads for each change of the day and one SendEmail for each
+#   recipient.
+# The watches, their recipients and the day's changes are not configuration, so no sum bounds every
+# run, and the timeout is Lambda's longest, 900 s, as the checker's and the history function's are.
+# Terry's instance, with its two searches and one watch, makes 1 + 1 + 2 x 3 + 6 + 9 = 23 calls
+# before its sends and version reads; at the full 15 s each that is 345 s, and with 30 s for the
+# start, the clients and the answer, 375 s, which leaves 525 s, 35 more calls at their full 15 s,
+# for the sends and version reads. A call within the region takes tens of milliseconds, so 900 s
+# holds thousands. Running out costs a watch's day, never a duplicate: a watch is claimed before its
+# sends, so one cut off after its claim is reported as a claim with no result and never sent again
+# by itself (D96), and one never reached stays unclaimed, for a later run that day, such as
+# `summary-run.yml`'s. `tests/test_notifier.py` pins the sum.
+NOTIFIER_OWNER_CALLS = 1
+NOTIFIER_WATCHES_CALLS = 1
+NOTIFIER_ALERT_CALLS_PER_SEARCH = 3
+NOTIFIER_OWNER_DAY_CALLS = 6
+NOTIFIER_SEARCHES_PER_WATCH = 2
+NOTIFIER_READS_PER_WATCH_SEARCH = 2
+NOTIFIER_CLAIM_CALLS = 2
+NOTIFIER_RESULT_CALLS = 3
+NOTIFIER_HEADROOM_SECONDS = 30
+NOTIFIER_TIMEOUT_SECONDS = LAMBDA_MAX_TIMEOUT_SECONDS
+NOTIFIER_MEMORY_MIB = 256
+# One invocation at a time. Two runs at once are safe, since every watch's day and the owner's are
+# claimed by a conditional write, but SES's sandbox sends at most one email a second, and one run
+# sends its emails one after another. With one at a time, `summary-run.yml` invoked while the
+# schedule's run is going is throttled and its job fails, to be run again; the schedule's own
+# invocation is asynchronous, so a throttle never loses it: Lambda keeps a throttled asynchronous
+# event and tries it again for up to 6 hours, whatever its retry attempts.
+NOTIFIER_RESERVED_CONCURRENCY = 1
+NOTIFIER_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
+# The DynamoDB actions the notifier calls through `store::DynamoStore`, and no other: `GetItem` (the
+# owner, a check, a version, a day's claim and an alert state), `Query` (the watches and a search's
+# changes) and `PutItem` (a day's claim and its result, and an alert state). It deletes and scans
+# nothing. A day's run uses the data table alone; a rehearsal reads the owner from the data table
+# and reads and writes the rehearsal's table, so the role holds the three on both.
+NOTIFIER_TABLE_ACTIONS = (
+    "dynamodb:GetItem",
+    "dynamodb:PutItem",
+    "dynamodb:Query",
+)
+# The DKIM key SES makes for the domain identity, Easy DKIM's longer one.
+DKIM_KEY_LENGTH = "RSA_2048_BIT"
+# The three DKIM CNAME records SES gives for the identity, each an output of the stack as two:
+# `DkimRecord<n>Name` and `DkimRecord<n>Value`, which Terry adds in Cloudflare's DNS
+# (infra/README.md, "After the notifier's first deploy").
+DKIM_RECORDS = 3
+
 
 def check_search_count(searches: int, limits: Mapping[str, int] | None = None) -> None:
     """Refuse more searches than any of the checker's limits allows (`CHECKER_SEARCH_LIMITS`).
@@ -234,6 +307,22 @@ def check_search_count(searches: int, limits: Mapping[str, int] | None = None) -
             raise ValueError(message)
 
 
+def check_environment_size(environment: Mapping[str, str]) -> None:
+    """Refuse a function's environment past Lambda's 4,096 bytes, names and values together.
+
+    The searches are most of it, so the refusal names their context key. The notifier's
+    environment is the checker's with the sender added, and is checked again with it.
+    """
+    size = sum(len(name.encode()) + len(value.encode()) for name, value in environment.items())
+    if size > LAMBDA_ENVIRONMENT_LIMIT_BYTES:
+        message = (
+            f"Context value {CONTEXT_CHECKER_SEARCHES} is not valid: the searches take"
+            f" {size} bytes of the function's environment, past Lambda's"
+            f" {LAMBDA_ENVIRONMENT_LIMIT_BYTES}."
+        )
+        raise ValueError(message)
+
+
 class AppStack(Stack):
     """ItineraryWatch's application stack.
 
@@ -247,7 +336,12 @@ class AppStack(Stack):
     (E0.5-T03-S01), with the schedules' one role. And it
     holds the rehearsal and the history function (E0.4-T03-S02), each with its log group and its
     role, and the role `rehearsal-run.yml`, `history-show.yml` and `check-run.yml` assume to invoke
-    them and the checker. Later stories add the rest of the backend (D34).
+    them and the checker. And it holds the notifier (E0.6-T03-S01): SES's domain identity with Easy
+    DKIM, whose three DKIM records are the stack's outputs, a Rust Lambda function that emails each
+    watch's daily summary and the owner's alert through it, its log group and role, and one daily
+    EventBridge Scheduler schedule, after the last search's, with a role of its own; the same GitHub
+    role, assumed by `summary-run.yml`, MAY invoke it too. Later stories add the rest of the backend
+    (D34).
 
     `data_table` and `rehearsal_table` are the two tables, for the functions that later stories
     grant access to them.
@@ -294,7 +388,11 @@ class AppStack(Stack):
         self._checker_schedules(checker, config)
         rehearsal = self._rehearsal()
         history = self._history(environment)
-        self._history_invoker([checker, rehearsal, history], provider, github_subject)
+        email = email_config(self)
+        identity = self._email_identity(email)
+        notifier = self._notifier(environment, email, identity)
+        self._notifier_schedule(notifier, config)
+        self._history_invoker([checker, rehearsal, history, notifier], provider, github_subject)
 
     def _data_table(self) -> dynamodb.Table:
         # The history MUST NOT be discarded (D10): the table is kept when the stack is deleted or
@@ -427,14 +525,7 @@ class AppStack(Stack):
             CHECKER_SEARCHES_VARIABLE: json.dumps(list(config.searches), separators=(",", ":")),
             CHECKER_TABLE_VARIABLE: DATA_TABLE_NAME,
         }
-        size = sum(len(name.encode()) + len(value.encode()) for name, value in environment.items())
-        if size > LAMBDA_ENVIRONMENT_LIMIT_BYTES:
-            message = (
-                f"Context value {CONTEXT_CHECKER_SEARCHES} is not valid: the searches take"
-                f" {size} bytes of the function's environment, past Lambda's"
-                f" {LAMBDA_ENVIRONMENT_LIMIT_BYTES}."
-            )
-            raise ValueError(message)
+        check_environment_size(environment)
         return environment
 
     def _checker(self, config: CheckerConfig, environment: dict[str, str]) -> lambda_.IFunction:
@@ -672,6 +763,190 @@ class AppStack(Stack):
             log_group=log_group,
         )
 
+    def _email_identity(self, email: EmailConfig) -> ses.CfnEmailIdentity:
+        # SES's domain identity (D96), with Easy DKIM: SES makes the key pair, signs every email
+        # from the domain, and gives three CNAME records, which verify the domain once they are in
+        # its DNS. No custom MAIL FROM domain and no configuration set: SES's own MAIL FROM is
+        # used. The stack's tag reaches it, which the execution policy requires on its create
+        # (`EmailCreate`) and its changes (`EmailOwned`), and the boundary on every send (D47).
+        identity = ses.CfnEmailIdentity(
+            self,
+            "EmailIdentity",
+            email_identity=email.domain,
+            dkim_signing_attributes=ses.CfnEmailIdentity.DkimSigningAttributesProperty(
+                next_signing_key_length=DKIM_KEY_LENGTH,
+            ),
+        )
+        for number in range(1, DKIM_RECORDS + 1):
+            CfnOutput(
+                self,
+                f"DkimRecord{number}Name",
+                description=f"The name of DKIM CNAME record {number} for {email.domain}.",
+                value=identity.get_att(f"DkimDNSTokenName{number}").to_string(),
+            )
+            CfnOutput(
+                self,
+                f"DkimRecord{number}Value",
+                description=f"The target of DKIM CNAME record {number} for {email.domain}.",
+                value=identity.get_att(f"DkimDNSTokenValue{number}").to_string(),
+            )
+        return identity
+
+    def _notifier(
+        self,
+        environment: dict[str, str],
+        email: EmailConfig,
+        identity: ses.CfnEmailIdentity,
+    ) -> lambda_.IFunction:
+        log_group = logs.LogGroup(
+            self,
+            "NotifierLogGroup",
+            log_group_name=f"/aws/lambda/{NOTIFIER_FUNCTION_NAME}",
+            retention=NOTIFIER_LOG_RETENTION,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        tables = [self.data_table.table_arn, self.rehearsal_table.table_arn]
+        domain_identity = self.format_arn(
+            service="ses",
+            resource="identity",
+            resource_name=identity.ref,
+        )
+        # SES checks `ses:SendEmail` against the identity of the From address, the domain's. While
+        # the account is in SES's sandbox it MAY also check it against each recipient's verified
+        # address identity: SES's developer guide says only that the sandbox "will prevent the
+        # implementation of some of these policies"
+        # (https://docs.aws.amazon.com/ses/latest/dg/control-user-access.html), and SES's sandbox
+        # sends only to verified addresses
+        # (https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html). So the role
+        # MAY send to the account's address identities too, `identity/*@*`, which no domain
+        # identity's name matches, and only with the configured sender as the From
+        # (`ses:FromAddress`), so that it sends from no other identity. The boundary allows a send
+        # only through an identity tagged `project: itinerarywatch` (D47), so each address Terry
+        # verifies carries that tag (infra/README.md). It MAY be cut to the domain's identity once
+        # the account leaves the sandbox (v1.0).
+        address_identities = self.format_arn(
+            service="ses",
+            resource="identity",
+            resource_name="*@*",
+        )
+        notifier_environment = {**environment, NOTIFIER_SENDER_VARIABLE: email.sender}
+        check_environment_size(notifier_environment)
+        # Its own role, with no AWS managed policy: it MAY read the tables' items and put them with
+        # the three calls it makes, send email from the sender only, write its own log group, and
+        # nothing else.
+        role = iam.Role(
+            self,
+            "NotifierExecutionRole",
+            role_name=NOTIFIER_EXECUTION_ROLE_NAME,
+            description=(
+                "The notifier's execution role: the tables' items, SES's SendEmail from the"
+                " sender, and its own logs."
+            ),
+            assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
+            inline_policies={
+                "ReadWriteWatches": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=list(NOTIFIER_TABLE_ACTIONS),
+                            resources=tables,
+                        ),
+                    ],
+                ),
+                "SendFromTheSender": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=["ses:SendEmail"],
+                            resources=[domain_identity, address_identities],
+                            conditions={"StringEquals": {"ses:FromAddress": email.sender}},
+                        ),
+                    ],
+                ),
+                "WriteOwnLogs": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=["logs:CreateLogStream", "logs:PutLogEvents"],
+                            resources=[log_group.log_group_arn],
+                        ),
+                    ],
+                ),
+            },
+        )
+        return RustFunction(
+            self,
+            "Notifier",
+            manifest_path=str(NOTIFIER_MANIFEST),
+            binary_name=NOTIFIER_BINARY,
+            function_name=NOTIFIER_FUNCTION_NAME,
+            description=(
+                "Emails each watch's daily summary and the owner's alert once a UTC day"
+                " (E0.6-T03-S01)."
+            ),
+            runtime="provided.al2023",
+            architecture=lambda_.Architecture.ARM_64,
+            bundling=BundlingOptions(
+                architecture=lambda_.Architecture.ARM_64,
+                cargo_lambda_flags=["--locked"],
+            ),
+            memory_size=NOTIFIER_MEMORY_MIB,
+            timeout=Duration.seconds(NOTIFIER_TIMEOUT_SECONDS),
+            reserved_concurrent_executions=NOTIFIER_RESERVED_CONCURRENCY,
+            # The schedule invokes it asynchronously, and Lambda retries a failed one twice by
+            # default: none here, so that a run that failed is looked at before another sends.
+            retry_attempts=0,
+            # The checker's searches and the data table, exactly as the checker is told them, so
+            # that a watch's URL is matched to the searches the checker checks (D66), and the
+            # sender.
+            environment=notifier_environment,
+            role=role,
+            log_group=log_group,
+        )
+
+    def _notifier_schedule(self, notifier: lambda_.IFunction, config: CheckerConfig) -> None:
+        # Its own role, as the checker's schedules have: it MAY invoke the notifier and nothing
+        # else, and only EventBridge Scheduler in this account MAY assume it.
+        role = iam.Role(
+            self,
+            "NotifierScheduleRole",
+            role_name=NOTIFIER_SCHEDULE_ROLE_NAME,
+            description="Assumed by the notifier's daily schedule to invoke the notifier (D96).",
+            assumed_by=iam.ServicePrincipal(
+                "scheduler.amazonaws.com",
+                conditions={"StringEquals": {"aws:SourceAccount": self.account}},
+            ),
+            inline_policies={
+                "InvokeNotifier": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=["lambda:InvokeFunction"],
+                            resources=[notifier.function_arn],
+                        ),
+                    ],
+                ),
+            },
+        )
+        # Once a day, in the slot after the last search's (D91, D96), with no retry and no
+        # flexible window, as the checker's are. Its input is the constant `{}`, the day's run.
+        minutes = config.notifier_minutes
+        scheduler.CfnSchedule(
+            self,
+            "NotifierSchedule",
+            name=NOTIFIER_SCHEDULE_NAME,
+            description=(
+                "Runs the notifier once a day at"
+                f" {minutes // 60:02d}:{minutes % 60:02d} UTC (E0.6-T03-S01)."
+            ),
+            schedule_expression=config.notifier_expression,
+            schedule_expression_timezone="UTC",
+            flexible_time_window=scheduler.CfnSchedule.FlexibleTimeWindowProperty(mode="OFF"),
+            state="ENABLED",
+            target=scheduler.CfnSchedule.TargetProperty(
+                arn=notifier.function_arn,
+                role_arn=role.role_arn,
+                input="{}",
+                retry_policy=scheduler.CfnSchedule.RetryPolicyProperty(maximum_retry_attempts=0),
+            ),
+        )
+
     def _history_invoker(
         self,
         functions: list[lambda_.IFunction],
@@ -680,14 +955,14 @@ class AppStack(Stack):
     ) -> None:
         # Trusted exactly as the probe's invoker is (D50, D51): GitHub's OIDC for main only, by its
         # immutable subject, with StringEquals, for one-hour sessions. It MAY invoke the checker,
-        # the rehearsal and the history function, by their ARNs, and nothing else.
+        # the rehearsal, the history function and the notifier, by their ARNs, and nothing else.
         iam.Role(
             self,
             "GitHubHistoryRole",
             role_name=HISTORY_INVOKER_ROLE_NAME,
             description=(
-                "Assumed by check-run.yml, rehearsal-run.yml and history-show.yml on main through"
-                " OIDC to invoke their functions (D51, D66)."
+                "Assumed by check-run.yml, rehearsal-run.yml, history-show.yml and summary-run.yml"
+                " on main through OIDC to invoke their functions (D51, D66, E0.6-T03-S01)."
             ),
             max_session_duration=Duration.hours(1),
             assumed_by=iam.OpenIdConnectPrincipal(

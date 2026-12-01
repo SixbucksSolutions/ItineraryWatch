@@ -10,7 +10,7 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 
 | Stack | Holds |
 | --- | --- |
-| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51); and the checker (E0.4-T03-S01), which is the function `itinerarywatch-checker`, its log group, its execution role `itinerarywatch-checker-execution`, the schedules `itinerarywatch-checker-daily-<n>`, one for each configured search, that each run it once a day (E0.5-T03-S01), and the schedules' one role `itinerarywatch-checker-schedule`; and the rehearsal and the history function (E0.4-T03-S02), which are the functions `itinerarywatch-rehearsal` and `itinerarywatch-history`, their log groups, their execution roles `itinerarywatch-rehearsal-execution` and `itinerarywatch-history-execution`, and the role `itinerarywatch-github-history` that `rehearsal-run.yml`, `history-show.yml` and `check-run.yml` assume to invoke them and the checker |
+| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51); and the checker (E0.4-T03-S01), which is the function `itinerarywatch-checker`, its log group, its execution role `itinerarywatch-checker-execution`, the schedules `itinerarywatch-checker-daily-<n>`, one for each configured search, that each run it once a day (E0.5-T03-S01), and the schedules' one role `itinerarywatch-checker-schedule`; and the rehearsal and the history function (E0.4-T03-S02), which are the functions `itinerarywatch-rehearsal` and `itinerarywatch-history`, their log groups, their execution roles `itinerarywatch-rehearsal-execution` and `itinerarywatch-history-execution`, and the role `itinerarywatch-github-history` that `rehearsal-run.yml`, `history-show.yml`, `check-run.yml` and `summary-run.yml` assume to invoke them, the checker and the notifier; and the notifier (E0.6-T03-S01), which is SES's domain identity `itinerarywatch.com` with Easy DKIM, whose three DKIM records are the stack's outputs, the function `itinerarywatch-notifier`, its log group, its execution role `itinerarywatch-notifier-execution`, the schedule `itinerarywatch-notifier-daily` that runs it once a day after the last search's, and that schedule's role `itinerarywatch-notifier-schedule` |
 | `itinerarywatch-deploy-role` | GitHub's OIDC provider for `token.actions.githubusercontent.com`, and the role `itinerarywatch-github-deploy`, which only this repository's `main` branch MAY assume |
 
 - **The deploy role's trust policy** has one statement: it accepts
@@ -176,7 +176,7 @@ the stories that read and write them.
   index, an EventBridge Scheduler schedule in the `default` group that invokes the checker once a
   day, `cron(<minute> <hour> * * ? *)` in the time zone `UTC`. **The first runs at 10:00 UTC
   unless `checkerScheduleTime` says otherwise, and each next one 15 minutes after the one before**,
-  wrapping past midnight into the next UTC day: Terry's two run at 10:00am and 10:15am UTC.
+  all in one UTC day (D101): Terry's two run at 10:00am and 10:15am UTC.
   **Each has no flexible window (`OFF`) and no retry (`MaximumRetryAttempts` 0)**, and its input is
   the constant `{"search": n}`.
 - **The schedules MUST be at least 15 minutes apart**, because the function's timeout is 900
@@ -186,8 +186,8 @@ the stories that read and write them.
   at once. **The spacing keeps each search's check at its own time** instead of behind the one
   before: a check that starts on time ends before the next schedule fires. One that starts late,
   through the scheduler's delivery or Lambda's queue, MAY still be running then, and the next
-  search's check then waits in the queue. A search checked after midnight UTC, when the configured
-  time is late in the day, is checked for that next UTC day, once a day as every search is.
+  search's check then waits in the queue. No schedule is configured past midnight UTC: synthesis
+  refuses a time from which a search's slot or the notifier's would reach 24:00 UTC (D101).
 - **The schedules invoke the function asynchronously, and Lambda retries a failed asynchronous
   invocation twice by default, so the function's own retries are turned off too**
   (`AWS::Lambda::EventInvokeConfig`, `MaximumRetryAttempts` 0): an invocation cut off by its
@@ -279,7 +279,7 @@ set in `cdk.json`'s `context` block or with `-c key=value`:
 | Context key | Default | Holds |
 | --- | --- | --- |
 | `checkerSearches` | Terry's two Jan 2028 Caribbean searches (D2): his Celebrity search, then his Norwegian search (E0.5-T03-S01) | The search URLs, as a JSON list; with `-c`, a string holding that list |
-| `checkerScheduleTime` | `10:00` | The UTC time of day the first search's schedule runs the checker, as `HH:MM`, from `00:00` to `23:59`; each next search's runs 15 minutes later |
+| `checkerScheduleTime` | `10:00` | The UTC time of day the first search's schedule runs the checker, as `HH:MM`, from `00:00` to `23:59`; each next search's runs 15 minutes later, and the notifier's 15 minutes after the last, all before 24:00 UTC (D101) |
 
 **Synthesis MUST refuse, by raising before any template is written**:
 
@@ -298,6 +298,12 @@ set in `cdk.json`'s `context` block or with `-c key=value`:
   parameter and one without, since they share one id and one history.
 - **More than 29 searches** ("The most searches"), or searches whose JSON would pass Lambda's 4 KB
   of environment variables.
+- **A `checkerScheduleTime` from which the notifier's slot reaches 24:00 UTC** (D101): the
+  configured time plus 15 minutes for each configured search MUST be 23:59 UTC or earlier, so that
+  every search's check and the notifier's run fall in one UTC day. The notifier decides the UTC day
+  its clock reads, and a run past midnight would decide the next day before any of its checks,
+  every search not checked. With Terry's two searches the latest time is `23:29`, the notifier
+  then at 11:59pm UTC; with 29 it is `16:44`.
 - **A time that is not `HH:MM`**, such as `9:00`, `24:00` or `10:00Z`.
 
 **How synth knows what the Rust adapters refuse**: `itinerarywatch_infra/searches.py` mirrors each
@@ -371,12 +377,13 @@ checker's resources and checks that the policy allows each one:
   the `history-view` crate's test pins.
 - **Each has its own log group, `/aws/lambda/<name>`, made by the stack** with a 30-day retention,
   and deleted with the stack.
-- **`itinerarywatch-github-history` is the role `rehearsal-run.yml`, `history-show.yml` and
-  `check-run.yml` assume.** Its trust policy is the probe invoker's exactly: GitHub's OIDC provider,
-  referenced and not created, main's immutable subject and `sts.amazonaws.com`, both with
-  `StringEquals`, no wildcard, and sessions of one hour at most. **Its one permission is
-  `lambda:InvokeFunction` on the checker's, the rehearsal's and the history function's ARNs, and
-  nothing else.** The probe's role is unchanged.
+- **`itinerarywatch-github-history` is the role `rehearsal-run.yml`, `history-show.yml`,
+  `check-run.yml` and `summary-run.yml` assume.** Its trust policy is the probe invoker's exactly:
+  GitHub's OIDC provider, referenced and not created, main's immutable subject and
+  `sts.amazonaws.com`, both with `StringEquals`, no wildcard, and sessions of one hour at most.
+  **Its one permission is `lambda:InvokeFunction` on the checker's, the rehearsal's, the history
+  function's and, since E0.6-T03-S01, the notifier's ARNs, and nothing else.** The probe's role is
+  unchanged.
 - **All three roles carry `itinerarywatch-boundary`**, which already allows what each uses
   (`TableData`, which holds `dynamodb:Scan`, `WriteLogs` and `InvokeFunctions`), and the tag
   `project: itinerarywatch`. `tests/test_rehearsal_and_history.py` pins every statement.
@@ -421,6 +428,179 @@ invocation's settings (`Functions`), log groups (`LogGroups`), and roles with in
 the boundary (`RolesWithBoundary`, `Roles`), all named `itinerarywatch-*`. At run time the boundary's
 `TableData` allows `dynamodb:Scan` on `table/itinerarywatch-*`, and its `InvokeFunctions` allows
 `lambda:InvokeFunction` on `function:itinerarywatch-*`.
+
+### The notifier and SES's identity (E0.6-T03-S01, D96, D100)
+
+- **`itinerarywatch.com` is SES's domain identity**, `AWS::SES::EmailIdentity`, which the stack
+  creates in `us-east-2` with Easy DKIM: SES makes a 2,048-bit key pair (`RSA_2048_BIT`), signs
+  every email from the domain with it, and gives three CNAME records, which verify the domain once
+  they are in its DNS ("After the notifier's first deploy"). **No custom MAIL FROM domain and no
+  configuration set are used**, as the epic says. It carries the tag `project: itinerarywatch`,
+  on the resource itself, which the execution policy requires to create it and to change it, and
+  the boundary to send through it (D47).
+- **The stack's six outputs are the three DKIM records**: `DkimRecord1Name` and
+  `DkimRecord1Value` to `DkimRecord3Name` and `DkimRecord3Value`, each record's name and the target
+  its CNAME points to, from the identity's `DkimDNSTokenName<n>` and `DkimDNSTokenValue<n>`.
+- **`itinerarywatch-notifier` is a Rust Lambda function**, built from `crates/notifier-lambda` with
+  `cargo lambda build --release --arm64 --bin notifier-lambda --locked`, on `provided.al2023` on
+  arm64, with 256 MB and a 900-second timeout. **Its payload MUST be exactly `{}`, the day's run,
+  or `{"rehearsal": n}`, `n` from 1 to 4**, and it refuses any other before anything is read or
+  sent; `crates/README.md` says what each does and what it returns.
+- **Its environment is the checker's two variables, exactly, and the sender**:
+  `ITINERARYWATCH_SEARCHES` and `ITINERARYWATCH_TABLE`, from the same `checkerSearches` context, so
+  that a watch's URL is matched to the searches the checker checks (D66), and
+  `ITINERARYWATCH_SENDER`, `summaries@itinerarywatch.com`. Synthesis checks the three together
+  against Lambda's 4 KB of variables.
+- **Its reserved concurrency is 1.** Two runs at once are safe, since every watch's day and the
+  owner's are claimed with a conditional write, but SES's sandbox sends at most one email a
+  second, and a run sends its emails one after another. **So `summary-run.yml` invoked while the
+  schedule's run is going is refused by Lambda**, and its job fails, to be run again; the
+  schedule's own invocation is asynchronous, and Lambda keeps a throttled one and tries it again
+  for up to 6 hours, so a manual run never loses it. Like the checker's, it needs the account's
+  concurrency limit to leave room for it.
+- **Its asynchronous invocation's retries are off** (`AWS::Lambda::EventInvokeConfig`,
+  `MaximumRetryAttempts` 0), so that a run that failed is looked at before another sends.
+- **Its log group, `/aws/lambda/itinerarywatch-notifier`, is made by the stack** with a 30-day
+  retention, and is deleted with the stack. No line of it holds an address, a body or a failure's
+  detail (`crates/notifier-lambda`).
+- **Its execution role, `itinerarywatch-notifier-execution`, MAY read and put the tables' items,
+  send email from the sender, and write its own log group, and nothing else**, in three inline
+  policies:
+  - **`ReadWriteWatches`**: `dynamodb:GetItem`, `dynamodb:Query` and `dynamodb:PutItem`, the three
+    calls the notifier makes through `store::DynamoStore`, on `itinerarywatch-data` and
+    `itinerarywatch-rehearsal`. `GetItem` reads the owner, a day's check, a version, a day's claim
+    and a search's alert state; `Query` reads the watches and a search's changes; `PutItem` writes
+    a day's claim, its result and an alert state. **It deletes and scans nothing**, which
+    `tests/test_notifier.py` checks in the store's source. A day's run uses the data table alone; a
+    rehearsal reads the owner from the data table and its claims and states are in the rehearsal's.
+  - **`SendFromTheSender`**: `ses:SendEmail` on the domain's identity and on
+    `identity/*@*`, the account's address identities, which no domain identity's name matches, on
+    the condition that `ses:FromAddress` is the sender. **The address identities are there for
+    SES's sandbox**: SES's sandbox sends only to verified addresses, and its developer guide says
+    its restrictions "will prevent the implementation of some of these policies"
+    (<https://docs.aws.amazon.com/ses/latest/dg/control-user-access.html>) without saying which, so
+    the role is allowed to send through each recipient's own identity too, in case SES checks it.
+    **The condition holds it to the sender as the From**, so it sends from no other identity. It
+    MAY be cut to the domain's identity once the account leaves the sandbox, in v1.0.
+  - **`WriteOwnLogs`**: `logs:CreateLogStream` and `logs:PutLogEvents` on its log group.
+- **Its schedule, `itinerarywatch-notifier-daily`, runs it once a day in the slot after the last
+  search's** (D91, D96): the checker's configured time plus 15 minutes for each configured search,
+  `cron(30 10 * * ? *)` in `UTC` with Terry's two searches from 10:00, so 10:30am UTC, and
+  always in the same UTC day as every search's (D101). **It has no flexible window (`OFF`) and
+  no retry (`MaximumRetryAttempts` 0)**, its input is the constant `{}`, and it is in the `default`
+  group. It does not depend on any check having run: a search with no check that day counts as
+  not checked (D96).
+- **Its one role, `itinerarywatch-notifier-schedule`, MAY invoke the notifier and nothing else**,
+  and only `scheduler.amazonaws.com` MAY assume it, on the condition that `aws:SourceAccount` is the
+  stack's own account, as the checker's schedules' role.
+- **Both roles carry `itinerarywatch-boundary`** and the tag `project: itinerarywatch`.
+- **`itinerarywatch-github-history` MAY invoke the notifier too**, for `summary-run.yml` ("The
+  rehearsal and the history function").
+
+#### The notifier's timeout
+
+**The notifier makes no request to a cruise line, so its time is its calls**, each bounded by the
+checker's constants: 3 seconds to connect, 5 an attempt, at most 3 attempts, 15 a call in all, for
+`DynamoDB` and SES's `SendEmail` alike (`crates/notifier-lambda`, `ses.rs`). A run makes at most:
+
+| Part | Calls |
+| --- | --- |
+| The owner, read once | 1 |
+| The watches, listed once: one `Query`, a call for each page of them | 1 a page |
+| Each configured search's alert: its state and its check read, its new state put | 3 a search |
+| The owner's day: its claim and the read of a lost one, the one email, and its result read, put and read again | 6 |
+| Each watch: for each of its searches, at most one a line (D2), its check and its day's changes read; its claim and the read of a lost one; its result read, put and read again | 2 × 2 + 2 + 3 = 9 a watch |
+| Each change of the day: the two versions it names | 2 a change |
+| Each recipient of a watch with a summary: one `SendEmail` | 1 a recipient |
+
+- **The watches, their recipients and the day's changes are not configuration**, so no sum bounds
+  every run, and **the timeout is Lambda's longest, 900 seconds**, as the checker's and the history
+  function's are. Terry's instance, with two searches and one watch, makes 1 + 1 + 2 × 3 + 6 + 9 =
+  23 calls before its sends and version reads: 345 seconds at the full 15 each, and 375 with 30 for
+  the start, the clients and the answer, which leaves 525, 35 more calls at their full 15, for the
+  sends and version reads. A call within the region takes tens of milliseconds, so 900 seconds
+  holds thousands. `tests/test_notifier.py` pins the sum.
+- **Running out costs a watch's day, never a duplicate**: a watch is claimed before its sends, so
+  one cut off after its claim is reported as a claim with no result and never sent again by itself
+  (D96), and one never reached stays unclaimed, for a later run that day, such as
+  `summary-run.yml`'s.
+- **`summary-run.yml`'s read timeout, 930 seconds, MUST be longer than the function's 900**, and its
+  job's 20 minutes longer still; `tests/test_rehearsal_and_history.py` checks both.
+
+#### `summary-run.yml`
+
+**`.github/workflows/summary-run.yml` runs the notifier by hand**, through
+`itinerarywatch-github-history`, as the other workflows that invoke a function do: on `main` only,
+by `workflow_dispatch`, with no `environment:`, the account id masked, and one synchronous
+invocation with the AWS CLI's retries off.
+
+- **Its one input is the run**: `day`, the day's run, which sends to every watch's recipients
+  exactly as the schedule's run does, or a rehearsal step, `1` to `4`, which sends to the owner
+  only and is run after `rehearsal-run.yml`'s same step. It is checked before any AWS step.
+- **It MUST NOT print an address, an email's body or a failure's detail anywhere** (D92): the
+  answer is not printed to the log and no raw JSON is written to the job summary, unlike
+  `rehearsal-run.yml`; an `error` field's text, which holds SES's or the store's words, is never
+  shown, only that there was one; and a function error is named by its kind, `Handled` or
+  `Unhandled`, alone, its answer not shown.
+- **Its job summary is `scripts/history_summary.py summary`**: the UTC day and the run, each
+  watch's position, id, outcome, subject and sends by recipient position, each search's decision,
+  state, reason and alert, and the owner's email's outcome, subject, count of alerts and send,
+  with every id, reason and subject from the answer shown as inline code, so that no Markdown,
+  link or HTML in a watch's title is rendered, and any `@` word in it hidden.
+  `tests/test_history_summary.py` tests it on an answer `crates/notifier-lambda` pins.
+- **The job MUST fail** when the role cannot be assumed, the function errs, its answer is not the
+  notifier's or not for the run chosen, or any part of the run failed: a watch or a search with an
+  error, a send that failed, or the owner's email with an error or a failed send. It fails after
+  writing the summary, with a fixed message, so that the summary shows which part. A watch's day
+  claimed before with no result, and no owner stored, are warned of and do not fail it.
+- **A run MAY be repeated**: every watch's day and the owner's are claimed once a UTC day, so a
+  second run that day sends nothing and shows what the first decided.
+
+#### The notifier's first run
+
+**The schedule's first run after the deploy is the next 10:30am UTC.** With no watch item and no
+owner item in `itinerarywatch-data` yet, it answers, exactly:
+
+- **No watch**: `watches` is empty, since the `Query` of `WATCHES` finds none, and nothing is
+  claimed or sent.
+- **Each configured search decided for the owner's alert**, with no write: a search read that day
+  is `healthy` with no alert, and one whose check failed, or that has no check that day, is
+  `failing` with its reason and `started_failing`.
+- **The owner's email `no_owner`**: no owner is stored, so no alert is sent, the owner's day is not
+  claimed, and **no search's alert state is stored**.
+
+**So the run writes no item at all.** A search that was failing is decided again from no state on
+the next run, so its first alert is not lost once the owner is stored. `summary-run.yml` for the
+day shows the same, with a warning that no owner is stored.
+
+#### No policy change for the notifier
+
+**The execution policy and the boundary needed no widening.** `tests/test_policies.py` lists every
+call CloudFormation makes for the notifier's resources and the identity, and checks each:
+
+- **The function, its asynchronous invocation's settings, its log group, its two roles and its
+  schedule** are of the checker's five types with the checker's settings, named
+  `itinerarywatch-notifier*`, so the checker's list, made the notifier's, is allowed under
+  `Functions`, `LogGroups`, `RolesWithBoundary`, `Roles`, `PassRoles` and `Schedules`.
+- **`AWS::SES::EmailIdentity`'s handlers**, from CloudFormation's registry schema for `us-east-2`
+  (`aws-ses-emailidentity.json` in
+  <https://schema.cloudformation.us-east-2.amazonaws.com/CloudformationSchema.zip>): create calls
+  `ses:CreateEmailIdentity` and `ses:TagResource`, allowed by `EmailCreate` only with the project
+  tag in the request, and `ses:PutEmailIdentityMailFromAttributes`,
+  `ses:PutEmailIdentityFeedbackAttributes`, `ses:PutEmailIdentityDkimAttributes` and
+  `ses:UntagResource`, allowed by `EmailOwned` only on an identity tagged `project:
+  itinerarywatch`, which it is from its create, since its schema tags on create
+  (`tagOnCreate`); and `ses:GetEmailIdentity` and `ses:ListTagsForResource`, allowed by
+  `EmailRead` with no condition. Read calls the last two; update calls the same `Put*` calls,
+  `ses:PutEmailIdentityConfigurationSetAttributes` and `ses:PutEmailIdentityDkimSigningAttributes`
+  too, under `EmailOwned`; delete calls `ses:DeleteEmailIdentity`, under `EmailOwned`. The list
+  handler's `ses:ListEmailIdentities` is never called by a deploy, and is left out, as the tables'
+  `ListTables` is.
+- **At run time** the boundary's `TableData`, `WriteLogs` and `InvokeFunctions` allow what the
+  roles use, and its `SendEmail` allows `ses:SendEmail` only through an identity tagged `project:
+  itinerarywatch`: the domain's is, and **each address Terry verifies in the sandbox MUST be
+  tagged so too** ("After the notifier's first deploy", step 4), in case SES checks the recipient's
+  identity.
 
 ## The execution policy and the boundary (D47)
 
@@ -669,13 +849,14 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
 | Secret | Read by | Holds |
 | --- | --- | --- |
 | `AWS_DEPLOY_ROLE_ARN` | `deploy.yml` | The ARN of `itinerarywatch-github-deploy`, from the deploy-role stack's `DeployRoleArn` output |
-| `AWS_ACCOUNT_ID` | `probe-run.yml`, `check-run.yml`, `rehearsal-run.yml` and `history-show.yml` | The account's id |
+| `AWS_ACCOUNT_ID` | `probe-run.yml`, `check-run.yml`, `rehearsal-run.yml`, `history-show.yml` and `summary-run.yml` | The account's id |
 
 - **`AWS_ACCOUNT_ID` is not needed to deploy**: the role's ARN already holds the account, and the CDK
   CLI takes the account from the credentials. **Each workflow that invokes a function builds its
   role's ARN from it**, `arn:aws:iam::<account>:role/<role>`. GitHub masks a secret everywhere, so
   the logs show it only as `***`. The role is `itinerarywatch-github-probe` for `probe-run.yml`, and
-  `itinerarywatch-github-history` for `check-run.yml`, `rehearsal-run.yml` and `history-show.yml`.
+  `itinerarywatch-github-history` for `check-run.yml`, `rehearsal-run.yml`, `history-show.yml` and
+  `summary-run.yml`.
   It MUST NOT be used to put an account into the CDK app's environment.
 - **Both are secrets, not variables** (step 8, D92). Neither is a credential, but the repository is
   public (D92), and a variable is printed in clear in every log that reads it, which would show the
@@ -716,7 +897,8 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
 **Run these from `infra/`.** CI runs the same on each pull request (`.github/workflows/infra.yml`),
 and a finding MUST fail it (D30).
 
-**`cdk synth` builds the probe, the checker, the rehearsal and the history function**, so it
+**`cdk synth` builds the probe, the checker, the rehearsal, the history function and the
+notifier**, so it
 needs the Rust toolchain that `crates/rust-toolchain.toml` pins and `cargo-lambda` 1.9.2 on the
 `PATH` (`crates/README.md` says how to install them). **On the agentspace host it MUST run with
 the worktree's own `CARGO_TARGET_DIR`** (D73, AGENTS.md), such as
@@ -993,6 +1175,160 @@ gh secret set AWS_DEPLOY_ROLE_ARN --repo SixbucksSolutions/ItineraryWatch --body
 **In the web interface instead:** the repository, then Settings, then Secrets and variables, then
 Actions, then the Secrets tab, then New repository secret. Add each name and its value there.
 
+## After the notifier's first deploy, run by Terry from his laptop
+
+**Terry MUST run these himself, one at a time and in order, after `deploy.yml` has deployed the
+notifier (E0.6-T03-S01)**, from his laptop with his own AWS CLI and credentials, in a PowerShell
+window with no `AWS_EC2_METADATA_DISABLED`, as in the bootstrap. No agent MAY run them (D43, D45),
+and no workflow MAY put the items, since a workflow's inputs show on its public run page (D96).
+Every command is in `us-east-2`. The epic's demo, E0.6-T04-S01, waits for all five steps; step 3,
+SES's check of the records, MAY take the longest.
+
+**No address MAY be committed** (D92): the files of step 5 MUST be kept outside the repository's
+checkout, and nothing here is pasted into a card, a commit or a pull request.
+
+### 1. Read the three DKIM records
+
+PowerShell and bash:
+
+```bash
+aws cloudformation describe-stacks --stack-name itinerarywatch-app --region us-east-2 --query "Stacks[0].Outputs[?starts_with(OutputKey, 'DkimRecord')].[OutputKey,OutputValue]" --output table
+```
+
+It prints six rows: `DkimRecord1Name` and `DkimRecord1Value` to `DkimRecord3Name` and
+`DkimRecord3Value`. **Each `Name` is a record's name**, such as
+`<token>._domainkey.itinerarywatch.com`, and **its `Value` the target its CNAME points to**, such
+as `<token>.dkim.amazonses.com`.
+
+### 2. Add the records in Cloudflare's DNS
+
+In Cloudflare's dashboard: the `itinerarywatch.com` zone, then DNS, then Records, then Add record,
+once for each record:
+
+| Type | Name | Target or content | Proxy status | TTL |
+| --- | --- | --- | --- | --- |
+| `CNAME` | `DkimRecord1Name`'s value | `DkimRecord1Value`'s value | DNS only | Auto |
+| `CNAME` | `DkimRecord2Name`'s value | `DkimRecord2Value`'s value | DNS only | Auto |
+| `CNAME` | `DkimRecord3Name`'s value | `DkimRecord3Value`'s value | DNS only | Auto |
+| `TXT` | `_dmarc` | `v=DMARC1; p=none` | Not offered | Auto |
+
+- **Each CNAME MUST be DNS only, the grey cloud, never proxied**: SES reads the record itself, and
+  a proxied one answers with Cloudflare's addresses instead. Cloudflare takes the full name and
+  shows it without the zone's suffix.
+- **The DMARC record is `_dmarc.itinerarywatch.com`** with `v=DMARC1; p=none`: it asks receivers to
+  deliver as usual and only says the domain has a policy. **It has no `rua` tag**: an aggregate
+  report address would be an address in public DNS, and v0.6 reads no reports.
+
+### 3. Wait for SES to show the domain verified
+
+SES checks the records on its own, usually within minutes and at most within 72 hours.
+
+PowerShell and bash:
+
+```bash
+aws sesv2 get-email-identity --email-identity itinerarywatch.com --region us-east-2 --query "[VerifiedForSendingStatus, DkimAttributes.Status]" --output text
+```
+
+- **Verified prints `True` and `SUCCESS`.** `False` and `PENDING` means SES has not seen the
+  records yet: run it again later. `FAILED` or `TEMPORARY_FAILURE` means a record is wrong or
+  proxied: check step 2.
+- **In SES's console instead**: Amazon SES in `US East (Ohio)`, then Configuration, then
+  Identities, then `itinerarywatch.com`: its Identity status reads Verified, and the
+  Authentication tab's DomainKeys Identified Mail (DKIM) reads Successful.
+
+### 4. Verify each address in SES's sandbox
+
+**SES stays in its sandbox in v0.6** (D96), so it sends only to a verified address. **Terry's own
+address, which the owner's item holds, and each recipient's MUST be verified**, one identity each.
+
+In SES's console, in `US East (Ohio)`: Configuration, then Identities, then Create identity, then:
+
+1. **Identity type**: Email address, and the address in Email address.
+2. **Tags**: Add new tag, with Key `project` and Value `itinerarywatch`. **The tag MUST be added.**
+3. **Create identity.**
+
+**Or with the AWS CLI**, one address at a time, PowerShell and bash, with the address in place of
+`<address>`:
+
+```bash
+aws sesv2 create-email-identity --email-identity <address> --tags Key=project,Value=itinerarywatch --region us-east-2
+```
+
+**Why the tag MUST be on every address's identity, as a consequence of two rules:** the
+notifier's role MAY send through a recipient's own identity, in case SES's sandbox checks it (the
+role's `SendFromTheSender`), and the boundary allows a send only through an identity tagged
+`project: itinerarywatch` (D47). **So, if the sandbox checks it, a send to an address whose
+identity lacks the tag is refused by SES as not authorized**, even though the address is verified,
+and `summary-run.yml` shows that recipient's send as failed.
+
+- **An address already verified in the account**, such as one verified before this story, MUST be
+  given the tag too: in SES's console, its page in Identities, then the Tags tab, then Manage tags,
+  then Add new tag with Key `project` and Value `itinerarywatch`, then Save changes.
+- **To check an address's tags**, PowerShell and bash:
+
+  ```bash
+  aws sesv2 get-email-identity --email-identity <address> --region us-east-2 --query "[VerifiedForSendingStatus, Tags]" --output json
+  ```
+
+  It MUST print `true` and a tag with `"Key": "project"` and `"Value": "itinerarywatch"`.
+
+- **SES then emails the address**, from Amazon Web Services, with a subject such as "Amazon Web
+  Services – Email Address Verification Request in region US East (Ohio)", holding a link.
+  **The address's owner MUST click that link**, within 24 hours, or the request lapses and is made
+  again with Send verification email on the identity's page. Each family member clicks the one
+  sent to them.
+- **The identity's status then reads Verified**, on its page in Identities. An address not verified
+  makes that recipient's send fail, which `summary-run.yml` shows as failed for that recipient's
+  position, and the other recipients still get theirs.
+- **The sandbox sends at most 200 emails a day and 1 a second**, ample for one watch.
+
+### 5. Put the watch's and the owner's items
+
+**Each item is a file Terry fills in from the example, kept outside the checkout**, such as in a
+folder of his home directory, so that no address can be committed.
+
+PowerShell, from the repository's checkout:
+
+```powershell
+New-Item -ItemType Directory -Force "$HOME\itinerarywatch-items"
+Copy-Item infra\watch.example.json "$HOME\itinerarywatch-items\watch.json"
+Copy-Item infra\owner.example.json "$HOME\itinerarywatch-items\owner.json"
+git status --short
+```
+
+**`git status --short` MUST print nothing about them**: they are outside the checkout.
+
+**Then fill in `watch.json`** (`docs/history-table.md`, "A watch"):
+
+- **`sk` MUST be `WATCH#` and then `id`**, and `id` a slug Terry picks of `a-z`, `0-9` and `-`,
+  such as the example's `jan-2028-caribbean`.
+- **`title`** is the summaries' title.
+- **`searches`** holds at most one URL a line. The example's two are Terry's configured searches
+  (`checkerSearches`), so the checker checks them; a URL the checker does not check is noted in
+  each summary as not checked.
+- **`recipients`** lists each recipient in the order the emails go: `email`, an address verified in
+  step 4, and `timeZone`, an IANA name, or `{ "NULL": true }` for UTC.
+
+**And `owner.json`** (`docs/history-table.md`, "The owner"): `email`, Terry's verified address, and
+`timeZone`, an IANA name, or `{ "NULL": true }`.
+
+**Then put each, on the condition that no item is there yet**, so that neither overwrites one:
+
+```powershell
+aws dynamodb put-item --table-name itinerarywatch-data --region us-east-2 --item "file://$HOME\itinerarywatch-items\watch.json" --condition-expression "attribute_not_exists(pk)"
+aws dynamodb put-item --table-name itinerarywatch-data --region us-east-2 --item "file://$HOME\itinerarywatch-items\owner.json" --condition-expression "attribute_not_exists(pk)"
+```
+
+- **Each prints nothing when it put the item.** `ConditionalCheckFailedException` means an item
+  with that `pk` and `sk` is already there, and nothing was written.
+- **To change an item later**, the same command without `--condition-expression` replaces it whole.
+- **A malformed item is not fatal**: the notifier reports that watch as an error by its id, and
+  decides the others (D99, D100). `summary-run.yml` for the day then shows it.
+
+**The next scheduled run, at 10:30am UTC, then decides the watch and emails its recipients, if any
+of its searches changed that day.** `summary-run.yml`'s `day` run does the same at once, and its
+job summary shows the decision.
+
 ## Changing a policy later
 
 **A later epic that adds a service MUST widen the execution policy and the boundary in the same
@@ -1042,7 +1378,9 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
 | `@aws-cdk/core:bootstrapQualifier` | `itinwatch` | The qualifier given to `cdk bootstrap --qualifier`, if it was another one |
 | `githubOidcProviderExists` | `false` | `true` if the account already has GitHub's OIDC provider: an account holds one provider per URL, so the stack then uses it instead of creating a second |
 | `checkerSearches` | Terry's two Jan 2028 Caribbean searches (D2), Celebrity's then Norwegian's | The instance's own Celebrity and Norwegian search URLs, at most 29 ("The checker") |
-| `checkerScheduleTime` | `10:00` | The UTC time of day the first search's schedule runs the checker, as `HH:MM` |
+| `checkerScheduleTime` | `10:00` | The UTC time of day the first search's schedule runs the checker, as `HH:MM`, early enough that the notifier's slot, 15 minutes a search later, is before 24:00 UTC (D101) |
+| `emailDomain` | `itinerarywatch.com` | The domain the instance sends email from, which the stack makes SES's identity; its owner adds the DKIM records in its DNS ("After the notifier's first deploy") |
+| `emailSender` | `summaries@itinerarywatch.com` | The address every email is sent from, which MUST be at `emailDomain` |
 
 - **The self-hoster's repository MUST have GitHub's immutable OIDC subject switched on**
   (`use_immutable_subject: true` in that call), since the trust policy names that form only.
@@ -1056,4 +1394,7 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
   deploy sees it; `cdk bootstrap` MUST then be given the same one, and **every `itinwatch` in every
   file in `policies/` MUST be changed to it** before step 4, since the policies name the
   bootstrap's bucket, parameter and roles.
+- **`emailDomain` and `emailSender` are checked at synthesis too**: a domain that is not a
+  lowercase name of two or more labels, a sender that is not a plain lowercase address, or a
+  sender at any other domain than `emailDomain`, a subdomain included, stops it.
 - **The region is not a setting**: it is `us-east-2` (D39).

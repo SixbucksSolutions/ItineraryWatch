@@ -1,0 +1,202 @@
+# RFC 2119 keywords; the capitals are load-bearing.
+#
+# Invokes the notifier Lambda function, itinerarywatch-notifier, once, for the day's run or for a
+# rehearsal step, and writes what it decided to the job summary (E0.6-T03-S01, D96, D97). The
+# day's run (`{}`) decides every watch in itinerarywatch-data for the UTC day, emails each watch's
+# recipients its summary, if any of its searches changed, and emails the owner the day's search
+# alerts, each at most once a UTC day, exactly as the scheduled run does (crates/notifier-lambda). A
+# rehearsal step (`{"rehearsal": n}`) decides the rehearsal's one watch on step n's day, 2026-12-0n,
+# from itinerarywatch-rehearsal, and emails the owner only, each subject starting with
+# `Rehearsal:`; it is run after rehearsal-run.yml's step n (docs/epics/v0.6.md, "The demo"). The
+# summary shows each watch's decision, each email's subject and its sends by recipient position,
+# each search's alert state and the owner's email, as scripts/history_summary.py writes them.
+#
+# Its rules:
+# - It MUST run only by hand (`workflow_dispatch`) and only on main (D26, D51). The job's guard skips
+#   every other ref, and the role's trust policy accepts only GitHub's immutable OIDC subject for
+#   main: `repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main` (D50).
+# - It MUST NOT name a GitHub environment (`environment:`): a job that does gets another `sub`,
+#   which the role's trust policy refuses.
+# - It assumes `itinerarywatch-github-history`, which MAY invoke the checker, the rehearsal, the
+#   history function and the notifier and nothing else, through OIDC. No AWS key is stored. It
+#   reads one repository secret, `AWS_ACCOUNT_ID`, which is not a credential (D92).
+# - Its only input is the run, a choice of `day` or a rehearsal step, 1 to 4, and it is checked
+#   before any AWS step. The payload MUST be `{}` for `day` and `{"rehearsal": n}` for step n: the
+#   function refuses any other.
+# - It MUST invoke the notifier exactly once a run, synchronously (`RequestResponse`, the CLI's
+#   default), with no retry: the AWS CLI's retries are off, and its read timeout, 930 seconds, is
+#   longer than the function's 900, so that a slow run is never sent again. A run MAY be re-run by
+#   hand: every watch's day and the owner's are claimed once a UTC day, so a second run sends
+#   nothing and shows what the first decided.
+# - It MUST NOT print an email address, an email's body or a failure's detail anywhere, in the log
+#   or the job summary, since the repository's logs are public (D92): the answer is never printed
+#   to the log, no raw JSON is written to the summary, an `error` field's text is never shown (it
+#   holds SES's or the store's text), and a function error is named by its kind alone.
+# - It MUST NOT print the account id, the role's ARN or a credential itself. The first step's `env:`
+#   header, which GitHub prints before the step runs, shows the account id only as `***`, since it
+#   is a repository secret, which GitHub masks everywhere (D92); nothing else echoes it.
+# - Every date in the job summary MUST follow D67: `2026-12-01`.
+# - Two runs never overlap, and one in progress is never cancelled.
+#
+# The job MUST fail when the role cannot be assumed, the function errs, its answer is not the
+# notifier's or not for the run chosen, or any part of the run failed: a watch or a search with an
+# error, a send that failed, or the owner's email with an error or a failed send. It fails after the
+# summary is written, with a fixed message, so that the summary shows which part. A watch claimed
+# before with no result, and no owner stored, are shown and warned of, and do not fail it.
+name: Summary run
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The day's run (sends to every watch's recipients), or a rehearsal step, 1 to 4 (sends to the owner only)
+        required: true
+        type: choice
+        options:
+          - day
+          - "1"
+          - "2"
+          - "3"
+          - "4"
+
+concurrency:
+  group: summary-run-${{ github.workflow }}
+  cancel-in-progress: false
+
+# id-token is what lets the job ask GitHub for its OIDC token; nothing else is written.
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  # The Region is not a setting (D39).
+  AWS_REGION: us-east-2
+  NOTIFIER_FUNCTION: itinerarywatch-notifier
+  # One attempt only: the AWS CLI otherwise retries a timed-out or throttled call, which would run
+  # the notifier again.
+  AWS_RETRY_MODE: standard
+  AWS_MAX_ATTEMPTS: "1"
+
+jobs:
+  summary:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Masks the account id for the rest of the log, and fails before any AWS step, with the
+      # cause, when the secret is missing or is not an account id.
+      - name: Check that the account is configured
+        env:
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+        run: |
+          if [ -z "$AWS_ACCOUNT_ID" ]; then
+            echo "::error::The repository secret AWS_ACCOUNT_ID is empty or not set. Terry sets it in step 8 of the bootstrap in infra/README.md."
+            exit 1
+          fi
+          echo "::add-mask::$AWS_ACCOUNT_ID"
+          if ! [[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::The repository secret AWS_ACCOUNT_ID is not a 12-digit account id."
+            exit 1
+          fi
+
+      # The choice allows `day` and 1 to 4 only; this stops anything else before any AWS step, and
+      # writes the payload and what the answer MUST say it ran.
+      - name: Check the run
+        env:
+          RUN: ${{ inputs.run }}
+        run: |
+          if [ "$RUN" = "day" ]; then
+            payload='{}'
+          elif [[ "$RUN" =~ ^[1-4]$ ]]; then
+            payload="{\"rehearsal\": $RUN}"
+          else
+            echo "::error::The run MUST be day, 1, 2, 3 or 4."
+            exit 1
+          fi
+          printf '%s' "$payload" > "$RUNNER_TEMP/notifier-payload.json"
+          echo "Payload: $payload"
+
+      # The renderer, scripts/history_summary.py, is read from the commit the run is for.
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # OIDC only: no access key is passed. The session name shows the run in CloudTrail. One
+      # attempt only: a trust policy's refusal does not change between attempts.
+      - name: Assume the history role
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/itinerarywatch-github-history
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: itinerarywatch-summary-run-${{ github.run_id }}-${{ github.run_attempt }}
+          retry-max-attempts: 1
+          mask-aws-account-id: true
+
+      # The response's metadata goes to one file and the function's answer to another, and neither
+      # is printed: the answer is read only by the steps below, which print none of it.
+      - name: Invoke the notifier once
+        run: |
+          aws lambda invoke \
+            --function-name "$NOTIFIER_FUNCTION" \
+            --region "$AWS_REGION" \
+            --cli-binary-format raw-in-base64-out \
+            --payload "file://$RUNNER_TEMP/notifier-payload.json" \
+            --cli-connect-timeout 10 \
+            --cli-read-timeout 930 \
+            "$RUNNER_TEMP/notifier-response.json" > "$RUNNER_TEMP/notifier-invoke.json"
+          status="$(jq -r '.StatusCode // "none"' "$RUNNER_TEMP/notifier-invoke.json")"
+          echo "Invoked the notifier: status $status."
+
+      # Writes the run's decisions as Markdown with scripts/history_summary.py. Each message is
+      # fixed text: nothing from the answer is printed to the log or as a workflow command, and a
+      # function error's answer, which holds its sentence, is not shown at all.
+      - name: Write the run to the job summary
+        env:
+          RUN: ${{ inputs.run }}
+        run: |
+          response="$RUNNER_TEMP/notifier-response.json"
+          function_error="$(jq -r '.FunctionError // empty' "$RUNNER_TEMP/notifier-invoke.json")"
+          if [ -n "$function_error" ]; then
+            case "$function_error" in
+              Handled|Unhandled) kind="$function_error" ;;
+              *) kind="of an unknown kind" ;;
+            esac
+            {
+              echo "## Summary run"
+              echo
+              echo "The notifier failed ($kind). Its answer is not shown, since it can hold a failure's detail; its log group, /aws/lambda/itinerarywatch-notifier, says why."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::The notifier failed ($kind)."
+            exit 1
+          fi
+          if [ "$RUN" = "day" ]; then
+            expected='.mode == "day" and .step == null'
+          else
+            expected=".mode == \"rehearsal\" and .step == $RUN"
+          fi
+          if ! python3 -I scripts/history_summary.py summary "$response" > "$RUNNER_TEMP/summary.md" 2> /dev/null \
+            || ! jq -e "$expected" "$response" > /dev/null 2>&1; then
+            {
+              echo "## Summary run"
+              echo
+              echo "The answer is not the notifier's, or not for the run chosen, so nothing is shown."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::The answer is not the notifier's, or not for the run chosen."
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          if jq -e '[.watches[] | select(.outcome == "no_result")] | length > 0' "$response" > /dev/null; then
+            echo "::warning::A watch's day was claimed before with no result, and nothing was sent for it: see the job summary."
+          fi
+          if jq -e '.owner.outcome == "no_owner"' "$response" > /dev/null; then
+            echo "::warning::No owner is stored, so no search alert can be sent: see infra/README.md."
+          fi
+          if jq -e '
+              ([.watches[] | select(.outcome == "error" or .error != null or any(.sends[]; .ok == false))] | length > 0)
+              or ([.searches[] | select(.decision == "error" or .error != null)] | length > 0)
+              or .owner.outcome == "error" or .owner.outcome == "send_failed" or .owner.error != null
+            ' "$response" > /dev/null; then
+            echo "::error::Part of the run failed: the job summary shows which, with no error's text."
+            exit 1
+          fi

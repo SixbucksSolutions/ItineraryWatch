@@ -1,18 +1,29 @@
-"""Writes the checker's, a rehearsal step's or the history function's answer as Markdown.
+"""Writes the checker's, a rehearsal step's, the history function's or the notifier's answer.
 
 RFC 2119 keywords; the capitals are load-bearing.
 
 Run for a job summary by `check-run.yml` (E0.4-T04-S01), `rehearsal-run.yml` (E0.4-T03-S02,
-E0.6-T01-S04: a step checks two searches) and `history-show.yml` (E0.4-T03-S02), with the
-runner's own Python and its standard library only:
+E0.6-T01-S04: a step checks two searches), `history-show.yml` (E0.4-T03-S02) and
+`summary-run.yml` (E0.6-T03-S01), with the runner's own Python and its standard library only:
 
     python3 -I scripts/history_summary.py check <answer.json>
     python3 -I scripts/history_summary.py rehearsal <answer.json>
     python3 -I scripts/history_summary.py history <answer.json>
+    python3 -I scripts/history_summary.py summary <answer.json>
 
 - **It MUST print the Markdown on stdout and exit 0 when the answer has the expected shape**, and
   MUST print one sentence on stderr and exit 1 when it does not: the answer is not JSON, or not a
-  checker's, a rehearsal step's or a history's. It reads no network and no clock.
+  checker's, a rehearsal step's, a history's or the notifier's. It reads no network and no clock.
+- **The notifier's answer (`summary`) MUST be checked strictly**: every key it has, and no other,
+  each with its type and, for an outcome or a decision, one of its known values (D92).
+- **The `summary` mode MUST NOT write an `error` string's text, an email address or an email's
+  body** (D92, docs/epics/v0.6.md): the answer holds no address and no body, and an `error` holds
+  SES's or the store's text, a failure's detail, so only that there was one is shown. Every word
+  of the answer's other strings that holds an `@` is shown as `<address>`, in case one ever got
+  through.
+- **Each string the `summary` mode shows from the notifier's answer, an id, a reason or a subject,
+  MUST be shown as inline code**: a subject holds a watch's title, which is text from the table, and
+  in code no Markdown, link or HTML in it is rendered on the job summary's public page.
 - **Every date and time it writes MUST follow D67**: a date as `2026-12-01`, a check's time as
   `2026-12-01 10:00am UTC`, with its zone named, and a stop's local time as `11:00pm`, with no zone
   (D57): `h:mm` with no leading zero, then `am` or `pm` with no space, and never a `T`. The answer's
@@ -459,11 +470,266 @@ def history(answer: object) -> list[str]:
     return ["## History", "", *history_sections(answer, "###")]
 
 
+# The notifier's answer (`crates/notifier-lambda`, `NotifierResponse`): its keys, at each level, and
+# the words of each outcome and decision it MAY give, as the summary shows them.
+NOTIFIER_KEYS = frozenset({"day", "mode", "step", "watches", "searches", "owner"})
+WATCH_KEYS = frozenset(
+    {"position", "id", "alreadyClaimed", "outcome", "subject", "sends", "error"},
+)
+SEND_KEYS = frozenset({"recipient", "ok", "error"})
+SEARCH_KEYS = frozenset({"index", "id", "decision", "state", "reason", "alert", "error"})
+OWNER_KEYS = frozenset({"outcome", "alreadyClaimed", "subject", "alerts", "ok", "error"})
+WATCH_OUTCOMES = {
+    "sent": "Sent",
+    "quiet": "Quiet: no change, nothing sent",
+    "failures_only": "Failures only: no change, some search not checked, nothing sent",
+    "no_result": "Claimed before with no result: nothing sent",
+    "error": "Error: not decided",
+}
+DECISIONS = {
+    "decided": "Decided",
+    "already_decided": "Already decided",
+    "error": "Error: not decided",
+}
+STATES = {"healthy": "Healthy", "failing": "Failing"}
+ALERTS = {
+    "started_failing": "Started failing",
+    "reason_changed": "Reason changed",
+    "reminder": "Reminder",
+    "recovered": "Recovered",
+}
+OWNER_OUTCOMES = {
+    "sent": "Sent",
+    "send_failed": "The send failed",
+    "quiet": "Quiet: no alert, nothing sent",
+    "no_owner": "No owner is stored: no alert can be sent",
+    "no_result": "Claimed before with no result: nothing sent",
+    "error": "Error",
+}
+# What the summary shows for an answer's `error`, whose text it MUST NOT show (D92).
+ERROR_SHOWN = "Yes, not shown"
+# The most a rehearsal's step MAY be.
+LAST_STEP = 4
+# A UTC day as the answer gives it.
+DAY_LENGTH = 10
+
+
+def no_address(value: object) -> object:
+    """Return a string with every word that holds an `@` as `<address>`; any other value as is."""
+    if not isinstance(value, str):
+        return value
+    return " ".join("<address>" if "@" in word else word for word in value.split())
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _exact(value: object, keys: frozenset[str], what: str) -> dict[str, Any]:
+    entry = _object(value, what)
+    if set(entry) != keys:
+        message = f"The answer's {what} does not have exactly the notifier's keys."
+        raise ShapeError(message)
+    return entry
+
+
+def _shape(ok: bool, what: str) -> None:  # noqa: FBT001 - a condition, read as one.
+    if not ok:
+        message = f"The answer's {what} is not the notifier's."
+        raise ShapeError(message)
+
+
+def _text_or_none(value: object) -> bool:
+    return value is None or isinstance(value, str)
+
+
+def _checked_notifier(answer: object) -> dict[str, Any]:
+    """Return the notifier's answer once every part of it is checked, or raise `ShapeError`."""
+    response = _exact(answer, NOTIFIER_KEYS, "answer")
+    day = response["day"]
+    _shape(
+        isinstance(day, str)
+        and len(day) == DAY_LENGTH
+        and day[4] == "-"
+        and day[7] == "-"
+        and (day[:4] + day[5:7] + day[8:]).isdigit(),
+        "day",
+    )
+    mode, step = response["mode"], response["step"]
+    _shape(
+        (mode == "day" and step is None)
+        or (mode == "rehearsal" and _is_int(step) and 1 <= step <= LAST_STEP),
+        "mode and step",
+    )
+    for item in _list(response["watches"], "watches"):
+        watch = _exact(item, WATCH_KEYS, "watch")
+        _shape(_is_int(watch["position"]) and watch["position"] >= 0, "watch's position")
+        _shape(_text_or_none(watch["id"]), "watch's id")
+        _shape(isinstance(watch["alreadyClaimed"], bool), "watch's alreadyClaimed")
+        _shape(watch["outcome"] in WATCH_OUTCOMES, "watch's outcome")
+        _shape(_text_or_none(watch["subject"]), "watch's subject")
+        _shape(_text_or_none(watch["error"]), "watch's error")
+        for entry in _list(watch["sends"], "watch's sends"):
+            send = _exact(entry, SEND_KEYS, "send")
+            _shape(_is_int(send["recipient"]) and send["recipient"] >= 1, "send's recipient")
+            _shape(isinstance(send["ok"], bool), "send's ok")
+            _shape(_text_or_none(send["error"]), "send's error")
+    for item in _list(response["searches"], "searches"):
+        search = _exact(item, SEARCH_KEYS, "search")
+        _shape(_is_int(search["index"]) and search["index"] >= 0, "search's index")
+        _shape(isinstance(search["id"], str), "search's id")
+        _shape(search["decision"] in DECISIONS, "search's decision")
+        _shape(search["state"] is None or search["state"] in STATES, "search's state")
+        _shape(_text_or_none(search["reason"]), "search's reason")
+        _shape(search["alert"] is None or search["alert"] in ALERTS, "search's alert")
+        _shape(_text_or_none(search["error"]), "search's error")
+    owner = _exact(response["owner"], OWNER_KEYS, "owner")
+    _shape(owner["outcome"] in OWNER_OUTCOMES, "owner's outcome")
+    _shape(isinstance(owner["alreadyClaimed"], bool), "owner's alreadyClaimed")
+    _shape(_text_or_none(owner["subject"]), "owner's subject")
+    _shape(_is_int(owner["alerts"]) and owner["alerts"] >= 0, "owner's alerts")
+    _shape(owner["ok"] is None or isinstance(owner["ok"], bool), "owner's ok")
+    _shape(_text_or_none(owner["error"]), "owner's error")
+    return response
+
+
+def _safe_code(value: object) -> str:
+    return NONE if value is None else code(no_address(value))
+
+
+def _yes(value: bool) -> str:  # noqa: FBT001 - a value shown, not a switch.
+    return "Yes" if value else "No"
+
+
+def _error_shown(value: object) -> str:
+    return NONE if value is None else ERROR_SHOWN
+
+
+def notifier_problems(answer: dict[str, Any]) -> list[str]:
+    """Return a sentence for each part of a checked answer that failed, none when nothing did.
+
+    A watch that is `error` or holds an `error`, a send that failed, a search that could not be
+    decided or holds an `error`, and the owner's email that is `error`, failed to send or holds an
+    `error`, each count. `summary-run.yml` fails the job on the same parts.
+    """
+    problems = []
+    for watch in answer["watches"]:
+        position = cell(watch["position"])
+        if watch["outcome"] == "error" or watch["error"] is not None:
+            problems.append(f"Watch {position} has an error.")
+        failed = [send for send in watch["sends"] if not send["ok"]]
+        if failed:
+            recipients = ", ".join(cell(send["recipient"]) for send in failed)
+            problems.append(f"Watch {position}'s send to recipient {recipients} failed.")
+    problems.extend(
+        f"Search {cell(search['index'])} has an error."
+        for search in answer["searches"]
+        if search["decision"] == "error" or search["error"] is not None
+    )
+    owner = answer["owner"]
+    if owner["outcome"] in {"error", "send_failed"} or owner["error"] is not None:
+        problems.append("The owner's email has an error.")
+    return problems
+
+
+def notifier_summary(answer: object) -> list[str]:
+    """Return the notifier's answer: the day, each watch, each search's alert, the owner's email.
+
+    No `error` text is shown, only that there was one, and a recipient is its position (D92).
+    """
+    response = _checked_notifier(answer)
+    step = response["step"]
+    run = "the day's run" if step is None else f"rehearsal step {cell(step)}"
+    watches = response["watches"]
+    searches = response["searches"]
+    problems = notifier_problems(response)
+    lines = [
+        "## Summary run" if step is None else f"## Summary run: {run}",
+        "",
+        f"- UTC day decided: {date(response['day'])}",
+        f"- Run: {run}",
+        f"- Watches: {len(watches)}",
+        f"- Searches decided for the owner's alert: {len(searches)}",
+        (
+            "- Result: nothing failed."
+            if not problems
+            else f"- Result: something failed. {' '.join(problems)}"
+        ),
+        "",
+        (
+            "Recipients are shown by their position in their watch, and no error's text is shown,"
+            " so that no address or failure's detail reaches this public page (D92)."
+        ),
+        "",
+        "### Watches",
+        "",
+    ]
+    if watches:
+        lines += [
+            "| Position | Id | Outcome | Claimed before | Subject | Sends | Error |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        for watch in watches:
+            sends = "<br>".join(
+                f"Recipient {cell(send['recipient'])}: {'sent' if send['ok'] else 'failed'}"
+                for send in watch["sends"]
+            )
+            lines.append(
+                f"| {cell(watch['position'])} | {_safe_code(watch['id'])}"
+                f" | {WATCH_OUTCOMES[watch['outcome']]} | {_yes(watch['alreadyClaimed'])}"
+                f" | {_safe_code(watch['subject'])} | {sends or 'None'}"
+                f" | {_error_shown(watch['error'])} |"
+            )
+        lines.append("")
+    else:
+        lines += ["No watch is stored.", ""]
+    lines += ["### Searches, for the owner's alert", ""]
+    if searches:
+        lines += [
+            "| Index | Id | Decision | State | Reason | Alert | Error |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        for search in searches:
+            alert = search["alert"]
+            lines.append(
+                f"| {cell(search['index'])} | {_safe_code(search['id'])}"
+                f" | {DECISIONS[search['decision']]}"
+                f" | {NONE if search['state'] is None else STATES[search['state']]}"
+                f" | {_safe_code(search['reason'])} | {NONE if alert is None else ALERTS[alert]}"
+                f" | {_error_shown(search['error'])} |"
+            )
+        lines.append("")
+    else:
+        lines += ["No search is configured.", ""]
+    owner = response["owner"]
+    ok = owner["ok"]
+    result = "Not tried" if ok is None else ("Sent" if ok else "Failed")
+    lines += [
+        "### The owner's email",
+        "",
+        f"- Outcome: {OWNER_OUTCOMES[owner['outcome']]}",
+        f"- Claimed before: {_yes(owner['alreadyClaimed'])}",
+        f"- Subject: {_safe_code(owner['subject'])}",
+        f"- Alerts in it: {cell(owner['alerts'])}",
+        f"- Send: {result}",
+        f"- Error: {_error_shown(owner['error'])}",
+        "",
+    ]
+    return lines
+
+
 def main(arguments: list[str]) -> int:
     """Print the Markdown for `arguments`, a kind and a file; return the exit status."""
-    kinds = {"check": check, "rehearsal": rehearsal, "history": history}
+    kinds = {
+        "check": check,
+        "rehearsal": rehearsal,
+        "history": history,
+        "summary": notifier_summary,
+    }
     if len(arguments) != 2 or arguments[0] not in kinds:  # noqa: PLR2004 - a kind and a file.
-        sys.stderr.write("Usage: history_summary.py check|rehearsal|history <answer.json>\n")
+        sys.stderr.write(
+            "Usage: history_summary.py check|rehearsal|history|summary <answer.json>\n",
+        )
         return 1
     # One exception type a clause: infra/'s formatter targets Python 3.15, which writes a tuple of
     # them unparenthesized, a form the runner's older Python cannot read.

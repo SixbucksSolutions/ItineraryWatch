@@ -113,18 +113,20 @@ def test_the_stack_holds_the_probe_the_checker_and_nothing_else() -> None:
     `test_checker.py` checks; and the rehearsal's
     function, its asynchronous invocation's settings, its log group and its role, the history
     function, its log group and its role, and the role GitHub assumes to invoke them and the
-    checker (E0.4-T03-S02), which `test_rehearsal_and_history.py` checks.
+    checker (E0.4-T03-S02), which `test_rehearsal_and_history.py` checks; and SES's domain
+    identity, the notifier's function, its asynchronous invocation's settings, its log group, its
+    role, its schedule and that schedule's role (E0.6-T03-S01), which `test_notifier.py` checks.
     """
     resources = _template().to_json()["Resources"].values()
     assert sorted(resource["Type"] for resource in resources) == [
         "AWS::DynamoDB::Table",
         "AWS::DynamoDB::Table",
-        *["AWS::IAM::Role"] * 7,
-        "AWS::Lambda::EventInvokeConfig",
-        "AWS::Lambda::EventInvokeConfig",
-        *["AWS::Lambda::Function"] * 4,
-        *["AWS::Logs::LogGroup"] * 4,
-        *["AWS::Scheduler::Schedule"] * 2,
+        *["AWS::IAM::Role"] * 9,
+        *["AWS::Lambda::EventInvokeConfig"] * 3,
+        *["AWS::Lambda::Function"] * 5,
+        *["AWS::Logs::LogGroup"] * 5,
+        "AWS::SES::EmailIdentity",
+        *["AWS::Scheduler::Schedule"] * 3,
     ]
 
 

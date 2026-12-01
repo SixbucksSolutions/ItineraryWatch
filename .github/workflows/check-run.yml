@@ -35,9 +35,9 @@
 #   for main: `repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main` (D50).
 # - It MUST NOT name a GitHub environment (`environment:`): a job that does gets another `sub`,
 #   which the role's trust policy refuses.
-# - It assumes `itinerarywatch-github-history`, which MAY invoke the checker, the rehearsal and the
-#   history function and nothing else, through OIDC. No AWS key is stored. It reads
-#   one repository secret, `AWS_ACCOUNT_ID`, which is not a credential (D92).
+# - It assumes `itinerarywatch-github-history`, which MAY invoke the checker, the rehearsal, the
+#   history function and the notifier and nothing else, through OIDC. No AWS key is stored. It
+#   reads one repository secret, `AWS_ACCOUNT_ID`, which is not a credential (D92).
 # - It takes no input. Each payload is `{"search": n}` with `n` an index the first job read from the
 #   commit, and the checker refuses any other: no caller can make it read another search or write
 #   another table.
