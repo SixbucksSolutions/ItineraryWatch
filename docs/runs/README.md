@@ -4,10 +4,12 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 This folder holds the records of the runs:
 
-- [`v0.5-norwegian.md`](v0.5-norwegian.md): v0.5's runs, starting with the probe's first run with
-  Norwegian read through the Norwegian adapter, its sailings with their days and its responses'
-  cache values (E0.5-T03-S02, [docs/epics/v0.5.md](../epics/v0.5.md)), which E0.5-T04-S01's demo
-  extends.
+- [`v0.5-norwegian.md`](v0.5-norwegian.md): v0.5's runs, on 2026-12-01 UTC: the probe's first run
+  with Norwegian read through the Norwegian adapter, its sailings with their days and its
+  responses' cache values (E0.5-T03-S02, [docs/epics/v0.5.md](../epics/v0.5.md)), and the demo's 3
+  runs (E0.5-T04-S01): the history function before and after, and the checker's run, which was
+  refused as already checked for both searches, with the scheduled checks seen so far and the one
+  GET of Norwegian's site.
 - [`v0.4-history.md`](v0.4-history.md): the demo of v0.4's sailing history, in 8 runs on
   2026-11-30 UTC: the history function before and after, the rehearsal's four steps from recorded
   responses, and the checker run twice, with its one live read of Celebrity and its refusal as
@@ -77,6 +79,13 @@ gh run view <run id> --web
 ```sh
 gh run view <run id> --log | sed -n 's/.*Probe response: \({.*\)$/\1/p'
 ```
+
+- **The other workflows print their answers the same way**, each with its own prefix on the log
+  line: `check-run.yml` prints `Checker response:`, one line for each search's job,
+  `history-show.yml` prints `History response:` and `rehearsal-run.yml` prints
+  `Rehearsal response:`. The same command, with that prefix in place of `Probe response:`, prints
+  the answer, which an agent reads since GitHub's API does not serve those workflows' job
+  summaries either.
 
 ## v0.1's workflow
 

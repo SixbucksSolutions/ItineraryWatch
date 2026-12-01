@@ -645,7 +645,9 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   timeout does stop the CDK CLI, but not CloudFormation, which finishes or rolls back the stack on
   its own.
 - **The CDK CLI version is the one in `infra.yml` and in "Pinned versions"**; the three MUST agree.
-- **No secret is used.** The role's credentials last at most one hour and exist only in the job.
+- **No credential is kept in GitHub.** The job reads one repository secret, `AWS_DEPLOY_ROLE_ARN`,
+  which is not a credential (D92, "The two repository secrets"); the role's credentials last at
+  most one hour and exist only in the job.
 - **No account id is in the repository.** The CDK CLI reads the account from the role's
   credentials and gives it to the app as `CDK_DEFAULT_ACCOUNT` (`environment()` in `config.py`).
   The app makes no context lookup, so no `cdk.context.json` is written, and the bootstrap's lookup
