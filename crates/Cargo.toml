@@ -2,7 +2,7 @@
 
 [workspace]
 resolver = "3"
-members = ["alert", "celebrity", "checker", "checker-lambda", "history", "history-lambda", "history-view", "http-check", "norwegian", "probe", "rehearsal-lambda", "report", "sailing", "store", "summary", "utc"]
+members = ["alert", "celebrity", "checker", "checker-lambda", "history", "history-lambda", "history-view", "http-check", "norwegian", "probe", "rehearsal-lambda", "report", "sailing", "store", "summary", "utc", "watch"]
 
 [workspace.package]
 version = "0.2.0"

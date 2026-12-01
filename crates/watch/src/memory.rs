@@ -1,0 +1,157 @@
+//! An in-memory [`WatchStore`], for tests.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use history::{SearchId, UtcSeconds};
+use sailing::Date;
+
+use crate::{
+    AlertState, Claim, DayRecord, DayResult, Owner, ResultWrite, Watch, WatchId, WatchStore,
+};
+
+/// An in-memory store with the table's behaviour: a day is claimed once, a result is written once
+/// on a claim, and a search with no alert state has none.
+///
+/// [`MemoryWatchStore::put_watch`] and [`MemoryWatchStore::set_owner`] stand in for Terry's own
+/// `put-item`. [`MemoryWatchStore::cut_off_after`] makes it refuse every [`WatchStore`] write
+/// after a given number, as if the notifier stopped there; [`MemoryWatchStore::reconnect`] lets
+/// writes through again.
+#[derive(Clone, Debug, Default)]
+pub struct MemoryWatchStore {
+    watches: BTreeMap<WatchId, Watch>,
+    owner: Option<Owner>,
+    days: BTreeMap<(WatchId, Date), DayRecord>,
+    alerts: BTreeMap<SearchId, AlertState>,
+    allowed: Option<usize>,
+}
+
+/// Why a [`MemoryWatchStore`] refused a write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemoryWatchError {
+    /// The store was cut off with [`MemoryWatchStore::cut_off_after`], and stored nothing.
+    CutOff,
+}
+
+impl fmt::Display for MemoryWatchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("The store is cut off, and stored nothing")
+    }
+}
+
+impl std::error::Error for MemoryWatchError {}
+
+impl MemoryWatchStore {
+    /// An empty store.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Puts a watch, replacing the one with its id.
+    pub fn put_watch(&mut self, watch: Watch) {
+        self.watches.insert(watch.id().clone(), watch);
+    }
+
+    /// Sets the owner.
+    pub fn set_owner(&mut self, owner: Owner) {
+        self.owner = Some(owner);
+    }
+
+    /// Lets `writes` more [`WatchStore`] writes through, then refuses every one with
+    /// [`MemoryWatchError::CutOff`], storing nothing, until [`MemoryWatchStore::reconnect`].
+    pub fn cut_off_after(&mut self, writes: usize) {
+        self.allowed = Some(writes);
+    }
+
+    /// Lets every write through again.
+    pub fn reconnect(&mut self) {
+        self.allowed = None;
+    }
+
+    /// The watch's day as stored, for a test to look at.
+    #[must_use]
+    pub fn day_record(&self, watch: &WatchId, day: Date) -> Option<&DayRecord> {
+        self.days.get(&(watch.clone(), day))
+    }
+
+    /// Takes one write from the allowance, or refuses it when the store is cut off.
+    fn admit(&mut self) -> Result<(), MemoryWatchError> {
+        match &mut self.allowed {
+            Some(0) => Err(MemoryWatchError::CutOff),
+            Some(left) => {
+                *left -= 1;
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+}
+
+impl WatchStore for MemoryWatchStore {
+    type Error = MemoryWatchError;
+
+    fn watches(&self) -> Result<Vec<Watch>, Self::Error> {
+        Ok(self.watches.values().cloned().collect())
+    }
+
+    fn owner(&self) -> Result<Option<Owner>, Self::Error> {
+        Ok(self.owner.clone())
+    }
+
+    fn claim_day(
+        &mut self,
+        watch: &WatchId,
+        day: Date,
+        claimed_at: UtcSeconds,
+    ) -> Result<Claim, Self::Error> {
+        let key = (watch.clone(), day);
+        if let Some(stored) = self.days.get(&key) {
+            return Ok(Claim::AlreadyClaimed(stored.clone()));
+        }
+        self.admit()?;
+        self.days.insert(
+            key,
+            DayRecord {
+                watch: watch.clone(),
+                day,
+                claimed_at,
+                result: None,
+            },
+        );
+        Ok(Claim::Claimed)
+    }
+
+    fn record_result(
+        &mut self,
+        watch: &WatchId,
+        day: Date,
+        result: &DayResult,
+    ) -> Result<ResultWrite, Self::Error> {
+        let key = (watch.clone(), day);
+        match self.days.get(&key) {
+            None => return Ok(ResultWrite::NoClaim),
+            Some(stored) if stored.result.is_some() => return Ok(ResultWrite::AlreadyRecorded),
+            Some(_) => {}
+        }
+        self.admit()?;
+        if let Some(stored) = self.days.get_mut(&key) {
+            stored.result = Some(result.clone());
+        }
+        Ok(ResultWrite::Written)
+    }
+
+    fn alert_state(&self, search: &SearchId) -> Result<Option<AlertState>, Self::Error> {
+        Ok(self.alerts.get(search).cloned())
+    }
+
+    fn put_alert_state(
+        &mut self,
+        search: &SearchId,
+        state: &AlertState,
+    ) -> Result<(), Self::Error> {
+        self.admit()?;
+        self.alerts.insert(search.clone(), state.clone());
+        Ok(())
+    }
+}

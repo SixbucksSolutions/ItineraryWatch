@@ -1,0 +1,42 @@
+{
+  "pk": { "S": "WATCHES" },
+  "sk": { "S": "WATCH#jan-2028-caribbean" },
+  "id": { "S": "jan-2028-caribbean" },
+  "title": { "S": "Jan 2028 (Caribbean)" },
+  "searches": {
+    "L": [
+      {
+        "M": {
+          "cruiseLine": { "S": "celebrity" },
+          "url": {
+            "S": "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD"
+          }
+        }
+      },
+      {
+        "M": {
+          "cruiseLine": { "S": "norwegian" },
+          "url": {
+            "S": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc"
+          }
+        }
+      }
+    ]
+  },
+  "recipients": {
+    "L": [
+      {
+        "M": {
+          "email": { "S": "first.recipient@example.com" },
+          "timeZone": { "S": "Europe/Berlin" }
+        }
+      },
+      {
+        "M": {
+          "email": { "S": "second.recipient@example.com" },
+          "timeZone": { "NULL": true }
+        }
+      }
+    ]
+  }
+}

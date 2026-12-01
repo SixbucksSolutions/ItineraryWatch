@@ -4,7 +4,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 **This is the item layout of `itinerarywatch-data`**, the one DynamoDB table (D37) that holds each
 search's checks, listings and changes and each sailing's versions (D10, D11), as epic v0.4 sets it
-out in "The design calls in this epic" (D66). It is for the stories that read and write the table:
+out in "The design calls in this epic" (D66), and, since epic v0.6 (D96), the watches, the owner,
+each watch's days and each search's alert state. It is for the stories that read and write the table:
 E0.4-T02-S01's store and E0.4-T03's functions. The table itself is made by the application stack
 (E0.4-T01-S03); [infra/README.md](../infra/README.md), "The tables", says how.
 
@@ -12,8 +13,10 @@ E0.4-T02-S01's store and E0.4-T03's functions. The table itself is made by the a
   read in this epic is a `GetItem` or a `Query` on one `pk`, so none is needed.
 - **The rehearsal's table, `itinerarywatch-rehearsal`, MUST have the same layout**, so that the
   same store code reads and writes both. The rehearsal's step 1 empties it by deleting every item.
-- **v0.7's accounts and watches go into the same table** under prefixes of their own. No item in
-  this epic MAY use a `pk` prefix other than `SEARCH#` and `SAILING#`.
+- **v0.6's watches, owner and days go into the same table** (E0.6-T01-S03, D96), and v0.7's
+  accounts will, under prefixes of their own. **No item MAY use a `pk` other than `SEARCH#<id>`
+  and `SAILING#<sailing key>` (v0.4), `WATCHES`, `WATCH#<id>` and `OWNER` (v0.6)**; a later epic
+  adds its own prefix here before it writes one.
 
 ## The items
 
@@ -24,6 +27,10 @@ E0.4-T02-S01's store and E0.4-T03's functions. The table itself is made by the a
 | A listing | `SEARCH#<id>` | `LISTED#<sailing key>` | When the search first and last listed the sailing, the version it last saw, and each span it was listed, so a sailing removed and listed again keeps both |
 | A change | `SEARCH#<id>` | `CHANGE#<YYYY-MM-DD>#<sailing key>` | `new`, `changed` or `removed`, with the versions before and after, for v0.6's summary |
 | A version | `SAILING#<sailing key>` | `V#<nnnnnn>` | One version of the sailing's record (D57, D59) in the `sailing` crate's JSON, when it was first and last read |
+| A search's alert state | `SEARCH#<id>` | `ALERT` | Whether the search's last decided day was failing, and the facts the owner's alert needs the next day (E0.6-T01-S03) |
+| A watch | `WATCHES` | `WATCH#<watch id>` | Its title, its searches and its recipients; put by Terry (E0.6-T01-S03, D96) |
+| The owner | `OWNER` | `META` | The owner's address and time zone; put by Terry (D96) |
+| A watch's day | `WATCH#<watch id>` | `DAY#<YYYY-MM-DD>` | Who claimed the watch's UTC day and when, and what the notifier did, once it recorded it (D96) |
 
 - **`<id>` is the search's id: the SHA-256 of its canonical form's UTF-8 bytes, written as 64
   lowercase hexadecimal digits** (E0.4-T02-S02), which the `checker` crate's `search_id` computes.
@@ -49,6 +56,9 @@ E0.4-T02-S01's store and E0.4-T03's functions. The table itself is made by the a
   the latest plus 1. It MUST be written in decimal, zero-padded to 6 digits, so that the versions
   sort in order: `V#000001`, `V#000002`, up to `V#999999`. The store MUST refuse to write a version
   past `V#999999` rather than write a seventh digit.
+- **`<watch id>` is the watch's id, which Terry picks: a slug of 1 to 64 characters, each `a` to
+  `z`, `0` to `9` or `-`.** It holds no `#`. **It is the only form any code MAY assume**: a store
+  MUST refuse to read a watch whose `id` breaks it, since Terry puts watches by hand.
 - **A `#` separates the parts of a key**, and the sailing key holds none of its own, so a key MAY
   be split at each `#`: `CHANGE#2026-12-01#celebrity|Celebrity Eclipse|2028-01-17` is `CHANGE`, the
   day and the sailing key.
@@ -166,6 +176,85 @@ and moves its `lastRead`. A failed condition is an error. The condition compares
 **a change to how the `sailing` crate writes a record MUST come with a plan for the versions
 already stored**, or the next write of their latest version fails its condition.
 
+### A search's alert state
+
+**One for each checked search: the `alert` crate decides it and the `watch` crate stores it**
+(E0.6-T01-S02, E0.6-T01-S03, D96), each as its own `AlertState`. **This section is the one reference
+for the state**, and both crates MUST write and read the same JSON, which a test in each pins byte
+for byte. A search with no item is a healthy one. Its sort key, `ALERT`, begins with none of
+`CHECK#`, `LISTED#` and `CHANGE#`, so **no read of a search's history picks it up: each is a `Query`
+on a `begins_with` of its own prefix, and a read of `SEARCH#<id>` items MUST stay one.** The state
+names no key of its own, so a read is of the item asked for by key.
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `failing` | `BOOL` | Whether the search's last decided day was failing |
+| `reason` | `S` or `NULL` | While failing, the D9 reason in snake case, or `no_check`; `NULL` otherwise |
+| `since` | `S` or `NULL` | While failing, the first failing day of this run of failures, `YYYY-MM-DD` |
+| `lastTold` | `S` or `NULL` | While failing, the last day the owner was emailed about it, `YYYY-MM-DD` |
+| `lastDay` | `S` | The last UTC day the state was decided for, failing or not |
+
+**Not failing is exactly `failing` false with the other three `NULL`; failing is `true` with all
+three set**, `reason` one of D9's names or `no_check`, and `since` no later than `lastTold`, which
+is no later than `lastDay`, and a store MUST refuse to read any other combination or any other
+attribute. A write puts the item whole, with no condition, and always writes the three as `NULL`
+or a string; a read also accepts them absent.
+
+### A watch
+
+**Terry puts it himself**, with `aws dynamodb put-item` and a file he fills in from
+`infra/watch.example.json`; no agent and no workflow writes it (D96). A store reads every watch
+with one `Query` of `pk = WATCHES`, `sk` beginning with `WATCH#`, every page.
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `id` | `S` | The watch's id, as in its `sk` |
+| `title` | `S` | The title, not empty |
+| `searches` | `L` | At least one search, and at most one for each cruise line (D2): an `M` of `cruiseLine`, an `S`, the line in the `sailing` crate's JSON, `celebrity` or `norwegian`, and `url`, an `S`, an `https` URL on that line's own site, `www.celebritycruises.com` or `www.ncl.com`, with no user name, password or port |
+| `recipients` | `L` | At least one recipient, in the order the emails go: an `M` of `email`, an `S`, an address, and `timeZone`, an `S` holding an IANA name, or `NULL` or absent for none (UTC, labelled) |
+
+- **A store MUST refuse to read a watch** whose `id` breaks the rule above or does not give back
+  its `sk`, whose title is empty, that has no search, two searches for one line, a URL off its
+  line's site or no recipient, that has a field this table does not list, or whose `timeZone` is
+  empty. **A time zone's name is checked no further than that** when it is read.
+- **An address MUST NOT be committed, logged or shown** (D92). A store's error text for an
+  unreadable item hides every word that holds an `@`.
+
+### The owner
+
+**Terry puts it himself**, from `infra/owner.example.json`, the same way. It is read with one
+`GetItem` of `OWNER`, `META`, and its fields are a recipient's.
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `email` | `S` | The owner's address |
+| `timeZone` | `S`, `NULL` or absent | An IANA name, as a recipient's |
+
+### A watch's day
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `watch` | `S` | The watch's id, as in its `pk` |
+| `day` | `S` | The UTC day, as in its `sk` |
+| `claimedAt` | `N` | When the day was claimed, in whole seconds since the Unix epoch |
+| `result` | `M` or `NULL` | `NULL` until the notifier records what it did, then `outcome`, an `S`: `sent`, `quiet` or `failures_only`; `subject`, an `S` or `NULL`: the email's subject where one was made; and `sends`, an `L` with one `M` for each recipient it tried, of `recipient`, an `N`, the recipient's position in the watch's list counted from 1, `ok`, a `BOOL`, and `error`, an `S` or `NULL`: SES's error text where the send failed |
+
+- **A day is claimed on the condition `attribute_not_exists(pk)`**, with `result` `NULL`, before
+  anything is sent: the one that wins decides the day. A failed condition writes nothing, and is
+  no error: the stored item says what the day holds. **A claim with no result is reported, never
+  sent again by itself** (D96).
+- **A result is written by putting the whole item again with its `result`**, read first, on the
+  condition that the item exists, still holds the `claimedAt` read, and its `result` is `NULL` or
+  absent (`attribute_exists(pk) AND claimedAt = <the one read> AND (attribute_not_exists(result)
+  OR attribute_type(result, "NULL"))`), so that it is written once, never invents a claim, and
+  never lands on a claim deleted and made again since the read. A claim's other attributes never
+  change. The write is a `PutItem`, not an `UpdateItem`, so that no role needs another action than
+  the history's four (D47). A failed condition is told apart by reading the item: none is no
+  claim, one with a result is already recorded, and one with neither is a claim made again, which
+  is an error and writes nothing.
+- **No attribute of a day holds an address** (D92): a recipient is its position, and an error text
+  has every word that holds an `@` replaced by `<address>` before it is stored.
+
 ## How a check is written
 
 - **At most one check per search per UTC day.** The check item MUST be written last, on the
@@ -187,3 +276,7 @@ already stored**, or the next write of their latest version fails its condition.
 | A search's changes on one day | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `CHANGE#<YYYY-MM-DD>#` |
 | A sailing's latest version | `Query` on `pk = SAILING#<sailing key>`, `sk` beginning with `V#`, newest first, limit 1 |
 | A sailing's versions, oldest first | `Query` on `pk = SAILING#<sailing key>`, `sk` beginning with `V#` |
+| Every watch | `Query` on `pk = WATCHES`, `sk` beginning with `WATCH#`, every page |
+| The owner | `GetItem` of `OWNER`, `META` |
+| A watch's day | `GetItem` of `WATCH#<watch id>`, `DAY#<YYYY-MM-DD>` |
+| A search's alert state | `GetItem` of `SEARCH#<id>`, `ALERT` |

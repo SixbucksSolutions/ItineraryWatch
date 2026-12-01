@@ -2178,6 +2178,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "watch",
 ]
 
 [[package]]
@@ -2668,6 +2669,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "watch"
+version = "0.2.0"
+dependencies = [
+ "history",
+ "report",
+ "sailing",
+ "serde",
+ "serde_json",
+ "url",
 ]
 
 [[package]]

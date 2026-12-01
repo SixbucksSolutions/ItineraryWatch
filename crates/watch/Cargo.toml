@@ -1,0 +1,22 @@
+[package]
+name = "watch"
+description = "The watch and owner records, the day's claim and result, and a search's alert state (E0.6-T01-S03, D96)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+history = { path = "../history" }
+report = { path = "../report" }
+sailing = { path = "../sailing" }
+serde.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
