@@ -1672,3 +1672,11 @@ This settles D3's "whether and when this repository is made public" and D53's op
   The runs themselves are kept, so the links in `docs/runs/` still open them, with their
   conclusions; their step logs are gone. **The deletion cannot be undone.**
 - **No workflow MAY print the account id**, the role's ARN or a credential in any other way.
+- **Done, 2026-12-01**: the secrets set from the variables without printing them; the workflows
+  moved to them (PR #55); `deploy.yml` made to mask the bare account id too (PR #56), after the
+  first deploy's log still showed it once, in the stack's ARN the CDK prints; the step logs of the
+  209 earlier runs of the five workflows deleted, and each checked gone; the variables removed;
+  and the repository made public at 4:42pm UTC, its page and `LICENSE` checked from outside with
+  no sign-in. The first clean deploy log, kept, is run 46691514330.
+- **Open, for Terry**: a public repository on this plan can protect `main`, which D50 could not, so
+  that only a merged PR changes it.

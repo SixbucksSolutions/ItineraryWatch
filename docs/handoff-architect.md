@@ -95,7 +95,7 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
 | --- | --- |
-| The design | D1 to D91. On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
+| The design | D1 to D92. The repository is public, under the MIT License (D92). On AWS in `us-east-2`, Rust on Lambda, DynamoDB, CDK in Python, Cloudflare for DNS and the frontend, Clerk, SES |
 | v0.1 | Aborted in T04 (D36). Its research and runs are in `docs/research/` and `docs/runs/`, and its Worker and secrets are gone |
 | The roadmap | v0.2 to v1.0, approved (D42), in [docs/roadmap.md](roadmap.md) |
 | v0.2 Reach on AWS | Epic card #15, [docs/epics/v0.2.md](epics/v0.2.md). T01 (#16, #17), T02 (#19, #20, #24) and T03 (#21, #22, #18) merged: the Rust workspace and CDK app, the client check, v0.1's teardown, the scoped policies, both readers (D50) and the deploy workflow. The first deploy through OIDC is green (run 46319824367, 2026-11-29), with an empty application stack. T04 (#23) merged on 2026-11-30 (PRs #28 to #30): the probe, its role (D51) and the AWS verdict, `docs/reach.md`. **Done (D55)**: Terry ran the probe himself on 2026-11-30 (run 5) and accepted the verdict; the keeper moves #15 to Ready For Review and stops the `v0.2` milestone, and completing #15 is Terry's |
@@ -170,8 +170,8 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   conditions for them.
 - **v0.5 (Norwegian):** card #14's relay is overtaken by the move to AWS (D34); Norwegian's market
   MUST still be checked on every read (D33).
-- **D53:** the account id shows in the invoking workflows' logs while the repository is private; it
-  SHOULD move to an Actions secret before the repository is made public.
+- **D92:** the repository is public since 2026-12-01, and the account id is a secret. Whether to
+  protect `main` now that the plan allows it (D50) is Terry's call.
 - **D83:** for v0.7, Terry's call on caching the API's per-user responses in the browser only, and
   whether a CDN is worth it for anything not per user.
 - **A stale branch on GitHub**, `claude/e0.4-t01-s02-cleanups-wip`, superseded by PR #38: deleting
