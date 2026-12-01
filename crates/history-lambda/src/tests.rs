@@ -11,6 +11,9 @@ use crate::{Unreadable, read_history, searches_of};
 /// Terry's search (D2), the default the stack configures.
 const TERRY: &str = "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD";
 
+/// Terry's Norwegian search for the same trip (docs/epics/v0.5.md).
+const NORWEGIAN: &str = "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc";
+
 /// Another Celebrity search, with filters of its own.
 const OTHER: &str = "https://www.celebritycruises.com/cruises?search=nights:7|visiting:ALAS";
 
@@ -35,6 +38,16 @@ fn it_shows_the_configured_searches_in_order() {
         shown[1].id.as_str(),
         "3068bd7776131a9fe07cfb37be2865921697776327d1ca81d1fdc859016defd4"
     );
+}
+
+#[test]
+fn it_shows_every_configured_search_norwegians_included() {
+    let config = config(&[TERRY, NORWEGIAN]).expect("Both of Terry's searches");
+    let shown = searches_of(&config);
+    let urls: Vec<&str> = shown.iter().map(|search| search.url.as_str()).collect();
+    assert_eq!(urls, [TERRY, NORWEGIAN]);
+    let view = read_history(&MemoryStore::new(), &config).expect("Readable");
+    assert_eq!(view.searches.len(), 2);
 }
 
 #[test]
@@ -69,5 +82,7 @@ fn a_store_that_fails_is_unreadable_with_its_sentence() {
 #[test]
 fn a_bad_configuration_is_refused_before_any_read() {
     assert!(config(&[]).is_err());
+    // A Norwegian URL its adapter refuses: it has no `destinations`, `dates` or `durations`.
     assert!(config(&["https://www.ncl.com/vacations"]).is_err());
+    assert!(config(&["https://www.royalcaribbean.com/cruises?search=nights:7"]).is_err());
 }

@@ -512,11 +512,13 @@ dependencies = [
  "history",
  "http",
  "lambda_runtime",
+ "norwegian",
  "sailing",
  "serde",
  "serde_json",
  "store",
  "tokio",
+ "url",
  "utc",
 ]
 

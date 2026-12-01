@@ -384,6 +384,7 @@ pub fn run_step<S: RehearsalStore>(
             search_url: search.url,
             search_id: search.id,
             result,
+            cache: None,
         },
         history,
     })
