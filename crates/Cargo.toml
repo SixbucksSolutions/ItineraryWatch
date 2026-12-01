@@ -2,7 +2,7 @@
 
 [workspace]
 resolver = "3"
-members = ["celebrity", "checker", "checker-lambda", "history", "history-lambda", "history-view", "http-check", "norwegian", "probe", "rehearsal-lambda", "report", "sailing", "store", "summary", "utc"]
+members = ["alert", "celebrity", "checker", "checker-lambda", "history", "history-lambda", "history-view", "http-check", "norwegian", "probe", "rehearsal-lambda", "report", "sailing", "store", "summary", "utc"]
 
 [workspace.package]
 version = "0.2.0"
@@ -17,6 +17,10 @@ repository = "https://github.com/SixbucksSolutions/ItineraryWatch"
 aws-sdk-dynamodb = { version = "1.141.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
 # The request and response types the readers' transports share (E0.2-T03), as reqwest uses them.
 http = "1.5.0"
+# Time zones for the owner's alert email (E0.6-T01-S02), with the IANA database compiled in: no feature
+# that reads the system's zone database (`tz-system`, `tzdb-zoneinfo`, `tzdb-concatenated`) is on, since
+# Lambda's runtime may lack it. `tzdb-bundle-always` is the whole database in the binary.
+jiff = { version = "1.0.3", default-features = false, features = ["std", "tzdb-bundle-always"] }
 # Pinned exactly (E0.2-T02-S02). Its TLS backend is each crate's choice, so its defaults are off.
 reqwest = { version = "=0.13.5", default-features = false, features = ["blocking", "brotli", "charset", "gzip", "http2"] }
 serde = { version = "1.0.229", features = ["derive"] }
