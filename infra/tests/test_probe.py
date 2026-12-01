@@ -11,7 +11,10 @@ from aws_cdk.assertions import Template
 from app import build
 from itinerarywatch_infra.app_stack import (
     CELEBRITY_MAX_REQUESTS,
+    LAMBDA_MAX_TIMEOUT_SECONDS,
+    NORWEGIAN_DEADLINE_SECONDS,
     NORWEGIAN_MAX_REQUESTS,
+    NORWEGIAN_REQUEST_ALLOWANCE_SECONDS,
     PROBE_HEADROOM_SECONDS,
     PROBE_MANIFEST,
     PROBE_READS_SECONDS,
@@ -34,11 +37,14 @@ FUNCTION = "itinerarywatch-probe"
 EXECUTION_ROLE = "itinerarywatch-probe-execution"
 INVOKER_ROLE = "itinerarywatch-github-probe"
 LOG_GROUP = f"/aws/lambda/{FUNCTION}"
-TIMEOUT_SECONDS = 165
+TIMEOUT_SECONDS = 810
 # Reqwest 0.13.5's blocking client gives one request's timeout to the headers and again, fresh, to
 # the body, so a request MAY take two windows.
 WINDOWS_PER_REQUEST = 2
 MEMORY_MIB = 256
+SECONDS_PER_MINUTE = 60
+# What the job's other steps MAY take: the runner's start, the AWS login, the summary.
+OTHER_STEPS_SECONDS = 180
 RETENTION_DAYS = 30
 ONE_HOUR_IN_SECONDS = 3600
 PROJECT_TAG = {"Key": "project", "Value": "itinerarywatch"}
@@ -147,25 +153,54 @@ def test_the_crates_limits_are_the_ones_the_timeout_is_sized_from() -> None:
     # Celebrity: one request for each page, at most `MAX_PAGES` (D57).
     max_pages = _crate_constant("celebrity/src/lib.rs", r"pub const MAX_PAGES: u32 = (\d+);")
     assert max_pages == CELEBRITY_MAX_REQUESTS
-    # Norwegian: one search request and at most `SAILINGS_CALLS` sailings requests (D23).
-    sailings = _crate_constant("norwegian/src/read.rs", r"const SAILINGS_CALLS: usize = (\d+);")
-    assert 1 + sailings == NORWEGIAN_MAX_REQUESTS
+    # Norwegian (D89): at most `MAX_REQUESTS` requests, within `DEADLINE`, and no request starts
+    # with less than `REQUEST_ALLOWANCE` of it left.
+    adapter = "norwegian/src/adapter.rs"
+    assert _crate_constant(adapter, r"pub const MAX_REQUESTS: usize = (\d+);") == (
+        NORWEGIAN_MAX_REQUESTS
+    )
+    deadline_minutes = _crate_constant(
+        adapter,
+        r"pub const DEADLINE: Duration = Duration::from_mins\((\d+)\);",
+    )
+    assert deadline_minutes * SECONDS_PER_MINUTE == NORWEGIAN_DEADLINE_SECONDS
+    allowance = _crate_constant(
+        adapter,
+        r"pub const REQUEST_ALLOWANCE: Duration = Duration::from_secs\((\d+)\);",
+    )
+    assert allowance == NORWEGIAN_REQUEST_ALLOWANCE_SECONDS
+
+
+def test_the_crates_limits_are_the_documented_ones() -> None:
+    """Norwegian's read is at most 49 requests within 780 s (D89), each allowed two windows."""
+    assert NORWEGIAN_MAX_REQUESTS == 49  # noqa: PLR2004
+    assert NORWEGIAN_DEADLINE_SECONDS == 780  # noqa: PLR2004
+    assert NORWEGIAN_REQUEST_ALLOWANCE_SECONDS == WINDOWS_PER_REQUEST * (
+        READER_REQUEST_TIMEOUT_SECONDS
+    )
+    assert NORWEGIAN_REQUEST_ALLOWANCE_SECONDS == 30  # noqa: PLR2004
 
 
 def test_the_timeout_outlasts_the_slower_line_with_headroom() -> None:
-    """The two lines are read at once, so Lambda waits for the slower one, plus one window."""
+    """The two lines are read at once, so Lambda waits for the slower one, plus its headroom."""
     assert REQUEST_WINDOWS == WINDOWS_PER_REQUEST
-    slower_line_requests = max(CELEBRITY_MAX_REQUESTS, NORWEGIAN_MAX_REQUESTS)
-    window_seconds = WINDOWS_PER_REQUEST * READER_REQUEST_TIMEOUT_SECONDS
-    assert slower_line_requests * window_seconds == PROBE_READS_SECONDS
-    # Celebrity's 5 pages of 2 windows of 15 s are 150 s, longer than Norwegian's 4 requests, 120 s.
-    assert PROBE_READS_SECONDS == 150  # noqa: PLR2004
-    assert PROBE_HEADROOM_SECONDS >= READER_REQUEST_TIMEOUT_SECONDS
+    celebrity_seconds = (
+        CELEBRITY_MAX_REQUESTS * WINDOWS_PER_REQUEST * READER_REQUEST_TIMEOUT_SECONDS
+    )
+    # Celebrity's 5 pages of 2 windows of 15 s are 150 s, shorter than Norwegian's 780 s deadline,
+    # which sets the probe's reads.
+    assert celebrity_seconds == 150  # noqa: PLR2004
+    assert celebrity_seconds < NORWEGIAN_DEADLINE_SECONDS
+    assert max(celebrity_seconds, NORWEGIAN_DEADLINE_SECONDS) == PROBE_READS_SECONDS
+    assert PROBE_READS_SECONDS == NORWEGIAN_DEADLINE_SECONDS
+    assert PROBE_HEADROOM_SECONDS >= NORWEGIAN_REQUEST_ALLOWANCE_SECONDS
     assert PROBE_READS_SECONDS + PROBE_HEADROOM_SECONDS == TIMEOUT_SECONDS
+    assert TIMEOUT_SECONDS > NORWEGIAN_DEADLINE_SECONDS
+    assert TIMEOUT_SECONDS <= LAMBDA_MAX_TIMEOUT_SECONDS
 
 
 def test_the_workflow_waits_longer_than_the_probe() -> None:
-    """`probe-run.yml`'s read timeout passes the probe's 165 s, so a slow read is never cut off."""
+    """`probe-run.yml`'s read timeout passes the probe's 810 s, so a slow read is never cut off."""
     text = WORKFLOW.read_text(encoding="utf-8")
     reads = [int(seconds) for seconds in re.findall(r"--cli-read-timeout (\d+)", text)]
     assert len(reads) == 1, "One invocation a run"
@@ -175,7 +210,8 @@ def test_the_workflow_waits_longer_than_the_probe() -> None:
     found = re.findall(r"^    timeout-minutes: (\d+)$", text, re.MULTILINE)
     minutes = [int(value) for value in found]
     assert len(minutes) == 1
-    assert minutes[0] * 60 > reads[0]
+    # The job's own timeout leaves room for its other steps beside the invocation.
+    assert minutes[0] * SECONDS_PER_MINUTE >= reads[0] + OTHER_STEPS_SECONDS
 
 
 def test_the_function_is_a_rust_function_on_arm64() -> None:
