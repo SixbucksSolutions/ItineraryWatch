@@ -7,7 +7,10 @@ steps 1 to 4 run in order, with its two searches' outcomes (E0.6-T01-S04), and
 six searches, one for each outcome the checker's JSON has (a read with three changes, a failed
 read, `already_checked`, `not_after_last_success`, `error`, and a Norwegian failed read with its
 responses' cache values, E0.5-T03-S01). An invocation's answer holds one search; the renderer is
-tested on every kind at once.
+tested on every kind at once. And `data/notifier-answer.json`, which `crates/notifier-lambda`
+writes (E0.6-T03-S01): day 4's run after day 3's, with a sent summary whose second send failed, a
+watch that is `failures_only`, a search `recovered` and one `started_failing`, and the owner's
+email of two alerts.
 """
 
 import copy
@@ -27,6 +30,7 @@ if TYPE_CHECKING:
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "history_summary.py"
 ANSWER = Path(__file__).resolve().parent / "data" / "rehearsal-step-4.json"
 CHECKER_ANSWER = Path(__file__).resolve().parent / "data" / "checker-answer.json"
+NOTIFIER_ANSWER = Path(__file__).resolve().parent / "data" / "notifier-answer.json"
 
 
 def _load() -> ModuleType:
@@ -510,6 +514,228 @@ def test_an_answer_that_is_not_the_checkers_is_refused(answer: object, message: 
         summary.check(answer)
 
 
+# The notifier's answer (E0.6-T03-S01).
+
+
+def _notifier_answer() -> dict[str, Any]:
+    answer = json.loads(NOTIFIER_ANSWER.read_text(encoding="utf-8"))
+    assert isinstance(answer, dict)
+    return answer
+
+
+def _summary(answer: object) -> str:
+    return "\n".join(summary.notifier_summary(answer))
+
+
+def _rows(text: str, heading: str) -> list[str]:
+    """The table rows under `heading`, its header and its rule left out."""
+    section = text.split(f"\n{heading}\n")[1].split("\n### ", maxsplit=1)[0]
+    rows = [line for line in section.splitlines() if line.startswith("| ")]
+    return rows[1:]
+
+
+def test_the_summary_shows_the_day_the_run_and_the_counts() -> None:
+    """The UTC day decided, the day's run, two watches, two searches, and what failed."""
+    text = _summary(_notifier_answer())
+    assert text.startswith("## Summary run\n")
+    assert "- UTC day decided: 2026-12-04" in text
+    assert "- Run: the day's run" in text
+    assert "- Watches: 2" in text
+    assert "- Searches decided for the owner's alert: 2" in text
+    assert "- Result: something failed. Watch 1's send to recipient 2 failed." in text
+
+
+def test_each_watch_shows_its_decision_subject_and_sends_by_position() -> None:
+    """A sent watch with one failed send, then a failures-only one, in the answer's order."""
+    rows = _rows(_summary(_notifier_answer()), "### Watches")
+    assert rows == [
+        (
+            "| 1 | `family` | Sent | No | ItineraryWatch: Caribbean 2028: 1 change on 2026-12-04"
+            " | Recipient 1: sent<br>Recipient 2: failed | None |"
+        ),
+        (
+            "| 2 | `solo` | Failures only: no change, some search not checked, nothing sent | No"
+            " | None | None | None |"
+        ),
+    ]
+
+
+def test_each_search_shows_its_decision_state_reason_and_alert() -> None:
+    """Celebrity recovered, Norwegian started failing, refused."""
+    answer = _notifier_answer()
+    rows = _rows(_summary(answer), "### Searches, for the owner's alert")
+    celebrity, norwegian = (search["id"] for search in answer["searches"])
+    assert rows == [
+        f"| 0 | `{celebrity}` | Decided | Healthy | None | Recovered | None |",
+        f"| 1 | `{norwegian}` | Decided | Failing | `refused` | Started failing | None |",
+    ]
+
+
+def test_the_owners_email_shows_its_outcome_subject_and_alerts() -> None:
+    """Sent, with its subject and its two alerts."""
+    text = _summary(_notifier_answer())
+    section = text.split("\n### The owner's email\n")[1]
+    assert section.splitlines()[1:7] == [
+        "- Outcome: Sent",
+        "- Claimed before: No",
+        "- Subject: ItineraryWatch: 2 search alerts on 2026-12-04",
+        "- Alerts in it: 2",
+        "- Send: Sent",
+        "- Error: None",
+    ]
+
+
+def _with_errors(answer: dict[str, Any]) -> dict[str, Any]:
+    """`answer` with an error, holding an address and a detail, in every place one MAY be."""
+    errored = copy.deepcopy(answer)
+    sentence = "SES refused: someone@example.com detail-xyz"
+    errored["watches"][1]["outcome"] = "error"
+    errored["watches"][1]["error"] = sentence
+    errored["searches"][1]["decision"] = "error"
+    errored["searches"][1]["error"] = sentence
+    errored["owner"]["outcome"] = "send_failed"
+    errored["owner"]["ok"] = False
+    errored["owner"]["error"] = sentence
+    return errored
+
+
+def test_no_error_text_address_or_body_is_ever_shown() -> None:
+    """Every `error` is shown as there being one, never its text, and no `@` reaches the page."""
+    answer = _notifier_answer()
+    assert answer["watches"][0]["sends"][1]["error"] is not None
+    for case in (answer, _with_errors(answer)):
+        text = _summary(case)
+        assert "@" not in text
+        assert "example.com" not in text
+        assert "detail-xyz" not in text
+        assert "not verified" not in text
+        assert "SES refused" not in text
+    text = _summary(_with_errors(answer))
+    assert text.count("Yes, not shown") == 3  # noqa: PLR2004 - A watch, a search, the owner.
+    assert "Watch 2 has an error." in text
+    assert "Search 1 has an error." in text
+    assert "The owner's email has an error." in text
+    assert "- Send: Failed" in text
+
+
+def test_a_string_from_the_table_is_escaped_and_an_address_in_it_hidden() -> None:
+    """A subject or id that holds Markdown, HTML, a `|` or an address breaks nothing."""
+    answer = copy.deepcopy(_notifier_answer())
+    answer["watches"][0]["subject"] = "A <b>bold</b> | `tick` subject to x@example.com"
+    answer["watches"][0]["id"] = "odd`id"
+    answer["owner"]["subject"] = "<script>alert(1)</script>"
+    text = _summary(answer)
+    assert "<b>" not in text
+    assert "<script>" not in text
+    assert "&lt;script>" in text
+    assert "A &lt;b>bold&lt;/b> \\| `tick` subject to &lt;address>" in text
+    assert "`odd'id`" in text
+    assert "@" not in text
+    for row in _rows(text, "### Watches"):
+        assert row.count(" | ") == 6  # noqa: PLR2004 - Seven cells.
+
+
+def test_a_rehearsal_steps_answer_names_its_step() -> None:
+    """`{"rehearsal": 3}`'s answer is headed with its step."""
+    answer = copy.deepcopy(_notifier_answer())
+    answer["mode"] = "rehearsal"
+    answer["step"] = 3
+    text = _summary(answer)
+    assert text.startswith("## Summary run: rehearsal step 3\n")
+    assert "- Run: rehearsal step 3" in text
+
+
+def test_an_answer_with_nothing_to_decide_says_so() -> None:
+    """No watch stored, no search configured and no owner: each is said, not left blank."""
+    answer: dict[str, Any] = {
+        "day": "2026-12-05",
+        "mode": "day",
+        "step": None,
+        "watches": [],
+        "searches": [],
+        "owner": {
+            "outcome": "no_owner",
+            "alreadyClaimed": False,
+            "subject": None,
+            "alerts": 0,
+            "ok": None,
+            "error": None,
+        },
+    }
+    text = _summary(answer)
+    assert "No watch is stored." in text
+    assert "No search is configured." in text
+    assert "- Outcome: No owner is stored: no alert can be sent" in text
+    assert "- Send: Not tried" in text
+    assert "- Result: nothing failed." in text
+
+
+def _changed(path: tuple[object, ...], value: object) -> dict[str, Any]:
+    answer = copy.deepcopy(_notifier_answer())
+    place: Any = answer
+    for key in path[:-1]:
+        place = place[key]
+    if value is KeyError:
+        del place[path[-1]]
+    else:
+        place[path[-1]] = value
+    return answer
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "message"),
+    [
+        (("day",), KeyError, "does not have exactly the notifier's keys"),
+        (("extra",), 1, "does not have exactly the notifier's keys"),
+        (("day",), "2026-12-4", "The answer's day is not the notifier's."),
+        (("day",), 20261204, "The answer's day is not the notifier's."),
+        (("mode",), "night", "The answer's mode and step is not the notifier's."),
+        (("step",), 1, "The answer's mode and step is not the notifier's."),
+        (("mode",), "rehearsal", "The answer's mode and step is not the notifier's."),
+        (("watches",), {}, "The answer's watches is not a list."),
+        (("watches", 0, "outcome"), "lost", "The answer's watch's outcome is not the notifier's."),
+        (("watches", 0, "position"), "1", "The answer's watch's position is not the notifier's."),
+        (("watches", 0, "position"), True, "The answer's watch's position is not the notifier's."),
+        (("watches", 0, "alreadyClaimed"), 0, "watch's alreadyClaimed is not the notifier's"),
+        (("watches", 0, "subject"), 7, "The answer's watch's subject is not the notifier's."),
+        (("watches", 0, "error"), [], "The answer's watch's error is not the notifier's."),
+        (("watches", 0, "sends"), None, "The answer's watch's sends is not a list."),
+        (("watches", 0, "sends", 0, "ok"), "yes", "The answer's send's ok is not the notifier's."),
+        (("watches", 0, "sends", 0, "recipient"), 0, "send's recipient is not the notifier's"),
+        (("watches", 0, "sends", 0, "address"), "x", "send does not have exactly"),
+        (("watches", 0, "body"), "x", "watch does not have exactly"),
+        (("searches", 0, "decision"), "maybe", "search's decision is not the notifier's"),
+        (("searches", 0, "state"), "sick", "The answer's search's state is not the notifier's."),
+        (("searches", 0, "alert"), "panic", "The answer's search's alert is not the notifier's."),
+        (("searches", 0, "index"), -1, "The answer's search's index is not the notifier's."),
+        (("searches", 0, "id"), None, "The answer's search's id is not the notifier's."),
+        (("owner",), [], "The answer's owner is not an object."),
+        (("owner", "outcome"), "maybe", "The answer's owner's outcome is not the notifier's."),
+        (("owner", "alerts"), 1.0, "The answer's owner's alerts is not the notifier's."),
+        (("owner", "ok"), "true", "The answer's owner's ok is not the notifier's."),
+        (("owner", "email"), "x", "owner does not have exactly the notifier's keys"),
+    ],
+)
+def test_an_answer_that_is_not_the_notifiers_is_refused(
+    path: tuple[object, ...],
+    value: object,
+    message: str,
+) -> None:
+    """The workflow fails on these, rather than show a summary that is not the notifier's."""
+    with pytest.raises(summary.ShapeError, match=re.escape(message)):
+        summary.notifier_summary(_changed(path, value))
+
+
+def test_an_answer_that_is_not_an_object_is_refused() -> None:
+    """A list, or the checker's answer, is not the notifier's."""
+    with pytest.raises(
+        summary.ShapeError, match=re.escape("The answer's answer is not an object.")
+    ):
+        summary.notifier_summary([])
+    with pytest.raises(summary.ShapeError, match="exactly the notifier's keys"):
+        summary.notifier_summary(_checker_answer())
+
+
 # The command line.
 
 
@@ -536,10 +762,20 @@ def test_the_script_prints_the_checkers_markdown_and_exits_0() -> None:
     assert done.stdout == _check(_checker_answer()) + "\n"
 
 
+def test_the_script_prints_the_notifiers_markdown_and_exits_0() -> None:
+    """Run as `summary-run.yml` runs it, on the notifier's pinned answer."""
+    done = _run("summary", str(NOTIFIER_ANSWER))
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == _summary(_notifier_answer()) + "\n"
+    assert "@" not in done.stdout
+
+
 @pytest.mark.parametrize(
     ("arguments", "message"),
     [
         (("rehearsal",), "Usage:"),
+        (("summary", str(ANSWER)), "does not have exactly the notifier's keys"),
+        (("summary", str(SCRIPT)), "The answer is not JSON."),
         (("other", str(ANSWER)), "Usage:"),
         (("history", str(ANSWER)), "The answer's searches is not a list."),
         (("check", str(ANSWER)), "The answer's searches is not a list."),

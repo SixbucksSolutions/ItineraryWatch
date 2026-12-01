@@ -1447,3 +1447,73 @@ fn rehearsal_step_4_sends_only_the_note_that_celebrity_is_back() {
         Some(DayResult::new(DayOutcome::Quiet, None, Vec::new()).expect("A result"))
     );
 }
+
+// The renderer's answer.
+
+/// Where `scripts/history_summary.py`'s tests read the notifier's answer from.
+const RENDERER_ANSWER: &str = "../../infra/tests/data/notifier-answer.json";
+
+/// The third recipient, the one recipient of the second test watch.
+const THIRD: &str = "third@example.com";
+
+/// `scripts/history_summary.py summary` is tested on an answer this crate gives, so that the two
+/// cannot drift without a test failing (E0.6-T03-S01). `ITINERARYWATCH_WRITE_ANSWER=1` writes it
+/// again after a change to the answer's shape, which MUST then be reviewed with the renderer.
+///
+/// It is day 4's run after day 3's: on day 3 Celebrity's read fails and Norwegian's is unchanged;
+/// on day 4 Celebrity's read is back with a changed sailing and Norwegian's fails. So day 4's
+/// answer holds a sent summary whose send to its second recipient fails, a second watch, of
+/// Norwegian's search only, that is `failures_only`, Celebrity's `recovered` and Norwegian's
+/// `started_failing`, and the owner's email of two alerts.
+#[test]
+fn the_renderers_test_answer_is_day_4s_run_after_day_3s() {
+    let mut world = World::new();
+    world.watches.put_watch(
+        Watch::new(
+            watch_id("solo"),
+            "Norwegian <only> | `watch`",
+            vec![
+                WatchSearch::new(CruiseLine::Norwegian, REHEARSAL_NORWEGIAN_URL)
+                    .expect("A Norwegian URL"),
+            ],
+            vec![
+                Recipient::new(address(THIRD), Some("Europe/London".to_owned()))
+                    .expect("A recipient"),
+            ],
+        )
+        .expect("A real watch"),
+    );
+    world.baseline();
+    world.check(0, 3, failed("detail-day-3-xyz"));
+    world.check(1, 3, CheckOutcome::Read(vec![joy("20:00")]));
+    world.run(3);
+    world.check(0, 4, CheckOutcome::Read(vec![eclipse("22:00")]));
+    world.check(1, 4, failed("detail-day-4-xyz"));
+    world
+        .mailer
+        .fail_for(SECOND, &format!("Email address is not verified: {SECOND}"));
+    let response = world.run(4);
+
+    let answer = answer(&response);
+    assert_no_address(&answer);
+    let text = serde_json::to_string(&answer).expect("Text");
+    assert!(!text.contains("detail-day-"), "{text}");
+    assert_eq!(watch_report(&answer, 0)["outcome"], "sent");
+    assert_eq!(watch_report(&answer, 0)["sends"][1]["ok"], false);
+    assert_eq!(watch_report(&answer, 1)["outcome"], "failures_only");
+    assert_eq!(search_report(&answer, 0)["alert"], "recovered");
+    assert_eq!(search_report(&answer, 1)["alert"], "started_failing");
+    assert_eq!(answer["owner"]["outcome"], "sent");
+    assert_eq!(answer["owner"]["alerts"], 2);
+
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(RENDERER_ANSWER);
+    if std::env::var_os("ITINERARYWATCH_WRITE_ANSWER").is_some() {
+        let text = serde_json::to_string_pretty(&answer).expect("It serialises") + "\n";
+        std::fs::write(&path, text).expect("The answer is written");
+    }
+    let stored: Value = serde_json::from_slice(
+        &std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display())),
+    )
+    .expect("The stored answer is JSON");
+    assert_eq!(stored, answer);
+}

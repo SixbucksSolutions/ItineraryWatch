@@ -1,0 +1,64 @@
+{
+  "day": "2026-12-04",
+  "mode": "day",
+  "owner": {
+    "alerts": 2,
+    "alreadyClaimed": false,
+    "error": null,
+    "ok": true,
+    "outcome": "sent",
+    "subject": "ItineraryWatch: 2 search alerts on 2026-12-04"
+  },
+  "searches": [
+    {
+      "alert": "recovered",
+      "decision": "decided",
+      "error": null,
+      "id": "3068bd7776131a9fe07cfb37be2865921697776327d1ca81d1fdc859016defd4",
+      "index": 0,
+      "reason": null,
+      "state": "healthy"
+    },
+    {
+      "alert": "started_failing",
+      "decision": "decided",
+      "error": null,
+      "id": "2ff0fe2a8d5c7d6911d7be25685ca8c843055344f397d19ad4ea4810d62b2dfe",
+      "index": 1,
+      "reason": "refused",
+      "state": "failing"
+    }
+  ],
+  "step": null,
+  "watches": [
+    {
+      "alreadyClaimed": false,
+      "error": null,
+      "id": "family",
+      "outcome": "sent",
+      "position": 1,
+      "sends": [
+        {
+          "error": null,
+          "ok": true,
+          "recipient": 1
+        },
+        {
+          "error": "Email address is not verified: <address>",
+          "ok": false,
+          "recipient": 2
+        }
+      ],
+      "subject": "ItineraryWatch: Caribbean 2028: 1 change on 2026-12-04"
+    },
+    {
+      "alreadyClaimed": false,
+      "error": null,
+      "id": "solo",
+      "outcome": "failures_only",
+      "position": 2,
+      "sends": [],
+      "subject": null
+    }
+  ]
+}
