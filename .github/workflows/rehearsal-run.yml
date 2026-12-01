@@ -23,8 +23,8 @@
 # - Its only input is the step, a choice of 1 to 4, and the payload MUST be `{"step": n}` alone:
 #   the function refuses any other.
 # - It MUST invoke the rehearsal exactly once a run, synchronously (`RequestResponse`, the CLI's
-#   default), with no retry: the AWS CLI's retries are off, and its read timeout, 180 seconds, is
-#   longer than the function's 150, so that a slow step is never sent again. A run MAY be re-run
+#   default), with no retry: the AWS CLI's retries are off, and its read timeout, 330 seconds, is
+#   longer than the function's 300, so that a slow step is never sent again. A run MAY be re-run
 #   by hand; a step run again is refused as already checked, and still shows the history.
 # - It MUST NOT print the account id, the role's ARN or a credential itself. The first step's `env:`
 #   header, which GitHub prints before the step runs, shows the account id only as `***`, since
@@ -131,7 +131,7 @@ jobs:
             --cli-binary-format raw-in-base64-out \
             --payload "{\"step\": $STEP}" \
             --cli-connect-timeout 10 \
-            --cli-read-timeout 180 \
+            --cli-read-timeout 330 \
             "$RUNNER_TEMP/rehearsal-response.json" > "$RUNNER_TEMP/rehearsal-invoke.json"
           status="$(jq -r '.StatusCode // "none"' "$RUNNER_TEMP/rehearsal-invoke.json")"
           echo "Invoked the rehearsal for step $STEP: status $status."

@@ -27,6 +27,8 @@ from itinerarywatch_infra.app_stack import (
     REHEARSAL_EMPTY_SECONDS,
     REHEARSAL_HEADROOM_SECONDS,
     REHEARSAL_MANIFEST,
+    REHEARSAL_MARGIN_SECONDS,
+    REHEARSAL_SEARCHES,
     REHEARSAL_TABLE_ACTIONS,
     REHEARSAL_TIMEOUT_SECONDS,
 )
@@ -56,9 +58,12 @@ TERRY = (
     "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~"
     "2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD"
 )
-# The rehearsal's timeout, 150 s, and the history function's, 900 s, which each workflow's read
+# The rehearsal's timeout, 300 s, and the history function's, 900 s, which each workflow's read
 # timeout MUST pass.
-REHEARSAL_SECONDS = 150
+REHEARSAL_SECONDS = 300
+# A step checks two searches (E0.6-T01-S04), sized at 240 s without the margin.
+REHEARSAL_SEARCH_COUNT = 2
+REHEARSAL_SIZED_SECONDS = 240
 HISTORY_SECONDS = 900
 MEMORY_MIB = 256
 RETENTION_DAYS = 30
@@ -208,14 +213,17 @@ def test_the_history_function_reads_through_the_view_only() -> None:
 
 
 def test_the_rehearsals_timeout_is_its_store_budgets() -> None:
-    """Emptying, the check and the history, 30 s, 60 s and 30 s, and 30 s once: 150 s."""
+    """Emptying, 30 s; each of 2 searches' check and history, 60 s and 30 s; 30 s; 60 s: 300 s."""
+    assert REHEARSAL_SEARCHES == REHEARSAL_SEARCH_COUNT
     assert REHEARSAL_TIMEOUT_SECONDS == (
         REHEARSAL_EMPTY_SECONDS
-        + CHECKER_STORE_SECONDS_PER_SEARCH
-        + HISTORY_READ_SECONDS_PER_SEARCH
+        + REHEARSAL_SEARCHES * (CHECKER_STORE_SECONDS_PER_SEARCH + HISTORY_READ_SECONDS_PER_SEARCH)
         + REHEARSAL_HEADROOM_SECONDS
+        + REHEARSAL_MARGIN_SECONDS
     )
     assert REHEARSAL_TIMEOUT_SECONDS == REHEARSAL_SECONDS
+    # The margin is above the sizing, never a part of it.
+    assert REHEARSAL_TIMEOUT_SECONDS - REHEARSAL_MARGIN_SECONDS == REHEARSAL_SIZED_SECONDS
     # Each part holds at least two of the store's calls at their full 15 s, retries included.
     for part in (REHEARSAL_EMPTY_SECONDS, HISTORY_READ_SECONDS_PER_SEARCH):
         assert part >= 2 * DYNAMODB_CALL_TIMEOUT_SECONDS

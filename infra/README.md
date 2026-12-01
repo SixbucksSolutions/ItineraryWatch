@@ -388,26 +388,24 @@ checker's resources and checks that the policy allows each one:
 
 | Part | Rehearsal | History |
 | --- | --- | --- |
-| Step 1 empties the table: one `Scan` page and a `DeleteItem` for each of its about 25 items | 30 | Not done |
-| The step's check, as the checker's store budget for one search | 60 | Not done |
-| A search's history: 3 queries and one for each sailing it listed | 30 | 30 for each of at most 29 searches |
+| Step 1 empties the table: one `Scan` page and a `DeleteItem` for each of its about 34 items | 30 | Not done |
+| Each search's check, as the checker's store budget for one search | 60 for each of its 2 searches | Not done |
+| A search's history: 3 queries and one for each sailing it listed | 30 for each of its 2 searches | 30 for each of at most 29 searches |
 | Once: the start, the client and the answer | 30 | 30 |
-| In all | 150 | 900 |
+| A margin above that sizing, the architect's call | 60 | None |
+| In all | 300 | 900 |
 
 - **Each 30 seconds holds two calls at their full 15**, and hundreds at the tens of milliseconds a
   call takes within the region. Running out costs a step its answer, never the history: a check cut
   off is finished by the next (D66), and step 1 MAY be run again.
-- **The rehearsal's figures were sized for one search**, and since E0.6-T01-S04 a step checks two
-  and shows both searches' history, and step 1 empties about 9 items more (Norwegian's search, 4
-  checks, 1 listing, 1 change and 2 versions). Its 150 seconds are unchanged: they hold every call
-  at the tens of milliseconds a call takes within the region, but the table's sizing, done again
-  for two searches, is 30 + 2 × 60 + 2 × 30 + 30 = 240 seconds. A step cut off costs its answer and
-  never the history, as above. **Widening the timeout is a stack change, which the architect
-  decides**, and `rehearsal-run.yml`'s 180-second read timeout MUST then stay longer than it;
-  `tests/test_rehearsal_and_history.py` pins the figures as they are.
+- **Since E0.6-T01-S04 a rehearsal step checks two searches**, Celebrity's and Norwegian's, and
+  shows both searches' history, and step 1 empties about 9 items more (Norwegian's search, 4
+  checks, 1 listing, 1 change and 2 versions). Sized for two searches, a step is
+  30 + 2 × 60 + 2 × 30 + 30 = 240 seconds, and **the architect set the timeout to 300 seconds**, a
+  60-second margin above that sizing. `tests/test_rehearsal_and_history.py` pins the figures.
 - **The history function's timeout is sized for the most searches synthesis allows**, so that it is
   one constant whatever the context lists, and **each workflow's read timeout MUST be longer than
-  its function's**: `rehearsal-run.yml`'s is 180 seconds and `history-show.yml`'s 960, which
+  its function's**: `rehearsal-run.yml`'s is 330 seconds and `history-show.yml`'s 960, which
   `tests/test_rehearsal_and_history.py` checks in the workflow files, with `check-run.yml`'s ("The
   checker"). `history-show.yml` shows every configured search, Norwegian's included.
 - **Each of the three workflows writes its function's answer to its job summary through
