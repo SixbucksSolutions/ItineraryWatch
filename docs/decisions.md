@@ -1816,3 +1816,44 @@ its plan block as D97 proposed them, with every design call in it, and starts it
 - **D80 applies**: the keeper releases the architect's `s` lease, makes T01's plan lease and then
   remakes the architect's at `s`, which ends the architect's session if the host is resized. So the
   architect brought `docs/handoff-architect.md` up to date with this decision.
+
+## D99: What v0.6's T01 settled
+
+**The architect, 2026-12-01**, from E0.6-T01's four stories (PRs #59 to #62) and its dev lead's
+calls, within D96 and D97.
+
+- **The summary shows no check's time, only the UTC day its checks are for** (`summary`, PR #59),
+  so it takes no time zone and one text serves every recipient of a watch. A check's time is shown
+  in the owner's alert, in the owner's zone (D96, 5); the notifier MAY add it to a summary later,
+  through the `alert` crate. A summary's subject is `ItineraryWatch: <title>: 1 change on
+  <YYYY-MM-DD>`, or `<n> changes`. **A title or URL holding a control character is refused**,
+  since a newline would break the email's subject header.
+- **The owner's alert decides each day once** (`alert`, PR #60): a day at or before a search's
+  stored `lastDay` is `AlreadyDecided`, with no alert and the state unchanged, never an error, so
+  that a second run of the notifier on a UTC day sends nothing and fails nothing. A search with no
+  check for the day is failing as `no_check`. A reminder is due on the seventh day after the owner
+  was last told; a recovery counts its failing days from the first to the last decided as failing,
+  both included. A stored state whose days run backwards is refused on read.
+- **Time zones come from the IANA database compiled into the binary** (`jiff` with
+  `tzdb-bundle-always` only), never the system's, which Lambda's runtime may lack; a test fails if
+  another is used.
+- **The watch, the owner, a watch's day and a search's alert state are laid out in
+  [docs/history-table.md](history-table.md)** (`watch` and `store`, PR #62): a watch at `WATCHES`,
+  `WATCH#<id>`, its id a slug Terry picks and every store checks on read; the owner at `OWNER`,
+  `META`; a watch's day at `WATCH#<id>`, `DAY#<YYYY-MM-DD>`, claimed on `attribute_not_exists`
+  and its result written once by a conditional `PutItem`, so no role needs an action beyond the
+  history's; a search's alert state at `SEARCH#<id>`, `ALERT`, which no history read picks up,
+  since every one is a `begins_with` query and MUST stay one. **No item holds an address but the
+  watch and the owner**: a recipient is its position, and SES's error text has every word with an
+  `@` replaced.
+- **A malformed watch item fails the whole read of the watches** in T01's store. **T02's notifier
+  MUST decide each watch on its own**, so that one bad item never silences the others, and MAY
+  change the store's API for it.
+- **The rehearsal checks two searches a step** (`rehearsal-lambda`, PR #61): Celebrity at 10:00
+  UTC, from its recordings, and Norwegian at 10:15 UTC, from files derived from the recordings of
+  2026-11-30 (`fixtures/norwegian/README.md`, "Derived for the rehearsal"), the Norwegian Joy of
+  2028-01-31 whose Oranjestad departure moves from 8:00pm to 10:00pm on step 3. Its answer's
+  `search` becomes `outcomes`, Celebrity's then Norwegian's, and `REHEARSAL_SEARCH_URL` becomes
+  `REHEARSAL_CELEBRITY_URL` beside `REHEARSAL_NORWEGIAN_URL`. **The rehearsal function's timeout
+  is 300 seconds**, above the 240 two searches need at the DynamoDB calls' bounds, and
+  `rehearsal-run.yml`'s read timeout 330.
