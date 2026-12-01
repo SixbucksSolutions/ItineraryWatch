@@ -128,14 +128,21 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   **If either is missing or failed**, that is the day's first job: read its outcome through
   `history-show.yml` and tell Terry. These are the first runs of T03's checker, deployed
   2026-12-01 about 2:10am UTC, so a failure is likelier to be the new code than the cruise line.
-- **Then v0.5's T04, the demo** (card #54, E0.5-T04-S01), on Terry's word: the runner, the record
+- **T04 is approved: Terry said "Start T04" at 11:46am EST on 2026-12-01.** The architect asked
+  the keeper for T04's plan lease then. If this session ended at the lease's resize (D80), the next
+  architect starts T04's dev lead from a card, with a brief built from the bullet below and the
+  handoff's checklist, checks its model (D94), then adds `v0.5-T04` (cap 2 hours, ticket #54).
+- **v0.5's T04, the demo** (card #54, E0.5-T04-S01): the runner, the record
   writer and the reviewer of the plan block; at most 2 runs of `check-run.yml` (each now one job a
   search) and 2 of `history-show.yml`; one Norwegian sailing checked day by day against its page on
   Norwegian's site (at most 2 GETs), such as the Joy of 2028-01-04 whose days
   `docs/runs/v0.5-norwegian.md` lists; and `crates/README.md` and `infra/README.md` brought up to
   date. **A `check-run.yml` run on a day the schedules already checked is refused as already
   checked**, with no request made (D66), so the demo's checks are most useful as `history-show.yml`
-  over the scheduled checks. After T04, walk Terry through the demo one step per turn (D62), and
+  over the scheduled checks. **A job summary is not readable from the host** (GitHub's API does not
+  return it): the runner reads it from the run's page in Terry's Chrome (Claude in Chrome,
+  `get_page_text`), or the record waits on the architect. After T04, walk Terry through the demo
+  one step per turn (D62), and
   the epic ends on his word (D84).
 - **From 2026-12-01, D80 applies** (D81 set it aside for 2026-11-30 only): between turns the
   architect's lease is `s`, the host is resized at each turn's boundary, and that ends the
