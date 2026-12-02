@@ -8,7 +8,7 @@ use history::{
 use sailing::{CruiseLine, Date, Failure, FailureReason};
 use watch::{EmailAddress, MemoryWatchStore, Recipient, Search, UnreadableWatch, Watch, WatchId};
 
-use super::{DaySearch, all_attempted, claim_attempt, days_searches};
+use super::{DaySearch, all_checked, claim_attempt, days_searches};
 use crate::search_id;
 
 /// Terry's Celebrity search (D2), as `docs/history-table.md` gives it.
@@ -296,18 +296,18 @@ fn an_attempt_is_picked_up_by_no_history_read() {
 }
 
 #[test]
-fn the_day_is_done_only_when_every_search_is_attempted_and_checked() {
+fn the_day_is_done_only_when_every_search_is_checked() {
     let mut store = MemoryStore::new();
     let searches = [day_search("one"), day_search("two")];
     let clock = || UtcSeconds(1);
-    let done = |store: &MemoryStore| all_attempted(store, day(3), &searches).expect("Reads");
+    let done = |store: &MemoryStore| all_checked(store, day(3), &searches).expect("Reads");
 
-    assert!(!done(&store), "Nothing attempted");
+    assert!(!done(&store), "Nothing checked");
     claim_attempt(&mut store, &searches[0], day(3), &clock).expect("Claimed");
     store
         .put_check_if_absent(&id("one"), &read_check(day(3)))
         .expect("Checked");
-    assert!(!done(&store), "The second is not attempted");
+    assert!(!done(&store), "The second is not checked");
 
     // Its read claimed and still running, or stopped before its check: not done.
     claim_attempt(&mut store, &searches[1], day(3), &clock).expect("Claimed");
@@ -320,20 +320,21 @@ fn the_day_is_done_only_when_every_search_is_attempted_and_checked() {
     assert!(done(&store));
 
     // Each day is its own.
-    assert!(!all_attempted(&store, day(4), &searches).expect("Reads"));
+    assert!(!all_checked(&store, day(4), &searches).expect("Reads"));
     // A search added mid-day keeps the day from being done until it is checked.
     let mut grown = searches.to_vec();
     grown.push(day_search("three"));
-    assert!(!all_attempted(&store, day(3), &grown).expect("Reads"));
+    assert!(!all_checked(&store, day(3), &grown).expect("Reads"));
     // No search at all is done.
-    assert!(all_attempted(&store, day(3), &[]).expect("Reads"));
+    assert!(all_checked(&store, day(3), &[]).expect("Reads"));
 }
 
 #[test]
-fn a_check_with_no_claim_does_not_make_the_day_done() {
+fn a_check_with_no_claim_counts() {
+    // A check made by hand, with no attempt claimed, is a check like any other.
     let mut store = MemoryStore::new();
     store
         .put_check_if_absent(&id("one"), &read_check(day(3)))
         .expect("Checked");
-    assert!(!all_attempted(&store, day(3), &[day_search("one")]).expect("Reads"));
+    assert!(all_checked(&store, day(3), &[day_search("one")]).expect("Reads"));
 }

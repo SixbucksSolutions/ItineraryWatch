@@ -42,8 +42,9 @@ pub enum AttemptClaim {
 /// - **An attempt is claimed at most once for a search and a UTC day**:
 ///   [`AttemptStore::claim_attempt`] is a conditional write, and only the caller that gets
 ///   [`AttemptClaim::Claimed`] MAY read the search that day.
-/// - **[`AttemptStore::attempt`] MUST be a strongly consistent read**, so that the check that
-///   finds the day's last search attempted sees every claim made before it.
+/// - **[`AttemptStore::attempt`] MUST be a strongly consistent read**, so that a claim lost reads
+///   back the attempt that won it. Whether the day is done is judged by the checks alone
+///   (`checker::all_checked`), never by the attempts.
 /// - **No read of the history picks an attempt up**: [`Store`]'s reads are of checks, listings,
 ///   changes and versions only.
 pub trait AttemptStore: Store {

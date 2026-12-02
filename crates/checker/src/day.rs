@@ -17,12 +17,12 @@
 //!   a claim lost is no error, and the search MUST NOT be read again that day. The check follows
 //!   it, refused as before when the day is already checked, and its check item is still the commit
 //!   point (D66); a failed read is recorded as a check (D9).
-//! - **The day is done when every one of its searches is attempted and checked** ([`all_attempted`]),
-//!   so that the notifier, which the check that finds it done invokes, follows the day's last
-//!   check. Its rustdoc says why a claim alone is not enough, and what two checks finishing at once
-//!   do.
+//! - **The day is done when every one of its searches has its check for the day stored**
+//!   ([`all_checked`]), so that the notifier, which the check that finds it done invokes, follows
+//!   the day's last check. An attempt does not count: it only stops a second read. Its rustdoc
+//!   says why, and what two checks finishing at once do.
 
-use history::{Attempt, AttemptClaim, AttemptStore, SearchId};
+use history::{Attempt, AttemptClaim, AttemptStore, SearchId, Store};
 use sailing::{CruiseLine, Date};
 use watch::{UnreadableWatch, WatchStore};
 
@@ -149,17 +149,18 @@ pub fn claim_attempt<S: AttemptStore>(
     })
 }
 
-/// Whether every one of `searches` is done on the UTC day `day`: true only when each has its
-/// attempt claimed for `day` **and its check for `day` stored**, the commit point (D66), a read or
-/// a failed read (D9). True for no search at all.
+/// Whether every one of `searches` is done on the UTC day `day`: true only when each has **its
+/// check for `day` stored**, the commit point (D66), a read or a failed read (D9). True for no
+/// search at all. **An attempt does not count**: it exists only to stop a second read.
 ///
 /// RFC 2119 keywords; the capitals are load-bearing.
 ///
-/// - **Why the check too, not the claim alone:** the lines are checked in parallel, so one line's
-///   check MAY finish while another's read, claimed before it, is still running. A claim alone
-///   would then invoke the notifier before that read is stored, and the notifier, which decides a
-///   watch's day once (D96), would count it not checked. The check item is written last, so a
-///   search whose check is stored is finished.
+/// - **Why the check, not the claim:** the lines are checked in parallel, so one line's check MAY
+///   finish while another's read, claimed before it, is still running. Counting claims would then
+///   invoke the notifier before that read is stored, and the notifier, which decides a watch's day
+///   once (D96), would count it not checked. The check item is written last, so a search whose
+///   check is stored is finished, whether or not its attempt was claimed: **a check made by hand,
+///   with no claim, counts.**
 /// - **The caller MUST call it after its own check is stored, with the day's searches read
 ///   afresh** ([`days_searches`]), and the store's reads are consistent. Then of two checks
 ///   finishing at once, the later to read sees both checks stored, so at least one finds the day
@@ -172,19 +173,18 @@ pub fn claim_attempt<S: AttemptStore>(
 ///   found done makes its check find the day done again, and the notifier sends nothing twice; the
 ///   search's first check is its baseline (D66), and it is in the next day's summary.
 ///
-/// It reads each search's attempt, then its check, with one `GetItem` each, and stops at the first
-/// that is not done.
+/// It reads each search's check with one `GetItem`, and stops at the first that is not stored.
 ///
 /// # Errors
 ///
 /// When the store cannot be read.
-pub fn all_attempted<S: AttemptStore>(
+pub fn all_checked<S: Store>(
     store: &S,
     day: Date,
     searches: &[DaySearch],
 ) -> Result<bool, S::Error> {
     for search in searches {
-        if store.attempt(&search.id, day)?.is_none() || store.check(&search.id, day)?.is_none() {
+        if store.check(&search.id, day)?.is_none() {
             return Ok(false);
         }
     }

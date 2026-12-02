@@ -16,7 +16,7 @@
 //!
 //! - **The day's searches come from the watches** (E0.7-T01-S04, D104): [`days_searches`] gives
 //!   every distinct search they hold, by id; [`claim_attempt`] claims a search's attempt before
-//!   its read, once a UTC day; and [`all_attempted`] says when the day's last search is done.
+//!   its read, once a UTC day; and [`all_checked`] says when the day's last search is done.
 //! - **A URL's adapter and id are mapped in one place**: [`adapter_of`] and [`line_search_id`].
 //!
 //! The crate makes no request of its own: every request is the adapter's, through the
@@ -37,9 +37,7 @@ use sha2::{Digest, Sha256};
 mod day;
 mod lines;
 
-pub use day::{
-    DaySearch, DaysSearches, RefusedSearch, all_attempted, claim_attempt, days_searches,
-};
+pub use day::{DaySearch, DaysSearches, RefusedSearch, all_checked, claim_attempt, days_searches};
 pub use lines::{adapter_of, line_name, line_search_id};
 
 /// The search's id (`docs/history-table.md`): the SHA-256 of its canonical form's UTF-8 bytes,

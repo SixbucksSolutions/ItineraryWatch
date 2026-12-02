@@ -163,9 +163,10 @@ crate's `Attempt`, which `checker::claim_attempt` writes.
   and stays the commit point; a day already checked is still refused, and a failed read is still
   a check (D9). An attempt with no check is a read still running, or one that stopped before its
   check was stored.
-- **The day's last search is done when each of the day's searches has its attempt and its check
-  for the day** (`checker::all_attempted`), not its attempt alone, since the lines are read in
-  parallel and a later claim can finish first.
+- **The day's last search is done when each of the day's searches has its check for the day**
+  (`checker::all_checked`), and attempts do not count: the attempt only stops a second read, and
+  the lines are read in parallel, so a later claim can finish first. A check made by hand, with no
+  attempt, counts.
 - **No read of a search's history picks it up**: its sort key begins with none of `CHECK#`,
   `LISTED#` and `CHANGE#`, as the alert state's does not.
 
