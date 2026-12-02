@@ -25,6 +25,7 @@ says how.
 | --- | --- | --- | --- |
 | A search | `SEARCH#<id>` | `META` | Its cruise line and its search URL, put by the checker before each check (E0.4-T03-S01) |
 | A check | `SEARCH#<id>` | `CHECK#<YYYY-MM-DD>` | The UTC day, when it was read, how many requests, and `read` with the count of sailings, or `failed` with its D9 reason and detail |
+| A search's attempt | `SEARCH#<id>` | `ATTEMPT#<YYYY-MM-DD>` | The UTC day, the search's cruise line and when the attempt was claimed, before the search is read (E0.7-T01-S04) |
 | A listing | `SEARCH#<id>` | `LISTED#<sailing key>` | When the search first and last listed the sailing, the version it last saw, and each span it was listed, so a sailing removed and listed again keeps both |
 | A change | `SEARCH#<id>` | `CHANGE#<YYYY-MM-DD>#<sailing key>` | `new`, `changed` or `removed`, with the versions before and after, for v0.6's summary |
 | A version | `SAILING#<sailing key>` | `V#<nnnnnn>` | One version of the sailing's record (D57, D59) in the `sailing` crate's JSON, when it was first and last read |
@@ -141,6 +142,33 @@ object as `M`, by one function each way in the `store` crate.
 **A check is put on the condition `attribute_not_exists(pk)`**, so that it is written only if no
 check exists for its day. A failed condition writes nothing, and is no error: the day was
 already checked.
+
+### A search's attempt
+
+**A search's attempt is claimed before the search is read, once a UTC day** (E0.7-T01-S04, D104),
+so that a check delivered twice never reads a cruise line twice in one day. It is the `history`
+crate's `Attempt`, which `checker::claim_attempt` writes.
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `search` | `S` | The search's id, as in its `pk` |
+| `day` | `S` | The UTC day, as in its `sk` |
+| `cruiseLine` | `S` | The search's cruise line, as a search's |
+| `claimedAt` | `N` | When the attempt was claimed |
+
+- **An attempt is put on the condition `attribute_not_exists(pk)`**, and never written again. A
+  failed condition writes nothing, and is no error: the day was already attempted, and the search
+  MUST NOT be read again that day.
+- **It does not replace the check**: the check is written after the read, on its own condition,
+  and stays the commit point; a day already checked is still refused, and a failed read is still
+  a check (D9). An attempt with no check is a read still running, or one that stopped before its
+  check was stored.
+- **The day's last search is done when each of the day's searches has its check for the day**
+  (`checker::all_checked`), and attempts do not count: the attempt only stops a second read, and
+  the lines are read in parallel, so a later claim can finish first. A check made by hand, with no
+  attempt, counts.
+- **No read of a search's history picks it up**: its sort key begins with none of `CHECK#`,
+  `LISTED#` and `CHANGE#`, as the alert state's does not.
 
 ### A listing
 
@@ -306,6 +334,7 @@ address** (D92).
 | --- | --- |
 | A search's checks, oldest first | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `CHECK#` |
 | Whether a day is checked | `GetItem` of `SEARCH#<id>`, `CHECK#<YYYY-MM-DD>` |
+| A search's attempt on a day | `GetItem` of `SEARCH#<id>`, `ATTEMPT#<YYYY-MM-DD>` |
 | A search's listings | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `LISTED#` |
 | A search's changes on one day | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `CHANGE#<YYYY-MM-DD>#` |
 | A sailing's latest version | `Query` on `pk = SAILING#<sailing key>`, `sk` beginning with `V#`, newest first, limit 1 |

@@ -77,7 +77,7 @@ use aws_sdk_dynamodb::config::retry::RetryConfig;
 use aws_sdk_dynamodb::config::timeout::TimeoutConfig;
 use aws_sdk_dynamodb::config::{BehaviorVersion, Credentials, Region};
 use celebrity::CelebrityAdapter;
-use checker::{CheckError, Clock, check_search, search_id};
+use checker::{CheckError, Clock, check_search, line_name, line_search_id};
 use history::{Change, CheckRecord, SearchId, Store, UtcSeconds};
 use norwegian::{MonotonicClock, NorwegianAdapter};
 use sailing::{
@@ -214,17 +214,12 @@ fn searches_from(text: &str) -> Result<Vec<Search>, String> {
                  Celebrity's and Norwegian's."
             ));
         };
-        let canonical = adapter_of(line).canonical_search(&url).map_err(|error| {
-            let sentence = match error {
-                ReadError::NotASearch(sentence) => sentence,
-                ReadError::Failed(failure) => failure.detail,
-            };
+        let id = line_search_id(line, &url).map_err(|sentence| {
             format!(
                 "Search {number} is not one the {} adapter can read: {sentence}",
                 line_name(line)
             )
         })?;
-        let id = search_id(&canonical);
         if let Some(first) = searches.iter().position(|search| search.id == id) {
             return Err(format!(
                 "Search {number} is the same search as search {}.",
@@ -249,22 +244,6 @@ fn line_of(url: &str) -> Option<CruiseLine> {
         "www.celebritycruises.com" => Some(CruiseLine::Celebrity),
         "www.ncl.com" | "ncl.com" => Some(CruiseLine::Norwegian),
         _ => None,
-    }
-}
-
-/// The adapter that reads `line`'s searches.
-fn adapter_of(line: CruiseLine) -> &'static dyn Adapter {
-    match line {
-        CruiseLine::Celebrity => &CelebrityAdapter,
-        CruiseLine::Norwegian => &NorwegianAdapter,
-    }
-}
-
-/// The line's name, for a sentence.
-const fn line_name(line: CruiseLine) -> &'static str {
-    match line {
-        CruiseLine::Celebrity => "Celebrity",
-        CruiseLine::Norwegian => "Norwegian",
     }
 }
 
