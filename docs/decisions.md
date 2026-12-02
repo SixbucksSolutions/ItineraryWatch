@@ -1937,3 +1937,26 @@ D100.
   at once, with no deploy.
 - **The rehearsal is repeated from step 1** after the fix, each step's second run within the
   epic's limits, since step 2's day is claimed and recorded with its failed send.
+
+## D103: v0.6 Summaries is done
+
+**Terry, 2026-12-02**, after T04's demo (PR #67, [docs/runs/v0.6-summaries.md](runs/v0.6-summaries.md)).
+
+- **Terry accepted v0.6**: he moved epic card #28 and story cards #56 to #62 to Completed on the
+  board, told the keeper "land all 0.6 work including PR merge", and told the architect "Accepted,
+  finish PR". Of the four emails the demo sent him, he said "Emails are fine for MVP."
+- **What the demo showed** (the epic's "The demo"): the rehearsal's four steps, each followed by
+  the notifier, sent nothing on step 1, a summary of Celebrity's three changes on step 2, a summary
+  of Norwegian's changed sailing that says Celebrity could not be checked and the owner's alert on
+  step 3, and only the owner's note that Celebrity is back on step 4. The notifier's first
+  scheduled run, 2026-12-02 10:30am UTC, decided Terry's real watch quiet, with no change on
+  either search.
+- **Two fixes were needed on the way**, both in the scoped policies: `ses:TagResource` for the SES
+  identity's create (D101), and the boundary's send without a tag condition (D102).
+- **Carried forward:**
+  - **A watch whose only send failed reads `sent`** (T04's finding): its outcome SHOULD say that
+    nothing reached anyone. For the architect to decide in v0.7.
+  - **Deliverability:** the first email landed in Gmail's Promotions tab and the next three in
+    Primary; Terry marked them important. A custom MAIL FROM domain with SPF, and SES's production
+    access, come with v1.0, as do his dad's verified address.
+  - **No day run between 12:00am UTC and that day's last check** ([infra/README.md](../infra/README.md)).
