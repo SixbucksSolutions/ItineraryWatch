@@ -85,16 +85,19 @@ fn identity_from_item(
         sk: watch::hide_addresses(&sk),
         why: watch::hide_addresses(why),
     };
+    // Neither an attribute's name nor serde's text is put in an error: either could echo a
+    // provider's id from an item typed wrong by hand, such as one in `provider` or an unknown
+    // field's name (D104).
     let fields = item
         .into_iter()
         .map(|(name, attribute)| {
             from_attribute(attribute)
-                .map(|value| (name.clone(), value))
-                .map_err(|why| unreadable(&format!("Its attribute `{name}` {why}")))
+                .map(|value| (name, value))
+                .map_err(|_| unreadable("An attribute is of a type the store never writes"))
         })
         .collect::<Result<Map<String, Value>, _>>()?;
     let record: IdentityRecord = serde_json::from_value(Value::Object(fields))
-        .map_err(|error| unreadable(&format!("Its attributes are not its type's: {error}")))?;
+        .map_err(|_| unreadable("Its attributes are not an identity's"))?;
     if (identity_pk(record.identity()), META.to_owned()) != (pk, sk.clone()) {
         return Err(unreadable("Its attributes do not give back its keys"));
     }
@@ -397,6 +400,14 @@ mod tests {
         // Its sort key is not META.
         let mut item = identity_item(id);
         item.insert("sk".to_owned(), s("OTHER"));
+        refused.push(item);
+        // A provider's id where the provider goes, and as an unknown field's name: serde's text
+        // would echo either.
+        let mut item = identity_item(id);
+        item.insert("provider".to_owned(), s(CLERK_ID));
+        refused.push(item);
+        let mut item = identity_item(id);
+        item.insert(CLERK_ID.to_owned(), s("x"));
         refused.push(item);
         // A field of a type the store never writes.
         let mut item = identity_item(id);

@@ -334,7 +334,8 @@ the identity item points at the user, and the user does not point back.
 - **A store MUST refuse to read an identity** whose fields do not give back its `pk` and `sk`,
   whose `subject` breaks the rule above, whose `userId` is not a version 4 UUID, or that has a
   field this table does not list. **Its error text names its key as `IDENTITY#..`, never as
-  stored.**
+  stored, and holds no attribute's name or value**, so that an item typed wrong by hand never
+  echoes a provider's id.
 - **A user is made in two puts** (D66, D104): the user item on `attribute_not_exists(pk)`, then the
   identity item last, on `attribute_not_exists(pk)`, as the commit point. **An identity that exists
   always has its user**; a user item with no identity, which a call cut off between the puts
