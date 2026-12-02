@@ -1916,3 +1916,24 @@ D100.
   back cleanly. **`itinerarywatch-cfn-exec-2`'s `EmailOwned` now allows `ses:TagResource` on an
   identity tagged `project: itinerarywatch`**, as it already allowed `ses:UntagResource`; Terry
   applies that version before the fix is merged (D47).
+
+## D102: The boundary's sends are not held to a tag
+
+**The architect, 2026-12-02**, from T04's first rehearsal send, which SES refused.
+
+- **What happened:** the notifier's send for rehearsal step 2 (`summary-run.yml` 46912948686) was
+  refused: `itinerarywatch-notifier-execution` was "not authorized to perform `ses:SendEmail`" on
+  the domain identity. The identity is verified and tagged `project: itinerarywatch`, and IAM's
+  policy simulator, given that tag and the sender as `ses:FromAddress`, allowed the send under the
+  role's policy and the boundary.
+- **So SES does not give IAM an identity's tags when it authorizes `SendEmail`**, and the
+  boundary's `aws:ResourceTag/project` condition on its `SendEmail` statement could never be met.
+- **The boundary's `SendEmail` now has no condition**: `ses:SendEmail` and `ses:SendRawEmail` on
+  identities in `us-east-2` and configuration sets `itinerarywatch-*`. The boundary is a ceiling
+  for the project's own roles only, and each role's own policy names what it MAY send from: the
+  notifier's, the domain's identity and address identities, from the sender alone (D101).
+- **An address identity no longer needs the project tag to receive**; it SHOULD still carry it
+  (D46). Terry applies the boundary's new version before the change merges (D47); it takes effect
+  at once, with no deploy.
+- **The rehearsal is repeated from step 1** after the fix, each step's second run within the
+  epic's limits, since step 2's day is claimed and recorded with its failed send.

@@ -599,10 +599,10 @@ call CloudFormation makes for the notifier's resources and the identity, and che
   handler's `ses:ListEmailIdentities` is never called by a deploy, and is left out, as the tables'
   `ListTables` is.
 - **At run time** the boundary's `TableData`, `WriteLogs` and `InvokeFunctions` allow what the
-  roles use, and its `SendEmail` allows `ses:SendEmail` only through an identity tagged `project:
-  itinerarywatch`: the domain's is, and **each address Terry verifies in the sandbox MUST be
-  tagged so too** ("After the notifier's first deploy", step 4), in case SES checks the recipient's
-  identity.
+  roles use, and its `SendEmail` allows `ses:SendEmail` through any identity in `us-east-2`, with
+  no tag condition: **SES does not give IAM an identity's tags when it authorizes a send**, so the
+  tag condition it first had refused the notifier's first send, on the tagged domain identity
+  (D102). The role's `SendFromTheSender` holds it to the sender.
 
 ## The execution policy and the boundary (D47)
 
@@ -735,7 +735,7 @@ the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion`
 | `InvokeFunctions` | `lambda:InvokeFunction` | Functions `itinerarywatch-*` |
 | `TableData` | Reading and writing items, querying, scanning, describing the table and reading its stream | Tables `itinerarywatch-*`, with their indexes and streams |
 | `WriteLogs` | Creating log groups and streams and writing log events | Log groups `itinerarywatch-*` and `/aws/lambda/itinerarywatch-*` |
-| `SendEmail` | `ses:SendEmail` and `ses:SendRawEmail` | Identities in `us-east-2` and configuration sets `itinerarywatch-*`, only when tagged `project: itinerarywatch` |
+| `SendEmail` | `ses:SendEmail` and `ses:SendRawEmail` | Identities in `us-east-2` and configuration sets `itinerarywatch-*`, with no tag condition (D102) |
 | `ReadSecrets` | Reading a secret's value and description | Secrets `itinerarywatch-*` |
 | `ManageSchedules` | Creating, updating, deleting and reading schedules | Schedules named `itinerarywatch-*`, or in a group named `itinerarywatch-*` |
 | `PassRolesToTheScheduler` | `iam:PassRole`, to EventBridge Scheduler only, so that a function MAY create a schedule | Roles `itinerarywatch-*` |
@@ -743,11 +743,11 @@ the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion`
 - **A role's permissions are what its own policies allow and the boundary also allows.** A CDK
   grant that is wider, such as the logs actions on `*` in `AWSLambdaBasicExecutionRole`, is cut down
   to the boundary.
-- **A role sends email only from an identity tagged `project: itinerarywatch`.** SES's identity and
-  configuration-set resources take `aws:ResourceTag`, though `SendEmail`'s own entry in the Service
-  Authorization Reference does not name it. **An identity Terry verifies by hand, outside
-  CloudFormation, MUST be given that tag**, and a configuration set a send names MUST carry it too,
-  or the send is refused.
+- **A role's sends are not held to a tag.** SES's identity resources take `aws:ResourceTag` for
+  other actions, but SES does not supply an identity's tags when it authorizes `SendEmail`: with
+  the condition, IAM's policy simulator allowed the notifier's send when given the tag, and SES
+  refused the real one on the tagged domain identity (D102). The boundary limits sends to
+  `us-east-2`, and each role's own policy names what it MAY send from.
 - **The boundary holds no IAM write and no control-plane action.** Its one IAM action is passing an
   `itinerarywatch-*` role, which carries the boundary itself, to the scheduler.
 - **The bootstrap's own roles do not carry it: `--custom-permissions-boundary` is not
@@ -1246,7 +1246,8 @@ address, which the owner's item holds, and each recipient's MUST be verified**, 
 In SES's console, in `US East (Ohio)`: Configuration, then Identities, then Create identity, then:
 
 1. **Identity type**: Email address, and the address in Email address.
-2. **Tags**: Add new tag, with Key `project` and Value `itinerarywatch`. **The tag MUST be added.**
+2. **Tags**: Add new tag, with Key `project` and Value `itinerarywatch`. The tag SHOULD be added,
+   as every resource of the project carries it (D46); no send depends on it (D102).
 3. **Create identity.**
 
 **Or with the AWS CLI**, one address at a time, PowerShell and bash, with the address in place of
@@ -1256,23 +1257,20 @@ In SES's console, in `US East (Ohio)`: Configuration, then Identities, then Crea
 aws sesv2 create-email-identity --email-identity <address> --tags Key=project,Value=itinerarywatch --region us-east-2
 ```
 
-**Why the tag MUST be on every address's identity, as a consequence of two rules:** the
-notifier's role MAY send through a recipient's own identity, in case SES's sandbox checks it (the
-role's `SendFromTheSender`), and the boundary allows a send only through an identity tagged
-`project: itinerarywatch` (D47). **So, if the sandbox checks it, a send to an address whose
-identity lacks the tag is refused by SES as not authorized**, even though the address is verified,
-and `summary-run.yml` shows that recipient's send as failed.
+**No send depends on the tag** (D102): the boundary allows a send through any identity in
+`us-east-2`, since SES does not give IAM an identity's tags when it authorizes one.
 
-- **An address already verified in the account**, such as one verified before this story, MUST be
-  given the tag too: in SES's console, its page in Identities, then the Tags tab, then Manage tags,
-  then Add new tag with Key `project` and Value `itinerarywatch`, then Save changes.
+- **An address already verified in the account**, such as one verified before this story, SHOULD
+  be given the tag too: in SES's console, its page in Identities, then the Tags tab, then Manage
+  tags, then Add new tag with Key `project` and Value `itinerarywatch`, then Save changes.
 - **To check an address's tags**, PowerShell and bash:
 
   ```bash
   aws sesv2 get-email-identity --email-identity <address> --region us-east-2 --query "[VerifiedForSendingStatus, Tags]" --output json
   ```
 
-  It MUST print `true` and a tag with `"Key": "project"` and `"Value": "itinerarywatch"`.
+  It MUST print `true`, and SHOULD show a tag with `"Key": "project"` and `"Value":
+  "itinerarywatch"`.
 
 - **SES then emails the address**, from Amazon Web Services, with a subject such as "Amazon Web
   Services – Email Address Verification Request in region US East (Ohio)", holding a link.

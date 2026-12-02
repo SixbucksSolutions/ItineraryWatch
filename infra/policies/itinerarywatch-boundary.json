@@ -53,12 +53,7 @@
       "Resource": [
         "arn:aws:ses:us-east-2:*:identity/*",
         "arn:aws:ses:us-east-2:*:configuration-set/itinerarywatch-*"
-      ],
-      "Condition": {
-        "StringEquals": {
-          "aws:ResourceTag/project": "itinerarywatch"
-        }
-      }
+      ]
     },
     {
       "Sid": "ReadSecrets",
