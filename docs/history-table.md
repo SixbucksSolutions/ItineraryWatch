@@ -253,8 +253,9 @@ owned watch's item, with placeholder UUIDs.
   one answer for a key nothing holds, another user's watch and a v0.6 watch, which has no `owner`,
   so **the API answers 404 for each and never 403**, and never confirms that another's watch
   exists. Since a make takes only an id the API made, no route makes a watch at an id a caller
-  chose, or tells a free id from another's. **A v0.6 watch is never written by code.** `owner` is a reserved word in `DynamoDB`'s
-  expressions, so a condition names it through `#owner`. **No new action is needed** (D47).
+  chose, or tells a free id from another's. **A v0.6 watch is never written by code.** `owner` is
+  a reserved word in `DynamoDB`'s expressions, so a condition names it through `#owner`. **No new
+  action is needed** (D47).
 - **An address MUST NOT be committed, logged or shown** (D92). A store's error text for an
   unreadable item hides every word that holds an `@`.
 
