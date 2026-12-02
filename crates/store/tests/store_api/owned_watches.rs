@@ -112,19 +112,37 @@ fn the_owner_replaces_its_watch_whole_and_another_user_cannot() {
         WatchWrite::Done
     );
     let renamed = owned(WATCH_A, MINE, "Renamed");
+    // A put only makes a watch: at a key already held, even the owner's, it writes nothing.
     assert_eq!(
-        store.put_owned_watch(&renamed).expect("Put"),
+        store.put_owned_watch(&renamed).expect("A refusal"),
+        WatchWrite::NotTheCallers
+    );
+    assert_eq!(
+        store.replace_owned_watch(&renamed).expect("Replaced"),
         WatchWrite::Done
     );
     assert_eq!(
         store.owned_watch(uuid(MINE), first.id()).expect("A read"),
         Some(renamed.clone())
     );
-    // Another user's put of the same key writes nothing, and is no error.
+    // Another user's put or replace of the same key writes nothing, and is no error.
     let taken = owned(WATCH_A, THEIRS, "Taken");
     assert_eq!(
         store
             .put_owned_watch(&taken)
+            .expect("A refusal, not an error"),
+        WatchWrite::NotTheCallers
+    );
+    assert_eq!(
+        store
+            .replace_owned_watch(&taken)
+            .expect("A refusal, not an error"),
+        WatchWrite::NotTheCallers
+    );
+    // A replace of a key nothing holds answers the same, and makes nothing.
+    assert_eq!(
+        store
+            .replace_owned_watch(&owned(WATCH_B, MINE, "Elsewhere"))
             .expect("A refusal, not an error"),
         WatchWrite::NotTheCallers
     );
@@ -187,6 +205,10 @@ fn an_item_with_no_owner_is_never_replaced_deleted_or_read_as_the_callers() {
     let mine = owned(WATCH_A, MINE, "Mine");
     assert_eq!(
         store.put_owned_watch(&mine).expect("A refusal"),
+        WatchWrite::NotTheCallers
+    );
+    assert_eq!(
+        store.replace_owned_watch(&mine).expect("A refusal"),
         WatchWrite::NotTheCallers
     );
     assert_eq!(

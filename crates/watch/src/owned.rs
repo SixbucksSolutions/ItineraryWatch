@@ -85,9 +85,11 @@ pub enum WatchWrite {
 ///
 /// RFC 2119 keywords; the capitals are load-bearing.
 ///
-/// - **A write is conditional on the owner**, so that a caller can make a watch, or replace their
-///   own, and never another's: a put succeeds when no item has the watch's key or the stored one
-///   has the same owner; a delete, when the stored one has the caller as its owner.
+/// - **A write is conditional**, so that a caller can make a watch, or replace or delete their own,
+///   and never another's: a put only makes a watch, under a key nothing holds, **and its id MUST
+///   be one the API made** ([`WatchId::random`]), never one a caller chose; a replace and a delete
+///   succeed only when the stored watch has the caller as its owner. So no route can make a watch
+///   at an id a caller chose, or tell a free id from another's.
 /// - **A failed condition is [`WatchWrite::NotTheCallers`], told apart from a store error**, and
 ///   writes nothing.
 /// - **The read is strongly consistent**, as every read of a [`WatchStore`] is.
@@ -101,13 +103,23 @@ pub trait OwnedWatchStore: WatchStore {
     /// When the store cannot be read, or the owner's item cannot be read as a watch.
     fn owned_watch(&self, owner: Uuid, id: &WatchId) -> Result<Option<OwnedWatch>, Self::Error>;
 
-    /// Puts the whole watch, on the condition that no watch has its key or the stored one has the
-    /// same owner.
+    /// Makes the watch, on the condition that no item has its key. **Its id MUST be one the API
+    /// made** ([`WatchId::random`]); a refusal ([`WatchWrite::NotTheCallers`]) is then a UUID
+    /// collision, never another user's watch.
     ///
     /// # Errors
     ///
     /// When the store cannot be written.
     fn put_owned_watch(&mut self, watch: &OwnedWatch) -> Result<WatchWrite, Self::Error>;
+
+    /// Replaces the stored watch, whole, on the condition that it exists and its owner is
+    /// `watch`'s; [`WatchWrite::NotTheCallers`] for a key nothing holds, another user's watch and
+    /// a v0.6 watch alike.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be written.
+    fn replace_owned_watch(&mut self, watch: &OwnedWatch) -> Result<WatchWrite, Self::Error>;
 
     /// Deletes the watch with `id`, on the condition that its owner is `owner`.
     ///

@@ -2,6 +2,5 @@
   "pk": { "S": "OWNER" },
   "sk": { "S": "META" },
   "email": { "S": "owner@example.com" },
-  "timeZone": { "S": "Australia/Sydney" },
-  "userId": { "S": "6f1c9a52-3b7e-4d08-8c41-0a5e2b9d7f13" }
+  "timeZone": { "S": "Australia/Sydney" }
 }

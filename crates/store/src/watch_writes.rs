@@ -3,10 +3,9 @@
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
-//! - **A put is conditional on the owner**: `attribute_not_exists(pk) OR #owner = :owner`, so that
-//!   it makes a watch under a key nothing holds, or replaces the stored one only when its `owner`
-//!   is the writer's. A v0.6 watch has no `owner`, so a put never replaces one.
-//! - **A delete is conditional on the owner**: `attribute_exists(pk) AND #owner = :owner`.
+//! - **A put only makes a watch**: `attribute_not_exists(pk)`, with an id the API made.
+//! - **A replace and a delete are conditional on the owner**: `attribute_exists(pk) AND #owner =
+//!   :owner`. A v0.6 watch has no `owner`, so neither ever touches one.
 //! - **A failed condition is [`WatchWrite::NotTheCallers`]**, never an error, and says nothing of
 //!   whether the key holds another's watch (D104: the API answers 404, never 403). Any other
 //!   failure is a [`StoreError`].
@@ -85,7 +84,21 @@ impl OwnedWatchStore for DynamoStore {
     fn put_owned_watch(&mut self, watch: &OwnedWatch) -> Result<WatchWrite, StoreError> {
         let item = to_item(watch.watch(), WATCHES.to_owned(), watch_sk(watch.id()))?;
         let condition = Condition {
-            expression: "attribute_not_exists(pk) OR #owner = :owner",
+            expression: "attribute_not_exists(pk)",
+            names: vec![],
+            values: vec![],
+        };
+        Ok(if self.put_item(item, Some(condition))? {
+            WatchWrite::Done
+        } else {
+            WatchWrite::NotTheCallers
+        })
+    }
+
+    fn replace_owned_watch(&mut self, watch: &OwnedWatch) -> Result<WatchWrite, StoreError> {
+        let item = to_item(watch.watch(), WATCHES.to_owned(), watch_sk(watch.id()))?;
+        let condition = Condition {
+            expression: "attribute_exists(pk) AND #owner = :owner",
             names: vec![("#owner", "owner")],
             values: vec![(":owner", owner_attribute(watch.owner()))],
         };

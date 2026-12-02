@@ -54,7 +54,8 @@ pub use error::{EmailAddressError, RecordError, WatchIdError};
 pub use memory::{MemoryWatchError, MemoryWatchStore};
 pub use owned::{OwnedWatch, OwnedWatchStore, WatchWrite};
 pub use records::{
-    Audience, EmailAddress, Owner, Recipient, Search, UnreadableWatch, Watch, WatchId,
+    Audience, EmailAddress, Owner, Recipient, Search, UnreadableWatch, Watch, WatchId, is_uuid_v4,
+    parse_uuid_v4,
 };
 pub use store::WatchStore;
 

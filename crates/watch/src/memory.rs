@@ -234,8 +234,20 @@ impl OwnedWatchStore for MemoryWatchStore {
 
     fn put_owned_watch(&mut self, watch: &OwnedWatch) -> Result<WatchWrite, Self::Error> {
         let id = watch.id().as_str();
-        // The table's condition: nothing under the key, or the stored item has the same owner.
-        if self.watches.contains_key(id) && !self.is_owned_by(id, watch.owner()) {
+        // The table's condition: nothing under the key.
+        if self.watches.contains_key(id) {
+            return Ok(WatchWrite::NotTheCallers);
+        }
+        self.admit()?;
+        self.watches
+            .insert(id.to_owned(), Ok(watch.watch().clone()));
+        Ok(WatchWrite::Done)
+    }
+
+    fn replace_owned_watch(&mut self, watch: &OwnedWatch) -> Result<WatchWrite, Self::Error> {
+        let id = watch.id().as_str();
+        // The table's condition: the stored item exists and has the same owner.
+        if !self.is_owned_by(id, watch.owner()) {
             return Ok(WatchWrite::NotTheCallers);
         }
         self.admit()?;

@@ -1547,13 +1547,6 @@ mod tests {
         assert!(!item.contains_key("recipients"));
         let written = to_item(&watch, WATCHES.to_owned(), watch_sk(watch.id())).expect("An item");
         assert_eq!(written, item);
-        // The owner example's user is the owned example's owner, as Terry's would be.
-        let owner: watch::Owner =
-            from_item(dynamodb_json_item(OWNER_EXAMPLE), |_: &watch::Owner| {
-                Ok((OWNER.to_owned(), META.to_owned()))
-            })
-            .expect("The owner example reads");
-        assert_eq!(owner.user_id(), watch.owner());
     }
 
     #[test]
@@ -1590,15 +1583,15 @@ mod tests {
         .expect("The example is a valid owner");
         assert!(owner.email().expose().ends_with("@example.com"));
         assert_eq!(owner.time_zone(), Some("Australia/Sydney"));
-        assert!(owner.user_id().is_some());
+        // No placeholder `userId` that Terry could copy by mistake: he adds his own (D104).
+        assert_eq!(owner.user_id(), None);
         let written = to_item(&owner, OWNER.to_owned(), META.to_owned()).expect("An item");
         assert_eq!(written, item);
     }
 
     #[test]
-    fn an_owner_item_with_no_user_id_still_reads_and_a_bad_one_is_refused() {
+    fn an_owner_item_with_no_user_id_still_reads_a_good_one_reads_and_a_bad_one_is_refused() {
         let mut item = dynamodb_json_item(OWNER_EXAMPLE);
-        item.remove("userId");
         let owner: watch::Owner = from_item(item.clone(), |_: &watch::Owner| {
             Ok((OWNER.to_owned(), META.to_owned()))
         })
@@ -1607,7 +1600,24 @@ mod tests {
         // An owner with no userId is written with none, not as NULL.
         let written = to_item(&owner, OWNER.to_owned(), META.to_owned()).expect("An item");
         assert_eq!(written, item);
+        // The owned example's owner, as the owner's own user.
+        let watch = watch_from_item(dynamodb_json_item(OWNED_WATCH_EXAMPLE)).expect("A watch");
+        let user = watch.owner().expect("An owner");
+        let mut with_user = item.clone();
+        with_user.insert(
+            "userId".to_owned(),
+            AttributeValue::S(user.hyphenated().to_string()),
+        );
+        let owner: watch::Owner = from_item(with_user.clone(), |_: &watch::Owner| {
+            Ok((OWNER.to_owned(), META.to_owned()))
+        })
+        .expect("An owner with a userId");
+        assert_eq!(owner.user_id(), Some(user));
+        let written = to_item(&owner, OWNER.to_owned(), META.to_owned()).expect("An item");
+        assert_eq!(written, with_user);
         for bad in [
+            // Version 4 of another variant.
+            AttributeValue::S("6f1c9a52-3b7e-4d08-0c41-0a5e2b9d7f13".to_owned()),
             AttributeValue::S("6F1C9A52-3B7E-4D08-8C41-0A5E2B9D7F13".to_owned()),
             AttributeValue::S("not a uuid".to_owned()),
             AttributeValue::N("7".to_owned()),

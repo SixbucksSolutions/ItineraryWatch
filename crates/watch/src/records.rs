@@ -5,7 +5,7 @@ use std::fmt;
 use report::CruiseLine;
 use serde::{Deserialize, Serialize, Serializer};
 use url::Url;
-use uuid::{Uuid, Version};
+use uuid::{Uuid, Variant, Version};
 
 use crate::{EmailAddressError, RecordError, WatchIdError};
 
@@ -15,12 +15,20 @@ const MAX_ID_CHARS: usize = 64;
 /// The longest an [`EmailAddress`] MAY be, in bytes, as RFC 5321 limits a path.
 const MAX_EMAIL_BYTES: usize = 254;
 
-/// `text` as a `UUIDv4` written in lowercase with hyphens, the one form an id or an owner is stored
-/// in (D104), or `None`. The version is checked; the variant bits are not.
-fn parse_uuid_v4(text: &str) -> Option<Uuid> {
+/// Whether `uuid` is a `UUIDv4`: version 4, of RFC 9562's (RFC 4122's) variant (D104).
+#[must_use]
+pub fn is_uuid_v4(uuid: &Uuid) -> bool {
+    uuid.get_version() == Some(Version::Random) && uuid.get_variant() == Variant::RFC4122
+}
+
+/// `text` as a `UUIDv4` ([`is_uuid_v4`]) written in lowercase with hyphens, the one form a user's
+/// id, a watch's id and an owner are stored in (D104), or `None` for any other text: another
+/// version or variant, upper case, braces, a URN or no hyphens. **It is the one parser of these
+/// ids**, which the `account` crate's `UserId` uses too.
+#[must_use]
+pub fn parse_uuid_v4(text: &str) -> Option<Uuid> {
     let uuid = Uuid::parse_str(text).ok()?;
-    (uuid.get_version() == Some(Version::Random) && uuid.hyphenated().to_string() == text)
-        .then_some(uuid)
+    (is_uuid_v4(&uuid) && uuid.hyphenated().to_string() == text).then_some(uuid)
 }
 
 /// A watch's id: a v0.6 watch's slug Terry picked, or an owned watch's `UUIDv4` the API made. Either
@@ -372,7 +380,7 @@ impl Watch {
         }
         match &audience {
             Audience::Owner(owner) => {
-                if owner.get_version() != Some(Version::Random) {
+                if !is_uuid_v4(owner) {
                     return Err(RecordError::NotUuidV4);
                 }
                 if id.uuid_v4().is_none() {
@@ -523,9 +531,9 @@ impl Owner {
     ///
     /// # Errors
     ///
-    /// [`RecordError::NotUuidV4`] when `user_id` is not a version 4 UUID.
+    /// [`RecordError::NotUuidV4`] when `user_id` is not a `UUIDv4` ([`is_uuid_v4`]).
     pub fn with_user_id(mut self, user_id: Uuid) -> Result<Self, RecordError> {
-        if user_id.get_version() != Some(Version::Random) {
+        if !is_uuid_v4(&user_id) {
             return Err(RecordError::NotUuidV4);
         }
         self.user_id = Some(user_id);

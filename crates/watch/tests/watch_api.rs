@@ -867,10 +867,14 @@ mod forms {
 
     #[test]
     fn an_owner_and_an_owned_id_must_be_uuid_v4s_in_lowercase_with_hyphens() {
-        // Version 1, version 7, the nil UUID, upper case, no hyphens, braces and a URN.
+        // Version 1, version 7, version 4 of the NCS, Microsoft and future variants, the nil UUID,
+        // upper case, no hyphens, braces and a URN.
         for bad in [
             "6f1c9a52-3b7e-1d08-8c41-0a5e2b9d7f13",
             "6f1c9a52-3b7e-7d08-8c41-0a5e2b9d7f13",
+            "6f1c9a52-3b7e-4d08-0c41-0a5e2b9d7f13",
+            "6f1c9a52-3b7e-4d08-cc41-0a5e2b9d7f13",
+            "6f1c9a52-3b7e-4d08-ec41-0a5e2b9d7f13",
             "00000000-0000-0000-0000-000000000000",
             "6F1C9A52-3B7E-4D08-8C41-0A5E2B9D7F13",
             "6f1c9a523b7e4d088c410a5e2b9d7f13",
@@ -888,7 +892,12 @@ mod forms {
             if let Ok(watch_id) = WatchId::new(bad) {
                 assert_eq!(watch_id.uuid_v4(), None, "id {bad:?}");
             }
+            assert_eq!(watch::parse_uuid_v4(bad), None, "{bad:?}");
         }
+        assert_eq!(watch::parse_uuid_v4(USER), Some(uuid(USER)));
+        // A version 4 UUID of another variant is refused on build too.
+        let ncs = Uuid::parse_str("6f1c9a52-3b7e-4d08-0c41-0a5e2b9d7f13").expect("A UUID");
+        assert!(!watch::is_uuid_v4(&ncs));
         // The version is what is checked on build too.
         let v1 = uuid("6f1c9a52-3b7e-1d08-8c41-0a5e2b9d7f13");
         let search = vec![Search::new(CruiseLine::Celebrity, CELEBRITY).expect("A search")];
@@ -977,7 +986,12 @@ mod owned_writes {
             mine.watch().searches().to_vec(),
         )
         .expect("An owned watch");
-        assert_eq!(store.put_owned_watch(&renamed), Ok(WatchWrite::Done));
+        // A put only makes a watch: one at a key already held, even the owner's, writes nothing.
+        assert_eq!(
+            store.put_owned_watch(&renamed),
+            Ok(WatchWrite::NotTheCallers)
+        );
+        assert_eq!(store.replace_owned_watch(&renamed), Ok(WatchWrite::Done));
         assert_eq!(
             store
                 .owned_watch(uuid(USER), mine.id())
@@ -996,7 +1010,23 @@ mod owned_writes {
         // The caller's put of the same key writes nothing.
         let mine = owned(WATCH_UUID, USER);
         assert_eq!(store.put_owned_watch(&mine), Ok(WatchWrite::NotTheCallers));
+        assert_eq!(
+            store.replace_owned_watch(&mine),
+            Ok(WatchWrite::NotTheCallers)
+        );
         assert_eq!(store.owned_watch(uuid(USER), mine.id()), Ok(None));
+        // A replace of a key nothing holds answers as another's does, and makes nothing.
+        let elsewhere = OwnedWatch::new(
+            WatchId::random(),
+            uuid(USER),
+            "Elsewhere",
+            mine.watch().searches().to_vec(),
+        )
+        .expect("An owned watch");
+        assert_eq!(
+            store.replace_owned_watch(&elsewhere),
+            Ok(WatchWrite::NotTheCallers)
+        );
         assert_eq!(
             store.delete_owned_watch(uuid(USER), mine.id()),
             Ok(WatchWrite::NotTheCallers)
@@ -1032,6 +1062,8 @@ mod owned_writes {
             store.delete_owned_watch(uuid(USER), &slug),
             Ok(WatchWrite::NotTheCallers)
         );
+        // An owned watch can never be built with a slug id, so no put or replace can reach it.
+        assert!(OwnedWatch::new(slug.clone(), uuid(USER), "T", vec![]).is_err());
         // An unreadable item under a key is nobody's either.
         store.put_unreadable_watch("broken", "A reason");
         assert_eq!(

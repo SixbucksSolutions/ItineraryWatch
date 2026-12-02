@@ -238,19 +238,22 @@ owned watch's item, with placeholder UUIDs.
   given back in its place, as unreadable, with its id as its `sk` holds it after `WATCH#` and why,
   every `@` word of both hidden, and **the other watches MUST still be read**, so that one item
   typed wrong never silences the rest. Only a failure of the `Query` itself fails the read.
-- **The API's writes of an owned watch** (E0.7-T01-S03, D104), each one call and each conditional
-  on the owner, so that a user makes a watch or replaces their own and never another's:
+- **The API's writes of an owned watch** (E0.7-T01-S03, D104), each one call and each
+  conditional, so that a user makes a watch, or replaces or removes their own, and never
+  another's:
 
   | Write | Call | Condition |
   | --- | --- | --- |
-  | Make or replace a watch, whole | `PutItem` | `attribute_not_exists(pk) OR #owner = :owner`, `:owner` the watch's own `owner`; so a key nothing holds is made, and a stored item is replaced only by its owner |
+  | Make a watch | `PutItem` | `attribute_not_exists(pk)`; **its id MUST be one the API made**, a random UUIDv4, never one a caller chose |
+  | Replace a watch, whole | `PutItem` | `attribute_exists(pk) AND #owner = :owner`, `:owner` the watch's own `owner`, the caller's UUID |
   | Remove a watch | `DeleteItem` | `attribute_exists(pk) AND #owner = :owner`, `:owner` the caller's UUID |
   | Read one watch by its id | `GetItem`, consistent | None; an item whose `owner` is not the caller's is not read as a watch |
 
   **A failed condition is told apart from success and from an error, and writes nothing.** It is
   one answer for a key nothing holds, another user's watch and a v0.6 watch, which has no `owner`,
   so **the API answers 404 for each and never 403**, and never confirms that another's watch
-  exists. **A v0.6 watch is never written by code.** `owner` is a reserved word in `DynamoDB`'s
+  exists. Since a make takes only an id the API made, no route makes a watch at an id a caller
+  chose, or tells a free id from another's. **A v0.6 watch is never written by code.** `owner` is a reserved word in `DynamoDB`'s
   expressions, so a condition names it through `#owner`. **No new action is needed** (D47).
 - **An address MUST NOT be committed, logged or shown** (D92). A store's error text for an
   unreadable item hides every word that holds an `@`.
@@ -269,8 +272,9 @@ with one more.
 
 - **`userId` is optional on read**: Terry's item has none until v0.7's demo, and the notifier reads
   the item every day, so its absence MUST NOT break a read. **One that is there and is not a
-  UUIDv4 in lowercase with hyphens makes the item unreadable.** A write of the item leaves
-  `userId` out when there is none.
+  UUIDv4 (version 4, RFC 9562's variant) in lowercase with hyphens makes the item unreadable.**
+  `infra/owner.example.json` holds none, so that no placeholder is ever copied into the table. A
+  write of the item leaves `userId` out when there is none.
 
 ### A watch's day
 
