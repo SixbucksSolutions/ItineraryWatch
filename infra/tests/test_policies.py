@@ -547,10 +547,18 @@ def test_reading_email_resources_is_unconditioned(action: str, resource: str) ->
 
 
 @pytest.mark.parametrize("action", ["ses:SendEmail", "ses:SendRawEmail"])
-def test_the_boundary_sends_only_from_tagged_identities(action: str) -> None:
-    """A role under the boundary sends only through identities tagged `project: itinerarywatch`."""
-    assert _conditions(PERMISSIONS_BOUNDARY_NAME, action, IDENTITY) == [RESOURCE_TAG]
-    assert _conditions(PERMISSIONS_BOUNDARY_NAME, action, CONFIGURATION_SET) == [RESOURCE_TAG]
+def test_the_boundary_sends_through_identities_with_no_tag_condition(action: str) -> None:
+    """A role under the boundary sends through any identity in us-east-2, with no tag condition.
+
+    SES does not give IAM an identity's tags when it authorizes a send, so a tag condition is never
+    met: the notifier's first rehearsal send was refused on the tagged domain identity (D102). The
+    role's own policy holds it to the sender.
+    """
+    assert _conditions(PERMISSIONS_BOUNDARY_NAME, action, IDENTITY) == [None]
+    assert _conditions(PERMISSIONS_BOUNDARY_NAME, action, CONFIGURATION_SET) == [None]
+    assert not _allows(
+        PERMISSIONS_BOUNDARY_NAME, action, IDENTITY.replace("us-east-2", "us-west-2")
+    )
 
 
 PROBE_FUNCTION = f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:itinerarywatch-probe"
@@ -1059,13 +1067,9 @@ def test_the_execution_policy_allows_the_identitys_handlers(handler: str, action
 
 
 @pytest.mark.parametrize("resource", [IDENTITY, ADDRESS_IDENTITY])
-def test_the_boundary_lets_the_notifier_send_through_a_tagged_identity(resource: str) -> None:
-    """`ses:SendEmail` through the domain's identity, or an address identity, needs its tag.
-
-    So each address Terry verifies while SES is in its sandbox MUST carry the project tag
-    (infra/README.md), in case SES checks the recipient's identity too.
-    """
-    assert _conditions(PERMISSIONS_BOUNDARY_NAME, "ses:SendEmail", resource) == [RESOURCE_TAG]
+def test_the_boundary_lets_the_notifier_send_through_any_identity(resource: str) -> None:
+    """`ses:SendEmail` through the domain's identity or an address identity needs no tag (D102)."""
+    assert _conditions(PERMISSIONS_BOUNDARY_NAME, "ses:SendEmail", resource) == [None]
 
 
 @pytest.mark.parametrize(
