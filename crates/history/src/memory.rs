@@ -7,11 +7,12 @@ use std::fmt;
 use sailing::{Date, SailingKey};
 
 use crate::{
-    Change, CheckRecord, CheckResult, Listing, SearchId, SearchState, Store, Version, Write,
+    Attempt, AttemptClaim, AttemptStore, Change, CheckRecord, CheckResult, Listing, SearchId,
+    SearchState, Store, Version, Write,
 };
 
-/// An in-memory store, laid out as the table is: a search's checks, listings and changes, and each
-/// sailing's versions.
+/// An in-memory store, laid out as the table is: a search's checks, listings, changes and attempts,
+/// and each sailing's versions.
 ///
 /// [`MemoryStore::cut_off_after`] makes it refuse every write after the given number, as if the
 /// check's process stopped there, so that a test can cut a check off halfway;
@@ -22,6 +23,7 @@ pub struct MemoryStore {
     listings: BTreeMap<(SearchId, SailingKey), Listing>,
     changes: BTreeMap<(SearchId, Date, SailingKey), Change>,
     versions: BTreeMap<(SailingKey, u32), Version>,
+    attempts: BTreeMap<(SearchId, Date), Attempt>,
     writes: usize,
     allowed: Option<usize>,
 }
@@ -45,7 +47,8 @@ impl MemoryStore {
     }
 
     /// How many writes the store has applied since it was made: each [`Store::put`] and each
-    /// [`Store::put_check_if_absent`] that stored its check.
+    /// [`Store::put_check_if_absent`] that stored its check, and each
+    /// [`AttemptStore::claim_attempt`] that claimed its attempt.
     #[must_use]
     pub const fn writes(&self) -> usize {
         self.writes
@@ -205,5 +208,21 @@ impl Store for MemoryStore {
             .range((key.clone(), 0)..=(key.clone(), u32::MAX))
             .map(|(_, version)| version.clone())
             .collect())
+    }
+}
+
+impl AttemptStore for MemoryStore {
+    fn claim_attempt(&mut self, attempt: &Attempt) -> Result<AttemptClaim, Self::Error> {
+        let key = (attempt.search.clone(), attempt.day);
+        if let Some(stored) = self.attempts.get(&key) {
+            return Ok(AttemptClaim::AlreadyAttempted(stored.clone()));
+        }
+        self.admit()?;
+        self.attempts.insert(key, attempt.clone());
+        Ok(AttemptClaim::Claimed)
+    }
+
+    fn attempt(&self, search: &SearchId, day: Date) -> Result<Option<Attempt>, Self::Error> {
+        Ok(self.attempts.get(&(search.clone(), day)).cloned())
     }
 }

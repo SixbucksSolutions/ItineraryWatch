@@ -534,9 +534,11 @@ dependencies = [
  "celebrity",
  "history",
  "http",
+ "norwegian",
  "sailing",
  "serde_json",
  "sha2",
+ "watch",
 ]
 
 [[package]]

@@ -90,11 +90,13 @@
 //! discarded (D10). A listing's `version_seen` while the sailing is not listed is that of the last
 //! read that listed it, which MAY be a cut-off check's.
 
+mod attempt;
 mod compare;
 mod memory;
 mod store;
 mod types;
 
+pub use attempt::{Attempt, AttemptClaim, AttemptStore};
 pub use compare::{CompareError, check_record, compare, seen_versions_to_read};
 pub use memory::{MemoryError, MemoryStore};
 pub use store::{RecordError, Store, record_check};
