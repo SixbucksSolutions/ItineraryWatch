@@ -186,6 +186,12 @@ impl Harness {
         )
     }
 
+    /// Another store over a table `store_and_table` made, through the same client, so that two
+    /// stores, as two Lambda invocations, can write one table at once.
+    pub(crate) fn store_over(&self, table: &str) -> DynamoStore {
+        DynamoStore::new(self.client.clone(), table, self.handle())
+    }
+
     /// Puts one item into the table behind the store's back, as Terry's `put-item` does.
     ///
     /// # Panics

@@ -2,7 +2,7 @@
 
 [workspace]
 resolver = "3"
-members = ["alert", "celebrity", "checker", "checker-lambda", "history", "history-lambda", "history-view", "http-check", "norwegian", "notifier-lambda", "probe", "rehearsal-lambda", "report", "sailing", "store", "summary", "utc", "watch"]
+members = ["account", "alert", "celebrity", "checker", "checker-lambda", "history", "history-lambda", "history-view", "http-check", "norwegian", "notifier-lambda", "probe", "rehearsal-lambda", "report", "sailing", "store", "summary", "utc", "watch"]
 
 [workspace.package]
 version = "0.2.0"
@@ -33,6 +33,7 @@ sha2 = "0.11.2"
 # The async runtime the AWS SDK's futures run on (E0.4-T02-S01); each crate adds the features it uses.
 tokio = { version = "1.54.1", default-features = false }
 url = "2.5.9"
+uuid = { version = "1.29.3", features = ["v4"] }
 
 # CI runs Clippy with `-D warnings`, so each `warn` here fails CI too.
 [workspace.lints.rust]
