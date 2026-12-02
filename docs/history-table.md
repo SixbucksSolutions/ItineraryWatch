@@ -17,8 +17,7 @@ says how.
 - **v0.6's watches, owner and days go into the same table** (E0.6-T01-S03, D96), and v0.7's
   accounts will, under prefixes of their own; **v0.7 changes a watch to an owned one** (D104).
   **No item MAY use a `pk` other than `SEARCH#<id>` and `SAILING#<sailing key>` (v0.4), `WATCHES`,
-  `WATCH#<id>` and `OWNER` (v0.6)**; a later epic
-  adds its own prefix here before it writes one.
+  `WATCH#<id>` and `OWNER` (v0.6)**; a later epic adds its own prefix here before it writes one.
 
 ## The items
 
@@ -225,7 +224,7 @@ owned watch's item, with placeholder UUIDs.
 | `id` | `S` | The watch's id, as in its `sk` |
 | `title` | `S` | The title, not empty |
 | `searches` | `L` | At least one search, and at most one for each cruise line (D2): an `M` of `cruiseLine`, an `S`, the line in the `sailing` crate's JSON, `celebrity` or `norwegian`, and `url`, an `S`, an `https` URL on that line's own site, `www.celebritycruises.com` or `www.ncl.com`, with no user name, password or port |
-| `owner` | `S` | An owned watch's user's UUID, a UUIDv4 in lowercase with hyphens; absent in a v0.6 watch |
+| `owner` | `S`, or absent | An owned watch's user's UUID, a UUIDv4 in lowercase with hyphens; absent in a v0.6 watch, and `NULL` is read as absent |
 | `recipients` | `L` | A v0.6 watch's at least one recipient, in the order the emails go: an `M` of `email`, an `S`, an address, and `timeZone`, an `S` holding an IANA name, or `NULL` or absent for none (UTC, labelled); absent in an owned watch |
 
 - **A store MUST refuse to read a watch** whose `id` breaks the rule above or does not give back
@@ -259,14 +258,14 @@ owned watch's item, with placeholder UUIDs.
 ### The owner
 
 **Terry puts it himself**, with `aws dynamodb put-item` from `infra/owner.example.json`, as he puts
-a v0.6 watch. It is read with one
-`GetItem` of `OWNER`, `META`, and its fields are a recipient's, with one more.
+a v0.6 watch. It is read with one `GetItem` of `OWNER`, `META`, and its fields are a recipient's,
+with one more.
 
 | Attribute | Type | Holds |
 | --- | --- | --- |
 | `email` | `S` | The owner's address |
 | `timeZone` | `S`, `NULL` or absent | An IANA name, as a recipient's |
-| `userId` | `S` or absent | From v0.7, the UUID of the owner's own user (`USER#<uuid>`), a UUIDv4 in lowercase with hyphens, which Terry puts by hand once the user exists (D104) |
+| `userId` | `S`, `NULL` or absent | From v0.7, the UUID of the owner's own user (`USER#<uuid>`), a UUIDv4 in lowercase with hyphens, which Terry puts by hand once the user exists (D104) |
 
 - **`userId` is optional on read**: Terry's item has none until v0.7's demo, and the notifier reads
   the item every day, so its absence MUST NOT break a read. **One that is there and is not a

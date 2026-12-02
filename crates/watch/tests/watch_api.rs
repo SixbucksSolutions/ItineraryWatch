@@ -821,6 +821,21 @@ mod forms {
     }
 
     #[test]
+    fn a_null_owner_or_user_id_reads_as_absent() {
+        let mut v06 = serde_json::to_value(watch("jan-2028")).expect("JSON");
+        v06["owner"] = json!(null);
+        let read: Watch = serde_json::from_value(v06).expect("A v0.6 watch");
+        assert_eq!(read.owner(), None);
+        let mut neither = owned_json();
+        neither["owner"] = json!(null);
+        assert!(serde_json::from_value::<Watch>(neither).is_err());
+        let owner: Owner =
+            serde_json::from_value(json!({"email": "o@example.com", "userId": null}))
+                .expect("Owner");
+        assert_eq!(owner.user_id(), None);
+    }
+
+    #[test]
     fn the_error_of_each_mix_says_which() {
         let search = || vec![Search::new(CruiseLine::Celebrity, CELEBRITY).expect("A search")];
         let one = || Audience::Recipients(vec![recipient("a@example.com", None)]);
