@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{SearchId, Store, UtcSeconds};
 
-/// One search's attempt on one UTC day, as stored (`docs/history-table.md`, "An attempt").
+/// One search's attempt on one UTC day, as stored (`docs/history-table.md`, "A search's attempt").
 ///
 /// **It is claimed before the search is read, and never changed after**: the check that follows
 /// it is the commit point, as before (D66), and a read that fails is still recorded as a check

@@ -1,5 +1,5 @@
 //! A search's attempts (E0.7-T01-S04, D104): the `history` crate's [`AttemptStore`] over the
-//! table, at `SEARCH#<id>`, `ATTEMPT#<YYYY-MM-DD>` (docs/history-table.md, "An attempt").
+//! table, at `SEARCH#<id>`, `ATTEMPT#<YYYY-MM-DD>` (docs/history-table.md, "A search's attempt").
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
