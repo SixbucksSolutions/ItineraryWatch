@@ -261,8 +261,9 @@ cargo lambda build --release --arm64 --locked
 - **A watch whose sends all failed is still recorded `sent`**, its failed sends recorded beside it
   on the day with SES's error sentence, and so its outcome reads `sent` (the T04 demo's first
   attempt, D102). **A second run that day cannot resend it**, since the day is claimed and
-  recorded: only a rehearsal from step 1, which empties the rehearsal's table and its claims, can
-  decide it again. `summary-run.yml` fails the run for a failed send, whatever the outcome reads.
+  recorded. In a rehearsal, only step 1, which empties the rehearsal's table and its claims, lets
+  the day be decided again; **for the day's run nothing resends it**: the watch's day stays `sent`
+  with its failed sends. `summary-run.yml` fails the run for a failed send, whatever the outcome reads.
 - **Its answer is `{"day", "mode", "step", "watches", "searches", "owner"}`**: each watch's
   position, id, `alreadyClaimed`, outcome (`sent`, `quiet`, `failures_only`, `no_result` or
   `error`), subject, sends by recipient position and error sentence; each configured search's

@@ -554,7 +554,11 @@ invocation with the AWS CLI's retries off.
   writing the summary, with a fixed message, so that the summary shows which part. A watch's day
   claimed before with no result, and no owner stored, are warned of and do not fail it.
 - **A run MAY be repeated**: every watch's day and the owner's are claimed once a UTC day, so a
-  second run that day sends nothing and shows what the first decided.
+  second run that day sends nothing and shows what the first decided. **It does not resend a send
+  that failed**: the watch's day stays `sent` with its failed sends.
+- **A day run MUST NOT be made between 12:00am UTC and that day's last check**: it decides a day
+  with no checks, alerts the owner for every search as not checked, and claims the day, so the
+  scheduled 10:30am UTC run decides nothing new (`docs/runs/v0.6-summaries.md`, "Surprises").
 
 #### The notifier's first run
 
@@ -573,8 +577,8 @@ owner item in `itinerarywatch-data` yet, it answers, exactly:
 the next run, so its first alert is not lost once the owner is stored. `summary-run.yml` for the
 day shows the same, with a warning that no owner is stored.
 
-**What the first scheduled run really did was later, with both items in place.** On 2026-12-02 at
-10:30am UTC it decided Terry's watch `jan-2028-caribbean` quiet, with no change and nothing sent,
+**The first scheduled run came after both items were in place.** On 2026-12-02 at 10:30am UTC it
+decided Terry's watch `jan-2028-caribbean` quiet, with no change and nothing sent,
 and both searches healthy, with no alert and the owner's email quiet; the architect's
 `summary-run.yml` for the day then showed each item claimed before. It is recorded in
 [`docs/runs/v0.6-summaries.md`](../docs/runs/v0.6-summaries.md), "The notifier's scheduled run".
@@ -1287,10 +1291,11 @@ aws sesv2 create-email-identity --email-identity <address> --tags Key=project,Va
   makes that recipient's send fail, which `summary-run.yml` shows as failed for that recipient's
   position, and the other recipients still get theirs.
 - **The sandbox sends at most 200 emails a day and 1 a second**, ample for one watch.
-- **The first sends landed in Gmail's Promotions tab**, not Primary, and the next three, minutes
+- **The first email landed in Gmail's Promotions tab**, not Primary, and the next three, minutes
   later, in Primary, by Gmail's own classification, which changes as it sees a new sending domain
   (`docs/runs/v0.6-summaries.md`, "Surprises"). **Deliverability is not yet addressed**: a custom
-  MAIL FROM domain, SPF and v1.0's production access are where it would go (D96).
+  MAIL FROM domain, SPF and v1.0's production access are where it would go (the T04
+  demo's finding; D96 sets the sandbox until v1.0).
 
 ### 5. Put the watch's and the owner's items
 
@@ -1337,7 +1342,8 @@ aws dynamodb put-item --table-name itinerarywatch-data --region us-east-2 --item
 
 **The next scheduled run, at 10:30am UTC, then decides the watch and emails its recipients, if any
 of its searches changed that day.** `summary-run.yml`'s `day` run does the same at once, and its
-job summary shows the decision.
+job summary shows the decision; **it MUST NOT be run between 12:00am UTC and that day's last
+check**, as "`summary-run.yml`" above says why.
 
 ## Changing a policy later
 
