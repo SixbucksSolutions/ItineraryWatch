@@ -1325,7 +1325,13 @@ git status --short
   step 4, and `timeZone`, an IANA name, or `{ "NULL": true }` for UTC.
 
 **And `owner.json`** (`docs/history-table.md`, "The owner"): `email`, Terry's verified address, and
-`timeZone`, an IANA name, or `{ "NULL": true }`.
+`timeZone`, an IANA name, or `{ "NULL": true }`. **`userId` MUST be left out until Terry's user
+exists** (E0.7-T05-S01, D104): the example's is a placeholder, and a `userId` that is there MUST be
+his user's UUID.
+
+**From v0.7 a watch is made through the API**, as an owned watch (`infra/owned-watch.example.json`
+shows its form, with a placeholder `id` and `owner`), and `watch.example.json` is the v0.6 form
+Terry puts by hand only for the one watch he already has.
 
 **Then put each, on the condition that no item is there yet**, so that neither overwrites one:
 

@@ -18,13 +18,13 @@ use sailing::{
 };
 use serde_json::{Value, json};
 use watch::{
-    AlertState, Claim, DayResult, EmailAddress, MemoryWatchStore, Outcome as DayOutcome, Owner,
-    OwnerClaim, Recipient, Search as WatchSearch, SendResult, Watch, WatchId, WatchStore,
+    AlertState, Audience, Claim, DayResult, EmailAddress, MemoryWatchStore, Outcome as DayOutcome,
+    Owner, OwnerClaim, Recipient, Search as WatchSearch, SendResult, Watch, WatchId, WatchStore,
 };
 
 use crate::{
-    Mailer, Mode, NotifierResponse, REHEARSAL_PREFIX, REHEARSAL_WATCH_ID, Run, mode, notify,
-    rehearsal_searches,
+    Mailer, Mode, NotifierResponse, OWNED_WATCH_NOT_DECIDED, REHEARSAL_PREFIX, REHEARSAL_WATCH_ID,
+    Run, mode, notify, rehearsal_searches,
 };
 
 /// The owner's address, which no watch's recipient shares.
@@ -286,10 +286,10 @@ fn family_watch(celebrity_url: &str) -> Watch {
             WatchSearch::new(CruiseLine::Norwegian, REHEARSAL_NORWEGIAN_URL)
                 .expect("A Norwegian URL"),
         ],
-        vec![
+        Audience::Recipients(vec![
             Recipient::new(address(FIRST), Some("Asia/Tokyo".to_owned())).expect("A recipient"),
             Recipient::new(address(SECOND), Some("Europe/Berlin".to_owned())).expect("A recipient"),
-        ],
+        ]),
     )
     .expect("A real watch")
 }
@@ -982,6 +982,80 @@ fn a_malformed_watch_is_one_error_and_the_good_one_beside_it_is_decided() {
     );
 }
 
+/// An owned watch (E0.7-T01-S03): a `UUIDv4` id, the owner's UUID and no recipients, whose searches
+/// are the test watch's two, so that the day's change would make it a summary were it decided.
+const OWNED_ID: &str = "0e8f3b1a-7c24-4a69-b5d0-9f1e2c3a4b5d";
+const OWNED_BY: &str = "6f1c9a52-3b7e-4d08-8c41-0a5e2b9d7f13";
+
+fn owned_watch() -> Watch {
+    Watch::new(
+        watch_id(OWNED_ID),
+        "A user's watch",
+        vec![
+            WatchSearch::new(CruiseLine::Celebrity, REHEARSAL_CELEBRITY_URL)
+                .expect("A Celebrity URL"),
+        ],
+        Audience::Owner(OWNED_BY.parse().expect("A UUID")),
+    )
+    .expect("An owned watch")
+}
+
+#[test]
+fn an_owned_watch_is_reported_plainly_and_neither_sent_nor_claimed_and_a_v0_6_watch_is_unchanged() {
+    // Day 3 changes Celebrity's sailing: the v0.6 watch sends, and the owned one would.
+    let mut world = World::new();
+    world.watches.put_watch(owned_watch());
+    world.baseline();
+    world.read(3, "22:00", "20:00");
+    let response = world.run(3);
+    let answer = answer(&response);
+    assert_no_address(&answer);
+
+    // The owned watch sorts first by its id, and is an error with the plain sentence.
+    let owned = watch_report(&answer, 0);
+    assert_eq!(owned["id"], OWNED_ID);
+    assert_eq!(owned["outcome"], "error");
+    assert_eq!(owned["error"], OWNED_WATCH_NOT_DECIDED);
+    assert_eq!(owned["alreadyClaimed"], false);
+    assert_eq!(field(owned, "subject"), &Value::Null);
+    assert_eq!(owned["sends"], json!([]));
+    // It was not claimed, so a later story decides its day, and nothing was sent for it.
+    assert!(
+        world
+            .watches
+            .day_record(&watch_id(OWNED_ID), day(3))
+            .is_none()
+    );
+    assert_eq!(world.mailer.addresses(), [FIRST, SECOND]);
+
+    // The v0.6 watch is decided exactly as it is with no owned watch beside it.
+    let family = watch_report(&answer, 1);
+    assert_eq!(family["id"], "family");
+    assert_eq!(family["outcome"], "sent");
+    assert_eq!(
+        family["sends"],
+        json!([{"recipient": 1, "ok": true, "error": null},
+        {"recipient": 2, "ok": true, "error": null}])
+    );
+    assert!(world.stored(3).is_some());
+
+    // A second run the same day still claims nothing for the owned watch.
+    let again = answer_of(&mut world, 3);
+    assert_eq!(watch_report(&again, 0)["outcome"], "error");
+    assert!(
+        world
+            .watches
+            .day_record(&watch_id(OWNED_ID), day(3))
+            .is_none()
+    );
+    assert_eq!(world.mailer.addresses(), [FIRST, SECOND]);
+}
+
+/// The answer of another run.
+fn answer_of(world: &mut World, of_month: u8) -> Value {
+    answer(&world.run(of_month))
+}
+
 #[test]
 fn a_watch_whose_summary_cannot_be_made_is_left_unclaimed_and_the_other_is_still_sent() {
     const THIRD: &str = "third@example.com";
@@ -995,7 +1069,9 @@ fn a_watch_whose_summary_cannot_be_made_is_left_unclaimed_and_the_other_is_still
             WatchSearch::new(CruiseLine::Celebrity, REHEARSAL_CELEBRITY_URL)
                 .expect("A Celebrity URL"),
         ],
-        vec![Recipient::new(address(THIRD), None).expect("A recipient")],
+        Audience::Recipients(vec![
+            Recipient::new(address(THIRD), None).expect("A recipient"),
+        ]),
     )
     .expect("The watch crate keeps the title");
     world.watches.put_watch(bad);
@@ -1476,10 +1552,10 @@ fn the_renderers_test_answer_is_day_4s_run_after_day_3s() {
                 WatchSearch::new(CruiseLine::Norwegian, REHEARSAL_NORWEGIAN_URL)
                     .expect("A Norwegian URL"),
             ],
-            vec![
+            Audience::Recipients(vec![
                 Recipient::new(address(THIRD), Some("Europe/London".to_owned()))
                     .expect("A recipient"),
-            ],
+            ]),
         )
         .expect("A real watch"),
     );

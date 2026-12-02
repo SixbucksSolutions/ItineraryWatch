@@ -12,10 +12,16 @@
 //!
 //! - **A watch and the owner are items Terry puts himself** (D96), so every record is checked on
 //!   read as on build: a [`Watch`] has a non-empty title, one [`Search`] for a cruise line at
-//!   most and at least one, and at least one [`Recipient`]; a search's URL is `https` on its
+//!   most and at least one, and (a v0.6 watch) at least one [`Recipient`]; a search's URL is `https` on its
 //!   line's own site; a [`WatchId`] is 1 to 64 of `a` to `z`, `0` to `9` and `-`, **the only form
 //!   any code MAY assume**. An unknown field is refused, so that a misspelt `timeZone` is never
 //!   read as none.
+//! - **A watch is one of two forms, and a read refuses any mix** (E0.7-T01-S03, D104): an
+//!   **owned** watch has a `UUIDv4` id, an `owner` and no `recipients`, and emails its owner; a
+//!   **v0.6** watch has a slug id, `recipients` and no `owner`. [`Audience`] says which, so that
+//!   code cannot take one for the other. Only an owned watch is written by code
+//!   ([`OwnedWatchStore`]), conditional on its owner; the notifier still reads a v0.6 watch until
+//!   Terry's is moved. [`Owner`] gains an optional `userId`, the owner's user's UUID.
 //! - **No email address reaches a log, a panic or an answer** (D92). [`EmailAddress`]'s `Debug`
 //!   is `EmailAddress(..)`, it has no `Display`, and [`EmailAddress::expose`] is the one way to
 //!   the text. A day's result names a recipient by its position in the watch's list, counted from
@@ -36,6 +42,7 @@ mod alert;
 mod day;
 mod error;
 mod memory;
+mod owned;
 mod records;
 mod store;
 
@@ -45,7 +52,10 @@ pub use day::{
 };
 pub use error::{EmailAddressError, RecordError, WatchIdError};
 pub use memory::{MemoryWatchError, MemoryWatchStore};
-pub use records::{EmailAddress, Owner, Recipient, Search, UnreadableWatch, Watch, WatchId};
+pub use owned::{OwnedWatch, OwnedWatchStore, WatchWrite};
+pub use records::{
+    Audience, EmailAddress, Owner, Recipient, Search, UnreadableWatch, Watch, WatchId,
+};
 pub use store::WatchStore;
 
 /// `text` with each token that holds an `@` replaced by `<address>`, so that an error text that

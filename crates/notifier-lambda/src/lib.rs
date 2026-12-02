@@ -58,6 +58,13 @@
 //! **Steps 1 to 3 only read, so a watch that cannot be decided is not claimed**, and a later run
 //! the same day decides it once the cause is fixed.
 //!
+//! **An owned watch is not decided yet** (E0.7-T01-S03, D104): it emails its owner at the address
+//! in the owner's user item, which E0.7-T03-S02 builds. Until then the notifier reads it, **sends
+//! nothing for it and does not claim its day**, and reports it as an `error` with a sentence
+//! ([`OWNED_WATCH_NOT_DECIDED`]), so that T03-S02 decides its day, and so that a deploy that
+//! reached an owned watch too early would show. A v0.6 watch, with a slug id and recipients, is
+//! decided exactly as before.
+//!
 //! # The owner's alert, at most once a UTC day (D9, D96)
 //!
 //! **The order MUST be this one**, so that the owner's email goes at most once a UTC day and each
@@ -136,8 +143,8 @@ use sailing::{Adapter, CruiseLine, Date};
 use serde::{Deserialize, Serialize};
 use summary::{DayChange, SearchDay, SearchStatus};
 use watch::{
-    Claim, DayResult, EmailAddress, Outcome, Owner, OwnerClaim, Recipient, ResultWrite, SendResult,
-    Watch, WatchId, WatchStore,
+    Audience, Claim, DayResult, EmailAddress, Outcome, Owner, OwnerClaim, Recipient, ResultWrite,
+    SendResult, Watch, WatchId, WatchStore,
 };
 
 pub use payload::{Refused, mode};
@@ -224,8 +231,19 @@ pub fn rehearsal_watch(owner: &Owner) -> Result<Watch, String> {
     ];
     let recipient = Recipient::new(owner.email().clone(), owner.time_zone().map(str::to_owned))
         .map_err(|error| fixed(&error))?;
-    Watch::new(id, REHEARSAL_TITLE, searches, vec![recipient]).map_err(|error| fixed(&error))
+    Watch::new(
+        id,
+        REHEARSAL_TITLE,
+        searches,
+        Audience::Recipients(vec![recipient]),
+    )
+    .map_err(|error| fixed(&error))
 }
+
+/// What the answer says of an owned watch, which the notifier reads and does not decide until
+/// E0.7-T03-S02: nothing was sent and its day was not claimed.
+pub const OWNED_WATCH_NOT_DECIDED: &str = "The watch belongs to a user, and sending to a user's \
+    address is not built yet, so nothing was sent and its day was not claimed";
 
 /// What one invocation returns. **It holds no email address, no email's body and no failure's
 /// detail** (D92).
@@ -508,6 +526,10 @@ where
     M: Mailer,
 {
     let id = watch.id().as_str().to_owned();
+    // An owned watch is decided from E0.7-T03-S02: until then nothing is read, claimed or sent.
+    let Audience::Recipients(recipients) = watch.audience() else {
+        return WatchReport::failed(position, Some(id), OWNED_WATCH_NOT_DECIDED.to_owned());
+    };
     let days = match search_days(run, watch, history) {
         Ok(days) => days,
         Err(sentence) => return WatchReport::failed(position, Some(id), sentence),
@@ -545,8 +567,7 @@ where
         None => (Outcome::FailuresOnly, None, Vec::new()),
         Some(summary) => {
             let subject = subject_for(run.mode, summary.subject);
-            let sends = watch
-                .recipients()
+            let sends = recipients
                 .iter()
                 .zip(1_u32..)
                 .map(|(recipient, at)| {

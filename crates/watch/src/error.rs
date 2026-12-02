@@ -57,6 +57,16 @@ pub enum RecordError {
     NoRecipients,
     /// A search's URL is not an `https` URL on its cruise line's site.
     BadSearchUrl(CruiseLine),
+    /// A watch has both an owner and recipients: it MUST be one form or the other (E0.7-T01-S03).
+    OwnerAndRecipients,
+    /// A watch has neither an owner nor recipients.
+    NoOwnerNoRecipients,
+    /// An owner, or the owner's `userId`, is not a `UUIDv4` in lowercase with hyphens.
+    NotUuidV4,
+    /// An owned watch's id is not a `UUIDv4` in lowercase with hyphens.
+    OwnedIdNotUuidV4,
+    /// A v0.6 watch's id is a `UUIDv4`: that form belongs to an owned watch.
+    RecipientsIdIsUuidV4,
     /// A time zone is empty.
     EmptyTimeZone,
     /// A send's recipient position is 0; positions count from 1.
@@ -89,6 +99,19 @@ impl fmt::Display for RecordError {
             Self::BadSearchUrl(line) => write!(
                 f,
                 "A search's URL is not an https URL on {line:?}'s own site"
+            ),
+            Self::OwnerAndRecipients => f.write_str(
+                "A watch has both an owner and recipients, and it MUST have only one of them",
+            ),
+            Self::NoOwnerNoRecipients => f.write_str("A watch has neither an owner nor recipients"),
+            Self::NotUuidV4 => {
+                f.write_str("An owner's id is not a version 4 UUID in lowercase with hyphens")
+            }
+            Self::OwnedIdNotUuidV4 => {
+                f.write_str("An owned watch's id is not a version 4 UUID in lowercase with hyphens")
+            }
+            Self::RecipientsIdIsUuidV4 => f.write_str(
+                "A watch with recipients has the id of an owned watch, a version 4 UUID",
             ),
             Self::EmptyTimeZone => f.write_str("A time zone is empty"),
             Self::RecipientPositionZero => {

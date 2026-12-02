@@ -7,10 +7,11 @@ use history::{SearchId, UtcSeconds};
 use report::CruiseLine;
 use sailing::Date;
 use serde_json::json;
+use uuid::Uuid;
 use watch::{
-    AlertState, Claim, DayResult, EmailAddress, MemoryWatchError, MemoryWatchStore, Outcome, Owner,
-    OwnerClaim, Recipient, RecordError, ResultWrite, Search, SendResult, UnreadableWatch, Watch,
-    WatchId, WatchStore, hide_addresses,
+    AlertState, Audience, Claim, DayResult, EmailAddress, MemoryWatchError, MemoryWatchStore,
+    Outcome, OwnedWatch, OwnedWatchStore, Owner, OwnerClaim, Recipient, RecordError, ResultWrite,
+    Search, SendResult, UnreadableWatch, Watch, WatchId, WatchStore, WatchWrite, hide_addresses,
 };
 
 const CELEBRITY: &str = "https://www.celebritycruises.com/cruises?search=nights:9~11|visiting:CARI";
@@ -40,12 +41,20 @@ fn watch(name: &str) -> Watch {
             Search::new(CruiseLine::Celebrity, CELEBRITY).expect("A search"),
             Search::new(CruiseLine::Norwegian, NORWEGIAN).expect("A search"),
         ],
-        vec![
+        Audience::Recipients(vec![
             recipient("one@example.com", Some("Europe/Berlin")),
             recipient("two@example.com", None),
-        ],
+        ]),
     )
     .expect("A watch")
+}
+
+/// The recipients of a v0.6 watch.
+fn recipients_of(watch: &Watch) -> &[Recipient] {
+    match watch.audience() {
+        Audience::Recipients(recipients) => recipients,
+        Audience::Owner(_) => panic!("A v0.6 watch has recipients"),
+    }
 }
 
 mod ids {
@@ -203,7 +212,7 @@ mod watches {
             .expect("An object")
             .remove("timeZone");
         let read: Watch = serde_json::from_value(json.clone()).expect("A watch");
-        assert_eq!(read.recipients()[1].time_zone(), None);
+        assert_eq!(recipients_of(&read)[1].time_zone(), None);
         json["recipients"][1]["timezone"] = json!("Europe/Berlin");
         assert!(serde_json::from_value::<Watch>(json).is_err());
     }
@@ -231,16 +240,26 @@ mod watches {
             assert!(serde_json::from_value::<Watch>(json).is_err(), "{field}");
         }
         assert_eq!(
-            Watch::new(id("w"), "", vec![], vec![]),
+            Watch::new(id("w"), "", vec![], Audience::Recipients(vec![])),
             Err(RecordError::EmptyTitle)
         );
         let search = Search::new(CruiseLine::Celebrity, CELEBRITY).expect("A search");
         assert_eq!(
-            Watch::new(id("w"), "T", vec![search.clone()], vec![]),
+            Watch::new(
+                id("w"),
+                "T",
+                vec![search.clone()],
+                Audience::Recipients(vec![])
+            ),
             Err(RecordError::NoRecipients)
         );
         assert_eq!(
-            Watch::new(id("w"), "T", vec![], vec![recipient("a@example.com", None)]),
+            Watch::new(
+                id("w"),
+                "T",
+                vec![],
+                Audience::Recipients(vec![recipient("a@example.com", None)])
+            ),
             Err(RecordError::NoSearches)
         );
         assert_eq!(
@@ -248,7 +267,7 @@ mod watches {
                 id("w"),
                 "T",
                 vec![search.clone(), search],
-                vec![recipient("a@example.com", None)]
+                Audience::Recipients(vec![recipient("a@example.com", None)])
             ),
             Err(RecordError::TwoSearchesForOneLine(CruiseLine::Celebrity))
         );
@@ -712,5 +731,315 @@ mod memory {
         assert_eq!(store.alert_state(&search), Ok(None));
         store.reconnect();
         assert_eq!(store.record_result(&w, d, &quiet), Ok(ResultWrite::Written));
+    }
+}
+
+/// A version 4 UUID, written as the API writes one.
+const USER: &str = "6f1c9a52-3b7e-4d08-8c41-0a5e2b9d7f13";
+const OTHER_USER: &str = "b2d4e6f8-1a3c-4e5b-9d7f-123456789abc";
+const WATCH_UUID: &str = "0e8f3b1a-7c24-4a69-b5d0-9f1e2c3a4b5d";
+
+fn uuid(text: &str) -> Uuid {
+    Uuid::parse_str(text).expect("A real UUID")
+}
+
+fn owned(watch_id: &str, owner: &str) -> OwnedWatch {
+    OwnedWatch::new(
+        id(watch_id),
+        uuid(owner),
+        "Jan 2028 (Caribbean)",
+        vec![Search::new(CruiseLine::Celebrity, CELEBRITY).expect("A search")],
+    )
+    .expect("An owned watch")
+}
+
+mod forms {
+    use super::*;
+
+    fn owned_json() -> serde_json::Value {
+        json!({
+            "id": WATCH_UUID,
+            "title": "Jan 2028 (Caribbean)",
+            "searches": [{"cruiseLine": "celebrity", "url": CELEBRITY}],
+            "owner": USER,
+        })
+    }
+
+    #[test]
+    fn an_owned_watch_is_written_and_read_with_its_owner_and_no_recipients() {
+        let json = owned_json();
+        let read: Watch = serde_json::from_value(json.clone()).expect("An owned watch");
+        assert_eq!(read.owner(), Some(uuid(USER)));
+        assert_eq!(read.audience(), &Audience::Owner(uuid(USER)));
+        assert_eq!(read.id().uuid_v4(), Some(uuid(WATCH_UUID)));
+        assert_eq!(serde_json::to_value(&read).expect("JSON"), json);
+        assert_eq!(
+            OwnedWatch::try_from(read.clone()).map(OwnedWatch::into_watch),
+            Ok(read)
+        );
+    }
+
+    #[test]
+    fn a_v0_6_watch_is_still_read_with_a_slug_id_and_recipients_and_no_owner() {
+        let json = serde_json::to_value(watch("jan-2028")).expect("JSON");
+        assert!(json.get("owner").is_none());
+        let read: Watch = serde_json::from_value(json).expect("A v0.6 watch");
+        assert_eq!(read.owner(), None);
+        assert_eq!(recipients_of(&read).len(), 2);
+        assert!(read.id().uuid_v4().is_none());
+        // It is not an owned watch, and the writes never take it.
+        assert_eq!(OwnedWatch::try_from(read.clone()), Err(read));
+    }
+
+    #[test]
+    fn every_mixed_or_empty_form_is_refused_on_read() {
+        let recipients = json!([{"email": "one@example.com", "timeZone": null}]);
+        let mut both = owned_json();
+        both["recipients"] = recipients.clone();
+        let mut neither = owned_json();
+        neither.as_object_mut().expect("An object").remove("owner");
+        // An owner on a slug id, and recipients on a UUID id.
+        let mut slug_owner = owned_json();
+        slug_owner["id"] = json!("jan-2028");
+        let mut uuid_recipients = neither.clone();
+        uuid_recipients["recipients"] = recipients.clone();
+        let mut empty_recipients = neither.clone();
+        empty_recipients["id"] = json!("jan-2028");
+        empty_recipients["recipients"] = json!([]);
+        let mut owner_and_empty = owned_json();
+        owner_and_empty["recipients"] = json!([]);
+        for (case, json) in [
+            ("both", both),
+            ("neither", neither),
+            ("an owner on a slug id", slug_owner),
+            ("recipients on a UUID id", uuid_recipients),
+            ("no recipient", empty_recipients),
+            ("an owner and an empty list", owner_and_empty),
+        ] {
+            assert!(serde_json::from_value::<Watch>(json).is_err(), "{case}");
+        }
+    }
+
+    #[test]
+    fn the_error_of_each_mix_says_which() {
+        let search = || vec![Search::new(CruiseLine::Celebrity, CELEBRITY).expect("A search")];
+        let one = || Audience::Recipients(vec![recipient("a@example.com", None)]);
+        assert_eq!(
+            Watch::new(id("jan-2028"), "T", search(), Audience::Owner(uuid(USER))),
+            Err(RecordError::OwnedIdNotUuidV4)
+        );
+        assert_eq!(
+            Watch::new(id(WATCH_UUID), "T", search(), one()),
+            Err(RecordError::RecipientsIdIsUuidV4)
+        );
+        let mut wire = owned_json();
+        wire["recipients"] = json!([]);
+        let error = serde_json::from_value::<Watch>(wire).expect_err("Refused");
+        assert!(
+            error.to_string().contains("both an owner and recipients"),
+            "{error}"
+        );
+        let mut wire = owned_json();
+        wire.as_object_mut().expect("An object").remove("owner");
+        let error = serde_json::from_value::<Watch>(wire).expect_err("Refused");
+        assert!(
+            error
+                .to_string()
+                .contains("neither an owner nor recipients"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn an_owner_and_an_owned_id_must_be_uuid_v4s_in_lowercase_with_hyphens() {
+        // Version 1, version 7, the nil UUID, upper case, no hyphens, braces and a URN.
+        for bad in [
+            "6f1c9a52-3b7e-1d08-8c41-0a5e2b9d7f13",
+            "6f1c9a52-3b7e-7d08-8c41-0a5e2b9d7f13",
+            "00000000-0000-0000-0000-000000000000",
+            "6F1C9A52-3B7E-4D08-8C41-0A5E2B9D7F13",
+            "6f1c9a523b7e4d088c410a5e2b9d7f13",
+            "{6f1c9a52-3b7e-4d08-8c41-0a5e2b9d7f13}",
+            "urn:uuid:6f1c9a52-3b7e-4d08-8c41-0a5e2b9d7f13",
+            "not a uuid",
+            "",
+        ] {
+            let mut as_owner = owned_json();
+            as_owner["owner"] = json!(bad);
+            assert!(
+                serde_json::from_value::<Watch>(as_owner).is_err(),
+                "owner {bad:?}"
+            );
+            if let Ok(watch_id) = WatchId::new(bad) {
+                assert_eq!(watch_id.uuid_v4(), None, "id {bad:?}");
+            }
+        }
+        // The version is what is checked on build too.
+        let v1 = uuid("6f1c9a52-3b7e-1d08-8c41-0a5e2b9d7f13");
+        let search = vec![Search::new(CruiseLine::Celebrity, CELEBRITY).expect("A search")];
+        assert_eq!(
+            Watch::new(id(WATCH_UUID), "T", search, Audience::Owner(v1)),
+            Err(RecordError::NotUuidV4)
+        );
+    }
+
+    #[test]
+    fn a_new_watch_id_is_a_random_uuid_v4_that_fits_the_slug_rule() {
+        let (first, second) = (WatchId::random(), WatchId::random());
+        assert_ne!(first, second);
+        for made in [&first, &second] {
+            let text = made.as_str();
+            assert_eq!(text.len(), 36);
+            assert_eq!(WatchId::new(text).as_ref(), Ok(made));
+            assert!(made.uuid_v4().is_some());
+            assert!(text.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'));
+            assert_eq!(text, text.to_lowercase());
+        }
+        let search = vec![Search::new(CruiseLine::Celebrity, CELEBRITY).expect("A search")];
+        assert!(
+            OwnedWatch::new(WatchId::random(), uuid(USER), "T", search).is_ok(),
+            "A random id makes an owned watch"
+        );
+    }
+
+    #[test]
+    fn the_owners_user_id_is_optional_and_a_uuid_v4_when_there() {
+        let none: Owner = serde_json::from_value(json!({"email": "o@example.com"})).expect("Owner");
+        assert_eq!(none.user_id(), None);
+        // Absent is written absent: the v0.6 item is unchanged.
+        assert_eq!(
+            serde_json::to_value(&none).expect("JSON"),
+            json!({"email": "o@example.com", "timeZone": null})
+        );
+        let with = Owner::new(email("o@example.com"), None)
+            .expect("An owner")
+            .with_user_id(uuid(USER))
+            .expect("A user id");
+        let json = serde_json::to_value(&with).expect("JSON");
+        assert_eq!(json["userId"], json!(USER));
+        assert_eq!(serde_json::from_value::<Owner>(json).expect("Owner"), with);
+        for bad in [
+            json!("not a uuid"),
+            json!("6F1C9A52-3B7E-4D08-8C41-0A5E2B9D7F13"),
+            json!("6f1c9a52-3b7e-1d08-8c41-0a5e2b9d7f13"),
+            json!(7),
+        ] {
+            let read =
+                serde_json::from_value::<Owner>(json!({"email": "o@example.com", "userId": bad}));
+            assert!(read.is_err(), "{bad}");
+        }
+        let v1 = uuid("6f1c9a52-3b7e-1d08-8c41-0a5e2b9d7f13");
+        assert_eq!(
+            Owner::new(email("o@example.com"), None)
+                .expect("An owner")
+                .with_user_id(v1),
+            Err(RecordError::NotUuidV4)
+        );
+    }
+}
+
+mod owned_writes {
+    use super::*;
+
+    #[test]
+    fn a_watch_is_made_and_its_owner_replaces_it() {
+        let mut store = MemoryWatchStore::new();
+        let mine = owned(WATCH_UUID, USER);
+        assert_eq!(store.owned_watch(uuid(USER), mine.id()), Ok(None));
+        assert_eq!(store.put_owned_watch(&mine), Ok(WatchWrite::Done));
+        assert_eq!(
+            store.owned_watch(uuid(USER), mine.id()),
+            Ok(Some(mine.clone()))
+        );
+        // The notifier's read sees it, as a watch of its owner's.
+        let read = store.watches().expect("Watches");
+        assert_eq!(read, [Ok(mine.watch().clone())]);
+        // The owner puts it again, whole, with another title.
+        let renamed = OwnedWatch::new(
+            mine.id().clone(),
+            uuid(USER),
+            "Renamed",
+            mine.watch().searches().to_vec(),
+        )
+        .expect("An owned watch");
+        assert_eq!(store.put_owned_watch(&renamed), Ok(WatchWrite::Done));
+        assert_eq!(
+            store
+                .owned_watch(uuid(USER), mine.id())
+                .expect("A read")
+                .map(|w| w.watch().title().to_owned()),
+            Some("Renamed".to_owned())
+        );
+        assert_eq!(store.watches().expect("Watches").len(), 1);
+    }
+
+    #[test]
+    fn another_owners_watch_is_neither_read_overwritten_nor_deleted() {
+        let mut store = MemoryWatchStore::new();
+        let theirs = owned(WATCH_UUID, OTHER_USER);
+        assert_eq!(store.put_owned_watch(&theirs), Ok(WatchWrite::Done));
+        // The caller's put of the same key writes nothing.
+        let mine = owned(WATCH_UUID, USER);
+        assert_eq!(store.put_owned_watch(&mine), Ok(WatchWrite::NotTheCallers));
+        assert_eq!(store.owned_watch(uuid(USER), mine.id()), Ok(None));
+        assert_eq!(
+            store.delete_owned_watch(uuid(USER), mine.id()),
+            Ok(WatchWrite::NotTheCallers)
+        );
+        assert_eq!(
+            store.watches().expect("Watches"),
+            [Ok(theirs.watch().clone())]
+        );
+        // A watch that is not stored answers a delete the same way as another's.
+        assert_eq!(
+            store.delete_owned_watch(uuid(USER), &WatchId::random()),
+            Ok(WatchWrite::NotTheCallers)
+        );
+        // Its owner still deletes it, and then it is gone.
+        assert_eq!(
+            store.delete_owned_watch(uuid(OTHER_USER), theirs.id()),
+            Ok(WatchWrite::Done)
+        );
+        assert_eq!(store.watches(), Ok(vec![]));
+        assert_eq!(
+            store.delete_owned_watch(uuid(OTHER_USER), theirs.id()),
+            Ok(WatchWrite::NotTheCallers)
+        );
+    }
+
+    #[test]
+    fn a_v0_6_watch_is_never_overwritten_deleted_or_read_as_owned() {
+        let mut store = MemoryWatchStore::new();
+        store.put_watch(watch("jan-2028"));
+        let slug = id("jan-2028");
+        assert_eq!(store.owned_watch(uuid(USER), &slug), Ok(None));
+        assert_eq!(
+            store.delete_owned_watch(uuid(USER), &slug),
+            Ok(WatchWrite::NotTheCallers)
+        );
+        // An unreadable item under a key is nobody's either.
+        store.put_unreadable_watch("broken", "A reason");
+        assert_eq!(
+            store.delete_owned_watch(uuid(USER), &id("broken")),
+            Ok(WatchWrite::NotTheCallers)
+        );
+        assert_eq!(store.watches().expect("Watches").len(), 2);
+    }
+
+    #[test]
+    fn a_cut_off_store_refuses_a_write_but_not_a_refusal() {
+        let mut store = MemoryWatchStore::new();
+        let mine = owned(WATCH_UUID, USER);
+        store.cut_off_after(0);
+        assert_eq!(store.put_owned_watch(&mine), Err(MemoryWatchError::CutOff));
+        assert_eq!(store.watches(), Ok(vec![]));
+        store.reconnect();
+        assert_eq!(store.put_owned_watch(&mine), Ok(WatchWrite::Done));
+        store.cut_off_after(0);
+        assert_eq!(
+            store.delete_owned_watch(uuid(USER), mine.id()),
+            Err(MemoryWatchError::CutOff)
+        );
+        assert_eq!(store.watches().expect("Watches").len(), 1);
     }
 }

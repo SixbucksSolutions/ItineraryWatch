@@ -10,7 +10,8 @@ use aws_sdk_dynamodb::types::AttributeValue;
 use history::{Store, UtcSeconds};
 use sailing::CruiseLine;
 use watch::{
-    AlertState, Claim, DayResult, Outcome, OwnerClaim, ResultWrite, SendResult, WatchId, WatchStore,
+    AlertState, Audience, Claim, DayResult, Outcome, OwnerClaim, ResultWrite, SendResult, WatchId,
+    WatchStore,
 };
 
 use crate::common::{change, date, day, key, listing, read_record, search, span};
@@ -121,10 +122,13 @@ fn every_watch_is_listed_in_the_order_of_its_id_and_only_watches_are() {
     let first = &watches[0];
     assert_eq!(first.title(), "Watch autumn");
     assert_eq!(first.searches()[0].cruise_line(), CruiseLine::Celebrity);
-    assert_eq!(first.recipients().len(), 2);
-    assert_eq!(first.recipients()[0].email().expose(), "one@example.com");
-    assert_eq!(first.recipients()[0].time_zone(), Some("Europe/Berlin"));
-    assert_eq!(first.recipients()[1].time_zone(), None);
+    let Audience::Recipients(recipients) = first.audience() else {
+        panic!("A v0.6 watch has recipients");
+    };
+    assert_eq!(recipients.len(), 2);
+    assert_eq!(recipients[0].email().expose(), "one@example.com");
+    assert_eq!(recipients[0].time_zone(), Some("Europe/Berlin"));
+    assert_eq!(recipients[1].time_zone(), None);
 }
 
 #[test]

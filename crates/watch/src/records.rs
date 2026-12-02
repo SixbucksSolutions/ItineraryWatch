@@ -5,6 +5,7 @@ use std::fmt;
 use report::CruiseLine;
 use serde::{Deserialize, Serialize, Serializer};
 use url::Url;
+use uuid::{Uuid, Version};
 
 use crate::{EmailAddressError, RecordError, WatchIdError};
 
@@ -14,10 +15,21 @@ const MAX_ID_CHARS: usize = 64;
 /// The longest an [`EmailAddress`] MAY be, in bytes, as RFC 5321 limits a path.
 const MAX_EMAIL_BYTES: usize = 254;
 
-/// A watch's id: a short slug Terry picks, 1 to 64 of `a` to `z`, `0` to `9` and `-`.
+/// `text` as a `UUIDv4` written in lowercase with hyphens, the one form an id or an owner is stored
+/// in (D104), or `None`. The version is checked; the variant bits are not.
+fn parse_uuid_v4(text: &str) -> Option<Uuid> {
+    let uuid = Uuid::parse_str(text).ok()?;
+    (uuid.get_version() == Some(Version::Random) && uuid.hyphenated().to_string() == text)
+        .then_some(uuid)
+}
+
+/// A watch's id: a v0.6 watch's slug Terry picked, or an owned watch's `UUIDv4` the API made. Either
+/// way 1 to 64 of `a` to `z`, `0` to `9` and `-`.
 ///
 /// It holds no `#`, so that it can sit in a table key (`docs/history-table.md`). **This is the
 /// only form any code MAY assume**, and a store MUST refuse to read an item whose id breaks it.
+/// A `UUIDv4` in lowercase with hyphens fits the rule; [`Watch::new`] holds an owned watch to that
+/// form, and a v0.6 watch to a slug that is not one.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct WatchId(String);
@@ -46,10 +58,23 @@ impl WatchId {
         Ok(Self(text))
     }
 
+    /// A new id for an owned watch: a random `UUIDv4`, in lowercase with hyphens (E0.7-T01-S03).
+    #[must_use]
+    pub fn random() -> Self {
+        Self(Uuid::new_v4().hyphenated().to_string())
+    }
+
     /// The id's text.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// The id as a UUID when it is a version 4 one in lowercase with hyphens, the form of an
+    /// owned watch's id; `None` for a v0.6 slug.
+    #[must_use]
+    pub fn uuid_v4(&self) -> Option<Uuid> {
+        parse_uuid_v4(&self.0)
     }
 }
 
@@ -267,16 +292,31 @@ impl TryFrom<RecipientWire> for Recipient {
     }
 }
 
-/// A watch (D2, D96): a title, at most one search for each cruise line, and its recipients.
+/// Whom a watch emails, and so which of the two forms it is (D104).
 ///
-/// Terry puts it into the table himself, as one item.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// **A watch is exactly one of the two, and a read refuses any mix**: an owned watch has a `UUIDv4`
+/// id and an `owner`, and no `recipients`; a v0.6 watch has a slug id and `recipients`, and no
+/// `owner`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Audience {
+    /// An owned watch emails its owner, a user, at the address in the user's own item (E0.7). The
+    /// UUID is a version 4 one.
+    Owner(Uuid),
+    /// A v0.6 watch Terry put by hand emails these recipients, in order. At least one.
+    Recipients(Vec<Recipient>),
+}
+
+/// A watch (D2, D96, D104): a title, at most one search for each cruise line, and whom it emails.
+///
+/// A v0.6 watch is one Terry puts into the table himself. An owned watch is one the API makes
+/// for a user (E0.7); it is written only through [`OwnedWatchStore`](crate::OwnedWatchStore).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "WatchWire", rename_all = "camelCase")]
 pub struct Watch {
     id: WatchId,
     title: String,
     searches: Vec<Search>,
-    recipients: Vec<Recipient>,
+    audience: Audience,
 }
 
 #[derive(Deserialize)]
@@ -285,7 +325,20 @@ struct WatchWire {
     id: WatchId,
     title: String,
     searches: Vec<Search>,
-    recipients: Vec<Recipient>,
+    owner: Option<String>,
+    recipients: Option<Vec<Recipient>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WatchOut<'a> {
+    id: &'a WatchId,
+    title: &'a str,
+    searches: &'a [Search],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    owner: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recipients: Option<&'a [Recipient]>,
 }
 
 impl Watch {
@@ -294,12 +347,13 @@ impl Watch {
     /// # Errors
     ///
     /// A [`RecordError`] when the title is empty, there is no search or two for one cruise line,
-    /// or there is no recipient.
+    /// a v0.6 watch has no recipient, an owner is not a `UUIDv4`, an owned watch's id is not a
+    /// `UUIDv4` in lowercase with hyphens, or a v0.6 watch's id is.
     pub fn new(
         id: WatchId,
         title: impl Into<String>,
         searches: Vec<Search>,
-        recipients: Vec<Recipient>,
+        audience: Audience,
     ) -> Result<Self, RecordError> {
         let title = title.into();
         if title.trim().is_empty() {
@@ -316,14 +370,29 @@ impl Watch {
                 return Err(RecordError::TwoSearchesForOneLine(search.cruise_line));
             }
         }
-        if recipients.is_empty() {
-            return Err(RecordError::NoRecipients);
+        match &audience {
+            Audience::Owner(owner) => {
+                if owner.get_version() != Some(Version::Random) {
+                    return Err(RecordError::NotUuidV4);
+                }
+                if id.uuid_v4().is_none() {
+                    return Err(RecordError::OwnedIdNotUuidV4);
+                }
+            }
+            Audience::Recipients(recipients) => {
+                if recipients.is_empty() {
+                    return Err(RecordError::NoRecipients);
+                }
+                if id.uuid_v4().is_some() {
+                    return Err(RecordError::RecipientsIdIsUuidV4);
+                }
+            }
         }
         Ok(Self {
             id,
             title,
             searches,
-            recipients,
+            audience,
         })
     }
 
@@ -345,11 +414,36 @@ impl Watch {
         &self.searches
     }
 
-    /// The recipients, in the order stored: at least one. A recipient's position in this list,
-    /// counted from 1, is how a result and a log name it.
+    /// Whom the watch emails: its owner, or the recipients of a v0.6 watch. A recipient's
+    /// position in the list, counted from 1, is how a result and a log name it.
     #[must_use]
-    pub fn recipients(&self) -> &[Recipient] {
-        &self.recipients
+    pub const fn audience(&self) -> &Audience {
+        &self.audience
+    }
+
+    /// The owner's UUID, for an owned watch; `None` for a v0.6 watch.
+    #[must_use]
+    pub const fn owner(&self) -> Option<Uuid> {
+        match &self.audience {
+            Audience::Owner(owner) => Some(*owner),
+            Audience::Recipients(_) => None,
+        }
+    }
+}
+
+impl Serialize for Watch {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        WatchOut {
+            id: &self.id,
+            title: &self.title,
+            searches: &self.searches,
+            owner: self.owner().map(|owner| owner.hyphenated().to_string()),
+            recipients: match &self.audience {
+                Audience::Recipients(recipients) => Some(recipients),
+                Audience::Owner(_) => None,
+            },
+        }
+        .serialize(serializer)
     }
 }
 
@@ -357,18 +451,30 @@ impl TryFrom<WatchWire> for Watch {
     type Error = RecordError;
 
     fn try_from(wire: WatchWire) -> Result<Self, Self::Error> {
-        Self::new(wire.id, wire.title, wire.searches, wire.recipients)
+        let audience = match (wire.owner, wire.recipients) {
+            (Some(_), Some(_)) => return Err(RecordError::OwnerAndRecipients),
+            (None, None) => return Err(RecordError::NoOwnerNoRecipients),
+            (Some(owner), None) => {
+                Audience::Owner(parse_uuid_v4(&owner).ok_or(RecordError::NotUuidV4)?)
+            }
+            (None, Some(recipients)) => Audience::Recipients(recipients),
+        };
+        Self::new(wire.id, wire.title, wire.searches, audience)
     }
 }
 
 /// The instance's owner (D9, D96): the one who is emailed when a search fails.
 ///
-/// Terry puts the item himself.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Terry puts the item himself. **Its `userId` is the owner's user's UUID** (E0.7-T01-S03,
+/// D104), which he puts by hand once the user exists. **It is optional on read**: his item has
+/// none until E0.7's deploy, and the notifier reads the item every day, so a missing one MUST NOT
+/// break it. A `userId` that is there MUST be a `UUIDv4` in lowercase with hyphens.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "OwnerWire", rename_all = "camelCase")]
 pub struct Owner {
     email: EmailAddress,
     time_zone: Option<String>,
+    user_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -376,10 +482,31 @@ pub struct Owner {
 struct OwnerWire {
     email: EmailAddress,
     time_zone: Option<String>,
+    user_id: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OwnerOut<'a> {
+    email: &'a EmailAddress,
+    time_zone: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    user_id: Option<String>,
+}
+
+impl Serialize for Owner {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        OwnerOut {
+            email: &self.email,
+            time_zone: self.time_zone.as_deref(),
+            user_id: self.user_id.map(|user_id| user_id.hyphenated().to_string()),
+        }
+        .serialize(serializer)
+    }
 }
 
 impl Owner {
-    /// The owner, checked.
+    /// The owner, checked, with no `userId`.
     ///
     /// # Errors
     ///
@@ -388,7 +515,21 @@ impl Owner {
         Ok(Self {
             email,
             time_zone: checked_zone(time_zone)?,
+            user_id: None,
         })
+    }
+
+    /// The owner with its user's UUID, which MUST be a version 4 one.
+    ///
+    /// # Errors
+    ///
+    /// [`RecordError::NotUuidV4`] when `user_id` is not a version 4 UUID.
+    pub fn with_user_id(mut self, user_id: Uuid) -> Result<Self, RecordError> {
+        if user_id.get_version() != Some(Version::Random) {
+            return Err(RecordError::NotUuidV4);
+        }
+        self.user_id = Some(user_id);
+        Ok(self)
     }
 
     /// The owner's address.
@@ -402,13 +543,23 @@ impl Owner {
     pub fn time_zone(&self) -> Option<&str> {
         self.time_zone.as_deref()
     }
+
+    /// The owner's user's UUID, if Terry has put one.
+    #[must_use]
+    pub const fn user_id(&self) -> Option<Uuid> {
+        self.user_id
+    }
 }
 
 impl TryFrom<OwnerWire> for Owner {
     type Error = RecordError;
 
     fn try_from(wire: OwnerWire) -> Result<Self, Self::Error> {
-        Self::new(wire.email, wire.time_zone)
+        let owner = Self::new(wire.email, wire.time_zone)?;
+        match wire.user_id {
+            None => Ok(owner),
+            Some(text) => owner.with_user_id(parse_uuid_v4(&text).ok_or(RecordError::NotUuidV4)?),
+        }
     }
 }
 
