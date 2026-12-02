@@ -322,9 +322,10 @@ quickstart shows (documented, S26): first
 `data-clerk-publishable-key` set to the instance's publishable key. That key is the one Clerk
 gives "for use in the frontend", where the secret key MUST NOT be exposed (S27); that it is not a
 secret is inferred. The script calls
-`Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } })`, mounts Clerk's sign-in form with `Clerk.mountSignIn()` when no one is signed in (S26), and
-sends each API call with `Authorization: Bearer ${await Clerk.session.getToken()}`, as Clerk's
-guide to authenticated requests shows (S28). **There is no npm package, no bundler and no
+`Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } })`, mounts Clerk's sign-in form
+with `Clerk.mountSignIn()` when no one is signed in (S26), and sends each API call with
+`Authorization: Bearer ${await Clerk.session.getToken()}`, as Clerk's guide to authenticated
+requests shows (S28). **There is no npm package, no bundler and no
 build**: the quickstart's `<script>` route edits only `index.html`, while its npm route needs a
 bundler such as Vite (documented, S26); that the `<script>` route needs no build is inferred,
 since the page does not say so in as many words. It has a form for each route: log in, set the
