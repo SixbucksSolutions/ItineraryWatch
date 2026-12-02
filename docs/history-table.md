@@ -339,9 +339,11 @@ the identity item points at the user, and the user does not point back.
   identity item last, on `attribute_not_exists(pk)`, as the commit point. **An identity that exists
   always has its user**; a user item with no identity, which a call cut off between the puts
   leaves, is never reached from an identity and nothing reads it. A call whose identity put fails
-  its condition has lost the race to another call: it deletes its own user item, with a
-  `DeleteItem` that may fail harmlessly, and gives the winner's user id. A call that finds the
-  identity first writes nothing.
+  its condition reads the identity again. **When it points at another user, the call lost the
+  race**: it deletes its own user item, with a `DeleteItem` that may fail harmlessly, and gives the
+  winner's user id. **When it points at the call's own user, the put landed and the SDK's retry of
+  it was refused**, and the call MUST NOT delete that user. A call that finds the identity first
+  writes nothing.
 - **No item but the identity holds a provider's id, and no item but a user, a watch and the owner
   holds an address.**
 

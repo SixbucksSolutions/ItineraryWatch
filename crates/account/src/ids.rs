@@ -16,8 +16,8 @@ const HYPHENATED_LEN: usize = 36;
 ///
 /// Parsing refuses any other UUID version, uppercase digits, braces, a URN and the form with no
 /// hyphens, so that one user has one text and the text is a path segment and a table key
-/// (`docs/history-table.md`) with no second spelling. [`UserId::random`] makes a new one; the
-/// `watch` crate's owner holds a [`Uuid`], which [`UserId`] converts to and from.
+/// (`docs/history-table.md`) with no second spelling. [`UserId::random`] makes a new one, and it
+/// converts to and from a [`Uuid`], for the `watch` crate's owner and watches (E0.7-T01-S03).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct UserId(Uuid);
@@ -49,7 +49,7 @@ impl UserId {
         Self::try_from(uuid)
     }
 
-    /// The id as a [`Uuid`], for the `watch` crate's owner.
+    /// The id as a [`Uuid`], for the `watch` crate's owner and watches (E0.7-T01-S03).
     #[must_use]
     pub const fn to_uuid(self) -> Uuid {
         self.0

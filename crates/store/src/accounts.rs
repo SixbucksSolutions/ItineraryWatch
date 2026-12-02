@@ -6,8 +6,10 @@
 //! - **A user** is at `USER#<uuid>`, `META`; **an identity** at `IDENTITY#<provider>|<its id>`,
 //!   `META`, which holds the user's id and **is the only item that holds a provider's id**.
 //! - **A user is made by two conditional puts**, each on `attribute_not_exists(pk)`: the user
-//!   item, then the identity item last, as the commit point (D66). A call that loses the race for
-//!   the identity deletes its own user item, with one `DeleteItem`, where it can.
+//!   item, then the identity item last, as the commit point (D66). A call whose identity put is
+//!   refused reads the identity back: when it points at another user, the call lost the race and
+//!   deletes its own user item, with one `DeleteItem`, where it can; when it points at the call's
+//!   own, the put landed and the SDK's retry of it was refused, and nothing is deleted.
 //! - **A write to an existing user is a put of the whole item** on the condition that it exists
 //!   and still holds the address and time zone that were read, so that it makes no user without an
 //!   identity and loses no other write's field. It is read again and tried again, [`ATTEMPTS`]
@@ -97,6 +99,20 @@ fn identity_from_item(
         return Err(unreadable("Its attributes do not give back its keys"));
     }
     Ok(record)
+}
+
+/// What a call that made `own` learns from the identity read back after its identity put was
+/// refused. **Its own user**, when its put landed and was refused when the SDK sent it again, so
+/// that its user item, which the identity points at, MUST NOT be deleted; **another call's**, which
+/// won the race; or an error, when no identity is stored, as after one is deleted by hand.
+fn after_refused_identity(own: User, stored: Option<UserId>) -> Result<MadeUser, StoreError> {
+    match stored {
+        Some(id) if id == *own.id() => Ok(MadeUser::Made(own)),
+        Some(id) => Ok(MadeUser::Existing(id)),
+        None => Err(StoreError::Dynamo(
+            "An identity item was refused as present and is not stored".to_owned(),
+        )),
+    }
 }
 
 impl DynamoStore {
@@ -195,7 +211,11 @@ impl AccountStore for DynamoStore {
         }
         let user = User::new(UserId::random(), email.clone(), None);
         let user_item = to_item(&user, user_pk(user.id()), META.to_owned())?;
-        if !self.put_item(user_item, Some(absent()))? {
+        // A refused put of a new random id is this call's own put, landed and then refused when
+        // the SDK sent it again, unless the item read back is another.
+        if !self.put_item(user_item, Some(absent()))?
+            && self.read_user(user.id())?.as_ref() != Some(&user)
+        {
             return Err(StoreError::Dynamo(
                 "A new user's id is already stored, and nothing was written".to_owned(),
             ));
@@ -206,15 +226,14 @@ impl AccountStore for DynamoStore {
         if self.put_item(identity_item, Some(absent()))? {
             return Ok(MadeUser::Made(user));
         }
-        // Another call made this identity's user first. This call's user item has no identity and
-        // nothing reads it; it is deleted where it can be, and left, harmless, where it cannot.
-        let _ = self.delete_item(user_pk(user.id()), META.to_owned());
-        match self.identity_user(identity)? {
-            Some(existing) => Ok(MadeUser::Existing(existing)),
-            None => Err(StoreError::Dynamo(
-                "An identity item was refused as present and is not stored".to_owned(),
-            )),
+        let own = *user.id();
+        let made = after_refused_identity(user, self.identity_user(identity)?);
+        if !matches!(made, Ok(MadeUser::Made(_))) {
+            // This call's user item has no identity and nothing reads it; it is deleted where it
+            // can be, and left, harmless, where it cannot.
+            let _ = self.delete_item(user_pk(&own), META.to_owned());
         }
+        made
     }
 
     fn refresh_email(
@@ -238,11 +257,11 @@ impl AccountStore for DynamoStore {
 mod tests {
     use std::collections::HashMap;
 
-    use account::{Identity, IdentityRecord, TimeZone, User, UserId};
+    use account::{Identity, IdentityRecord, MadeUser, TimeZone, User, UserId};
     use aws_sdk_dynamodb::types::AttributeValue;
     use watch::EmailAddress;
 
-    use super::{identity_from_item, identity_pk, user_from_item, user_pk};
+    use super::{after_refused_identity, identity_from_item, identity_pk, user_from_item, user_pk};
     use crate::{META, StoreError, to_item};
 
     const CLERK_ID: &str = "user_2exampleAbC123xYz";
@@ -392,5 +411,24 @@ mod tests {
             assert!(!text.contains("2example"), "{text}");
             assert!(matches!(error, StoreError::Unreadable { .. }));
         }
+    }
+
+    #[test]
+    fn a_refused_identity_put_deletes_nothing_the_identity_points_at() {
+        let own = user(None);
+        // The call's own put landed, and the SDK's retry of it was refused: the user is made.
+        assert_eq!(
+            after_refused_identity(own.clone(), Some(*own.id())).expect("Made"),
+            MadeUser::Made(own.clone())
+        );
+        // Another call won the race: its user is given.
+        let winner = UserId::random();
+        assert_eq!(
+            after_refused_identity(own.clone(), Some(winner)).expect("Found"),
+            MadeUser::Existing(winner)
+        );
+        // No identity is stored after all: an error that holds no provider's id.
+        let error = after_refused_identity(own, None).expect_err("Refused");
+        assert!(!error.to_string().contains("2example"), "{error}");
     }
 }

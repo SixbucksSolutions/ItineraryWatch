@@ -13,7 +13,7 @@
 //! - **Our own ids hide the identity provider's** (D104). A [`UserId`] is **a version 4 UUID in
 //!   lowercase with hyphens**, which the API makes ([`UserId::random`]); parsing refuses any other
 //!   version, uppercase, braces, a URN and the form with no hyphens. It converts to and from
-//!   [`uuid::Uuid`], which the `watch` crate's owner holds.
+//!   [`uuid::Uuid`], for the `watch` crate's owner and watches (E0.7-T01-S03).
 //! - **The provider's user id is held in one item only**, the identity item, `IDENTITY#<provider>|
 //!   <its id>`, `META`, which points at the user's id. **No response, path, log, panic message,
 //!   `Debug` output, error text or other item MAY hold it.** [`Subject`] is the id: its `Debug` is
