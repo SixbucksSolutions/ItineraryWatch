@@ -9,7 +9,9 @@ The story is E0.7-T01-S01 in [the v0.7 epic](../epics/v0.7.md), bound by the cle
 was made to Clerk's Frontend API, its Backend API or any instance's endpoint**: every fact below
 comes from a documentation page, listed under [Sources](#sources) with the date it was read. It
 makes no design call: where the epic needs one, it says "the architect's call" or "Terry's call"
-and stops. **The architect takes it to Terry before T02 starts** (D105).
+and stops. **The architect takes it to Terry before T02 starts** (D105). The story's reviewer
+read the load-bearing pages again the same day, under the same limits, corrected what they did
+not say, and added S39 to S41.
 
 **Marking.** **Documented** means a page under [Sources](#sources) says it, and the source is
 named as (S*n*). **Inferred** means reasoned from what the pages say, and may be wrong. **Not
@@ -82,7 +84,9 @@ page always holds an unexpired token (S3). The token sits in the `__session` coo
 own domain, which is not HttpOnly, beside the long-lived `__client` cookie on the Frontend API's
 domain, which is HttpOnly and is what lets the SDK mint new session tokens (S3).
 **`Clerk.session.getToken()`** returns the current token, from a cache that is renewed when the
-token in memory has expired, and returns `null` when no user is signed in (documented, S13).
+token in memory has expired (documented, S13). Its result is typed `Promise<null | string>`, and
+"tokens can only be generated if the user is signed in" (S13); that it returns `null` when no
+user is signed in is inferred.
 
 **The signing algorithm is RS256.** Clerk's manual verification guide pins
 `algorithms: ['RS256']` as "The algorithm used to sign the token" (documented, S2), and its
@@ -246,6 +250,12 @@ session token as a custom claim, beside the email claim. **What it would not che
 - **`sts`** and the email claim's presence, which the function checks either way.
 - **Its clock skew** is not configurable; the HTTP API page states none (S9).
 
+**The REST API's JWT authorizer**, which v0.7 does not use, could check `azp`: it takes up to 10
+claim rules an issuer, each naming a claim that MAY be required and that matches at most one
+expected string, exactly (documented, S39). One rule, `azp` equal to the demo page's origin, would
+hold v0.7's one authorized party, but not a second origin such as v0.8's. The epic's API is an
+HTTP API (D105), so this is noted, not proposed.
+
 **The trade-offs:**
 
 | | The function verifies (the epic's design) | The authorizer verifies |
@@ -278,36 +288,49 @@ watch through the API, and sees the other's watch answer 404.
   `sk_live_`) only work with your configured production domain. This means `localhost` won't
   work with production keys", because "Clerk enforces origin validation in production"; mapping a
   subdomain to `127.0.0.1` in a hosts file is "strongly discouraged and not officially supported",
-  and Google sign-in does not work that way (documented, S11). With a root domain set, "Clerk's
-  authentication will work across all subdomains", and the Frontend API by default accepts
-  cross-origin requests from any subdomain of the root domain (S12). **So a browser page that
+  and social providers such as Google have "their own redirect URL restrictions", which such a
+  local subdomain would not pass unless it were added to each provider's configuration
+  (documented, S11). With a root domain set, "Clerk's authentication will work across all
+  subdomains", and the Frontend API by default accepts cross-origin requests from any subdomain
+  of the root domain (S12). **So a browser page that
   signs in MUST be served over HTTPS from `itinerarywatch.com` or one of its subdomains.** A file
   opened from disk or a page on `localhost` is ruled out.
 - **Sign-up is on Clerk's Account Portal.** An invitation's link opens the Account Portal's
   sign-up page, at `https://accounts.itinerarywatch.com` in production (inferred from
   `https://accounts.<your-domain>.com/sign-in`), and returns the user to the application with an
-  active session (documented, S17, S24). No option builds a sign-up page.
+  active session (documented, S17, S24). No option builds a sign-up page. **An Account Portal page
+  opened with no `redirect_url`**, as an invitation's link sent from the Dashboard is (S17), sends
+  the user back only to the fallback set on the Dashboard's **Account Portal** page, **Redirects**
+  tab (documented, S41), so that fallback MUST name the page the demo signs in on.
 - **A token lives 60 seconds** (S3). An option that holds a page open gets a fresh one from
   `Clerk.session.getToken()` for every call (S13); an option that copies a token out has a minute
   to use it.
 - **No option MAY need a Clerk secret key.** The API holds none, and no agent holds a Clerk
   credential (the epic's rules). This rules out Clerk's sign-in tokens, which only the Backend API
-  makes, with the secret key (S25), and the Backend API's JWKS endpoint.
+  makes (documented, S25), and the Backend API's JWKS endpoint; that every Backend API call needs
+  the secret key is inferred from S5 and S6.
 - **No session token MAY be shown**, printed or logged (the epic's rules). An option that has
   Terry copy a token by hand runs against that rule.
 
 ### Option A: a static page that signs in with ClerkJS and calls the API
 
-**What it is.** One HTML file, with a short inline script, that loads ClerkJS and its UI bundle
-from the instance's Frontend API with a `<script>` tag, as Clerk's JavaScript quickstart shows
-(documented, S26): `src="https://<Frontend API>/npm/@clerk/clerk-js@6/dist/clerk.browser.js"`,
-with `data-clerk-publishable-key` set to the instance's publishable key, which is a frontend
-value, not a secret (S27). The script calls `Clerk.load()`, mounts Clerk's sign-in form with
-`Clerk.mountSignIn()` when no one is signed in (S26), and sends each API call with
-`Authorization: Bearer ${await Clerk.session.getToken()}`, as Clerk's guide to authenticated
-requests shows (S28). **There is no npm package, no bundler and no build**: the `<script>` route
-needs none (S26). It has a form for each route: log in, set the time zone, list, make, read,
-change and remove a watch, and read a watch by an id pasted in, for the 404.
+**What it is.** One HTML file, with a short inline script, that loads Clerk's UI bundle and
+ClerkJS from the instance's Frontend API with two `<script>` tags, as Clerk's JavaScript
+quickstart shows (documented, S26): first
+`src="https://<Frontend API>/npm/@clerk/ui@1/dist/ui.browser.js"`, then
+`src="https://<Frontend API>/npm/@clerk/clerk-js@6/dist/clerk.browser.js"` with
+`data-clerk-publishable-key` set to the instance's publishable key. That key is the one Clerk
+gives "for use in the frontend", where the secret key MUST NOT be exposed (S27); that it is not a
+secret is inferred. The script calls
+`Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } })`, mounts Clerk's sign-in form with `Clerk.mountSignIn()` when no one is signed in (S26), and
+sends each API call with `Authorization: Bearer ${await Clerk.session.getToken()}`, as Clerk's
+guide to authenticated requests shows (S28). **There is no npm package, no bundler and no
+build**: the quickstart's `<script>` route edits only `index.html`, while its npm route needs a
+bundler such as Vite (documented, S26); that the `<script>` route needs no build is inferred,
+since the page does not say so in as many words. It has a form for each route: log in, set the
+time zone, list, make, read, change and remove a watch, and read a watch by an id pasted in, for
+the 404. **The page MUST NOT show the session token or Clerk's user id**, such as
+`Clerk.user.id`; it shows only what the API returns.
 
 **Where it is served: two ways.**
 
@@ -322,8 +345,10 @@ change and remove a watch, and read a watch by an id pasted in, for the 404.
 
 **What Terry does, at the keyboard,** for each user:
 
-1. Accepts the invitation from its email, on the Account Portal, with a password or Google.
-2. Opens the demo page and signs in with Clerk's form; with Google, Google's own page in between.
+1. Accepts the invitation from its email, on the Account Portal, with a password or Google, and
+   is sent on to the demo page by the Account Portal's fallback.
+2. Opens the demo page and signs in with Clerk's form, if not signed in already; with Google,
+   Google's own page in between.
 3. Presses **Log in**, and sees his user and its UUID.
 4. Makes a watch with a title and a search URL, changes it, lists it and removes it, each with
    one form; for the 404, pastes the other user's watch id into **Read a watch**.
@@ -333,11 +358,11 @@ change and remove a watch, and read a watch by an id pasted in, for the 404.
 
 | | A1, served by the API | A2, served by Cloudflare |
 | --- | --- | --- |
-| Code | About 100 lines of HTML and JavaScript in one file; one Rust route that returns it | The same file; a Worker's configuration; a deploy workflow |
+| Code | About 100 to 150 lines of HTML and JavaScript in one file, an estimate (inferred): two `<script>` tags, a fetch helper and eight small forms; one Rust route that returns it | The same file; a Worker's configuration; a deploy workflow |
 | Language, D38 and D77 | JavaScript in the browser, which no earlier language in D38's order can do there: ClerkJS is JavaScript. **Needs an exception to D77**; TypeScript instead needs a compiler and npm for a file v0.8 throws away | The same, and Cloudflare's tooling, `wrangler`, is an npm package |
 | Clerk secret key | None: the publishable key only | None |
 | Short lifetime | Handled: `getToken()` before every call | Handled |
-| Terry's set-up | None beyond the epic's list; the authorized party `https://api.itinerarywatch.com` | A Cloudflare API token, as a GitHub secret; the Worker's route on `itinerarywatch.com` |
+| Terry's set-up | The epic's list, plus the publishable key given to the architect and the Account Portal's sign-in and sign-up fallbacks set to the demo page (S41) | The same, with the page's address on `itinerarywatch.com`; a Cloudflare API token, as a GitHub secret; the Worker's route |
 | Tested by agents | Not against Clerk: no agent MAY sign in (the epic's rules). Terry's first sign-in in T05 is its first run | The same |
 | v0.8 keeps | The API's verification and `azp` list; the knowledge of Clerk's calls. **The page and its route are removed** | The hosting, the workflow and the token; the page is replaced by the Svelte app |
 
@@ -383,11 +408,14 @@ token is a different JWT, with scopes and no `sid` or `azp` (inferred from S14, 
 list of claims is not settled by the pages read. **The API would have to accept a second kind of
 token**, tell the two apart, and find the address in it; the email custom claim is a session
 token's (S7), and an access token's `email` is not confirmed (not settled). Clerk's overview of
-OAuth also says that using OAuth as "a complete user registration and sign-in mechanism" is "not
+OAuth also says that using OAuth as "a full user registration and sign-in/out mechanism" is "not
 currently supported by Clerk" (S34), and the access token's one-day life is far longer than a
 session token's minute. **The other routes a command line could take are ruled out**: sign-in
-tokens need the Backend API's secret key (S25); Clerk's own CLI manages a developer's account and
-does not sign in an application's users (S35); and driving the Frontend API as a native client,
+tokens are made by the Backend API (S25), with its secret key (inferred); Clerk's own CLI sets up
+and manages a developer's Clerk application, and its one route to a user's session,
+`clerk impersonate`, mints a sign-in link as that user from the developer's own Clerk account
+(S35), which no agent holds and which is impersonation, not the user's own sign-in; and driving
+the Frontend API as a native client,
 the route Clerk's mobile SDKs take (S36), would sign in by password only, since Google's sign-in
 needs a browser and a redirect, and would follow an interface Clerk documents for its own SDKs.
 
@@ -395,8 +423,9 @@ needs a browser and a redirect, and would follow an interface Clerk documents fo
 device-code poll, a token store and a client for each route, more than one story's three hours
 with the API's second token kind. Terry registers an OAuth application, approves a consent
 screen and, in a terminal, runs each command. v0.8's web app uses session tokens, so it keeps
-nothing but the command line itself, if a later epic wants one. **The researcher drops it for
-v0.7.**
+nothing but the command line itself, if a later epic wants one. **The same client in Python**,
+D38's next language after Go, meets every point above unchanged, since the obstacle is the kind
+of token Clerk gives a command line, not the language. **The researcher drops it for v0.7.**
 
 ### Option D: a thin part of v0.8's Svelte app, brought forward
 
@@ -445,7 +474,7 @@ call. **Why:**
 - **It exercises the API exactly as v0.8's web app will**: a session token from ClerkJS in a
   browser, in the `Authorization` header, with `azp` set to the page's origin, so T02's verifier
   is the one v0.8 uses, with one more origin in its list.
-- **Its throwaway part is about 100 lines**, removed when v0.8's app ships.
+- **Its throwaway part is about 100 to 150 lines** (an estimate), removed when v0.8's app ships.
 
 **Option A2 is the runner-up**, if Terry would rather start v0.8's Cloudflare hosting now: it
 costs a Worker, a workflow, a Cloudflare token and CORS, and v0.8 keeps them.
@@ -456,17 +485,25 @@ costs a Worker, a workflow, a Cloudflare token and CORS, and v0.8 keeps them.
    for v0.7 only, removed when v0.8's app replaces it. TypeScript is the alternative D38 points
    to, at the cost of a compiler and an npm project for a file that is thrown away; **which of
    the two is Terry's call.**
-2. **The publishable key in the page**, which is public (S27), as configuration like the issuer
-   and the PEM key.
+2. **The publishable key in the page**, the key Clerk gives for the frontend (S27), as
+   configuration like the issuer and the PEM key.
+3. **The Account Portal's sign-in and sign-up fallbacks set to the demo page**, on the Dashboard's
+   **Account Portal** page, **Redirects** tab (S41), so that an invited user who accepts lands on
+   it; a step for "What Terry provides" before E0.7-T04-S02.
 
 **What it needs from the architect**, within D42:
 
 - **A route that returns HTML, not JSON**, on the API, unauthenticated, sent with
-  `Cache-Control: private, no-store` and a Content-Security-Policy that allows scripts only from
-  the page itself and the Frontend API. Whether it is `/` or `/demo`, and whether it goes in
-  E0.7-T02-S01 or a story of its own, is the architect's call. Clerk's sign-in form MAY load
-  more from other hosts, such as a bot check; the policy's exact list is not settled by the
-  pages read.
+  `Cache-Control: private, no-store` and a Content-Security-Policy. Whether it is `/` or `/demo`,
+  and whether it goes in E0.7-T02-S01 or a story of its own, is the architect's call. **Clerk's
+  own list of what its components need** (documented, S40): `script-src` the Frontend API,
+  `https://challenges.cloudflare.com` and `https://*.protect.clerk.com`; `connect-src` the
+  Frontend API and `https://*.protect.clerk.com:*`; `img-src` `https://img.clerk.com`;
+  `style-src` `'unsafe-inline'`, since Clerk injects its styles at run time; `frame-src`
+  `https://challenges.cloudflare.com` and `https://*.protect.clerk.com`; and `worker-src`
+  `'self'` and `blob:`. The page's own inline script needs its hash in `script-src`, or the
+  script served by a route of its own and `'self'` (inferred); `connect-src` also needs `'self'`
+  for the API's own routes.
 - **The authorized parties for v0.7**: `https://api.itinerarywatch.com`.
 - **The API MUST read the token from the `Authorization` header only, never from the
   `__session` cookie**, which ClerkJS sets on the page's origin and the browser sends with every
@@ -502,6 +539,19 @@ costs a Worker, a workflow, a Cloudflare token and CORS, and v0.8 keeps them.
 - **Google in production** needs Terry's own OAuth client, since Clerk's shared credentials are
   for development only (S12), as D104 already says.
 
+**The later stories the recommendation, if Terry approves it, would change** (inferred; each is
+the architect's to rewrite):
+
+- **E0.7-T02-S01, the API's sign-in**: the token read from the `Authorization` header only; the
+  authorized parties as configuration; the HTML route with its Content-Security-Policy, unless it
+  is a story of its own; and the function's tests over a token with no `azp`, a wrong `azp` and a
+  wrong `iss`.
+- **E0.7-T04-S02, the API on AWS**: the publishable key and the authorized parties as context,
+  beside the issuer and the PEM key; and "What Terry provides" before it gains the publishable key
+  and the Account Portal's fallbacks.
+- **E0.7-T05-S01, the demo**: Terry's steps run through the demo page, and the record says which
+  page and route were used, with no token, Clerk id or address in it.
+
 ## What the documentation did not settle
 
 - **Whether Clerk's Frontend API serves `/.well-known/openid-configuration`**, which API Gateway's
@@ -516,7 +566,6 @@ costs a Worker, a workflow, a Cloudflare token and CORS, and v0.8 keeps them.
   mode. Clerk's pages say the link opens the Account Portal's sign-up page (S17); none says
   which sign-up methods that page offers an invited user. The fallback above avoids it.
 - **The full claims of an OAuth access token**, which matters only for option C.
-- **Which hosts Clerk's sign-in form loads from**, for the demo page's Content-Security-Policy.
 - **Whether Clerk's OAuth applications are on the free plan**, which matters only for option C.
 
 ## Sources
@@ -564,3 +613,6 @@ read.
 | S36 | Clerk, "Making authenticated requests" and "Frontend API errors" (seen in search results, on native clients) | <https://clerk.com/docs/guides/development/errors/frontend-api> |
 | S37 | Clerk, "Welcome to Clerk Docs" (community-maintained SDKs) | <https://clerk.com/docs> |
 | S38 | Clerk, "Restricting access" | <https://clerk.com/docs/guides/secure/restricting-access> |
+| S39 | AWS, "Create a JWT authorizer for a REST API" (additional claims; read by the reviewer) | <https://docs.aws.amazon.com/apigateway/latest/developerguide/rest-api-jwt-authorizer-create.html> |
+| S40 | Clerk, "Configure Clerk Content-Security-Policy headers" (read by the reviewer) | <https://clerk.com/docs/guides/secure/best-practices/csp-headers> |
+| S41 | Clerk, "Linking to Account Portal pages" (read by the reviewer) | <https://clerk.com/docs/guides/account-portal/direct-links> |
