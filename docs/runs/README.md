@@ -4,6 +4,10 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 This folder holds the records of the runs:
 
+- [`v0.6-summaries.md`](v0.6-summaries.md): the demo of v0.6's notifier, in 12 runs on 2026-12-02
+  UTC: the rehearsal's four steps, each followed by the notifier on its day, steps 1 and 2 twice
+  because the first send was refused (D102), the emails Terry received, and the notifier's first
+  scheduled run (E0.6-T04-S01, [docs/epics/v0.6.md](../epics/v0.6.md)).
 - [`v0.5-norwegian.md`](v0.5-norwegian.md): v0.5's runs, on 2026-12-01 UTC: the probe's first run
   with Norwegian read through the Norwegian adapter, its sailings with their days and its
   responses' cache values (E0.5-T03-S02, [docs/epics/v0.5.md](../epics/v0.5.md)), and the demo's 3
