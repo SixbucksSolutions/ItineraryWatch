@@ -1441,7 +1441,7 @@ turn milestone starts.
   the turn's milestone and moves the turn's cards to In Progress, in the same step, as D31 has them.
 - **The milestone still ends when the architect archives the dev lead** (D31, D60, D79).
 
-## D83: The API's responses are per user, and cached by the browser until the next check
+## D83: The API's responses are per user, and cached by the browser until the next check (settled by D104)
 
 **Terry, 2026-11-30**, on caching for the API (v0.7) and the web app (v0.8): "This deploy will have
 exactly two users who hit the site maybe once a month", "cache responses at the _API_ level. I
@@ -1506,7 +1506,7 @@ asked whether to accept it now or after the schedule's first check.
 - **v0.5 (Norwegian) is next in [docs/roadmap.md](roadmap.md).** Its stories MUST NOT be laid out
   until Terry says so (D18, D42).
 
-## D86: Epic v0.5's stories, proposed (approved by D87; Norwegian's read changed by D89)
+## D86: Epic v0.5's stories, proposed (approved by D87; Norwegian's read changed by D89; the checker's payload replaced by D104)
 
 **The architect, 2026-11-30**, on Terry's "Yes, lay them out".
 
@@ -1619,7 +1619,7 @@ cache. [docs/epics/v0.5.md](epics/v0.5.md), "The design calls", says each in ful
   It matched `docs/research/norwegian-days.md` in every respect checked, so the second live read
   the story allowed was not made.
 
-## D91: The checker's schedules, one a search, 15 minutes apart
+## D91: The checker's schedules, one a search, 15 minutes apart (replaced by D104)
 
 **The architect, 2026-12-01**, for E0.5-T03-S01 (PR #53), within D86 and D89, and from its dev
 lead's open points.
@@ -1737,7 +1737,7 @@ asked whether to accept it now or after Norwegian's first scheduled comparison w
 - **v0.6 (Summaries) is next in [docs/roadmap.md](roadmap.md).** Its stories MUST NOT be laid out
   until Terry says so (D18, D42).
 
-## D96: v0.6's six questions, settled with Terry
+## D96: v0.6's six questions, settled with Terry (recipients and searches changed by D104)
 
 **Terry, 2026-12-01**, asked one at a time by the architect, on his "Yes, lay them out" for v0.6
 Summaries. This settles D9's open point on the owner's alert and D67's open points for the emails.
@@ -1960,3 +1960,73 @@ D100.
     Primary; Terry marked them important. A custom MAIL FROM domain with SPF, and SES's production
     access, come with v1.0, as do his dad's verified address.
   - **No day run between 12:00am UTC and that day's last check** ([infra/README.md](../infra/README.md)).
+
+## D104: v0.7's questions, settled with Terry
+
+**Terry, 2026-12-02**, asked one at a time by the architect, on his "yes lay out stories for 0.7".
+This settles the questions [docs/handoff-v0.6-to-v0.7.md](handoff-v0.6-to-v0.7.md) put, and D83's
+open point. [docs/epics/v0.7.md](epics/v0.7.md), "The design calls", says each in full.
+
+1. **Clerk's production instance on `itinerarywatch.com`, from v0.7**, with Terry's own Google
+   OAuth client and invitation-only sign-up with password and Google. Terry: "Production, as
+   recommended", and "You and I are only 'users,' so prod is fine for everything": no development
+   instance. Not chosen: a development instance until v1.0, whose users would not carry over.
+2. **Our own ids hide Clerk's.** Terry: "user ID's and watch ID's should be UUIDv4 not slugs. I
+   like flat object hierarchies in the API so it'd be /users/[GUID] and /watches/[GUID]", and "I
+   want to mask clerk behind our own user ID's in the (unlikely) case we switch IdP".
+   - **A user's and a watch's ids are UUIDv4s the API makes.** The routes are `/users/{id}` and
+     `/watches/{id}`, and **`POST /login` returns the caller's user, UUID included** (Terry:
+     "rather that be a value returned on successful login", in place of the architect's
+     `GET /users/me`).
+   - **Clerk's user id is held in one item only**, `IDENTITY#clerk|<id>`, `META`, pointing at the
+     user's UUID, and no response, path or other item MAY hold it.
+   - **A user is `USER#<uuid>`, `META`**, its address from a claim in Clerk's session token, so the
+     API needs no Clerk secret key. **A watch carries `owner`**, its user's UUID, and stays under
+     `WATCHES`. **The owner's item gains `userId`.** Another user's watch or user answers 404.
+   - **Terry's watch moves to a UUID** after a day's notifier run, keeping its searches' ids.
+3. **A watch emails its owner only**; each user sets their own time zone through the API; **Terry
+   verifies each invited user's address in SES by hand** while it is in its sandbox. Terry: "all
+   good but note that the expected prod userbase is me in US/eastern and dad in US/Mountain":
+   `America/New_York` and `America/Denver`.
+4. **The checker's searches come from the watches, with no configured limit, one Lambda invocation
+   a search, fanned out through SQS.** Terry approved the architect's six fixed slots ("all
+   recommendations approved"), then, once they were explained: "I don't understand slots
+   question. Users can log into their dashboards and add/change/remove watches whenever they
+   please", "No, keep it fully dynamic with no silly config limits", and "fire off a lambda per
+   search via SNS and/or SQS". **The architect chose SQS alone**, a FIFO queue grouped by cruise
+   line, so the lines are checked in parallel and each line one search at a time; SNS's fan-out
+   adds nothing for one consumer. A daily dispatcher queues the day's searches, a message is
+   received once with a dead-letter queue and no retry, an attempt is claimed before each read, and
+   the check that finds the day's last search attempted invokes the notifier, with a backstop
+   schedule. **This replaces D91's one schedule a search** and D86's `{"search": n}`.
+5. **Caching: D83's recommendation, with no CDN** (Terry: "all recommendations approved", given
+   before the question was put to him; he MAY overrule it). No shared cache MAY store a per-user
+   response. **The architect's reading:** v0.7's responses are records the caller changes, so they
+   are sent `Cache-Control: private, no-store`; D83's `max-age` to the next check is for data only a
+   check changes, such as v0.8's history.
+6. **A watch whose every send failed records `send_failed`, not `sent`** (D103): the architect's
+   call, in E0.7-T03-S02.
+
+## D105: Epic v0.7's stories, laid out and approved
+
+**Terry, 2026-12-02**: "yes lay out stories for 0.7. epic goes to in progress all cards to RFW",
+given before the epic was written. This approves [docs/epics/v0.7.md](epics/v0.7.md) and its plan
+block as written after D104, with the architect's calls in it, each of which Terry MAY overrule.
+
+- **v0.7's epic card MUST be in In Progress with the epic's description and its one
+  `agentspace-plan` block, and its eleven stories MUST have cards in Ready For Work**, made by the
+  keeper as Bot (D21). **The `v0.7` milestone starts when the epic card enters In Progress** (D84),
+  with a cap of 12.5 hours, the plan's budgets summed: the architect adds it to
+  `scripts/milestones.json` once the keeper gives the cards' numbers.
+- **The architect's design calls in it**, beside D104's: the API is one Rust function behind an API
+  Gateway HTTP API at `api.itinerarywatch.com`, with an ACM certificate in `us-east-2` (D40); it
+  verifies Clerk's session token itself, by Clerk's public key held as configuration; a user is
+  made with its identity item as the commit point; the stage is throttled as a guard on cost; the
+  notifier still reads a v0.6 watch until Terry's is moved; invitations are sent from Clerk's
+  dashboard until v0.9.
+- **E0.7-T01-S01 researches, from Clerk's public documentation, how a signed-in user drives the
+  API in the demo before v0.8's web app**, and the architect takes its finding to Terry before T02
+  starts, as D89 did for Norwegian's read. Stories after it MAY change with his answer.
+- **No turn starts until Terry says so.** T01's dev lead starts once the keeper has made T01's plan
+  lease and told agentspace's architect (D1); its milestone is added, and its cards move to In
+  Progress, only once the dev lead is running and its model and effort are checked (D82, D94).

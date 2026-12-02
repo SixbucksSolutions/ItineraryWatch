@@ -91,7 +91,8 @@ decision or in AGENTS.md; this list says where.**
 
 ## Where it stands
 
-**As of 2026-12-02, about 11:00am EST, with v0.6 done (D103) and v0.7 not laid out.**
+**As of 2026-12-02, about 11:00am EST, with v0.6 done (D103); v0.7 was laid out and approved
+later that day (D104, D105), its T01 not yet started.**
 If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
@@ -114,6 +115,9 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 - **Read [docs/handoff-v0.6-to-v0.7.md](handoff-v0.6-to-v0.7.md) first when starting v0.7**: it
   is v0.6's end and v0.7's open questions in one place, with its own "Start here".
+- **v0.7 Accounts is laid out and approved** ([docs/epics/v0.7.md](epics/v0.7.md), D104, D105):
+  eleven stories in five turns. Its epic card goes to In Progress and its stories to Ready For
+  Work; no turn starts until Terry says so, and T01-S01's Clerk finding goes to Terry before T02.
 - **v0.6 Summaries is done** (D103): the notifier emails a watch's daily summary and the owner's
   alert, on its own schedule at 10:30am UTC, and its first scheduled run on 2026-12-02 was quiet.
 - **Each morning, the day's scheduled runs** (D91, D101): Celebrity's check at 10:00am UTC,
