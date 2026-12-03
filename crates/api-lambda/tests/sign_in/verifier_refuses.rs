@@ -90,6 +90,23 @@ fn a_claim_of_the_wrong_type_is_malformed() {
 }
 
 #[test]
+fn an_issuer_or_party_given_as_a_list_is_malformed() {
+    // `jsonwebtoken` itself reads an `iss` list as several issuers; this verifier MUST NOT.
+    for (name, value) in [
+        ("iss", json!([ISSUER])),
+        ("azp", json!(["https://api.example.com"])),
+        ("sts", json!(["active"])),
+        ("sub", json!(1)),
+    ] {
+        assert_eq!(
+            refusal_of(&Token::alice().with(name, value)),
+            Refusal::Malformed,
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn a_missing_issued_at_is_malformed() {
     assert_eq!(
         refusal_of(&Token::alice().without("iat")),

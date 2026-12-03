@@ -331,27 +331,28 @@ cargo lambda build --release --arm64 --locked
   by the configured key; `iss` exactly the issuer; `exp`, `nbf` and `iat` present, with 5 seconds'
   leeway; `azp` exactly one of the authorized parties; `sts` exactly `active`; and `sub` an
   `account::Subject`. A claim of the wrong JSON type is `malformed`. `aud` is not read.
-- **Every refusal is the same 401**, `{"error": "unauthorized", ...}` with a fixed message, and
-  **authentication comes before the route's 404** for `/login` and `/users/{id}`. A known path
-  with another method is a 405 with `Allow`, before authentication; any other path is a 404.
+- **Every refusal MUST be the same 401**, `{"error": "unauthorized", ...}` with a fixed message,
+  and **authentication MUST come before the route's 404** for `/login` and `/users/{id}`. A known
+  path with another method is a 405 with `Allow`, before authentication; any other path is a 404.
 - **`POST /login` needs a valid `email` claim**, and answers the caller's user: found through its
   identity, or made with its identity item last (`make_user`), its address refreshed when the
-  claim's differs. **`GET` and `PATCH /users/{id}` read only the user the caller's identity points
-  at** (D108), and answer 404 for any other id, a malformed one and a caller with no user yet.
-  `PATCH`'s body MUST be exactly `{"timeZone": "<IANA name>"}` or `{"timeZone": null}`; a name the
-  compiled-in database lacks is a 400, and the database's spelling is stored.
+  claim's differs. **`GET` and `PATCH /users/{id}` MUST read only the user the caller's identity
+  points at** (D108), and answer 404 for any other id, a malformed one and a caller with no user
+  yet. `PATCH`'s body MUST be exactly `{"timeZone": "<IANA name>"}` or `{"timeZone": null}`; a
+  name the compiled-in database lacks is a 400, and the database's spelling is stored.
 - **`GET /` is v0.7's demo page** (D106): one HTML document with one inline script, no other file
   and no build, which loads ClerkJS from the issuer and sends `getToken()`'s token before each
   call. Its Content-Security-Policy is Clerk's list with `'self'` and the inline script's SHA-256,
   computed from the constant the page embeds. **It MUST be removed when v0.8's web app ships.**
-- **Every response carries `Cache-Control: private, no-store`**, and every error is JSON,
-  `{"error": "<code>", "message": "<a sentence>"}`. A store's error is a 500 with no detail. **No
-  response other than the caller's own user holds an address, and none holds a token or a `sub`.**
-- **Each request is logged in one line**: its method, its route's pattern (such as `/users/{id}`,
-  never the raw path), its status and, on a 401, the refusal's name, and nothing else. The store's
-  calls run inside `spawn_blocking`, bounded by the checker's constants.
-- **Its tests sign their tokens with an RSA key made at test time**; no private key is committed,
-  and no test reaches Clerk or AWS. **It is not deployed until E0.7-T04-S02.**
+- **Every response the function returns MUST carry `Cache-Control: private, no-store`**, and every
+  error is JSON, `{"error": "<code>", "message": "<a sentence>"}`. A store's error is a 500 with
+  no detail. **No response other than the caller's own user MAY hold an address, and none MAY hold
+  a token or a `sub`.**
+- **Each request MUST be logged in one line**: its method, its route's pattern (such as
+  `/users/{id}`, never the raw path), its status and, on a 401, the refusal's name, and nothing
+  else. The store's calls run inside `spawn_blocking`, bounded by the checker's constants.
+- **Its tests sign their tokens with an RSA key made at test time**; no private key MAY be
+  committed, and no test MAY reach Clerk or AWS. **It is not deployed until E0.7-T04-S02.**
 
 ## `http-check`
 
