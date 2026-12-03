@@ -14,7 +14,11 @@ use crate::{AccountStore, Identity, MadeUser, TimeZone, User, UserId};
 /// [`MemoryAccountStore::cut_off_after`] makes it refuse every [`AccountStore`] write after a
 /// given number, as if the API stopped there, so that a test can leave a user item with no
 /// identity, as a call cut off between the two writes does; [`MemoryAccountStore::reconnect`]
-/// lets writes through again. Its `Debug` holds no address and no provider's id.
+/// lets writes through again. [`MemoryAccountStore::remove_user`] deletes a user item behind
+/// the store's back, as one deleted by hand would be, so that a test can leave an identity
+/// pointing at a missing user, which [`AccountStore::user_for_identity`] answers with
+/// [`MemoryAccountError::MissingUser`], as the table's store does. Its `Debug` holds no address
+/// and no provider's id.
 #[derive(Clone, Debug, Default)]
 pub struct MemoryAccountStore {
     users: BTreeMap<UserId, User>,
@@ -22,16 +26,21 @@ pub struct MemoryAccountStore {
     allowed: Option<usize>,
 }
 
-/// Why a [`MemoryAccountStore`] refused a write.
+/// Why a [`MemoryAccountStore`] refused a read or a write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MemoryAccountError {
     /// The store was cut off with [`MemoryAccountStore::cut_off_after`], and stored nothing.
     CutOff,
+    /// An identity points at a user that is not stored, which the trait makes an error (D108).
+    MissingUser,
 }
 
 impl fmt::Display for MemoryAccountError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("The store is cut off, and stored nothing")
+        f.write_str(match self {
+            Self::CutOff => "The store is cut off, and stored nothing",
+            Self::MissingUser => "An identity points at a user that is not stored",
+        })
     }
 }
 
@@ -61,6 +70,13 @@ impl MemoryAccountStore {
     #[must_use]
     pub fn user_ids(&self) -> Vec<UserId> {
         self.users.keys().copied().collect()
+    }
+
+    /// Deletes the user item `id` and nothing else, as a user item deleted by hand would be,
+    /// leaving any identity that points at it pointing at a missing user, for a test. It is not
+    /// an [`AccountStore`] write, so a cut-off store still lets it through.
+    pub fn remove_user(&mut self, id: &UserId) {
+        self.users.remove(id);
     }
 
     /// How many identity items are stored.
@@ -105,11 +121,15 @@ impl AccountStore for MemoryAccountStore {
     type Error = MemoryAccountError;
 
     fn user_for_identity(&self, identity: &Identity) -> Result<Option<User>, Self::Error> {
-        Ok(self
-            .identities
-            .get(identity)
-            .and_then(|id| self.users.get(id))
-            .cloned())
+        match self.identities.get(identity) {
+            None => Ok(None),
+            Some(id) => self
+                .users
+                .get(id)
+                .cloned()
+                .map(Some)
+                .ok_or(MemoryAccountError::MissingUser),
+        }
     }
 
     fn user(&self, id: &UserId) -> Result<Option<User>, Self::Error> {
@@ -340,6 +360,30 @@ mod tests {
             "No user is made by a time zone"
         );
         assert_eq!(store.user_ids().len(), 1);
+    }
+
+    #[test]
+    fn an_identity_pointing_at_a_missing_user_is_an_error_not_no_user() {
+        let mut store = MemoryAccountStore::new();
+        let identity = clerk("user_2exampleone");
+        let user = made(
+            store
+                .make_user(&identity, &email("one@example.com"))
+                .expect("Made"),
+        );
+        store.remove_user(user.id());
+        assert_eq!(
+            store.user_for_identity(&identity),
+            Err(MemoryAccountError::MissingUser)
+        );
+        assert_eq!(
+            store.user_for_identity(&clerk("user_2exampletwo")),
+            Ok(None)
+        );
+        let error = MemoryAccountError::MissingUser;
+        let text = format!("{store:?} {error} {error:?}");
+        assert!(!text.contains("example.com"), "{text}");
+        assert!(!text.contains("2example"), "{text}");
     }
 
     #[test]
