@@ -128,8 +128,9 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 - **v0.7's T02 is done** (D110 to D112): it started on Terry's word at 4:42pm EST on 2026-12-03,
   and PRs #72 (`api-lambda`, the API's sign-in and the demo page) and #73 (`dispatcher-lambda`,
   the checker's queue path, the notifier and history function reading the watches) merged by
-  5:32pm EST. Neither new function is deployed until T04 (D110). **T03 is next, and starts only on
-  Terry's word**: its cap is 3.75 hours by D107 (150 minutes plus 50%).
+  5:32pm EST. Neither new function is deployed until T04 (D110). **T03 started on Terry's word at
+  5:53pm EST on 2026-12-03**: its cap is 3.75 hours by D107 (150 minutes plus 50%), and its brief
+  MUST carry D110 for the deployed notifier.
   **T04's brief MUST carry**: D111's API timeout against API Gateway's 29 seconds and the PEM's
   newlines; D112's `ITINERARYWATCH_NOTIFIER` set to a name, not an ARN, the dispatcher failing
   when it queued fewer than the day's searches, and the `NOTIFIER_*` comment and its test. T05's
