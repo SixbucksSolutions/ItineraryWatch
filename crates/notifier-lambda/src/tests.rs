@@ -3,8 +3,11 @@
 //!
 //! Every address here is at `example.com`, and every time zone is not a US one.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::fmt;
 
+use account::{AccountStore, Identity, MadeUser, MemoryAccountStore, TimeZone, User, UserId};
 use checker_lambda::{Search as ConfiguredSearch, SearchStore};
 use history::{
     Change, Check, CheckRecord, MemoryError, MemoryStore, Outcome as CheckOutcome, SearchId,
@@ -23,8 +26,8 @@ use watch::{
 };
 
 use crate::{
-    Mailer, Mode, NotifierResponse, OWNED_WATCH_NOT_DECIDED, REHEARSAL_PREFIX, REHEARSAL_WATCH_ID,
-    Refused, Run, days_run, mode, notify, rehearsal_searches,
+    Mailer, Mode, NotifierResponse, REHEARSAL_PREFIX, REHEARSAL_WATCH_ID, Refused, Run, days_run,
+    mode, notify, rehearsal_searches,
 };
 
 /// The owner's address, which no watch's recipient shares.
@@ -294,10 +297,103 @@ fn family_watch(celebrity_url: &str) -> Watch {
     .expect("A real watch")
 }
 
+/// Why [`Users`] was told to fail a read. Its text holds an address, as a store's might, so that
+/// a test can show the notifier hides it.
+#[derive(Debug)]
+struct UsersDown;
+
+impl fmt::Display for UsersDown {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "The users cannot be read for {DOWN_ADDRESS} just now")
+    }
+}
+
+impl std::error::Error for UsersDown {}
+
+/// The address [`UsersDown`]'s text holds.
+const DOWN_ADDRESS: &str = "leak@example.com";
+
+/// An [`AccountStore`] over `MemoryAccountStore` that counts every read of a user and fails them
+/// all when told to, so that a test can show which watches read a user, and which do not.
+struct Users {
+    inner: MemoryAccountStore,
+    reads: Cell<usize>,
+    down: bool,
+}
+
+impl Users {
+    fn new() -> Self {
+        Self {
+            inner: MemoryAccountStore::new(),
+            reads: Cell::new(0),
+            down: false,
+        }
+    }
+
+    /// A store whose every read fails, with an error text that holds an address.
+    fn down() -> Self {
+        Self {
+            down: true,
+            ..Self::new()
+        }
+    }
+
+    /// How many users have been asked for.
+    fn reads(&self) -> usize {
+        self.reads.get()
+    }
+
+    /// Makes a user with `email` for the Clerk-like subject `subject` and no time zone.
+    fn make(&mut self, subject: &str, email: &str) -> UserId {
+        let identity = Identity::clerk(subject).expect("An identity");
+        match self
+            .inner
+            .make_user(&identity, &address(email))
+            .expect("The user is made")
+        {
+            MadeUser::Made(user) => *user.id(),
+            MadeUser::Existing(id) => id,
+        }
+    }
+}
+
+impl AccountStore for Users {
+    type Error = UsersDown;
+
+    fn user_for_identity(&self, _: &Identity) -> Result<Option<User>, UsersDown> {
+        unreachable!("The notifier reads a user by its id only")
+    }
+
+    fn user(&self, id: &UserId) -> Result<Option<User>, UsersDown> {
+        self.reads.set(self.reads.get() + 1);
+        if self.down {
+            return Err(UsersDown);
+        }
+        self.inner.user(id).map_err(|_| UsersDown)
+    }
+
+    fn make_user(&mut self, _: &Identity, _: &EmailAddress) -> Result<MadeUser, UsersDown> {
+        unreachable!("The notifier makes no user")
+    }
+
+    fn refresh_email(&mut self, _: &UserId, _: &EmailAddress) -> Result<Option<User>, UsersDown> {
+        unreachable!("The notifier changes no user")
+    }
+
+    fn set_time_zone(
+        &mut self,
+        _: &UserId,
+        _: Option<&TimeZone>,
+    ) -> Result<Option<User>, UsersDown> {
+        unreachable!("The notifier changes no user")
+    }
+}
+
 /// Everything a day's run reads and writes, with the rehearsal's two searches configured.
 struct World {
     history: MemoryStore,
     watches: MemoryWatchStore,
+    users: Users,
     mailer: FakeMailer,
     searches: Vec<ConfiguredSearch>,
 }
@@ -310,6 +406,7 @@ impl World {
         Self {
             history: MemoryStore::new(),
             watches,
+            users: Users::new(),
             mailer: FakeMailer::default(),
             searches: rehearsal_searches().expect("The rehearsal's two searches"),
         }
@@ -373,6 +470,7 @@ impl World {
             owner,
             &self.history,
             &mut self.watches,
+            &self.users,
             &mut self.mailer,
         )
     }
@@ -387,6 +485,7 @@ impl World {
             Ok(Some(owner())),
             &self.history,
             &mut self.watches,
+            &self.users,
             &mut self.mailer,
         )
     }
@@ -834,6 +933,15 @@ fn a_send_that_fails_for_the_owner_is_recorded_and_hidden() {
     );
     assert_no_address(&answer);
 
+    // The owner's day records the failed send as `send_failed`, as a watch's day does (D103).
+    let stored = world
+        .watches
+        .owner_day_record(day(3))
+        .and_then(|record| record.result.clone())
+        .expect("The owner's result is stored");
+    assert_eq!(stored.outcome(), DayOutcome::SendFailed);
+    assert!(!stored.sends()[0].ok());
+
     // Not sent again by a second run: the day is the first run's.
     let second = world.run(3);
     assert_eq!(world.mailer.to(OWNER).len(), 1);
@@ -996,73 +1104,366 @@ fn a_malformed_watch_is_one_error_and_the_good_one_beside_it_is_decided() {
     );
 }
 
-/// An owned watch (E0.7-T01-S03): a `UUIDv4` id, the owner's UUID and no recipients, whose searches
-/// are the test watch's two, so that the day's change would make it a summary were it decided.
-const OWNED_ID: &str = "0e8f3b1a-7c24-4a69-b5d0-9f1e2c3a4b5d";
-const OWNED_BY: &str = "6f1c9a52-3b7e-4d08-8c41-0a5e2b9d7f13";
+// An owned watch (E0.7-T03-S02, D104): its owner's user is its one recipient.
 
-fn owned_watch() -> Watch {
+/// The first user's address, which no v0.6 recipient and not the instance owner shares.
+const ANN: &str = "ann@example.com";
+
+/// The second user's address.
+const BO: &str = "bo@example.com";
+
+/// An owned watch (E0.7-T01-S03) of `owner`, titled `title`: a `UUIDv4` id from the API's own
+/// maker and the user's UUID as its owner, with the Celebrity rehearsal search, so that the day's
+/// change on it would make a summary.
+fn owned_watch(owner: UserId, title: &str) -> Watch {
     Watch::new(
-        watch_id(OWNED_ID),
-        "A user's watch",
+        WatchId::random(),
+        title,
         vec![
             WatchSearch::new(CruiseLine::Celebrity, REHEARSAL_CELEBRITY_URL)
                 .expect("A Celebrity URL"),
         ],
-        Audience::Owner(OWNED_BY.parse().expect("A UUID")),
+        Audience::Owner(owner.to_uuid()),
     )
     .expect("An owned watch")
 }
 
-#[test]
-fn an_owned_watch_is_reported_plainly_and_neither_sent_nor_claimed_and_a_v0_6_watch_is_unchanged() {
-    // Day 3 changes Celebrity's sailing: the v0.6 watch sends, and the owned one would.
-    let mut world = World::new();
-    world.watches.put_watch(owned_watch());
+impl World {
+    /// Stores a user at `email` and an owned watch of theirs titled `title`; the watch's id.
+    fn owned_by(&mut self, subject: &str, email: &str, title: &str) -> WatchId {
+        let user = self.users.make(subject, email);
+        self.add_owned(user, title)
+    }
+
+    /// Stores an owned watch of `user`, whether or not a user item is stored; its id.
+    fn add_owned(&mut self, user: UserId, title: &str) -> WatchId {
+        let watch = owned_watch(user, title);
+        let id = watch.id().clone();
+        self.watches.put_watch(watch);
+        id
+    }
+
+    /// The result stored on `watch`'s day `of_month`, if there is one.
+    fn stored_for(&self, watch: &WatchId, of_month: u8) -> Option<DayResult> {
+        self.watches
+            .day_record(watch, day(of_month))
+            .and_then(|record| record.result.clone())
+    }
+}
+
+/// The report of the watch with `id` in an answer.
+fn report_of<'a>(answer: &'a Value, id: &WatchId) -> &'a Value {
+    answer["watches"]
+        .as_array()
+        .expect("A list of watches")
+        .iter()
+        .find(|report| report["id"] == id.as_str())
+        .expect("The watch is reported")
+}
+
+/// A day on which the owned watches' Celebrity search changes, so that each makes a summary.
+fn a_day_of_changes(world: &mut World) {
     world.baseline();
     world.read(3, "22:00", "20:00");
+}
+
+#[test]
+fn an_owned_watch_is_sent_to_its_users_address_only() {
+    let mut world = World::new();
+    let id = world.owned_by("user_ann", ANN, "Ann's watch");
+    a_day_of_changes(&mut world);
     let response = world.run(3);
     let answer = answer(&response);
+
+    // One send, to the user's address, whatever the instance owner or any v0.6 recipient holds.
+    assert_eq!(world.mailer.to(ANN).len(), 1);
+    assert!(world.mailer.to(ANN)[0].subject.contains("Ann's watch"));
+    assert!(
+        world.mailer.to(OWNER).is_empty(),
+        "Not to the instance owner"
+    );
+    assert_eq!(
+        world
+            .mailer
+            .addresses()
+            .iter()
+            .filter(|a| **a == ANN)
+            .count(),
+        1
+    );
+    // The v0.6 watch beside it goes to its own recipients, as before.
+    assert_eq!(world.mailer.to(FIRST).len(), 1);
+    assert_eq!(world.mailer.to(SECOND).len(), 1);
+    assert_eq!(world.mailer.addresses().len(), 3);
+
+    let report = report_of(&answer, &id);
+    assert_eq!(report["outcome"], "sent");
+    assert_eq!(report["alreadyClaimed"], false);
+    assert_eq!(report["error"], Value::Null);
+    assert_eq!(
+        report["sends"],
+        json!([{"recipient": 1, "ok": true, "error": null}])
+    );
     assert_no_address(&answer);
 
-    // The owned watch sorts first by its id, and is an error with the plain sentence.
-    let owned = watch_report(&answer, 0);
-    assert_eq!(owned["id"], OWNED_ID);
-    assert_eq!(owned["outcome"], "error");
-    assert_eq!(owned["error"], OWNED_WATCH_NOT_DECIDED);
-    assert_eq!(owned["alreadyClaimed"], false);
-    assert_eq!(field(owned, "subject"), &Value::Null);
-    assert_eq!(owned["sends"], json!([]));
-    // It was not claimed, so a later story decides its day, and nothing was sent for it.
-    assert!(
-        world
-            .watches
-            .day_record(&watch_id(OWNED_ID), day(3))
-            .is_none()
-    );
-    assert_eq!(world.mailer.addresses(), [FIRST, SECOND]);
+    let stored = world.stored_for(&id, 3).expect("The result is stored");
+    assert_eq!(stored.outcome(), DayOutcome::Sent);
+    assert_eq!(stored.sends(), [SendResult::succeeded(1)]);
+    let text = serde_json::to_string(&stored).expect("The result is JSON");
+    assert!(!text.contains('@'), "{text}");
 
-    // The v0.6 watch is decided exactly as it is with no owned watch beside it.
-    let family = watch_report(&answer, 1);
-    assert_eq!(family["id"], "family");
-    assert_eq!(family["outcome"], "sent");
-    assert_eq!(
-        family["sends"],
-        json!([{"recipient": 1, "ok": true, "error": null},
-        {"recipient": 2, "ok": true, "error": null}])
-    );
-    assert!(world.stored(3).is_some());
-
-    // A second run the same day still claims nothing for the owned watch.
+    // A second run the same day sends nothing and reports what the first decided.
     let again = answer_of(&mut world, 3);
-    assert_eq!(watch_report(&again, 0)["outcome"], "error");
+    assert_eq!(world.mailer.addresses().len(), 3);
+    let report = report_of(&again, &id);
+    assert_eq!(report["alreadyClaimed"], true);
+    assert_eq!(report["outcome"], "sent");
+}
+
+#[test]
+fn two_users_watches_each_go_to_their_own_user_and_to_no_one_else() {
+    let mut world = World::new();
+    let ann = world.owned_by("user_ann", ANN, "Ann's watch");
+    let bo = world.owned_by("user_bo", BO, "Bo's watch");
+    a_day_of_changes(&mut world);
+    let answer = answer(&world.run(3));
+
+    let to_ann = world.mailer.to(ANN);
+    let to_bo = world.mailer.to(BO);
+    assert_eq!(to_ann.len(), 1);
+    assert_eq!(to_bo.len(), 1);
+    assert!(to_ann[0].subject.contains("Ann's watch"));
+    assert!(!to_ann[0].subject.contains("Bo's watch"));
+    assert!(to_bo[0].subject.contains("Bo's watch"));
+    assert!(!to_bo[0].subject.contains("Ann's watch"));
+    assert!(world.mailer.to(OWNER).is_empty());
+    for id in [&ann, &bo] {
+        assert_eq!(report_of(&answer, id)["outcome"], "sent");
+        assert_eq!(
+            world.stored_for(id, 3).map(|r| r.outcome()),
+            Some(DayOutcome::Sent)
+        );
+    }
+    assert_no_address(&answer);
+}
+
+#[test]
+fn an_owned_watch_whose_user_is_missing_is_an_error_unclaimed_and_the_others_are_decided() {
+    let mut world = World::new();
+    let ann = world.owned_by("user_ann", ANN, "Ann's watch");
+    // A user whose item is gone, as one deleted by hand would be, and one never made.
+    let gone = world.users.make("user_gone", "gone@example.com");
+    let gone_watch = world.add_owned(gone, "Gone's watch");
+    world.users.inner.remove_user(&gone);
+    let never = world.add_owned(UserId::random(), "Never's watch");
+    a_day_of_changes(&mut world);
+    let answer = answer(&world.run(3));
+
+    for id in [&gone_watch, &never] {
+        let report = report_of(&answer, id);
+        assert_eq!(report["outcome"], "error");
+        assert_eq!(report["alreadyClaimed"], false);
+        assert_eq!(report["sends"], json!([]));
+        assert_eq!(field(report, "subject"), &Value::Null);
+        let sentence = report["error"].as_str().expect("A sentence");
+        assert!(sentence.contains("no user stored"), "{sentence}");
+        assert!(
+            world.watches.day_record(id, day(3)).is_none(),
+            "Not claimed, so a later run decides it"
+        );
+    }
+    // The others are decided: the user's watch and the v0.6 one.
+    assert_eq!(report_of(&answer, &ann)["outcome"], "sent");
+    assert_eq!(report_of(&answer, &watch_id("family"))["outcome"], "sent");
+    assert_eq!(world.mailer.to(ANN).len(), 1);
+    assert_eq!(world.mailer.to(FIRST).len(), 1);
+    assert!(world.mailer.to("gone@example.com").is_empty());
+    assert_no_address(&answer);
+    let text = serde_json::to_string(&answer).expect("Text");
+    assert!(!text.contains(&gone.to_string()), "No user's id: {text}");
+}
+
+#[test]
+fn a_missing_user_is_an_error_on_a_quiet_day_too() {
+    let mut world = World::new();
+    let never = world.add_owned(UserId::random(), "Never's watch");
+    world.baseline();
+    world.read(3, "23:00", "20:00");
+    let answer = answer(&world.run(3));
+    assert_eq!(report_of(&answer, &never)["outcome"], "error");
+    assert!(world.watches.day_record(&never, day(3)).is_none());
+    assert_eq!(report_of(&answer, &watch_id("family"))["outcome"], "quiet");
+}
+
+#[test]
+fn a_user_that_cannot_be_read_is_an_error_with_no_address_and_a_v0_6_watch_is_still_decided() {
+    let mut world = World::new();
+    world.users = Users::down();
+    let user = UserId::random();
+    let id = world.add_owned(user, "A user's watch");
+    a_day_of_changes(&mut world);
+    let answer = answer(&world.run(3));
+
+    let report = report_of(&answer, &id);
+    assert_eq!(report["outcome"], "error");
+    let sentence = report["error"].as_str().expect("A sentence");
+    assert!(sentence.contains("could not be read"), "{sentence}");
     assert!(
-        world
-            .watches
-            .day_record(&watch_id(OWNED_ID), day(3))
-            .is_none()
+        sentence.contains("<address>"),
+        "The store's address is hidden: {sentence}"
     );
+    assert!(world.watches.day_record(&id, day(3)).is_none());
+    assert_eq!(world.users.reads(), 1);
+    assert_no_address(&answer);
+    let text = serde_json::to_string(&answer).expect("Text");
+    assert!(!text.contains("leak"), "{text}");
+    assert!(!text.contains(&user.to_string()), "{text}");
+    // The v0.6 watch is decided as before.
+    assert_eq!(report_of(&answer, &watch_id("family"))["outcome"], "sent");
     assert_eq!(world.mailer.addresses(), [FIRST, SECOND]);
+}
+
+#[test]
+fn a_v0_6_watch_is_decided_as_before_and_its_decision_reads_no_user() {
+    // The deployed notifier decides Terry's v0.6 watch (D110): with every user read failing, and
+    // none stored, its sends, its stored day and its answer are what they are without any users.
+    let mut with_failing_users = World::new();
+    with_failing_users.users = Users::down();
+    let mut without = World::new();
+    for world in [&mut with_failing_users, &mut without] {
+        a_day_of_changes(world);
+    }
+    let before = answer(&without.run(3));
+    let after = answer(&with_failing_users.run(3));
+    assert_eq!(with_failing_users.users.reads(), 0, "No user was asked for");
+    assert_eq!(without.users.reads(), 0);
+    assert_eq!(before, after);
+    assert_eq!(report_of(&after, &watch_id("family"))["outcome"], "sent");
+    assert_eq!(
+        with_failing_users.mailer.addresses(),
+        without.mailer.addresses()
+    );
+    assert_eq!(with_failing_users.mailer.addresses(), [FIRST, SECOND]);
+    assert_eq!(
+        with_failing_users.stored(3).map(|result| result.outcome()),
+        Some(DayOutcome::Sent)
+    );
+    // And a quiet day, and the second run the same day, read none either.
+    let again = answer_of(&mut with_failing_users, 3);
+    assert_eq!(
+        report_of(&again, &watch_id("family"))["alreadyClaimed"],
+        true
+    );
+    assert_eq!(with_failing_users.users.reads(), 0);
+}
+
+#[test]
+fn each_owned_watch_reads_its_user_once_and_a_v0_6_watch_none() {
+    let mut world = World::new();
+    world.owned_by("user_ann", ANN, "Ann's watch");
+    world.owned_by("user_bo", BO, "Bo's watch");
+    a_day_of_changes(&mut world);
+    world.run(3);
+    assert_eq!(
+        world.users.reads(),
+        2,
+        "One read each for the two owned watches"
+    );
+}
+
+// A watch whose every send failed records `send_failed` (E0.7-T03-S02, D103).
+
+#[test]
+fn an_owned_watch_whose_one_send_fails_records_send_failed_and_is_not_sent_again() {
+    let mut world = World::new();
+    let id = world.owned_by("user_ann", ANN, "Ann's watch");
+    a_day_of_changes(&mut world);
+    world
+        .mailer
+        .fail_for(ANN, &format!("Email address is not verified: {ANN}"));
+    let answer = answer(&world.run(3));
+
+    let report = report_of(&answer, &id);
+    assert_eq!(report["outcome"], "send_failed");
+    assert_eq!(report["error"], Value::Null);
+    assert_eq!(
+        report["sends"],
+        json!([{"recipient": 1, "ok": false,
+                "error": "Email address is not verified: <address>"}])
+    );
+    assert_ne!(
+        report["subject"],
+        Value::Null,
+        "The summary was made, and tried"
+    );
+    assert_no_address(&answer);
+    let stored = world.stored_for(&id, 3).expect("The result is stored");
+    assert_eq!(stored.outcome(), DayOutcome::SendFailed);
+    assert_eq!(stored.sends().len(), 1);
+    assert!(!stored.sends()[0].ok());
+    let text = serde_json::to_string(&stored).expect("The result is JSON");
+    assert!(text.contains("\"send_failed\""), "{text}");
+    assert!(!text.contains('@'), "{text}");
+
+    // Not sent again by a second run: the day is the first run's, and it still says so.
+    let again = answer_of(&mut world, 3);
+    assert_eq!(world.mailer.to(ANN).len(), 1);
+    let report = report_of(&again, &id);
+    assert_eq!(report["alreadyClaimed"], true);
+    assert_eq!(report["outcome"], "send_failed");
+}
+
+#[test]
+fn a_v0_6_watch_whose_every_recipient_fails_records_send_failed() {
+    let mut world = World::new();
+    a_day_of_changes(&mut world);
+    world.mailer.fail_for(FIRST, "Not verified");
+    world.mailer.fail_for(SECOND, "Not verified either");
+    let answer = answer(&world.run(3));
+
+    // Both were tried, in order.
+    assert_eq!(world.mailer.addresses(), [FIRST, SECOND]);
+    let report = watch_report(&answer, 0);
+    assert_eq!(report["outcome"], "send_failed");
+    assert_eq!(report["sends"].as_array().expect("Sends").len(), 2);
+    assert_eq!(report["sends"][0]["ok"], false);
+    assert_eq!(report["sends"][1]["ok"], false);
+    let stored = world.stored(3).expect("The result is stored");
+    assert_eq!(stored.outcome(), DayOutcome::SendFailed);
+    assert_eq!(stored.sends().len(), 2);
+    assert_no_address(&answer);
+}
+
+#[test]
+fn a_watch_with_one_send_that_worked_of_two_stays_sent() {
+    for failing in [FIRST, SECOND] {
+        let mut world = World::new();
+        a_day_of_changes(&mut world);
+        world.mailer.fail_for(failing, "Not verified");
+        let answer = answer(&world.run(3));
+        assert_eq!(watch_report(&answer, 0)["outcome"], "sent", "{failing}");
+        assert_eq!(
+            world.stored(3).map(|result| result.outcome()),
+            Some(DayOutcome::Sent),
+            "{failing}"
+        );
+    }
+}
+
+#[test]
+fn a_day_with_nothing_to_send_is_never_send_failed() {
+    let mut world = World::new();
+    world.baseline();
+    world.read(3, "23:00", "20:00");
+    world.mailer.fail_for(FIRST, "Not verified");
+    world.mailer.fail_for(SECOND, "Not verified");
+    let answer = answer(&world.run(3));
+    assert_eq!(watch_report(&answer, 0)["outcome"], "quiet");
+    assert_eq!(world.mailer.addresses().len(), 0, "Nothing was sent");
+    assert_eq!(
+        world.stored(3).map(|result| result.outcome()),
+        Some(DayOutcome::Quiet)
+    );
 }
 
 /// The answer of another run.
@@ -1323,7 +1724,17 @@ fn rehearse(last: u8) -> (Vec<StepRan>, MemoryWatchStore) {
             now: UtcSeconds(step.read_at().0 + 1800),
         };
         let owner = Owner::new(address(OWNER), Some("Asia/Tokyo".to_owned())).expect("An owner");
-        let response = notify(&run, Ok(Some(owner)), &history, &mut watches, &mut mailer);
+        // A rehearsal's watch has recipients, so no user is ever read: these fail every read.
+        let users = Users::down();
+        let response = notify(
+            &run,
+            Ok(Some(owner)),
+            &history,
+            &mut watches,
+            &users,
+            &mut mailer,
+        );
+        assert_eq!(users.reads(), 0, "A rehearsal reads no user");
         ran.push(StepRan {
             answer: answer(&response),
             emails: mailer.given,

@@ -560,6 +560,48 @@ def test_each_watch_shows_its_decision_subject_and_sends_by_position() -> None:
     ]
 
 
+def _send_failed(answer: dict[str, Any]) -> dict[str, Any]:
+    """`answer` with its first watch's every send failed, as `send_failed` records it (D103)."""
+    failed = copy.deepcopy(answer)
+    watch = failed["watches"][0]
+    watch["outcome"] = "send_failed"
+    watch["sends"] = [
+        {"recipient": 1, "ok": False, "error": "Email address is not verified: <address>"},
+    ]
+    return failed
+
+
+def test_a_watch_whose_every_send_failed_is_send_failed_and_shows_no_address() -> None:
+    """`send_failed` is a watch outcome with its own words, its sends by position, no text."""
+    answer = _send_failed(_notifier_answer())
+    text = _summary(answer)
+    assert _rows(text, "### Watches")[0] == (
+        "| 1 | `family` | Send failed: every send failed, so nothing reached anyone | No"
+        " | `ItineraryWatch: Caribbean 2028: 1 change on 2026-12-04`"
+        " | Recipient 1: failed | None |"
+    )
+    assert "- Result: something failed. Watch 1's send to recipient 1 failed." in text
+    assert "@" not in text
+    assert "example.com" not in text
+    assert "not verified" not in text
+    assert "<address>" not in text
+
+
+def test_a_send_failed_watch_claimed_before_still_shows_its_outcome() -> None:
+    """A second run's answer says `send_failed` too, claimed before, with the stored sends."""
+    answer = _send_failed(_notifier_answer())
+    answer["watches"][0]["alreadyClaimed"] = True
+    row = _rows(_summary(answer), "### Watches")[0]
+    assert "| Send failed: every send failed, so nothing reached anyone | Yes |" in row
+
+
+def test_a_sent_watch_with_one_failed_send_of_two_is_still_sent() -> None:
+    """One of two failing is `sent`, as the stored answer has it: only none working is not."""
+    rows = _rows(_summary(_notifier_answer()), "### Watches")
+    assert rows[0].startswith("| 1 | `family` | Sent | No |")
+    assert "Recipient 1: sent<br>Recipient 2: failed" in rows[0]
+
+
 def test_each_search_shows_its_decision_state_reason_and_alert() -> None:
     """Celebrity recovered, Norwegian started failing, refused."""
     answer = _notifier_answer()

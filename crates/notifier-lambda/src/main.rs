@@ -11,6 +11,9 @@
 //!   [`notifier_lambda::SesMailer`] run the SDKs' futures on the runtime's handle, and MUST be
 //!   called from outside its async context. Every `DynamoDB` and SES call is bounded by the
 //!   checker's constants (`checker_lambda::dynamodb_config`, [`notifier_lambda::ses_config`]).
+//! - **The users are the data table's** (`store::DynamoStore` as `account::AccountStore`), read
+//!   with `GetItem` only and only for an owned watch (E0.7-T03-S02, D104), whichever table the run's
+//!   claims are in.
 //! - **A log line MUST NOT hold an email address, an email's body, a failure's detail, an error's
 //!   sentence, a subject, a secret or the payload**: it names a watch by its position and id and
 //!   gives its outcome and its counts of sends, and a search by its index and id with its decision,
@@ -94,7 +97,16 @@ async fn handle(event: LambdaEvent<Value>) -> Result<NotifierResponse, Error> {
             None => days_run(&data, day, now)?,
         };
         let owner = data.owner().map_err(|error| error.to_string());
-        Ok(notify(&run, owner, &history, &mut store, &mut mailer))
+        // The data table's users, as `api-lambda` reads them; an owned watch's one `GetItem` each,
+        // and none for a v0.6 watch (D104, D110).
+        Ok(notify(
+            &run,
+            owner,
+            &history,
+            &mut store,
+            &data,
+            &mut mailer,
+        ))
     })
     .await
     .map_err(|_| {

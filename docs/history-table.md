@@ -321,8 +321,22 @@ with one more.
 | `watch` | `S` | The watch's id, as in its `pk` |
 | `day` | `S` | The UTC day, as in its `sk` |
 | `claimedAt` | `N` | When the day was claimed, in whole seconds since the Unix epoch |
-| `result` | `M` or `NULL` | `NULL` until the notifier records what it did, then `outcome`, an `S`: `sent`, `quiet` or `failures_only`; `subject`, an `S` or `NULL`: the email's subject where one was made; and `sends`, an `L` with one `M` for each recipient it tried, of `recipient`, an `N`, the recipient's position in the watch's list counted from 1, `ok`, a `BOOL`, and `error`, an `S` or `NULL`: SES's error text where the send failed |
+| `result` | `M` or `NULL` | `NULL` until the notifier records what it did, then `outcome`, an `S`: `sent`, `send_failed`, `quiet` or `failures_only`; `subject`, an `S` or `NULL`: the email's subject where one was made; and `sends`, an `L` with one `M` for each recipient it tried, of `recipient`, an `N`, the recipient's position in the watch's list counted from 1, `ok`, a `BOOL`, and `error`, an `S` or `NULL`: SES's error text where the send failed |
 
+- **The outcome says what became of the day's summary** (E0.7-T03-S02, D103, D104):
+
+  | Outcome | Means |
+  | --- | --- |
+  | `sent` | A summary was made and tried for each recipient, and **at least one send worked** |
+  | `send_failed` | A summary was made and tried for each recipient, and **no send worked**, so nothing reached anyone; `sends` holds each try, each with `ok` false |
+  | `quiet` | No search changed and every one was read: nothing was sent (D7) |
+  | `failures_only` | No search changed and some search was not read: nothing was sent (D9) |
+
+  **A watch's recipients are its own `recipients` for a v0.6 watch, and for an owned watch the one
+  user its `owner` names: position 1, the address in the user's item** (`USER#<uuid>`, `META`,
+  read with one `GetItem`; "A user" below). **A reader MUST accept all four words.** A day
+  recorded before E0.7-T03-S02 holds `sent` even where every send failed, and **is not
+  rewritten**: it reads as `sent`, and the send's own `ok` is the truth.
 - **A day is claimed on the condition `attribute_not_exists(pk)`**, with `result` `NULL`, before
   anything is sent: the one that wins decides the day. A failed condition writes nothing, and is
   no error: the stored item says what the day holds. **A claim with no result is reported, never
@@ -350,7 +364,7 @@ address** (D92).
 | --- | --- | --- |
 | `day` | `S` | The UTC day, as in its `sk` |
 | `claimedAt` | `N` | When the day was claimed, in whole seconds since the Unix epoch |
-| `result` | `M` or `NULL` | `NULL` until the notifier records what it did, then a watch's day's result: `outcome` `sent` with `sends` holding the one send, recipient 1, the owner, with its `ok` and SES's error text, and `subject` the email's; or `outcome` `quiet`, with `subject` `NULL` and `sends` empty, on a day with no alert |
+| `result` | `M` or `NULL` | `NULL` until the notifier records what it did, then a watch's day's result: `outcome` `sent` with `sends` holding the one send, recipient 1, the owner, which worked, and `subject` the email's; `outcome` `send_failed`, with the same, whose send failed and holds SES's error text (D103); or `outcome` `quiet`, with `subject` `NULL` and `sends` empty, on a day with no alert. A day recorded before E0.7-T03-S02 holds `sent` for a send that failed too, and the notifier reads the send's `ok`, not the outcome, to answer |
 
 - **It is claimed and its result written with exactly a watch's day's conditions**: the claim on
   `attribute_not_exists(pk)` with `result` `NULL`, every day, whether or not there is an alert,
@@ -379,6 +393,13 @@ the identity item points at the user, and the user does not point back.
 | `email` | `S` | The user's address, from a claim in the identity provider's session token; refreshed on each login |
 | `timeZone` | `S`, `NULL` or absent | An IANA name the user sets, or none: a time is then shown in UTC, labelled (D96). Its shape is checked, 1 to 64 of `A` to `Z`, `a` to `z`, `0` to `9`, `/`, `_`, `-` and `+`; **the API checks the name against its compiled-in database** (D99) before it writes one |
 
+- **The notifier reads a user to find an owned watch's recipient** (E0.7-T03-S02, D104): one
+  `GetItem` of `USER#<the watch's owner>`, `META`, in the run's read-only steps, before the
+  watch's day is claimed, **and only for an owned watch**: **a v0.6 watch's decision MUST NOT read
+  any user item** (D110). The user's `email` is the watch's one recipient, position 1, and its
+  `timeZone` is not read for the summary, which takes none (D99). **A user that is not stored, or
+  whose item cannot be read, makes the watch an error in the answer, not claimed**, and the other
+  watches go on. `GetItem` is in the notifier's deployed role (D101), so no role changes.
 - **A store MUST refuse to read a user** whose `id` is not a version 4 UUID in lowercase with
   hyphens or does not give back its `pk`, whose address is not one, whose `timeZone` is empty or
   breaks the shape, or that has a field this table does not list. Its error text hides every word

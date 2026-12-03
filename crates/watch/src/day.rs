@@ -10,8 +10,13 @@ use crate::{RecordError, WatchId};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
-    /// A summary was made, and sent or tried for each recipient.
+    /// A summary was made, and sent or tried for each recipient, and **at least one send
+    /// worked**.
     Sent,
+    /// A summary was made and tried for each recipient, and **no send worked**, so nothing reached
+    /// anyone (D103, D104). Written from E0.7-T03-S02; a day recorded before it as `sent` with
+    /// every send failed still reads as `sent`.
+    SendFailed,
     /// Nothing changed and every search was checked: nothing was sent (D7).
     Quiet,
     /// Nothing changed, and some search could not be checked: nothing was sent, since a failure
@@ -199,8 +204,10 @@ pub struct OwnerDayRecord {
     pub day: Date,
     /// When the day was claimed.
     pub claimed_at: UtcSeconds,
-    /// What the notifier did, once it recorded it: [`Outcome::Sent`] with the one send, or
-    /// [`Outcome::Quiet`] with none.
+    /// What the notifier did, once it recorded it: [`Outcome::Sent`] with the one send, which
+    /// worked; [`Outcome::SendFailed`] with the one send, which did not (E0.7-T03-S02, D103); or
+    /// [`Outcome::Quiet`] with none. A record written before E0.7-T03-S02 holds `sent` for a send
+    /// that failed too.
     pub result: Option<DayResult>,
 }
 
