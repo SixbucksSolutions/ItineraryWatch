@@ -142,8 +142,9 @@
 //! **It MUST NOT hold an email address, an email's body or a check's failure detail, and neither
 //! MAY any log line**: a recipient is its position, an error text has every `@` word hidden, and a
 //! failure's detail goes into the owner's email only. **Nor does it hold a user's id**: an owned
-//! watch's report is its own id, position, outcome and sends only. When the watches cannot be listed at all,
-//! the answer holds one watch report at position 0, with no id, that says so.
+//! watch's report is its own id, position, outcome and sends only, and a user's read error is a
+//! fixed sentence, never the store's text, which names the item. When the watches cannot be
+//! listed at all, the answer holds one watch report at position 0, with no id, that says so.
 
 mod payload;
 mod ses;
@@ -564,7 +565,7 @@ const fn watch_outcome(outcome: Outcome) -> WatchOutcome {
 /// notifier's deployed role has `GetItem`, which a user's read is, but a v0.6 watch MUST NOT depend
 /// on a user item. **An owned watch's one is its owner's user's address** (D104), read through
 /// `accounts` by the watch's `owner`; a user that is not stored, or whose item cannot be read, is
-/// an error, whose sentence holds no address and no id.
+/// an error, whose sentence is fixed, so that it holds no address and no id.
 fn recipients_of<A: AccountStore>(
     watch: &Watch,
     accounts: &A,
@@ -585,10 +586,12 @@ fn recipients_of<A: AccountStore>(
                 Ok(None) => Err("The watch's owner has no user stored, so the watch has no \
                      recipient"
                     .to_owned()),
-                Err(error) => Err(format!(
-                    "The watch's owner's user could not be read, so the watch has no recipient: {}",
-                    hidden(&error)
-                )),
+                // The store's text MAY name the item, and so the user's id: a fixed sentence.
+                Err(_) => Err(
+                    "The watch's owner's user could not be read, so the watch has no \
+                     recipient"
+                        .to_owned(),
+                ),
             }
         }
     }

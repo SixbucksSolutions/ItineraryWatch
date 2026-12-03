@@ -12,8 +12,8 @@
 //!   called from outside its async context. Every `DynamoDB` and SES call is bounded by the
 //!   checker's constants (`checker_lambda::dynamodb_config`, [`notifier_lambda::ses_config`]).
 //! - **The users are the data table's** (`store::DynamoStore` as `account::AccountStore`), read
-//!   with `GetItem` only and only for an owned watch (E0.7-T03-S02, D104), whichever table the run's
-//!   claims are in.
+//!   with `GetItem` only and only for an owned watch (E0.7-T03-S02, D104), whichever table the
+//!   run's claims are in.
 //! - **A log line MUST NOT hold an email address, an email's body, a failure's detail, an error's
 //!   sentence, a subject, a secret or the payload**: it names a watch by its position and id and
 //!   gives its outcome and its counts of sends, and a search by its index and id with its decision,
@@ -24,8 +24,8 @@ use checker::{Clock, SystemClock};
 use checker_lambda::{dynamodb_config, table_config, utc_day};
 use lambda_runtime::{Error, LambdaEvent, service_fn, tracing};
 use notifier_lambda::{
-    Mode, NotifierResponse, Refused, Run, SENDER_VARIABLE, SesMailer, days_run, mode, notify,
-    rehearsal_searches, sender_from, ses_config,
+    Mode, NotifierResponse, Refused, Run, SENDER_VARIABLE, SesMailer, WatchOutcome, days_run, mode,
+    notify, rehearsal_searches, sender_from, ses_config,
 };
 use rehearsal_lambda::REHEARSAL_TABLE;
 use serde_json::Value;
@@ -138,6 +138,8 @@ fn log(response: &NotifierResponse) {
         );
         if watch.error.is_some() {
             tracing::warn!("{line}, error in the answer");
+        } else if matches!(watch.outcome, WatchOutcome::SendFailed) {
+            tracing::warn!("{line}, no send succeeded");
         } else {
             tracing::info!("{line}");
         }

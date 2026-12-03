@@ -300,11 +300,17 @@ fn family_watch(celebrity_url: &str) -> Watch {
 /// Why [`Users`] was told to fail a read. Its text holds an address, as a store's might, so that
 /// a test can show the notifier hides it.
 #[derive(Debug)]
-struct UsersDown;
+/// A failed read, whose text names the item, `USER#<id>`, as `store::DynamoStore`'s does, and an
+/// address, so that a test can show neither reaches the answer.
+struct UsersDown(UserId);
 
 impl fmt::Display for UsersDown {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "The users cannot be read for {DOWN_ADDRESS} just now")
+        write!(
+            f,
+            "The item \"USER#{}\" cannot be read for {DOWN_ADDRESS} just now",
+            self.0
+        )
     }
 }
 
@@ -367,9 +373,9 @@ impl AccountStore for Users {
     fn user(&self, id: &UserId) -> Result<Option<User>, UsersDown> {
         self.reads.set(self.reads.get() + 1);
         if self.down {
-            return Err(UsersDown);
+            return Err(UsersDown(*id));
         }
-        self.inner.user(id).map_err(|_| UsersDown)
+        self.inner.user(id).map_err(|_| UsersDown(*id))
     }
 
     fn make_user(&mut self, _: &Identity, _: &EmailAddress) -> Result<MadeUser, UsersDown> {
@@ -1309,8 +1315,8 @@ fn a_user_that_cannot_be_read_is_an_error_with_no_address_and_a_v0_6_watch_is_st
     let sentence = report["error"].as_str().expect("A sentence");
     assert!(sentence.contains("could not be read"), "{sentence}");
     assert!(
-        sentence.contains("<address>"),
-        "The store's address is hidden: {sentence}"
+        !sentence.contains("USER#"),
+        "The store's text is not in the sentence: {sentence}"
     );
     assert!(world.watches.day_record(&id, day(3)).is_none());
     assert_eq!(world.users.reads(), 1);
@@ -1348,7 +1354,7 @@ fn a_v0_6_watch_is_decided_as_before_and_its_decision_reads_no_user() {
         with_failing_users.stored(3).map(|result| result.outcome()),
         Some(DayOutcome::Sent)
     );
-    // And a quiet day, and the second run the same day, read none either.
+    // And the second run the same day reads none either.
     let again = answer_of(&mut with_failing_users, 3);
     assert_eq!(
         report_of(&again, &watch_id("family"))["alreadyClaimed"],

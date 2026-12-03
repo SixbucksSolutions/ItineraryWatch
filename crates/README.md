@@ -353,8 +353,8 @@ cargo lambda build --release --arm64 --locked
   `account::AccountStore::user` with one `GetItem`, in the read-only steps and so before the claim.
   It is never sent to the instance owner's address, unless that is the user's, nor to any other
   user. **A user that is not stored, or cannot be read, makes the watch an `error` in the
-  answer, not claimed**, whose sentence holds no address and no user id (the store's error text
-  has every `@` word hidden), and the other watches are decided. **A v0.6 watch's decision MUST NOT
+  answer, not claimed**, whose sentence is fixed and holds no address and no user id (never the
+  store's error text, which names the item), and the other watches are decided. **A v0.6 watch's decision MUST NOT
   read any user item** (D110): it goes to the recipients it holds, as before, and a test fails
   every user read to prove it. The user's time zone is not read, since a summary takes none (D99).
   The binary builds the account store over the same `DynamoStore` and data table as the owner is
