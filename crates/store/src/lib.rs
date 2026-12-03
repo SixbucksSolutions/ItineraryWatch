@@ -65,6 +65,7 @@
 //! **Every field is stored, the key's too**, and a read refuses an item whose fields do not give
 //! back its own `pk` and `sk`.
 
+mod attempts;
 mod watch_writes;
 
 use std::collections::{BTreeMap, HashMap};

@@ -1,7 +1,7 @@
 //! Integration tests of the `store` crate's public API (E0.4-T02-S01): the `DynamoDB` store's
 //! round trips, conditions, reads and pagination, its sailing key's encoding, and its parity with
-//! `history::MemoryStore`, and (E0.6-T01-S03) its watches, days and alert states, over the layout
-//! in `docs/history-table.md`.
+//! `history::MemoryStore`, (E0.6-T01-S03) its watches, days and alert states, and (E0.7-T01-S04)
+//! its searches' attempts, over the layout in `docs/history-table.md`.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -33,6 +33,7 @@ macro_rules! start {
 
 mod common;
 
+mod attempts;
 mod conditions;
 mod cut_off;
 mod emptying;

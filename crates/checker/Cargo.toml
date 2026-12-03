@@ -1,6 +1,6 @@
 [package]
 name = "checker"
-description = "The check routine: one check of one search, read through its adapter and recorded in the history (E0.4-T02-S02)."
+description = "The check routine: one check of one search, read through its adapter and recorded in the history (E0.4-T02-S02), and the day's searches from the watches with an attempt's claim (E0.7-T01-S04)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,12 +9,16 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+# The adapters, which give a search URL's canonical form and so its id (E0.7-T01-S04).
+celebrity = { path = "../celebrity" }
 history = { path = "../history" }
+norwegian = { path = "../norwegian" }
 sailing = { path = "../sailing" }
 sha2.workspace = true
+# The watches, whose searches are the day's (E0.7-T01-S04).
+watch = { path = "../watch" }
 
 [dev-dependencies]
-celebrity = { path = "../celebrity" }
 http.workspace = true
 serde_json.workspace = true
 
