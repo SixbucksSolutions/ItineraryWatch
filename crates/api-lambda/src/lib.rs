@@ -1,42 +1,57 @@
-//! The API Lambda function's library (E0.7-T02-S01; D92, D104, D106, D108): API Gateway's HTTP
-//! API payload format 2.0 in and out ([`ApiRequest`], [`ApiResponse`]), Clerk's session token
-//! verified with no network call ([`Verifier`]), and the routes ([`Api`]): `GET /`, the demo page;
-//! `POST /login`; and `GET` and `PATCH /users/{id}`.
+//! The API Lambda function's library (E0.7-T02-S01, E0.7-T03-S01; D92, D104, D106, D108, D112):
+//! API Gateway's HTTP API payload format 2.0 in and out ([`ApiRequest`], [`ApiResponse`]), Clerk's
+//! session token verified with no network call ([`Verifier`]), and the routes ([`Api`]): `GET /`,
+//! the demo page; `POST /login`; `GET` and `PATCH /users/{id}`; `GET` and `POST /watches`; and
+//! `GET`, `PATCH` and `DELETE /watches/{id}`.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
 //! - **The configuration MUST be checked whole before any request is answered**
 //!   ([`config_from`]): the table ([`TABLE_VARIABLE`]), Clerk's issuer ([`ISSUER_VARIABLE`]), its
 //!   PEM public key ([`PUBLIC_KEY_VARIABLE`]), the authorized parties
-//!   ([`AUTHORIZED_PARTIES_VARIABLE`]) and the publishable key ([`PUBLISHABLE_KEY_VARIABLE`]). **A
-//!   refusal names the variable and MUST NOT hold its value.**
+//!   ([`AUTHORIZED_PARTIES_VARIABLE`]), the publishable key ([`PUBLISHABLE_KEY_VARIABLE`]) and
+//!   the checks queue's URL ([`QUEUE_VARIABLE`]). **A refusal names the variable and MUST NOT
+//!   hold its value.**
 //! - **The token is read from the `Authorization` header only, never from a cookie** (D106), and
 //!   is verified as [`Verifier`]'s rustdoc says: RS256 only, the issuer exactly, 5 seconds' leeway,
 //!   `azp` one of the configured origins exactly and `sts` exactly `active`.
-//! - **Authentication comes before the route's 404** for `/login` and `/users/{id}`, and every
-//!   refusal is the same 401, so an unauthenticated caller learns nothing.
+//! - **Authentication comes before the route's 404** for `/login`, `/users/{id}`, `/watches` and
+//!   `/watches/{id}`, and every refusal is the same 401, so an unauthenticated caller learns
+//!   nothing.
 //! - **The API MUST read only the user its caller's identity points at** (D108), and answers 404
 //!   for any other id, a malformed one, and a caller with no user yet.
+//! - **A watch is read, changed and removed only by its owner, and every other case is the one
+//!   404**: a malformed id, a free one, another user's and a v0.6 watch's alike, so that no route
+//!   tells a free id from another's (D104, D108). **A watch's id is one the API makes**, never
+//!   one its caller chose. `crate::watches`' rustdoc gives the rules of a watch's body.
+//! - **A search no watch held before a write is queued for its check at once**, through the
+//!   dispatcher's [`dispatcher_lambda::Queue`] with its message (D112). **The write is the commit
+//!   point**: a send the queue refuses leaves the answer a success, and [`Handled::unqueued`]
+//!   names it by its search's id and error code for the log.
 //! - **No response body other than the caller's own user MAY hold an address, and none MAY hold
-//!   the token or the `sub`** (D92, D104). A store's error is a 500 with no detail.
+//!   the token or the `sub`** (D92, D104). A watch's answer holds its own title and URLs, to its
+//!   owner only. A store's error is a 500 with no detail.
 //! - **Every response carries `Cache-Control: private, no-store`** (D104), and every error is
-//!   JSON, `{"error": "<code>", "message": "<a sentence>"}`.
+//!   JSON, `{"error": "<code>", "message": "<a sentence>"}`. A removal is a 204 with no body.
 //! - **The demo page is one HTML document with one inline script** (D106), sent with a
 //!   Content-Security-Policy whose `script-src` holds that script's SHA-256, computed from the
 //!   same constant the page embeds. It MUST be removed when v0.8's web app ships.
-//! - **The library makes no request and reads no clock or environment**: the binary gives it the
-//!   variables, the store and the time.
+//! - **The library reads no clock or environment, and makes no request but through the stores and
+//!   the queue it is given**: the binary gives it the variables, the stores, the queue and the
+//!   time, from which the UTC day of a queued check is read. **No route makes a request to a
+//!   cruise line**: a URL is checked by its adapter's `canonical_search`, which fetches nothing.
 
 mod api;
 mod config;
 mod event;
 mod page;
 mod token;
+mod watches;
 
 pub use api::{Api, Handled};
 pub use config::{
     AUTHORIZED_PARTIES_VARIABLE, Config, ConfigError, ISSUER_VARIABLE, PUBLIC_KEY_VARIABLE,
-    PUBLISHABLE_KEY_VARIABLE, TABLE_VARIABLE, TokenSettings, config_from,
+    PUBLISHABLE_KEY_VARIABLE, QUEUE_VARIABLE, TABLE_VARIABLE, TokenSettings, config_from,
 };
 pub use event::{ApiRequest, ApiResponse, BadEvent};
 pub use token::{Caller, LEEWAY_SECONDS, Refusal, Verifier};

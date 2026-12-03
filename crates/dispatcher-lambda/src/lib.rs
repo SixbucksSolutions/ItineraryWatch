@@ -147,20 +147,26 @@ impl From<checker_lambda::Refused> for Refused {
 pub fn config_from(lookup: impl Fn(&str) -> Option<String>) -> Result<Config, Refused> {
     let table = checker_lambda::table_config(&lookup)?;
     let queue_url = lookup(QUEUE_VARIABLE).ok_or(Refused::Missing(QUEUE_VARIABLE))?;
-    let fifo_https = url::Url::parse(&queue_url).is_ok_and(|url| {
-        url.scheme() == "https"
-            && url.host_str().is_some()
-            && std::path::Path::new(url.path())
-                .extension()
-                .is_some_and(|extension| extension == "fifo")
-    });
-    if !fifo_https {
+    if !is_fifo_queue_url(&queue_url) {
         return Err(Refused::Malformed {
             variable: QUEUE_VARIABLE,
             why: "It is not an https URL of a FIFO queue, whose path ends in `.fifo`.".to_owned(),
         });
     }
     Ok(Config { table, queue_url })
+}
+
+/// Whether `text` is a value [`QUEUE_VARIABLE`] MAY hold: an `https` URL with a host whose path
+/// ends in `.fifo`. The API function checks its own copy of the variable by it too.
+#[must_use]
+pub fn is_fifo_queue_url(text: &str) -> bool {
+    url::Url::parse(text).is_ok_and(|url| {
+        url.scheme() == "https"
+            && url.host_str().is_some()
+            && std::path::Path::new(url.path())
+                .extension()
+                .is_some_and(|extension| extension == "fifo")
+    })
 }
 
 /// Checks the payload: **exactly `{}`**.
@@ -223,7 +229,8 @@ pub struct Delivery {
     pub result: Result<(), String>,
 }
 
-/// The queue the messages are sent to.
+/// The queue the messages are sent to: the dispatcher's, and the API function's for a search no
+/// watch held before (E0.7-T03-S01), which shares this trait and [`queue_searches`].
 pub trait Queue {
     /// Sends one batch of at most [`BATCH_SIZE`] messages and says what became of each entry.
     ///
@@ -295,14 +302,28 @@ pub fn dispatch<W: WatchStore, Q: Queue>(
         refused,
         unreadable,
     } = days_searches(watches).map_err(|error| Unreadable(error.to_string()))?;
-    let mut response = DispatchResponse {
+    let (queued, failed) = queue_searches(queue, day, &searches);
+    Ok(DispatchResponse {
         day,
         searches: searches.len(),
-        queued: 0,
-        failed: Vec::new(),
+        queued,
+        failed,
         refused_urls: refused.len(),
         unreadable_watches: unreadable.len(),
-    };
+    })
+}
+
+/// Queues each of `searches` for the UTC day `day`, one [`Message::of`] each, in batches of
+/// [`BATCH_SIZE`] in the order given, and says how many the queue accepted and which it did not.
+/// **A failed entry or batch MUST NOT stop the rest.** The dispatcher sends the day's searches
+/// through it, and the API a search no watch held before (E0.7-T03-S01, D104).
+pub fn queue_searches<Q: Queue>(
+    queue: &mut Q,
+    day: Date,
+    searches: &[DaySearch],
+) -> (usize, Vec<Failed>) {
+    let mut queued = 0;
+    let mut failed = Vec::new();
     for batch in searches.chunks(BATCH_SIZE) {
         let messages: Vec<Message> = batch
             .iter()
@@ -318,15 +339,15 @@ pub fn dispatch<W: WatchStore, Q: Queue>(
                     .map_or_else(|| Err("missing_result".to_owned()), |d| d.result.clone()),
             };
             match result {
-                Ok(()) => response.queued += 1,
-                Err(code) => response.failed.push(Failed {
+                Ok(()) => queued += 1,
+                Err(code) => failed.push(Failed {
                     search_id: search.id.clone(),
                     code,
                 }),
             }
         }
     }
-    Ok(response)
+    (queued, failed)
 }
 
 #[cfg(test)]

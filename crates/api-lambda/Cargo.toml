@@ -1,6 +1,6 @@
 [package]
 name = "api-lambda"
-description = "The API Lambda function: the HTTP API's sign-in, its users' routes and v0.7's demo page, behind Clerk's session token (E0.7-T02-S01, D104, D106)."
+description = "The API Lambda function: the HTTP API's sign-in, its users' and watches' routes and v0.7's demo page, behind Clerk's session token (E0.7-T02-S01, E0.7-T03-S01, D104, D106)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,24 +13,35 @@ repository.workspace = true
 account = { path = "../account" }
 # The DynamoDB client, built with the checker's bounded configuration (`checker_lambda::dynamodb_config`).
 aws-sdk-dynamodb.workspace = true
+# The SQS client a search no watch held before is queued through, bounded as the DynamoDB client is.
+aws-sdk-sqs.workspace = true
 # The token's header and a base64 request body are decoded with it, and the page's script hash encoded.
 base64 = "0.22.1"
-# The checker function's library, for its bounded DynamoDB client configuration only.
+# A watch's search URL is checked by its line's adapter (`line_search_id`), and the searches the
+# watches hold are read before a write (`days_searches`).
+checker = { path = "../checker" }
+# The checker function's library: its bounded DynamoDB client configuration and its UTC day.
 checker-lambda = { path = "../checker-lambda" }
+# The dispatcher's library: the `Queue` trait, its message and `SqsQueue`, shared rather than copied.
+dispatcher-lambda = { path = "../dispatcher-lambda" }
+# A search's id, and the instant the UTC day is read from.
+history = { path = "../history" }
 # `PATCH /users/{id}` checks a time zone against the IANA database compiled into the binary.
 jiff.workspace = true
 # Clerk's session token is verified by it (D106): RS256 on aws-lc-rs, already in the build, and a PEM key.
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs", "use_pem"] }
 lambda_runtime = "1.5.0"
+# A search's cruise line, as the watch's JSON names it.
+sailing = { path = "../sailing" }
 serde.workspace = true
 serde_json.workspace = true
 # The SHA-256 of the demo page's inline script, for its Content-Security-Policy.
 sha2.workspace = true
-# The table's `AccountStore`.
+# The table's `AccountStore` and `OwnedWatchStore`.
 store = { path = "../store" }
 # The store's calls run on the runtime's blocking pool, and the SDK's on its handle.
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
-# The address in the session token's `email` claim.
+# The address in the session token's `email` claim, and the owned watches and their store.
 watch = { path = "../watch" }
 
 [dev-dependencies]

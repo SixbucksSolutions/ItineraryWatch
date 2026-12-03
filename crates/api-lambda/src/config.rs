@@ -16,6 +16,11 @@ pub const AUTHORIZED_PARTIES_VARIABLE: &str = "ITINERARYWATCH_CLERK_AUTHORIZED_P
 /// Clerk's publishable key, which the demo page carries (D106): `pk_live_` or `pk_test_`, then
 /// base64 characters.
 pub const PUBLISHABLE_KEY_VARIABLE: &str = "ITINERARYWATCH_CLERK_PUBLISHABLE_KEY";
+/// The checks queue's URL, the dispatcher's variable (`dispatcher_lambda::QUEUE_VARIABLE`): an
+/// `https` SQS URL whose path ends in `.fifo`, to which a search no watch held before is sent
+/// (E0.7-T03-S01, D104). **It holds the account id, a secret (D92), so it MUST NOT be logged or
+/// answered.**
+pub use dispatcher_lambda::QUEUE_VARIABLE;
 
 /// The PEM labels a public key MAY carry: an SPKI key, as Clerk gives it, or a PKCS #1 one.
 const PUBLIC_KEY_LABELS: [&str; 2] = [
@@ -24,7 +29,7 @@ const PUBLIC_KEY_LABELS: [&str; 2] = [
 ];
 
 /// The function's configuration, checked.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Config {
     /// The data table's name.
     pub table: String,
@@ -32,6 +37,20 @@ pub struct Config {
     pub token: TokenSettings,
     /// Clerk's publishable key, for the demo page.
     pub publishable_key: String,
+    /// The checks queue's URL. **It MUST NOT be logged or answered** (D92).
+    pub queue_url: String,
+}
+
+/// `Debug` hides the queue's URL, which holds the account id (D92).
+impl fmt::Debug for Config {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Config")
+            .field("table", &self.table)
+            .field("token", &self.token)
+            .field("publishable_key", &self.publishable_key)
+            .field("queue_url", &"..")
+            .finish()
+    }
 }
 
 /// What a session token is verified against (D106). [`crate::Verifier::new`] checks it again,
@@ -81,6 +100,7 @@ pub fn config_from(lookup: impl Fn(&str) -> Option<String>) -> Result<Config, Co
     let public_key_pem = read(PUBLIC_KEY_VARIABLE)?;
     let authorized_parties = parse_authorized_parties(&read(AUTHORIZED_PARTIES_VARIABLE)?)?;
     let publishable_key = read(PUBLISHABLE_KEY_VARIABLE)?;
+    let queue_url = read(QUEUE_VARIABLE)?;
     let token = TokenSettings {
         issuer,
         public_key_pem,
@@ -88,10 +108,17 @@ pub fn config_from(lookup: impl Fn(&str) -> Option<String>) -> Result<Config, Co
     };
     check_token_settings(&token)?;
     check_publishable_key(&publishable_key)?;
+    if !dispatcher_lambda::is_fifo_queue_url(&queue_url) {
+        return Err(ConfigError::new(
+            QUEUE_VARIABLE,
+            "is not an https URL of a FIFO queue, whose path ends in `.fifo`",
+        ));
+    }
     Ok(Config {
         table,
         token,
         publishable_key,
+        queue_url,
     })
 }
 
@@ -193,6 +220,10 @@ mod tests {
 
     use super::*;
 
+    /// A queue's URL in the stack's shape, with no real account id.
+    const QUEUE_URL: &str =
+        "https://sqs.us-east-2.amazonaws.com/example-account/itinerarywatch-checks.fifo";
+
     /// A key's shape only: config parsing checks the label, and `Verifier::new` the key itself.
     const PEM: &str = "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n";
 
@@ -209,6 +240,7 @@ mod tests {
                 PUBLISHABLE_KEY_VARIABLE,
                 "pk_test_Y2xlcmsuZXhhbXBsZS5jb20k".to_owned(),
             ),
+            (QUEUE_VARIABLE, QUEUE_URL.to_owned()),
         ])
     }
 
@@ -227,6 +259,8 @@ mod tests {
             ["https://api.example.com", "https://example.com"]
         );
         assert_eq!(config.publishable_key, "pk_test_Y2xlcmsuZXhhbXBsZS5jb20k");
+        assert_eq!(config.queue_url, QUEUE_URL);
+        assert!(!format!("{config:?}").contains("example-account"));
     }
 
     #[test]
@@ -237,6 +271,7 @@ mod tests {
             PUBLIC_KEY_VARIABLE,
             AUTHORIZED_PARTIES_VARIABLE,
             PUBLISHABLE_KEY_VARIABLE,
+            QUEUE_VARIABLE,
         ] {
             let mut all = variables();
             all.remove(name);
@@ -342,6 +377,19 @@ mod tests {
         }
         for value in ["pk_live_abc+/=", "pk_test_Y2xlcmsuZXhhbXBsZS5jb20k"] {
             assert_eq!(check_publishable_key(value), Ok(()), "{value}");
+        }
+    }
+
+    #[test]
+    fn a_queue_url_must_be_an_https_fifo_queue() {
+        for value in [
+            "",
+            "itinerarywatch-checks.fifo",
+            "http://sqs.us-east-2.amazonaws.com/example-account/itinerarywatch-checks.fifo",
+            "https://sqs.us-east-2.amazonaws.com/example-account/itinerarywatch-checks",
+            "https:///itinerarywatch-checks.fifo",
+        ] {
+            refused(QUEUE_VARIABLE, value);
         }
     }
 
