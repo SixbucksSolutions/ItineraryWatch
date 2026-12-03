@@ -127,7 +127,9 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   hours of wall time, which led to D107's caps. **T02 is next, and starts only on Terry's word**:
   its cap is 4.5 hours by D107 (180 minutes plus 50%). Its two stories are E0.7-T02-S01 (the API's
   sign-in and the demo page, D106) and E0.7-T02-S02 (checks from the watches).
-  **T02's brief MUST carry**: a run by hand through `check-run.yml` skips the attempt's claim and
+  **T02 started on Terry's word at 4:42pm EST on 2026-12-03**; its plan lease was asked for then.
+  **T02's brief MUST carry D110** (its merges keep the deployed checks working until T04),
+  and: a run by hand through `check-run.yml` skips the attempt's claim and
   counts as a run; a message naming an id no watch holds is dropped unread and unclaimed;
   the API reads only the user its caller's identity points at, 404 otherwise; an identity pointing
   at a missing user is an error; time zones are checked against the IANA database by `PATCH`. T05's

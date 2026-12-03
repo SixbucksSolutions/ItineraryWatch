@@ -2144,3 +2144,24 @@ turns the architect agreed to. Nothing was replaced, stopped or started.
 - **D45's rules stand unchanged**: no agent MAY use the host's role, and every command that could
   reach AWS MUST run with `AWS_EC2_METADATA_DISABLED=true` and no other credential. D46's rule
   that nothing of ItineraryWatch's MAY be kept in Parameter Store stands too.
+
+## D110: T02's merges keep the deployed checks working until T04
+
+**The architect, 2026-12-03**, writing v0.7's T02 brief. Every push to `main` deploys (D50), and
+the deployed stack still checks each configured search on its own schedule, whose input is
+`{"search": n}`, an index into `ITINERARYWATCH_SEARCHES`, until E0.7-T04-S01 replaces the schedules
+with the dispatcher and the queue. Nothing in v0.7's epic said how T02's and T03's merges keep that
+running, so a checker that took only SQS messages would have broken the next morning's checks.
+
+- **Each of T02's and T03's merges MUST leave the deployed checks, the notifier's run,
+  `check-run.yml`, `history-show.yml` and `summary-run.yml` working as they do today**, on the
+  deployed stack's triggers, roles and environment.
+- **The checker MUST still take the schedules' `{"search": n}`**, as well as an SQS event, until
+  E0.7-T04-S01 removes the schedules and the searches' variable; T04-S01 removes the index path in
+  the same change.
+- **What T04 configures MUST be inert until then.** The checker invokes the notifier at the day's
+  last check only when its environment names the notifier, which T04-S01 sets; a function MUST NOT
+  call an action its deployed role lacks before T04 grants it.
+- **The notifier and the history function MAY read the day's searches from the watches once T02
+  merges**, since Terry's v0.6 watch holds the same two searches the variable lists; any
+  permission that read needs MUST already be in their deployed roles, or the read waits for T04.
