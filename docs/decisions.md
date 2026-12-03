@@ -2192,3 +2192,40 @@ running, so a checker that took only SQS messages would have broken the next mor
   seconds, which together can pass API Gateway's 29-second integration timeout, so T04-S02 MUST
   set the function's timeout and the calls' bounds to fit it; and the PEM key in the function's
   environment MUST keep its newlines.
+
+## D112: What v0.7's E0.7-T02-S02 settled
+
+**The architect, 2026-12-03**, accepting the dev lead's calls in PR #73, merged as f749cf6
+(`dispatcher-lambda`, the checker's queue path, and the notifier and history function reading the
+watches), within D104, D108 and D110. Terry MAY overrule any of them.
+
+- **A queued check's order is fixed**: a message naming an id no watch holds is dropped, unread and
+  unclaimed; then the attempt is claimed, and a lost claim reads nothing; then the check, with its
+  item last. **Only an invocation that stored the day's check MAY ask whether the day is done**,
+  and it reads the watches again before asking, so that a search added during a read does not
+  start the notifier early. A check stored as `AlreadyChecked` after a won claim leaves the day to
+  the backstop.
+- **The checker invokes the notifier only when `ITINERARYWATCH_NOTIFIER` names it**, asynchronously
+  with `{}`. **E0.7-T04-S01 MUST set that variable to the function's name, not its ARN.**
+- **A queued check whose outcome is an error fails its invocation**, so its message goes to the
+  dead-letter queue (D104). The schedules' `{"search": n}` path is unchanged, and never claims or
+  invokes (D110).
+- **The dispatcher's message** is `{"searchId": "<id>"}`, grouped by cruise line, deduplicated by
+  `<day>-<id>`, sent ten to a batch.
+- **The dispatcher MUST fail its invocation when it queued fewer messages than the day's
+  searches**, after sending every one it can, so that a lost search shows as an error and not as a
+  success. PR #73 answers success; **E0.7-T04-S01 makes this change**, before the dispatcher is
+  deployed.
+- **The notifier refuses, with `Refused::Watches`, when the watches cannot be read**, before any
+  claim or send.
+- **A search's place in the notifier's and history function's answers, and in the owner's alert, is
+  its order by id**, so Norwegian's search now comes before Celebrity's, and **the alert shows the
+  watch's URL** for a search (the least in byte order, D108), not `cdk.json`'s.
+- **The history function pages ten searches at a time** in id order, with `{}` or
+  `{"after": "<id>"}`, and answers a `next` id when there are more; an `after` that no watch holds
+  is accepted. `history-show.yml` reads the first page.
+- **No role needed a new action**: reading the watches is one `Query`, which the notifier's and
+  history function's deployed roles already hold.
+- **For E0.7-T04-S01**: the comment above `NOTIFIER_*` in `app_stack.py` counts the watches as
+  listed once, and a day's run now lists them twice; 900 seconds still fits, but **the comment and
+  its test MUST be brought up to date**.

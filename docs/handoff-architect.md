@@ -124,15 +124,15 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 - **v0.7's T01 is done** (D108): PRs #71, #68, #69 and #70 merged by 2026-12-02 about 9:00pm EST,
   cards #63 to #66 in Ready For Review, its dev lead archived and `v0.7-T01` removed from the
   milestone file. GitHub Actions' outage and agentspace's idle backstop stretched it to about 9
-  hours of wall time, which led to D107's caps. **T02 is next, and starts only on Terry's word**:
-  its cap is 4.5 hours by D107 (180 minutes plus 50%). Its two stories are E0.7-T02-S01 (the API's
-  sign-in and the demo page, D106) and E0.7-T02-S02 (checks from the watches).
-  **T02 started on Terry's word at 4:42pm EST on 2026-12-03**; its plan lease was asked for then.
-  **T02's brief MUST carry D110** (its merges keep the deployed checks working until T04),
-  and: a run by hand through `check-run.yml` skips the attempt's claim and
-  counts as a run; a message naming an id no watch holds is dropped unread and unclaimed;
-  the API reads only the user its caller's identity points at, 404 otherwise; an identity pointing
-  at a missing user is an error; time zones are checked against the IANA database by `PATCH`. T05's
+  hours of wall time, which led to D107's caps.
+- **v0.7's T02 is done** (D110 to D112): it started on Terry's word at 4:42pm EST on 2026-12-03,
+  and PRs #72 (`api-lambda`, the API's sign-in and the demo page) and #73 (`dispatcher-lambda`,
+  the checker's queue path, the notifier and history function reading the watches) merged by
+  5:32pm EST. Neither new function is deployed until T04 (D110). **T03 is next, and starts only on
+  Terry's word**: its cap is 3.75 hours by D107 (150 minutes plus 50%).
+  **T04's brief MUST carry**: D111's API timeout against API Gateway's 29 seconds and the PEM's
+  newlines; D112's `ITINERARYWATCH_NOTIFIER` set to a name, not an ARN, the dispatcher failing
+  when it queued fewer than the day's searches, and the `NOTIFIER_*` comment and its test. T05's
   brief MUST have Terry read the owner item back the day he puts its `userId`.
 - **v0.6 Summaries is done** (D103): the notifier emails a watch's daily summary and the owner's
   alert, on its own schedule at 10:30am UTC, and its first scheduled run on 2026-12-02 was quiet.
