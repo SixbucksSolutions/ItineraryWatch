@@ -2,7 +2,7 @@
 
 [workspace]
 resolver = "3"
-members = ["account", "alert", "celebrity", "checker", "checker-lambda", "history", "history-lambda", "history-view", "http-check", "norwegian", "notifier-lambda", "probe", "rehearsal-lambda", "report", "sailing", "store", "summary", "utc", "watch"]
+members = ["account", "alert", "celebrity", "checker", "checker-lambda", "dispatcher-lambda", "history", "history-lambda", "history-view", "http-check", "norwegian", "notifier-lambda", "probe", "rehearsal-lambda", "report", "sailing", "store", "summary", "utc", "watch"]
 
 [workspace.package]
 version = "0.2.0"
@@ -15,6 +15,12 @@ repository = "https://github.com/SixbucksSolutions/ItineraryWatch"
 [workspace.dependencies]
 # The DynamoDB client (E0.4-T02-S01): its default HTTPS client is rustls on aws-lc-rs, for arm64.
 aws-sdk-dynamodb = { version = "1.141.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+# The Lambda client the checker starts the notifier through at the day's last check (E0.7-T02-S02),
+# with the same HTTPS client and runtime features as the DynamoDB client's.
+aws-sdk-lambda = { version = "1.163.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+# The SQS client the dispatcher sends the day's searches through (E0.7-T02-S02), with the same HTTPS
+# client and runtime features as the DynamoDB client's.
+aws-sdk-sqs = { version = "1.123.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
 # The SES v2 client the notifier sends its plain-text emails through (E0.6-T02-S01), with the same
 # HTTPS client and runtime features as the DynamoDB client's.
 aws-sdk-sesv2 = { version = "1.150.0", default-features = false, features = ["default-https-client", "rt-tokio"] }

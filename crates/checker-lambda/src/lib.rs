@@ -1,8 +1,15 @@
-//! The checker Lambda function's logic (E0.4-T03-S01, E0.5-T03-S01): one configured search
+//! The checker Lambda function's logic (E0.4-T03-S01, E0.5-T03-S01, E0.7-T02-S02): one search
 //! checked an invocation, the one its payload names, through [`checker::check_search`] into the
 //! history's store, and its outcome returned.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
+//!
+//! - **Two payloads name the search** (D110). **`{"search": n}`, the schedules', is the one the
+//!   rest of this page describes, and MUST keep working exactly as before E0.7** until
+//!   E0.7-T04-S01 replaces the schedules. **An SQS event names a search of the watches by its id**
+//!   (the rules of `queue.rs`: [`queued_search`], [`check_queued`]): it needs only
+//!   [`TABLE_VARIABLE`] and the optional [`NOTIFIER_VARIABLE`], claims the search's attempt, and
+//!   invokes the notifier through an [`Invoker`] when its check is the day's last stored.
 //!
 //! - **The searches and the table MUST come from the function's configuration only**:
 //!   [`SEARCHES_VARIABLE`], a JSON list of search URLs, and [`TABLE_VARIABLE`], the table's name,
@@ -86,6 +93,14 @@ use sailing::{
 use serde::Serialize;
 use serde_json::Value;
 use store::{DynamoStore, StoreError};
+
+mod queue;
+
+pub use queue::{
+    Invoker, LambdaInvoker, NOTIFIER_VARIABLE, NotifierStep, QueueConfig, QueuedOutcome,
+    QueuedResponse, aws_error_code, check_queued, check_queued_at, is_queue_event, lambda_config,
+    queue_config_from, queued_search,
+};
 
 /// The environment variable that holds the searches: a JSON list of search URLs.
 pub const SEARCHES_VARIABLE: &str = "ITINERARYWATCH_SEARCHES";
@@ -290,16 +305,16 @@ fn table_from(name: String) -> Result<String, String> {
     }
 }
 
-/// The `DynamoDB` client's configuration, from Lambda's variables through `lookup`: the region,
-/// and the function's role's credentials, read once for this invocation. The timeouts and retries
-/// are this crate's constants, so that every call is bounded.
+/// The region and the credentials of the function's role, from Lambda's variables through `lookup`,
+/// read once for this invocation. Every AWS client of the functions is built from them, so that
+/// none holds a credential of its own and none reads the instance's metadata.
 ///
 /// # Errors
 ///
 /// [`Refused::Missing`] when the region or a key is not set. A value is never put in an error.
-pub fn dynamodb_config(
+pub fn aws_identity(
     lookup: impl Fn(&str) -> Option<String>,
-) -> Result<aws_sdk_dynamodb::Config, Refused> {
+) -> Result<(Region, Credentials), Refused> {
     let region = lookup(REGION_VARIABLE).ok_or(Refused::Missing(REGION_VARIABLE))?;
     let access_key = lookup(ACCESS_KEY_VARIABLE).ok_or(Refused::Missing(ACCESS_KEY_VARIABLE))?;
     let secret_key = lookup(SECRET_KEY_VARIABLE).ok_or(Refused::Missing(SECRET_KEY_VARIABLE))?;
@@ -310,19 +325,61 @@ pub fn dynamodb_config(
         None,
         "lambda-environment",
     );
+    Ok((Region::new(region), credentials))
+}
+
+/// The timeouts every AWS client of the functions has: a connection within
+/// [`DYNAMODB_CONNECT_TIMEOUT`], an attempt within [`DYNAMODB_ATTEMPT_TIMEOUT`] and a call within
+/// [`DYNAMODB_CALL_TIMEOUT`].
+#[must_use]
+pub fn bounded_timeouts() -> TimeoutConfig {
+    TimeoutConfig::builder()
+        .connect_timeout(DYNAMODB_CONNECT_TIMEOUT)
+        .operation_attempt_timeout(DYNAMODB_ATTEMPT_TIMEOUT)
+        .operation_timeout(DYNAMODB_CALL_TIMEOUT)
+        .build()
+}
+
+/// The retries every AWS client of the functions has: the SDK's standard retry, at most
+/// [`DYNAMODB_MAX_ATTEMPTS`] attempts.
+#[must_use]
+pub fn bounded_retry() -> RetryConfig {
+    RetryConfig::standard().with_max_attempts(DYNAMODB_MAX_ATTEMPTS)
+}
+
+/// The `DynamoDB` client's configuration, from Lambda's variables through `lookup`: the region,
+/// and the function's role's credentials, read once for this invocation. The timeouts and retries
+/// are this crate's constants, so that every call is bounded.
+///
+/// # Errors
+///
+/// [`Refused::Missing`] when the region or a key is not set. A value is never put in an error.
+pub fn dynamodb_config(
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<aws_sdk_dynamodb::Config, Refused> {
+    let (region, credentials) = aws_identity(lookup)?;
     Ok(aws_sdk_dynamodb::Config::builder()
         .behavior_version(BehaviorVersion::latest())
-        .region(Region::new(region))
+        .region(region)
         .credentials_provider(credentials)
-        .timeout_config(
-            TimeoutConfig::builder()
-                .connect_timeout(DYNAMODB_CONNECT_TIMEOUT)
-                .operation_attempt_timeout(DYNAMODB_ATTEMPT_TIMEOUT)
-                .operation_timeout(DYNAMODB_CALL_TIMEOUT)
-                .build(),
-        )
-        .retry_config(RetryConfig::standard().with_max_attempts(DYNAMODB_MAX_ATTEMPTS))
+        .timeout_config(bounded_timeouts())
+        .retry_config(bounded_retry())
         .build())
+}
+
+/// The table's name from [`TABLE_VARIABLE`] through `lookup`: the whole configuration of a
+/// function that reads the searches from the watches (E0.7-T02-S02, D104).
+///
+/// # Errors
+///
+/// [`Refused::Missing`] when it is not set, and [`Refused::Malformed`] when it is not a name
+/// `DynamoDB` allows.
+pub fn table_config(lookup: impl Fn(&str) -> Option<String>) -> Result<String, Refused> {
+    let table = lookup(TABLE_VARIABLE).ok_or(Refused::Missing(TABLE_VARIABLE))?;
+    table_from(table).map_err(|why| Refused::Malformed {
+        variable: TABLE_VARIABLE,
+        why,
+    })
 }
 
 /// The UTC day of the instant `now`, or `None` before 1970-01-01. It reads the date from the one

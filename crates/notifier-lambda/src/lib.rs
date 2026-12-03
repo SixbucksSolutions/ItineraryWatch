@@ -16,10 +16,13 @@
 //! else** ([`mode`]); any other payload is refused before anything is read or sent ([`Refused`]).
 //!
 //! - **`{}` is the day's run** ([`Mode::Day`]): the UTC day the clock reads as the invocation
-//!   starts (`checker_lambda::utc_day`); the configured searches and the data table, from the
-//!   checker's variables exactly as the checker reads them (`checker_lambda::config_from`,
-//!   `ITINERARYWATCH_SEARCHES` and `ITINERARYWATCH_TABLE`); and every watch, and the owner, from
-//!   that table.
+//!   starts (`checker_lambda::utc_day`); **the day's searches, every distinct search the watches
+//!   hold, read from the data table's watches** ([`days_run`], `checker::days_searches`, since
+//!   E0.7-T02-S02, D104), whose name is `ITINERARYWATCH_TABLE`; and every watch, and the owner,
+//!   from that table. **`ITINERARYWATCH_SEARCHES` is no longer required, and is ignored if set.**
+//!   A search's `index` in the answer is its place among the day's searches, in the order of its
+//!   id. **A day's run that cannot read the watches at all is refused** ([`Refused::Watches`]),
+//!   before any claim or send, since it could not know the day's searches.
 //! - **`{"rehearsal": n}` is a rehearsal of step `n`** ([`Mode::Rehearsal`]): it reads
 //!   `itinerarywatch-rehearsal` (`rehearsal_lambda::REHEARSAL_TABLE`), fixed in code, for the
 //!   step's day (`Step::day`), and decides **one watch fixed in code** ([`rehearsal_watch`]),
@@ -35,9 +38,9 @@
 //! made or a failed send for one watch MUST NOT stop any other**, and the answer names the one that
 //! failed by its position and, where it has one, its id. For each watch, in the order of its id:
 //!
-//! 1. **Each of its searches is matched to a configured search by its id** (D66): its URL is given
+//! 1. **Each of its searches is matched to one of the run's searches by its id** (D66): its URL is given
 //!    its canonical form by its line's adapter, `CelebrityAdapter` or `NorwegianAdapter`, and
-//!    `checker::search_id` of that is compared with each configured search's. **A URL that
+//!    `checker::search_id` of that is compared with each of the run's searches'. **A URL that
 //!    matches none, or that its adapter refuses, is `NotConfigured`**, listed in a summary as not
 //!    checked, so that it never fails silently (D96).
 //! 2. **The day's check of each matched search is read** (`history::Store::check`), **none being
@@ -70,7 +73,7 @@
 //! **The order MUST be this one**, so that the owner's email goes at most once a UTC day and each
 //! search's state converges on the day's decision:
 //!
-//! 1. **Each configured search is decided, with no write**: its stored alert state
+//! 1. **Each of the run's searches is decided, with no write**: its stored alert state
 //!    (`WatchStore::alert_state`) and its check for the day go to `alert::decide`. A search whose
 //!    state, check or decision cannot be read is an error in the answer, and the others go on.
 //! 2. **The day's alerts are rendered as one email** (`alert::render`), in the owner's time zone
@@ -104,7 +107,7 @@
 //! # The answer, and what it MUST NOT hold (D92)
 //!
 //! [`NotifierResponse`]: the day, the mode and step, each watch's position, id, outcome, subject
-//! and sends by recipient position, each configured search's index, id, decision, state, reason
+//! and sends by recipient position, each of the run's searches' index, id, decision, state, reason
 //! and alert kind, and the owner's email's outcome, subject and result.
 //!
 //! ```json
@@ -191,12 +194,40 @@ pub struct Run {
     pub day: Date,
     /// What the run is.
     pub mode: Mode,
-    /// The configured searches, in order: the checker's (`checker_lambda::Config::searches`)
+    /// The configured searches, in order: the day's searches from the watches ([`days_run`])
     /// for `Mode::Day`, the rehearsal's two (`rehearsal_lambda::rehearsal_celebrity_search()`,
     /// then `rehearsal_norwegian_search()`) in a rehearsal; [`rehearsal_searches`] gives those.
     pub searches: Vec<ConfiguredSearch>,
     /// The instant the run started, for each claim's `claimedAt`.
     pub now: UtcSeconds,
+}
+
+/// The day's run for `day`, with the searches the watches in `watches` hold: every distinct search,
+/// by id, in the order of its id (`checker::days_searches`). **A watch's URL its line's adapter
+/// refuses is no search of the day's**, so that the watch lists it as not checked, as it lists a
+/// URL that matches none; a watch's search that no other watch holds is still one of the day's.
+///
+/// # Errors
+///
+/// [`Refused::Watches`] when the watches cannot be read at all. One unreadable item is not an
+/// error: the run's own read of the watches reports it.
+pub fn days_run<W: WatchStore>(watches: &W, day: Date, now: UtcSeconds) -> Result<Run, Refused> {
+    let days = checker::days_searches(watches).map_err(|_| Refused::Watches)?;
+    let searches = days
+        .searches
+        .into_iter()
+        .map(|search| ConfiguredSearch {
+            url: search.url,
+            id: search.id,
+            cruise_line: search.cruise_line,
+        })
+        .collect();
+    Ok(Run {
+        day,
+        mode: Mode::Day,
+        searches,
+        now,
+    })
 }
 
 /// The rehearsal's two searches, Celebrity's then Norwegian's.
@@ -258,7 +289,7 @@ pub struct NotifierResponse {
     pub step: Option<u8>,
     /// Each watch, in the order read (by id), or the rehearsal's one.
     pub watches: Vec<WatchReport>,
-    /// Each configured search, in configured order.
+    /// Each of the run's searches, in the order of the run's `searches`.
     pub searches: Vec<SearchReport>,
     /// The owner's alert email.
     pub owner: OwnerReport,

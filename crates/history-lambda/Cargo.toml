@@ -1,6 +1,6 @@
 [package]
 name = "history-lambda"
-description = "The history Lambda function: each configured search's checks, listings and changes, and each listed sailing's versions, read from the data table and nothing written (E0.4-T03-S02)."
+description = "The history Lambda function: a page of the day's searches' checks, listings and changes, and each listed sailing's versions, read from the data table and nothing written (E0.4-T03-S02, E0.7-T02-S02)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,19 +11,23 @@ repository.workspace = true
 [dependencies]
 # The DynamoDB client, built with the checker's bounded configuration (`checker_lambda::dynamodb_config`).
 aws-sdk-dynamodb.workspace = true
-# The checker function's library: the searches and the table, read from the same variables.
+# The day's searches, which the watches hold (E0.7-T02-S02).
+checker = { path = "../checker" }
+# The checker function's library: the table's name and the bounded client, read from the same variables.
 checker-lambda = { path = "../checker-lambda" }
 history = { path = "../history" }
 history-view = { path = "../history-view" }
 lambda_runtime = "1.5.0"
 serde.workspace = true
+serde_json.workspace = true
 store = { path = "../store" }
 # The reads run on the runtime's blocking pool, and the store's calls on its handle.
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+# The watches the searches are read from.
+watch = { path = "../watch" }
 
 [dev-dependencies]
 sailing = { path = "../sailing" }
-serde_json.workspace = true
 
 [lints]
 workspace = true
