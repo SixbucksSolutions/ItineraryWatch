@@ -2165,3 +2165,30 @@ running, so a checker that took only SQS messages would have broken the next mor
 - **The notifier and the history function MAY read the day's searches from the watches once T02
   merges**, since Terry's v0.6 watch holds the same two searches the variable lists; any
   permission that read needs MUST already be in their deployed roles, or the read waits for T04.
+
+## D111: What v0.7's E0.7-T02-S01 settled
+
+**The architect, 2026-12-03**, accepting the dev lead's calls in PR #72 (`api-lambda`, merged as
+0153a97), within D104, D106 and D108. Terry MAY overrule any of them.
+
+- **`nbf` and `iat` MUST be present** in a session token, as Clerk's always are
+  (`docs/research/clerk.md`), and are checked with `exp` against the same 5 seconds' skew.
+- **`kid` is not read**: one public key is configured, and a token not signed by it fails its
+  signature check. A key rotation at Clerk is a configuration change.
+- **A login whose token has no valid `email` claim answers 401**, logged as refusal `email`.
+- **A method a path does not answer gets 405 with `Allow`, before authentication.**
+- **The demo page is at `/`** (D106), not `/demo`.
+- **A time zone is matched in any case and stored in the IANA database's spelling**, from the
+  database compiled into the binary (`jiff`'s bundled tzdb), so the answer does not depend on the
+  Lambda image's files.
+- **A configuration the function refuses fails the invocation**, so API Gateway answers its own
+  500, and the log names the variable.
+- **`api-lambda` uses `checker_lambda::dynamodb_config`** for now; a later story MAY move that
+  helper to `store`.
+- **`MemoryAccountStore::user_for_identity` MUST answer an error for an identity whose user is
+  missing**, as the trait and `DynamoStore` do (D108); PR #72's review found it answers `Ok(None)`.
+  E0.7-T02-S02's PR fixes it, with a test.
+- **For E0.7-T04-S02**: a first login can make about five DynamoDB calls, each bounded at 15
+  seconds, which together can pass API Gateway's 29-second integration timeout, so T04-S02 MUST
+  set the function's timeout and the calls' bounds to fit it; and the PEM key in the function's
+  environment MUST keep its newlines.
