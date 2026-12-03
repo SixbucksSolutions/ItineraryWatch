@@ -762,7 +762,7 @@ its plan block, and starts its T01.
   repository secrets; the architect keeps OIDC, which leaves no long-lived key to leak or rotate. A
   repository secret MAY be used for a credential OIDC cannot replace.
 
-## D45: No agent uses the host's own AWS role
+## D45: No agent uses the host's own AWS role (its role narrowed by D109)
 
 **The architect, 2026-11-29**, on a finding by v0.2 T01's dev lead: the agentspace host can reach
 AWS credentials through its EC2 instance role, over the instance metadata service (IMDS), and a
@@ -2129,3 +2129,18 @@ calls, within D104 to D106.
 - **An identity item's read error holds no attribute's name and no serde text**, so a Clerk id
   never echoes through it.
 - **E0.7-T01-S01's research is `docs/research/clerk.md`** (PR #71), and D106 is Terry's call on it.
+
+## D109: agentspace narrowed the host's role
+
+**agentspace's keeper, 2026-12-02**, as ItineraryWatch's keeper relayed it: agentspace's card #0283,
+which D45 waited on, was applied to ItineraryWatch's host at 8:46pm EST, in a gap between
+turns the architect agreed to. Nothing was replaced, stopped or started.
+
+- **The host's role holds two inline policies**, for the SSM agent and CloudWatch's agent metrics,
+  in place of `AmazonSSMManagedInstanceCore`. **It can no longer read SSM Parameter Store**
+  (`ssm:GetParameter`, `GetParameters` and `GetParametersByPath` are denied, by IAM's simulator),
+  and still allows the session actions every connection to the host needs.
+- **The instance metadata's hop limit is 1**, down from 2.
+- **D45's rules stand unchanged**: no agent MAY use the host's role, and every command that could
+  reach AWS MUST run with `AWS_EC2_METADATA_DISABLED=true` and no other credential. D46's rule
+  that nothing of ItineraryWatch's MAY be kept in Parameter Store stands too.

@@ -167,7 +167,6 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 ## Open questions
 
 - **D11:** whether the backend's parts ship as one program or several, now on Lambda.
-- **D45:** agentspace narrows the host's instance role under its card #0283.
 - **D47:** three accepted gaps in the scoped policy, which a later epic MAY close if AWS adds
   conditions for them.
 - **v0.5 (Norwegian):** card #14's relay is overtaken by the move to AWS (D34); Norwegian's market
