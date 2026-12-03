@@ -108,6 +108,12 @@ fn log(method: &str, handled: &Handled) {
         }
         None => tracing::info!("Request {method} {route}: status {status}"),
     }
+    if handled.held_back > 0 {
+        tracing::info!(
+            "Request {method} {route}: {} new searches held back for the next day's dispatcher",
+            handled.held_back
+        );
+    }
     for failed in &handled.unqueued {
         tracing::warn!(
             "Request {method} {route}: search {} was not queued: code {}",

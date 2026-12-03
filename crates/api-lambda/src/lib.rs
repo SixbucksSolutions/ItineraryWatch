@@ -55,3 +55,4 @@ pub use config::{
 };
 pub use event::{ApiRequest, ApiResponse, BadEvent};
 pub use token::{Caller, LEEWAY_SECONDS, Refusal, Verifier};
+pub use watches::{HOLD_BACK_FROM, MAX_URL_BYTES};

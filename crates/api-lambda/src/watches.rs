@@ -28,6 +28,11 @@
 //!   (`checker::days_searches`) before the write. **The write is the commit point**: a send the
 //!   queue refuses leaves the watch written and the answer a success, and is reported for the log
 //!   by the search's id and error code only; the next day's dispatcher queues it.
+//! - **No search MAY be queued in the last 20 minutes of a UTC day**, from 23:40:00 UTC
+//!   ([`HOLD_BACK_FROM`]), by the time the request is handled at, so that no check the API queues
+//!   runs past midnight UTC (D101); the next day's dispatcher queues it. A held-back search is
+//!   counted for the log, and is no failure.
+//! - **A search URL MUST be at most [`MAX_URL_BYTES`] bytes**, checked before its adapter reads it.
 //! - **No answer to a refused body holds anything the body held**, such as a URL or a title.
 
 use std::collections::BTreeSet;
@@ -257,7 +262,23 @@ fn list_of(searches: &[Checked]) -> Vec<Search> {
         .collect()
 }
 
-/// Queues each of `searches` whose id is not in `held`, for the UTC day of `now`, in Unix seconds.
+/// The second of a UTC day from which no search is queued: 23:40:00 UTC, 20 minutes before
+/// midnight, which is more than the checker's 900 seconds (D101).
+pub const HOLD_BACK_FROM: u64 = 23 * 3600 + 40 * 60;
+
+/// The most bytes a search URL MAY hold.
+pub const MAX_URL_BYTES: usize = 2048;
+
+/// The seconds in a UTC day, which counts no leap second.
+const DAY_SECONDS: u64 = 86_400;
+
+/// Whether `now`, in Unix seconds, is in the last 20 minutes of its UTC day, when nothing is queued.
+const fn held_back(now: u64) -> bool {
+    now % DAY_SECONDS >= HOLD_BACK_FROM
+}
+
+/// Queues each of `searches` whose id is not in `held`, for the UTC day of `now`, in Unix seconds;
+/// from [`HOLD_BACK_FROM`] on, queues none and counts them as held back.
 fn queue_new<Q: Queue>(
     queue: &mut Q,
     searches: &[Checked],
@@ -276,6 +297,12 @@ fn queue_new<Q: Queue>(
     if fresh.is_empty() {
         return Queued::default();
     }
+    if held_back(now) {
+        return Queued {
+            held_back: fresh.len(),
+            ..Queued::default()
+        };
+    }
     let day = i64::try_from(now)
         .ok()
         .and_then(|seconds| checker_lambda::utc_day(UtcSeconds(seconds)));
@@ -290,10 +317,15 @@ fn queue_new<Q: Queue>(
                     code: "clock".to_owned(),
                 })
                 .collect(),
+            held_back: 0,
         };
     };
     let (sent, failed) = queue_searches(queue, day, &fresh);
-    Queued { sent, failed }
+    Queued {
+        sent,
+        failed,
+        held_back: 0,
+    }
 }
 
 /// A watch's body: a JSON object of `title`, `searches`, or both, and no other key, each checked.
@@ -373,7 +405,7 @@ fn searches_of(list: &[Value]) -> Result<Vec<Checked>, Failure> {
 }
 
 /// The search at `url` on `line`, with its id: on the line's own site, with no control character
-/// and no whitespace, and one its adapter reads. **Whitespace MUST be refused**, since the `url`
+/// and no whitespace, at most [`MAX_URL_BYTES`] bytes, and one its adapter reads. **Whitespace MUST be refused**, since the `url`
 /// crate strips it at either end, and a URL that kept it would sort first among a search's URLs
 /// (D108) and be the one every watch of that search is read and shown by. **The refusal names the line only, never the URL or the adapter's
 /// sentence**, which can quote it.
@@ -387,6 +419,9 @@ fn check_search(line: CruiseLine, url: &str) -> Result<Checked, Failure> {
             ),
         )
     };
+    if url.len() > MAX_URL_BYTES {
+        return Err(refused());
+    }
     if url
         .chars()
         .any(|character| character.is_control() || character.is_whitespace())
@@ -418,7 +453,95 @@ fn invalid(code: &'static str, message: impl Into<String>) -> Failure {
 
 #[cfg(test)]
 mod tests {
+    use dispatcher_lambda::{Delivery, Message};
+
     use super::*;
+
+    /// A queue that takes every message and keeps it.
+    #[derive(Default)]
+    struct Kept(Vec<Message>);
+
+    impl Queue for Kept {
+        fn send_batch(&mut self, batch: &[Message]) -> Result<Vec<Delivery>, String> {
+            self.0.extend_from_slice(batch);
+            Ok(batch
+                .iter()
+                .map(|message| Delivery {
+                    id: message.id.clone(),
+                    result: Ok(()),
+                })
+                .collect())
+        }
+    }
+
+    /// 2027-01-15 00:00:00 UTC, in Unix seconds.
+    const MIDNIGHT: u64 = 1_799_971_200;
+
+    /// What `queue_new` does with one new Celebrity search at `now`, and what it sent.
+    fn queued_at(now: u64) -> (Queued, Vec<Message>) {
+        let Ok(search) = check_search(CruiseLine::Celebrity, CELEBRITY) else {
+            panic!("The adapter reads the search");
+        };
+        let searches = [search];
+        let mut queue = Kept::default();
+        let queued = queue_new(&mut queue, &searches, &BTreeSet::new(), now);
+        (queued, queue.0)
+    }
+
+    #[test]
+    fn a_new_search_is_queued_until_23_39_59_utc_and_held_back_from_23_40_00() {
+        assert_eq!(
+            checker_lambda::utc_day(UtcSeconds(i64::try_from(MIDNIGHT).expect("Fits")))
+                .map(|day| day.to_string()),
+            Some("2027-01-15".to_owned())
+        );
+        for (time, now) in [
+            ("00:00:00", MIDNIGHT),
+            ("23:39:59", MIDNIGHT + HOLD_BACK_FROM - 1),
+        ] {
+            let (queued, sent) = queued_at(now);
+            assert_eq!((queued.sent, queued.held_back), (1, 0), "{time}");
+            assert!(queued.failed.is_empty(), "{time}");
+            assert_eq!(sent.len(), 1, "{time}");
+            assert!(sent[0].deduplication.starts_with("2027-01-15-"), "{time}");
+        }
+        for (time, now) in [
+            ("23:40:00", MIDNIGHT + HOLD_BACK_FROM),
+            ("23:59:59", MIDNIGHT + DAY_SECONDS - 1),
+        ] {
+            let (queued, sent) = queued_at(now);
+            assert_eq!((queued.sent, queued.held_back), (0, 1), "{time}");
+            assert!(queued.failed.is_empty(), "{time}");
+            assert!(sent.is_empty(), "{time}");
+        }
+        // The next day queues again, from its midnight.
+        let (queued, sent) = queued_at(MIDNIGHT + DAY_SECONDS);
+        assert_eq!((queued.sent, queued.held_back), (1, 0));
+        assert!(sent[0].deduplication.starts_with("2027-01-16-"));
+    }
+
+    #[test]
+    fn a_search_url_is_at_most_2048_bytes_checked_before_its_adapter() {
+        assert_eq!(MAX_URL_BYTES, 2048);
+        assert_eq!(HOLD_BACK_FROM, 85_200);
+        // Over the limit by one byte, with what the adapter would read: refused for its length.
+        let padding = "x".repeat(MAX_URL_BYTES + 1 - CELEBRITY.len() - "&utm_x=".len());
+        let long = format!("{CELEBRITY}&utm_x={padding}");
+        assert_eq!(long.len(), MAX_URL_BYTES + 1);
+        assert!(matches!(
+            check_search(CruiseLine::Celebrity, &long),
+            Err(Failure::InvalidWatch {
+                code: "invalid_search",
+                ..
+            })
+        ));
+        // At the limit, the length is no refusal: only the adapter's own rules apply.
+        let at = &long[..MAX_URL_BYTES];
+        assert_eq!(
+            check_search(CruiseLine::Celebrity, at).is_ok(),
+            line_search_id(CruiseLine::Celebrity, at).is_ok()
+        );
+    }
 
     const CELEBRITY: &str =
         "https://www.celebritycruises.com/cruises?search=nights:7|visiting:ALAS";

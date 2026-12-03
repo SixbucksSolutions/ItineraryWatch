@@ -496,6 +496,13 @@ fn the_searches_rules_are_each_a_400_that_holds_no_url() {
             "invalid_search",
         ),
         (
+            vec![search(
+                "celebrity",
+                &format!("{CELEBRITY}&utm_x={}", "x".repeat(2048)),
+            )],
+            "invalid_search",
+        ),
+        (
             vec![search("celebrity", &format!("{CELEBRITY} "))],
             "invalid_search",
         ),

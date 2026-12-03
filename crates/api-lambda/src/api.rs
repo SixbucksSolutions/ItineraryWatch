@@ -43,6 +43,9 @@ pub struct Handled {
     /// a queue's address or an error's message. **The watch's write stands**, and the response
     /// is still a success: the next day's dispatcher queues the search.
     pub unqueued: Vec<Failed>,
+    /// How many searches that no watch held before the write were not sent, since the request
+    /// came in the last 20 minutes of its UTC day; the next day's dispatcher queues them.
+    pub held_back: usize,
 }
 
 impl Handled {
@@ -54,6 +57,7 @@ impl Handled {
             refusal,
             queued: 0,
             unqueued: Vec::new(),
+            held_back: 0,
         }
     }
 }
@@ -142,6 +146,8 @@ pub(crate) struct Queued {
     pub(crate) sent: usize,
     /// Each search it did not, by its id and its error's code.
     pub(crate) failed: Vec<Failed>,
+    /// How many new searches were not sent, from 23:40:00 UTC on, for the next day's dispatcher.
+    pub(crate) held_back: usize,
 }
 
 /// How a route ended other than with an [`Answer`].
@@ -364,6 +370,7 @@ fn answered(answer: Answer, route: &'static str) -> Handled {
                 refusal: None,
                 queued: queued.sent,
                 unqueued: queued.failed,
+                held_back: queued.held_back,
             }
         }
         Answer::Removed => Handled::of(ApiResponse::no_content(), route, None),

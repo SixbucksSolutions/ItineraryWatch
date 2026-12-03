@@ -473,8 +473,8 @@ cargo lambda build --release --arm64 --locked
   `PATCH` at least one, keeping what it leaves out, its `searches` replacing the list whole. A
   title MUST be 1 to 100 characters, not only spaces, with no control character (D99); a watch
   MUST hold at least one search and at most one for each line (D2), each URL on its line's site,
-  with no control character and no whitespace, and read by its adapter's `canonical_search`,
-  which fetches nothing.
+  with no control character and no whitespace, at most 2,048 bytes (`MAX_URL_BYTES`, checked
+  first), and read by its adapter's `canonical_search`, which fetches nothing.
   Each refusal is a 400 with its own code, `invalid_body`, `invalid_title`, `no_searches`,
   `two_searches_for_one_line`, `unsupported_cruise_line` or `invalid_search`, whose message holds
   nothing the body held. **No count of watches or searches is limited.** An answer is the watch,
@@ -485,7 +485,9 @@ cargo lambda build --release --arm64 --locked
   dispatcher's message for the UTC day of the request's time (`dispatcher_lambda::queue_searches`,
   `Message::of`, D112). **The write is the commit point**: a send the queue refuses leaves the
   answer a success, and is logged by its search's id and error code; the next day's dispatcher
-  queues it.
+  queues it. **No search MAY be queued from 23:40:00 UTC to midnight** (`HOLD_BACK_FROM`), by the
+  request's time, so that no check the API queues runs past midnight UTC (D101): the next day's
+  dispatcher queues it, and the log counts it as held back.
 - **`GET /` is v0.7's demo page** (D106): one HTML document with one inline script, no other file
   and no build, which loads ClerkJS from the issuer and sends `getToken()`'s token before each
   call. Its Content-Security-Policy is Clerk's list with `'self'` and the inline script's SHA-256,
