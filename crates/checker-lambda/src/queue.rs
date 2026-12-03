@@ -25,8 +25,10 @@
 //!   4. The search's `META` item is put and the check made ([`check_one_reporting`]), **the check
 //!      item written last, as the commit point** (D66).
 //!   5. **Only when this invocation stored the day's check**, whether a read or a failed read
-//!      (D9), `checker::all_checked` is asked over the day's searches as read at the start. When
-//!      it is true, and [`NOTIFIER_VARIABLE`] is set, the notifier is invoked asynchronously
+//!      (D9), and [`NOTIFIER_VARIABLE`] is set, `checker::all_checked` is asked over **the day's
+//!      searches read afresh from the watches, after the check is stored**, as its rustdoc
+//!      requires, so that a search added to a watch during the read keeps the day from being done
+//!      until its own check. When it is true, the notifier is invoked asynchronously
 //!      (`InvocationType::Event`) with `{}`, through an [`Invoker`]. **A failed invoke MUST NOT
 //!      fail the invocation**: it is logged and answered, and the notifier's backstop schedule
 //!      covers the day (D104). A check made by hand through `{"search": n}` counts toward
@@ -334,7 +336,7 @@ pub enum NotifierStep {
     Invoked,
     /// The notifier's invoke failed. The backstop schedule covers the day.
     InvokeFailed,
-    /// The day's checks could not be read, so the notifier was not asked for.
+    /// The watches or the day's checks could not be read, so the notifier was not asked for.
     ReadFailed,
 }
 
@@ -491,7 +493,7 @@ where
         _ => None,
     };
     let (notifier, notifier_error) = if outcome == QueuedOutcome::Checked {
-        notifier_step(store, day, &days.searches, notifier)
+        notifier_step(watches, store, day, notifier)
     } else {
         (NotifierStep::NotAsked, None)
     };
@@ -512,16 +514,21 @@ where
 }
 
 /// Asks whether the day's every search has its check stored, and, when so, starts the notifier.
-fn notifier_step<S: SearchStore>(
+/// The day's searches are read afresh from `watches`, after this invocation's check is stored
+/// (`checker::all_checked`'s rule): a search added to a watch while the read ran is among them.
+fn notifier_step<W: WatchStore, S: SearchStore>(
+    watches: &W,
     store: &S,
     day: Date,
-    searches: &[DaySearch],
     notifier: Option<&dyn Invoker>,
 ) -> (NotifierStep, Option<String>) {
     let Some(notifier) = notifier else {
         return (NotifierStep::NotConfigured, None);
     };
-    match all_checked(store, day, searches) {
+    let Ok(days) = days_searches(watches) else {
+        return (NotifierStep::ReadFailed, None);
+    };
+    match all_checked(store, day, &days.searches) {
         Err(_) => (NotifierStep::ReadFailed, None),
         Ok(false) => (NotifierStep::NotDone, None),
         Ok(true) => match notifier.invoke_notifier() {

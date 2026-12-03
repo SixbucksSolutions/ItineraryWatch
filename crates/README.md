@@ -148,8 +148,9 @@ cargo lambda build --release --arm64 --locked
   the search's `META` item is put and the check made as `{"search": n}` makes it
   (`check_one_reporting`), **the check item last, as the commit point** (D66). **Only when that
   invocation stored the day's check**, whether a read or a failed read (D9), `checker::all_checked`
-  is asked over the day's searches read at the start, and when it is true and
-  `ITINERARYWATCH_NOTIFIER` is set, the notifier is invoked **asynchronously**
+  is asked, where `ITINERARYWATCH_NOTIFIER` is set, over **the day's searches read afresh from
+  the watches after the check is stored**, so that a search added to a watch during the read keeps
+  the day from being done; when it is true, the notifier is invoked **asynchronously**
   (`InvocationType::Event`, payload `{}`) through the `Invoker` trait, whose real one,
   `LambdaInvoker`, is Lambda's `Invoke` through `aws-sdk-lambda`, bounded by the same constants as
   the `DynamoDB` client and run from `spawn_blocking`. **Unset, it invokes nothing** and the answer

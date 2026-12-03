@@ -729,6 +729,123 @@ fn a_check_this_invocation_did_not_store_does_not_ask_for_the_notifier() {
     assert_eq!(invoker.calls(), 0);
 }
 
+/// The watches `pairs` names, each an id and its one Celebrity search's URL.
+fn watches_of(pairs: &[(&str, &str)]) -> MemoryWatchStore {
+    let mut store = MemoryWatchStore::new();
+    for (id, url) in pairs {
+        store.put_watch(watch(id, url));
+    }
+    store
+}
+
+/// Watches that change after their first read, as a watch written while a search is being read
+/// would: the first read gives `first`, every later one `then`. It only reads.
+struct Changing {
+    first: MemoryWatchStore,
+    then: MemoryWatchStore,
+    reads: AtomicUsize,
+}
+
+impl watch::WatchStore for Changing {
+    type Error = watch::MemoryWatchError;
+
+    fn watches(&self) -> Result<Vec<Result<Watch, watch::UnreadableWatch>>, Self::Error> {
+        if self.reads.fetch_add(1, Ordering::SeqCst) == 0 {
+            self.first.watches()
+        } else {
+            self.then.watches()
+        }
+    }
+
+    fn owner(&self) -> Result<Option<watch::Owner>, Self::Error> {
+        unreachable!("The checker reads no owner")
+    }
+
+    fn claim_day(
+        &mut self,
+        _watch: &WatchId,
+        _day: Date,
+        _claimed_at: UtcSeconds,
+    ) -> Result<watch::Claim, Self::Error> {
+        unreachable!("The checker writes no watch")
+    }
+
+    fn record_result(
+        &mut self,
+        _watch: &WatchId,
+        _day: Date,
+        _result: &watch::DayResult,
+    ) -> Result<watch::ResultWrite, Self::Error> {
+        unreachable!("The checker writes no watch")
+    }
+
+    fn claim_owner_day(
+        &mut self,
+        _day: Date,
+        _claimed_at: UtcSeconds,
+    ) -> Result<watch::OwnerClaim, Self::Error> {
+        unreachable!("The checker writes no watch")
+    }
+
+    fn record_owner_result(
+        &mut self,
+        _day: Date,
+        _result: &watch::DayResult,
+    ) -> Result<watch::ResultWrite, Self::Error> {
+        unreachable!("The checker writes no watch")
+    }
+
+    fn alert_state(&self, _search: &SearchId) -> Result<Option<watch::AlertState>, Self::Error> {
+        unreachable!("The checker reads no alert state")
+    }
+
+    fn put_alert_state(
+        &mut self,
+        _search: &SearchId,
+        _state: &watch::AlertState,
+    ) -> Result<(), Self::Error> {
+        unreachable!("The checker writes no alert state")
+    }
+}
+
+#[test]
+fn a_search_added_while_the_last_was_read_keeps_the_day_from_being_done() {
+    let mut store = Memory::default();
+    let invoker = FakeInvoker::default();
+    deliver(
+        &watches_of(&[("terry", TERRY), ("other", OTHER)]),
+        &mut store,
+        TERRY,
+        &Fake::serving(),
+        Some(&invoker),
+    );
+    // A third search joins a watch while OTHER's read runs: the day is read again after OTHER's
+    // check is stored, so the third, with no check yet, keeps it from being done.
+    let added = "https://www.celebritycruises.com/cruises?search=nights:5|visiting:BERM";
+    let watches = Changing {
+        first: two_searches(),
+        then: watches_of(&[("terry", TERRY), ("other", OTHER), ("added", added)]),
+        reads: AtomicUsize::new(0),
+    };
+    let last = check_queued(
+        &watches,
+        &mut store,
+        &id_of(OTHER),
+        day(),
+        |_| Ok::<_, FetchError>(Fake::serving()),
+        &clock,
+        Some(&invoker as &dyn Invoker),
+    );
+    assert_eq!(last.outcome, QueuedOutcome::Checked);
+    assert_eq!(
+        watches.reads.load(Ordering::SeqCst),
+        2,
+        "Read again after the check"
+    );
+    assert_eq!(last.notifier, NotifierStep::NotDone);
+    assert_eq!(invoker.calls(), 0);
+}
+
 #[test]
 fn a_failed_invoke_is_answered_and_is_no_error_of_the_invocation() {
     let watches = two_searches();
