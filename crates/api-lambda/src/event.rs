@@ -120,7 +120,7 @@ pub struct ApiResponse {
     pub status: u16,
     /// The headers, each name once.
     pub headers: Vec<(String, String)>,
-    /// The body, JSON or the demo page's HTML.
+    /// The body: JSON, the demo page's HTML, or empty for a 204.
     pub body: String,
 }
 
@@ -163,6 +163,15 @@ impl ApiResponse {
                 ("Content-Type".to_owned(), "application/json".to_owned()),
             ],
             body: body.to_string(),
+        }
+    }
+
+    /// A 204 with no body and no `Content-Type`, as `DELETE /watches/{id}` answers.
+    pub(crate) fn no_content() -> Self {
+        Self {
+            status: 204,
+            headers: vec![(CACHE_CONTROL.0.to_owned(), CACHE_CONTROL.1.to_owned())],
+            body: String::new(),
         }
     }
 

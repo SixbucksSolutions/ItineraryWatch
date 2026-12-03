@@ -1,5 +1,6 @@
 //! v0.7's demo page (D106): one HTML document with one inline script, which signs in with
-//! `ClerkJS` and calls this story's routes. **It MUST be removed when v0.8's web app ships.**
+//! `ClerkJS` and calls the API's routes, the users' and the watches'. **It MUST be removed when
+//! v0.8's web app ships.**
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -69,6 +70,43 @@ on("read-any", async (form, out) => {
   await call("GET", `/users/${encodeURIComponent(form.elements.user.value.trim())}`, out);
 });
 
+// A watch's path, from the form's id field.
+function watchPath(form) {
+  return `/watches/${encodeURIComponent(form.elements.watchId.value.trim())}`;
+}
+
+// A watch's body from a form: the title, and a search for each line whose URL is filled in.
+// With `whole`, both are sent; otherwise each only when filled in, and the searches replace the
+// watch's whole list.
+function watchBody(form, whole) {
+  const body = {};
+  const title = form.elements.watchTitle.value;
+  if (whole || title !== "") body.title = title;
+  const searches = [];
+  for (const line of ["celebrity", "norwegian"]) {
+    const url = form.elements[`${line}Url`].value.trim();
+    if (url !== "") searches.push({ cruiseLine: line, url });
+  }
+  if (whole || searches.length > 0) body.searches = searches;
+  return body;
+}
+
+on("list-watches", async (form, out) => {
+  await call("GET", "/watches", out);
+});
+on("make-watch", async (form, out) => {
+  await call("POST", "/watches", out, watchBody(form, true));
+});
+on("read-watch", async (form, out) => {
+  await call("GET", watchPath(form), out);
+});
+on("change-watch", async (form, out) => {
+  await call("PATCH", watchPath(form), out, watchBody(form, false));
+});
+on("remove-watch", async (form, out) => {
+  await call("DELETE", watchPath(form), out);
+});
+
 window.addEventListener("load", async () => {
   await Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } });
   if (Clerk.isSignedIn) {
@@ -111,6 +149,26 @@ output { display: block; white-space: pre-wrap; font-family: monospace; }
 <section><h2>Read a user by id</h2>
 <form id="read-any"><input name="user" placeholder="A user's id" required>
 <button>Read the user</button></form><output></output></section>
+<section><h2>List my watches</h2>
+<form id="list-watches"><button>List my watches</button></form><output></output></section>
+<section><h2>Make a watch</h2>
+<form id="make-watch"><input name="watchTitle" placeholder="Title" required>
+<input name="celebrityUrl" placeholder="Celebrity search URL, or empty">
+<input name="norwegianUrl" placeholder="Norwegian search URL, or empty">
+<button>Make the watch</button></form><output></output></section>
+<section><h2>Read a watch by id</h2>
+<form id="read-watch"><input name="watchId" placeholder="A watch's id" required>
+<button>Read the watch</button></form><output></output></section>
+<section><h2>Change a watch</h2>
+<p>An empty title keeps the watch's. Any URL given replaces the watch's whole list of searches.</p>
+<form id="change-watch"><input name="watchId" placeholder="A watch's id" required>
+<input name="watchTitle" placeholder="New title, or empty">
+<input name="celebrityUrl" placeholder="Celebrity search URL, or empty">
+<input name="norwegianUrl" placeholder="Norwegian search URL, or empty">
+<button>Change the watch</button></form><output></output></section>
+<section><h2>Remove a watch by id</h2>
+<form id="remove-watch"><input name="watchId" placeholder="A watch's id" required>
+<button>Remove the watch</button></form><output></output></section>
 </main>
 <script crossorigin="anonymous" src=""#,
     r#"/npm/@clerk/ui@1/dist/ui.browser.js"></script>
@@ -256,6 +314,42 @@ mod tests {
         }
         assert!(!SCRIPT.contains("</script"));
         assert!(!SCRIPT.contains("<script"));
+    }
+
+    #[test]
+    fn each_route_has_a_form_and_a_handler() {
+        let (html, _) = page(ISSUER, KEY);
+        for form in [
+            "login",
+            "read-mine",
+            "time-zone",
+            "read-any",
+            "list-watches",
+            "make-watch",
+            "read-watch",
+            "change-watch",
+            "remove-watch",
+        ] {
+            assert_eq!(
+                html.matches(&format!("<form id=\"{form}\"")).count(),
+                1,
+                "{form}"
+            );
+            assert_eq!(
+                SCRIPT.matches(&format!("on(\"{form}\"")).count(),
+                1,
+                "{form}"
+            );
+        }
+        for call in [
+            "call(\"GET\", \"/watches\"",
+            "call(\"POST\", \"/watches\"",
+            "call(\"GET\", watchPath(form)",
+            "call(\"PATCH\", watchPath(form)",
+            "call(\"DELETE\", watchPath(form)",
+        ] {
+            assert!(SCRIPT.contains(call), "{call}");
+        }
     }
 
     #[test]

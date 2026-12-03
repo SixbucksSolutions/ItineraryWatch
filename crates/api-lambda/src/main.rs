@@ -1,5 +1,5 @@
-//! The API Lambda function (E0.7-T02-S01), for the `provided.al2023` runtime on arm64, behind an
-//! API Gateway HTTP API with payload format 2.0.
+//! The API Lambda function (E0.7-T02-S01, E0.7-T03-S01), for the `provided.al2023` runtime on
+//! arm64, behind an API Gateway HTTP API with payload format 2.0.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -7,17 +7,21 @@
 //!   ([`api_lambda::config_from`]); a refusal is logged by the variable's name, never its value,
 //!   and fails the invocation, which API Gateway answers with a 500.
 //! - **A malformed event is a 400 JSON answer, not a panic** ([`api_lambda::ApiResponse::bad_event`]).
-//! - **The store's calls MUST run inside `tokio::task::spawn_blocking`** (D50): `store::DynamoStore`
-//!   runs the SDK's futures on the runtime's handle. Every `DynamoDB` call is bounded by the
-//!   checker's constants (`checker_lambda::dynamodb_config`).
+//! - **The stores' and the queue's calls MUST run inside `tokio::task::spawn_blocking`** (D50):
+//!   `store::DynamoStore` and `dispatcher_lambda::SqsQueue` run the SDKs' futures on the runtime's
+//!   handle. Every `DynamoDB` and SQS call is bounded by the checker's constants
+//!   (`checker_lambda::dynamodb_config`, `dispatcher_lambda::sqs_config`).
 //! - **Each request MUST be logged in one line holding its method, its route's pattern (such as
-//!   `/users/{id}`, never the raw path), its status and, on a 401, the refusal's name, and nothing
-//!   else**: no address, token, `sub`, body, header or client address.
+//!   `/users/{id}`, never the raw path), its status, on a 401 the refusal's name, and the count of
+//!   searches it queued, and nothing else**: no address, token, `sub`, body, header, URL, queue
+//!   address or client address. **Each search the queue did not take is one warning more**, with
+//!   its search's id and its error's code only.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use api_lambda::{Api, ApiRequest, ApiResponse, Handled, config_from};
 use checker_lambda::dynamodb_config;
+use dispatcher_lambda::{SqsQueue, sqs_config};
 use lambda_runtime::{Error, LambdaEvent, service_fn, tracing};
 use serde_json::Value;
 use store::DynamoStore;
@@ -47,23 +51,33 @@ async fn handle(event: LambdaEvent<Value>) -> Result<Value, Error> {
         tracing::error!("{refusal}");
         Error::from(refusal)
     })?;
+    let queue_config = sqs_config(variable).map_err(|refusal| {
+        tracing::error!("{refusal}");
+        Error::from(refusal)
+    })?;
     let Ok(request) = ApiRequest::from_event(&event.payload) else {
         let response = ApiResponse::bad_event();
         tracing::info!("Request other other: status {}", response.status);
         return Ok(response.to_event());
     };
+    let runtime = tokio::runtime::Handle::current();
     let client = aws_sdk_dynamodb::Client::from_conf(client_config);
-    let mut store = DynamoStore::new(client, config.table, tokio::runtime::Handle::current());
+    let mut accounts = DynamoStore::new(client.clone(), config.table.clone(), runtime.clone());
+    let mut watches = DynamoStore::new(client, config.table, runtime.clone());
+    let sqs = aws_sdk_sqs::Client::from_conf(queue_config);
+    let mut queue = SqsQueue::new(sqs, config.queue_url, runtime);
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
     let method = method_name(&request.method);
-    let handled = tokio::task::spawn_blocking(move || api.respond(&mut store, &request, now))
-        .await
-        .map_err(|_| {
-            tracing::error!("Request {method}: the handler stopped before it answered");
-            Error::from("The API's handler stopped before it answered")
-        })?;
+    let handled = tokio::task::spawn_blocking(move || {
+        api.respond(&mut accounts, &mut watches, &mut queue, &request, now)
+    })
+    .await
+    .map_err(|_| {
+        tracing::error!("Request {method}: the handler stopped before it answered");
+        Error::from("The API's handler stopped before it answered")
+    })?;
     log(method, &handled);
     Ok(handled.response.to_event())
 }
@@ -79,15 +93,32 @@ fn method_name(method: &str) -> &'static str {
     .unwrap_or("other")
 }
 
-/// Writes the request's one log line.
+/// Writes the request's one log line, and a warning for each search the queue did not take.
 fn log(method: &str, handled: &Handled) {
     let status = handled.response.status;
     let route = handled.route;
+    let queued = handled.queued;
     match handled.refusal {
         Some(refusal) => {
             tracing::info!("Request {method} {route}: status {status}, refusal {refusal}");
         }
         None if status >= 500 => tracing::error!("Request {method} {route}: status {status}"),
+        None if queued > 0 => {
+            tracing::info!("Request {method} {route}: status {status}, queued {queued}");
+        }
         None => tracing::info!("Request {method} {route}: status {status}"),
+    }
+    if handled.held_back > 0 {
+        tracing::info!(
+            "Request {method} {route}: {} new searches held back for the next day's dispatcher",
+            handled.held_back
+        );
+    }
+    for failed in &handled.unqueued {
+        tracing::warn!(
+            "Request {method} {route}: search {} was not queued: code {}",
+            failed.search_id,
+            failed.code
+        );
     }
 }

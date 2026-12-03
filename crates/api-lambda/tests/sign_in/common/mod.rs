@@ -1,6 +1,7 @@
-//! What the sign-in tests share: a test RSA key made at test time, a builder of tokens signed by
+//! What the API's tests share: a test RSA key made at test time, a builder of tokens signed by
 //! it (or by nothing, or by the wrong thing), a harness that sends requests through
-//! `Api::handle` over a store, and the checks every response of every test goes through.
+//! `Api::handle` over the stores and a fake queue, and the checks every response of every test
+//! goes through.
 //!
 //! **No key here is Clerk's, and none is written to disk or committed**: each test binary makes its
 //! two keys once, in memory, and throws them away.
@@ -8,7 +9,7 @@
 use std::sync::OnceLock;
 
 use account::{AccountStore, Identity, MemoryAccountStore, User, UserId};
-use api_lambda::{Api, ApiRequest, ApiResponse, Caller, Refusal, TokenSettings, Verifier};
+use api_lambda::{Api, ApiRequest, ApiResponse, Caller, Handled, Refusal, TokenSettings, Verifier};
 use aws_lc_rs::digest;
 use aws_lc_rs::encoding::{AsDer, PublicKeyX509Der};
 use aws_lc_rs::hmac;
@@ -17,7 +18,9 @@ use aws_lc_rs::rsa::{KeyPair, KeySize};
 use aws_lc_rs::signature::{self, KeyPair as _};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use dispatcher_lambda::{Delivery, Message, Queue};
 use serde_json::{Map, Value, json};
+use watch::MemoryWatchStore;
 
 /// The issuer every good token names, and the page loads `ClerkJS` from.
 pub(crate) const ISSUER: &str = "https://clerk.example.com";
@@ -412,12 +415,42 @@ impl Reply {
     }
 }
 
-/// The API over [`settings`], and the store it handles requests over.
+/// A queue that keeps every message it is sent, and refuses whole batches while `failing` holds
+/// an error code.
+#[derive(Debug, Default)]
+pub(crate) struct FakeQueue {
+    /// Every message sent, in order.
+    pub(crate) sent: Vec<Message>,
+    /// The code every batch fails with, while set.
+    pub(crate) failing: Option<String>,
+}
+
+impl Queue for FakeQueue {
+    fn send_batch(&mut self, batch: &[Message]) -> Result<Vec<Delivery>, String> {
+        if let Some(code) = &self.failing {
+            return Err(code.clone());
+        }
+        self.sent.extend_from_slice(batch);
+        Ok(batch
+            .iter()
+            .map(|message| Delivery {
+                id: message.id.clone(),
+                result: Ok(()),
+            })
+            .collect())
+    }
+}
+
+/// The API over [`settings`], and the stores and queue it handles requests over.
 pub(crate) struct Harness<A: AccountStore = MemoryAccountStore> {
     /// The handler under test.
     pub(crate) api: Api,
-    /// The store behind it, open to a test's reading.
+    /// The users' store behind it, open to a test's reading.
     pub(crate) store: A,
+    /// The watches' store behind it.
+    pub(crate) watches: MemoryWatchStore,
+    /// The checks queue behind it.
+    pub(crate) queue: FakeQueue,
 }
 
 impl Harness<MemoryAccountStore> {
@@ -431,14 +464,39 @@ impl<A: AccountStore> Harness<A> {
     /// An API over `store`.
     pub(crate) fn with_store(store: A) -> Self {
         let api = Api::new(&settings(), PUBLISHABLE_KEY).expect("The settings are good");
-        Self { api, store }
+        Self {
+            api,
+            store,
+            watches: MemoryWatchStore::new(),
+            queue: FakeQueue::default(),
+        }
     }
 
     /// Handles `request` at [`NOW`] and checks the answer as every answer is checked.
     pub(crate) fn send(&mut self, request: &ApiRequest) -> Reply {
-        let response = self.api.handle(&mut self.store, request, NOW);
+        let response = self.api.handle(
+            &mut self.store,
+            &mut self.watches,
+            &mut self.queue,
+            request,
+            NOW,
+        );
         check_every_response(request, &response);
         Reply(response)
+    }
+
+    /// Handles `request` at [`NOW`] through `Api::respond`, with what the log line is made of, and
+    /// checks the answer as every answer is checked.
+    pub(crate) fn respond(&mut self, request: &ApiRequest) -> Handled {
+        let handled = self.api.respond(
+            &mut self.store,
+            &mut self.watches,
+            &mut self.queue,
+            request,
+            NOW,
+        );
+        check_every_response(request, &handled.response);
+        handled
     }
 
     /// Sends `method` and `path` with `token` and `body`.
@@ -522,10 +580,19 @@ pub(crate) fn check_every_response(request: &ApiRequest, response: &ApiResponse)
         Some("private, no-store"),
         "Cache-Control, {context}"
     );
+    let body = &response.body;
+    if response.status == 204 {
+        assert!(body.is_empty(), "A 204 has no body, {context}");
+        assert_eq!(
+            response.header("content-type"),
+            None,
+            "A 204 has no Content-Type, {context}"
+        );
+        return;
+    }
     let content_type = response
         .header("content-type")
         .unwrap_or_else(|| panic!("A Content-Type is sent, {context}"));
-    let body = &response.body;
     if content_type == "text/html; charset=utf-8" {
         assert!(
             response.header("content-security-policy").is_some(),

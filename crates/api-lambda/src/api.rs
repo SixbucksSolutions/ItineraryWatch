@@ -1,13 +1,17 @@
-//! The routes: `GET /`, `POST /login`, and `GET` and `PATCH /users/{id}`.
+//! The routes: `GET /`, `POST /login`, `GET` and `PATCH /users/{id}`, and the watches' five
+//! (`GET` and `POST /watches`, `GET`, `PATCH` and `DELETE /watches/{id}`), which
+//! [`crate::watches`] answers.
 
 use account::{AccountStore, MadeUser, TimeZone, User, UserId};
-use serde_json::{Map, Value};
-use watch::EmailAddress;
+use dispatcher_lambda::{Failed, Queue};
+use serde_json::{Map, Value, json};
+use watch::{EmailAddress, OwnedWatchStore, Watch};
 
 use crate::config::{ConfigError, TokenSettings, check_publishable_key};
 use crate::event::{ApiRequest, ApiResponse, CACHE_CONTROL};
 use crate::page::page;
 use crate::token::{Caller, Refusal, Verifier};
+use crate::watches;
 
 /// The route pattern of a path no route has, for the log line.
 const NO_ROUTE: &str = "other";
@@ -20,8 +24,9 @@ pub struct Api {
     policy: String,
 }
 
-/// What [`Api::respond`] did, for the log line: the response, the route's pattern and the
-/// refusal's name, which hold no address, token or `sub`.
+/// What [`Api::respond`] did, for the log line: the response, the route's pattern, the refusal's
+/// name and what was queued, none of which holds an address, a token, a `sub` or a URL outside the
+/// response's body.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Handled {
     /// The response.
@@ -31,6 +36,30 @@ pub struct Handled {
     /// On a 401, why: a [`Refusal`]'s name, or `email` for a login whose token has no valid
     /// `email` claim.
     pub refusal: Option<&'static str>,
+    /// How many searches that no watch held before the write were queued for their check
+    /// (E0.7-T03-S01, D104).
+    pub queued: usize,
+    /// Each such search the queue did not take, by its id and its error's code only, never a URL,
+    /// a queue's address or an error's message. **The watch's write stands**, and the response
+    /// is still a success: the next day's dispatcher queues the search.
+    pub unqueued: Vec<Failed>,
+    /// How many searches that no watch held before the write were not sent, since the request
+    /// came in the last 20 minutes of its UTC day; the next day's dispatcher queues them.
+    pub held_back: usize,
+}
+
+impl Handled {
+    /// What a request that queued nothing did.
+    const fn of(response: ApiResponse, route: &'static str, refusal: Option<&'static str>) -> Self {
+        Self {
+            response,
+            route,
+            refusal,
+            queued: 0,
+            unqueued: Vec::new(),
+            held_back: 0,
+        }
+    }
 }
 
 /// A route, from the path alone.
@@ -41,6 +70,10 @@ enum Route<'a> {
     Login,
     /// `/users/{id}`, with the segment as sent.
     User(&'a str),
+    /// `/watches`.
+    Watches,
+    /// `/watches/{id}`, with the segment as sent.
+    Watch(&'a str),
 }
 
 impl Route<'_> {
@@ -50,6 +83,8 @@ impl Route<'_> {
             Self::Page => "/",
             Self::Login => "/login",
             Self::User(_) => "/users/{id}",
+            Self::Watches => "/watches",
+            Self::Watch(_) => "/watches/{id}",
         }
     }
 
@@ -59,32 +94,82 @@ impl Route<'_> {
             Self::Page => "GET",
             Self::Login => "POST",
             Self::User(_) => "GET, PATCH",
+            Self::Watches => "GET, POST",
+            Self::Watch(_) => "GET, PATCH, DELETE",
         }
     }
 }
 
-/// The route of `path`: exact, with no trailing slash, and `/users/` followed by one segment.
+/// The route of `path`: exact, with no trailing slash, and `/users/` or `/watches/` followed by
+/// one segment.
 fn route(path: &str) -> Option<Route<'_>> {
     match path {
         "/" => Some(Route::Page),
         "/login" => Some(Route::Login),
-        _ => path
-            .strip_prefix("/users/")
-            .filter(|id| !id.is_empty() && !id.contains('/'))
-            .map(Route::User),
+        "/watches" => Some(Route::Watches),
+        _ => segment(path, "/users/")
+            .map(Route::User)
+            .or_else(|| segment(path, "/watches/").map(Route::Watch)),
     }
 }
 
-/// How a route ended other than with the caller's user.
-enum Failure {
+/// The one non-empty segment after `prefix`, with no `/` in it.
+fn segment<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
+    path.strip_prefix(prefix)
+        .filter(|id| !id.is_empty() && !id.contains('/'))
+}
+
+/// What a route answered with, on success.
+pub(crate) enum Answer {
+    /// The caller's own user: 200.
+    User(User),
+    /// One of the caller's watches: 201 with its `Location` when `made`, and 200 otherwise, with
+    /// what its write queued.
+    Watch {
+        /// Whether `POST /watches` made it.
+        made: bool,
+        /// The watch, as stored.
+        watch: Watch,
+        /// The searches queued for their check, and those the queue did not take.
+        queued: Queued,
+    },
+    /// The caller's watches: 200.
+    Watches(Vec<Watch>),
+    /// The caller's watch was removed: 204.
+    Removed,
+}
+
+/// What a watch's write queued.
+#[derive(Default)]
+pub(crate) struct Queued {
+    /// How many searches the queue took.
+    pub(crate) sent: usize,
+    /// Each search it did not, by its id and its error's code.
+    pub(crate) failed: Vec<Failed>,
+    /// How many new searches were not sent, from 23:40:00 UTC on, for the next day's dispatcher.
+    pub(crate) held_back: usize,
+}
+
+/// How a route ended other than with an [`Answer`].
+pub(crate) enum Failure {
     /// The token was refused, or lacks what the route needs: 401, with the log's name.
     Unauthorized(&'static str),
-    /// No such user, or not the caller's: 404.
+    /// No such user or watch, or not the caller's: 404.
     NotFound,
     /// The body is not the route's shape: 400.
     InvalidBody,
     /// The time zone is not in the database: 400.
     InvalidTimeZone,
+    /// A watch's body breaks a rule: 400, with its code and a sentence that holds nothing the
+    /// body held.
+    InvalidWatch {
+        /// The error's code, such as `invalid_title`.
+        code: &'static str,
+        /// The sentence.
+        message: String,
+    },
+    /// The caller has no user yet, so cannot make a watch: 409.
+    NoUser,
     /// The store failed, or holds what it MUST NOT: 500, with no detail.
     Store,
 }
@@ -118,44 +203,69 @@ impl Api {
         (&self.html, &self.policy)
     }
 
-    /// Answers one request at `now`, in Unix seconds. **It never panics on any input; a store
-    /// error is a 500 with no detail.**
-    pub fn handle<A: AccountStore>(
+    /// Answers one request at `now`, in Unix seconds, over the users in `accounts`, the watches in
+    /// `watches` and the checks queue `queue`. **It never panics on any input; a store error is a
+    /// 500 with no detail.**
+    pub fn handle<A, W, Q>(
         &self,
-        store: &mut A,
+        accounts: &mut A,
+        watches: &mut W,
+        queue: &mut Q,
         request: &ApiRequest,
         now: u64,
-    ) -> ApiResponse {
-        self.respond(store, request, now).response
+    ) -> ApiResponse
+    where
+        A: AccountStore,
+        W: OwnedWatchStore,
+        Q: Queue,
+    {
+        self.respond(accounts, watches, queue, request, now)
+            .response
     }
 
     /// Answers one request as [`Api::handle`] does, with what the log line needs.
-    pub fn respond<A: AccountStore>(
+    pub fn respond<A, W, Q>(
         &self,
-        store: &mut A,
+        accounts: &mut A,
+        watches: &mut W,
+        queue: &mut Q,
         request: &ApiRequest,
         now: u64,
-    ) -> Handled {
+    ) -> Handled
+    where
+        A: AccountStore,
+        W: OwnedWatchStore,
+        Q: Queue,
+    {
         let Some(route) = route(&request.path) else {
-            return Handled {
-                response: not_found(),
-                route: NO_ROUTE,
-                refusal: None,
-            };
+            return Handled::of(not_found(), NO_ROUTE, None);
         };
         let pattern = route.pattern();
-        let method = request.method.as_str();
-        let outcome = match (&route, method) {
-            (Route::Page, "GET") => {
-                return Handled {
-                    response: self.page_response(),
-                    route: pattern,
-                    refusal: None,
-                };
+        let body = request.body.as_deref();
+        let caller = || self.caller(request, now);
+        let outcome = match (&route, request.method.as_str()) {
+            (Route::Page, "GET") => return Handled::of(self.page_response(), pattern, None),
+            (Route::Login, "POST") => self.login(accounts, request, now).map(Answer::User),
+            (Route::User(id), "GET") => caller()
+                .and_then(|caller| own_user(accounts, &caller, id))
+                .map(Answer::User),
+            (Route::User(id), "PATCH") => caller()
+                .and_then(|caller| set_time_zone(accounts, &caller, id, body))
+                .map(Answer::User),
+            (Route::Watches, "GET") => {
+                caller().and_then(|caller| watches::list(accounts, watches, &caller))
             }
-            (Route::Login, "POST") => self.login(store, request, now),
-            (Route::User(id), "GET") => self.read_user(store, request, id, now),
-            (Route::User(id), "PATCH") => self.set_time_zone(store, request, id, now),
+            (Route::Watches, "POST") => caller()
+                .and_then(|caller| watches::make(accounts, watches, queue, &caller, body, now)),
+            (Route::Watch(id), "GET") => {
+                caller().and_then(|caller| watches::read(accounts, watches, &caller, id))
+            }
+            (Route::Watch(id), "PATCH") => caller().and_then(|caller| {
+                watches::change(accounts, watches, queue, &caller, id, body, now)
+            }),
+            (Route::Watch(id), "DELETE") => {
+                caller().and_then(|caller| watches::remove(accounts, watches, &caller, id))
+            }
             _ => {
                 let mut response = ApiResponse::error(
                     405,
@@ -165,43 +275,15 @@ impl Api {
                 response
                     .headers
                     .push(("Allow".to_owned(), route.allow().to_owned()));
-                return Handled {
-                    response,
-                    route: pattern,
-                    refusal: None,
-                };
+                return Handled::of(response, pattern, None);
             }
         };
-        let (response, refusal) = match outcome {
-            Ok(user) => (user_response(&user), None),
-            Err(Failure::Unauthorized(name)) => (unauthorized(), Some(name)),
-            Err(Failure::NotFound) => (not_found(), None),
-            Err(Failure::InvalidBody) => (
-                ApiResponse::error(
-                    400,
-                    "invalid_body",
-                    "The body MUST be exactly {\"timeZone\": \"<IANA name>\"} or \
-                     {\"timeZone\": null}.",
-                ),
-                None,
-            ),
-            Err(Failure::InvalidTimeZone) => (
-                ApiResponse::error(
-                    400,
-                    "invalid_time_zone",
-                    "The time zone is not a name in the IANA time zone database.",
-                ),
-                None,
-            ),
-            Err(Failure::Store) => (
-                ApiResponse::error(500, "internal_error", "The request could not be completed."),
-                None,
-            ),
-        };
-        Handled {
-            response,
-            route: pattern,
-            refusal,
+        match outcome {
+            Ok(answer) => answered(answer, pattern),
+            Err(failure) => {
+                let (response, refusal) = failed(failure);
+                Handled::of(response, pattern, refusal)
+            }
         }
     }
 
@@ -255,35 +337,90 @@ impl Api {
             },
         }
     }
+}
 
-    /// `GET /users/{id}`: the caller's own user, and 404 for any other id.
-    fn read_user<A: AccountStore>(
-        &self,
-        store: &A,
-        request: &ApiRequest,
-        id: &str,
-        now: u64,
-    ) -> Result<User, Failure> {
-        let caller = self.caller(request, now)?;
-        own_user(store, &caller, id)
+/// The response and the log's refusal for a route's success.
+fn answered(answer: Answer, route: &'static str) -> Handled {
+    match answer {
+        Answer::User(user) => Handled::of(user_response(&user), route, None),
+        Answer::Watches(list) => {
+            let watches: Option<Vec<Value>> = list.iter().map(watch_json).collect();
+            let response = watches.map_or_else(internal_error, |watches| {
+                ApiResponse::json(200, &json!({ "watches": watches }))
+            });
+            Handled::of(response, route, None)
+        }
+        Answer::Watch {
+            made,
+            watch,
+            queued,
+        } => {
+            let response = watch_json(&watch).map_or_else(internal_error, |json| {
+                let mut response = ApiResponse::json(if made { 201 } else { 200 }, &json);
+                if made {
+                    response
+                        .headers
+                        .push(("Location".to_owned(), format!("/watches/{}", watch.id())));
+                }
+                response
+            });
+            Handled {
+                response,
+                route,
+                refusal: None,
+                queued: queued.sent,
+                unqueued: queued.failed,
+                held_back: queued.held_back,
+            }
+        }
+        Answer::Removed => Handled::of(ApiResponse::no_content(), route, None),
     }
+}
 
-    /// `PATCH /users/{id}`: sets or clears the caller's own time zone, and 404 for any other id.
-    fn set_time_zone<A: AccountStore>(
-        &self,
-        store: &mut A,
-        request: &ApiRequest,
-        id: &str,
-        now: u64,
-    ) -> Result<User, Failure> {
-        let caller = self.caller(request, now)?;
-        let user = own_user(store, &caller, id)?;
-        let zone = time_zone_of(request.body.as_deref())?;
-        store
-            .set_time_zone(user.id(), zone.as_ref())
-            .map_err(|_| Failure::Store)?
-            .ok_or(Failure::Store)
+/// The response and the log's refusal for a route's failure.
+fn failed(failure: Failure) -> (ApiResponse, Option<&'static str>) {
+    match failure {
+        Failure::Unauthorized(name) => (unauthorized(), Some(name)),
+        Failure::NotFound => (not_found(), None),
+        Failure::InvalidBody => (
+            ApiResponse::error(
+                400,
+                "invalid_body",
+                "The body MUST be exactly {\"timeZone\": \"<IANA name>\"} or \
+                 {\"timeZone\": null}.",
+            ),
+            None,
+        ),
+        Failure::InvalidTimeZone => (
+            ApiResponse::error(
+                400,
+                "invalid_time_zone",
+                "The time zone is not a name in the IANA time zone database.",
+            ),
+            None,
+        ),
+        Failure::InvalidWatch { code, message } => (ApiResponse::error(400, code, &message), None),
+        Failure::NoUser => (
+            ApiResponse::error(
+                409,
+                "no_user",
+                "The caller has no user yet: POST /login makes it.",
+            ),
+            None,
+        ),
+        Failure::Store => (internal_error(), None),
     }
+}
+
+/// A watch as its owner reads it: `{"id", "title", "searches": [{"cruiseLine", "url"}]}`, the
+/// watch crate's JSON for a search. **It holds no `owner`**, which is the caller's own id.
+fn watch_json(watch: &Watch) -> Option<Value> {
+    let searches = serde_json::to_value(watch.searches()).ok()?;
+    Some(json!({
+        "id": watch.id().as_str(),
+        "title": watch.title(),
+        "searches": searches,
+    }))
 }
 
 /// Gives the user `id` the address `email`, through the store.
@@ -298,8 +435,8 @@ fn refresh<A: AccountStore>(
         .ok_or(Failure::Store)
 }
 
-/// The user the caller's identity points at, when `id` is its id. **No other user is read**
-/// (D108): a malformed id, another id and a caller with no user are each 404.
+/// `GET /users/{id}`: the user the caller's identity points at, when `id` is its id. **No other
+/// user is read** (D108): a malformed id, another id and a caller with no user are each 404.
 fn own_user<A: AccountStore>(store: &A, caller: &Caller, id: &str) -> Result<User, Failure> {
     let wanted = UserId::parse(id).map_err(|_| Failure::NotFound)?;
     let user = store
@@ -311,6 +448,21 @@ fn own_user<A: AccountStore>(store: &A, caller: &Caller, id: &str) -> Result<Use
     } else {
         Err(Failure::NotFound)
     }
+}
+
+/// `PATCH /users/{id}`: sets or clears the caller's own time zone, and 404 for any other id.
+fn set_time_zone<A: AccountStore>(
+    store: &mut A,
+    caller: &Caller,
+    id: &str,
+    body: Option<&[u8]>,
+) -> Result<User, Failure> {
+    let user = own_user(store, caller, id)?;
+    let zone = time_zone_of(body)?;
+    store
+        .set_time_zone(user.id(), zone.as_ref())
+        .map_err(|_| Failure::Store)?
+        .ok_or(Failure::Store)
 }
 
 /// The time zone a `PATCH /users/{id}` body sets: exactly `{"timeZone": "<IANA name>"}`, in the
@@ -340,8 +492,13 @@ fn time_zone_of(body: Option<&[u8]>) -> Result<Option<TimeZone>, Failure> {
 fn user_response(user: &User) -> ApiResponse {
     match serde_json::to_value(user) {
         Ok(json) => ApiResponse::json(200, &json),
-        Err(_) => ApiResponse::error(500, "internal_error", "The request could not be completed."),
+        Err(_) => internal_error(),
     }
+}
+
+/// The one 500, with no detail.
+fn internal_error() -> ApiResponse {
+    ApiResponse::error(500, "internal_error", "The request could not be completed.")
 }
 
 /// The one 401, whatever the refusal, so that a caller learns nothing from it.
@@ -353,7 +510,7 @@ fn unauthorized() -> ApiResponse {
     )
 }
 
-/// The one 404, for a path no route has and a user that is not the caller's alike.
+/// The one 404, for a path no route has, and a user or a watch that is not the caller's alike.
 fn not_found() -> ApiResponse {
     ApiResponse::error(404, "not_found", "Nothing is here.")
 }
@@ -367,7 +524,14 @@ mod tests {
         assert!(matches!(route("/"), Some(Route::Page)));
         assert!(matches!(route("/login"), Some(Route::Login)));
         assert!(matches!(route("/users/abc"), Some(Route::User("abc"))));
+        assert!(matches!(route("/watches"), Some(Route::Watches)));
+        assert!(matches!(route("/watches/abc"), Some(Route::Watch("abc"))));
         for path in [
+            "/watches/",
+            "/watches/a/b",
+            "/watches/a/",
+            "/Watches",
+            "/watches?x=1",
             "",
             "/login/",
             "/LOGIN",
