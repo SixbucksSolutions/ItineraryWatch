@@ -2229,3 +2229,60 @@ watches), within D104, D108 and D110. Terry MAY overrule any of them.
 - **For E0.7-T04-S01**: the comment above `NOTIFIER_*` in `app_stack.py` counts the watches as
   listed once, and a day's run now lists them twice; 900 seconds still fits, but **the comment and
   its test MUST be brought up to date**.
+
+## D113: What v0.7's T03 settled
+
+**The architect, 2026-12-03**, accepting the dev lead's calls in PRs #74 (owner-only sends, merged
+as 66ac92f) and #75 (the API's watches, merged as 91ed122), and the reviews' points, within D99,
+D101, D103, D104, D108 and D110 to D112. Terry MAY overrule any of them.
+
+**The notifier (E0.7-T03-S02, PR #74):**
+
+- **An owned watch is emailed to its owner at their user item's address**, read with one `GetItem`
+  through `account::AccountStore::user`, which the notifier's deployed role already holds; a v0.6
+  watch is decided exactly as before and reads no user item.
+- **A day whose every send failed is `send_failed`**, for a watch and for the owner's alert alike;
+  one send that worked keeps it `sent`. A day recorded as `sent` before this, with every send
+  failed, still reads as `sent`. A notifier built before PR #74 cannot read a `send_failed` day,
+  which matters only if `main` is reverted past it.
+- **An owned watch whose user is missing or unreadable is an `error`, left unclaimed**, every day
+  until it is put right, so `summary-run.yml` fails for it daily; the other watches are still
+  decided.
+
+**The API's watches (E0.7-T03-S01, PR #75):**
+
+- **One 404 answers a malformed id, a v0.6 watch's slug, a free id and another user's watch**,
+  with identical headers and body. A v0.6 watch is never listed, shown or changed through the API.
+  A caller with no user gets `[]` from `GET /watches`, 409 `no_user` from `POST /watches`, and
+  404 from `/watches/{id}`. An unreadable watch item is left out of the list.
+- **A watch's JSON is `{"title", "searches": [{"cruiseLine", "url"}]}`**, and an answer adds its
+  `id`, never its owner. `POST` answers 201 with `Location`, `DELETE` 204. **`PATCH` is partial**:
+  a title, searches or both, nothing else, and searches replace the whole list; the watch is read
+  first, so a 404 comes before a 400. A UUID collision on create answers 500.
+- **A search URL MUST be on its line's site, hold no whitespace or control character, be at most
+  2,048 bytes, and pass `canonical_search`**, which makes no request. A watch holds at least one
+  search and at most one a line (D2). A title is 1 to 100 characters, not only spaces, with no
+  control character (D99); Unicode's format characters, such as bidirectional overrides, are let
+  through, since only the owner sees a title.
+- **A search no watch held before the write is queued at once** through `dispatcher-lambda`'s
+  `Queue` and message (D112), with its queue's URL from `ITINERARYWATCH_QUEUE_URL`. **The write is
+  the commit point**: a failed send is logged by search id and code and the answer is unchanged,
+  and the next day's dispatcher queues the search. A title-only `PATCH` and a `DELETE` queue
+  nothing. Within SQS's five-minute deduplication, a search created, deleted and created again
+  waits for the next day.
+- **The API MUST NOT queue a search from 23:40 UTC to midnight**, leaving it to the next day's
+  dispatcher, so that no API-queued check crosses midnight UTC (D101): a check stored for one day
+  after midnight would find that day done and start the notifier, which would decide the new day
+  before any of its checks. **As a guard, E0.7-T04-S01 MUST make the checker invoke the notifier
+  only while the UTC day is still the one it checked.**
+- **Two `PATCH`es of one watch at once can lose one's change**: a replace is conditional on the
+  owner, not on the version read. With one owner a watch, this is accepted; a later epic MAY add
+  a version condition.
+- **`POST /watches` is not idempotent**: a client that retries after a timeout can make a second
+  watch. Accepted for v0.7's demo.
+- **For E0.7-T04-S02**: a `POST` or `PATCH` makes the identity read, a whole `WATCHES` query that
+  can page, a `PutItem` and a `SendMessageBatch`, each bounded at 15 seconds, which together can
+  pass API Gateway's 29 seconds, as D111 found for a first login; T04-S02 MUST fit them to it.
+- **Accepted under invite-only use**: a caller can tell from the answer's time whether some watch
+  already holds a search, and an invited user can cause a cruise line to be read on demand, as
+  D104's "queued at once" intends.
