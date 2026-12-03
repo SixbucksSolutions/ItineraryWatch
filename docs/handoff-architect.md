@@ -53,6 +53,9 @@ decision or in AGENTS.md; this list says where.**
   instead. **A brief MUST say to work each story on a branch in the dev lead's own worktree**, one
   story at a time there, or in worktrees made inside it, and **MUST say that a subagent refused a
   tool MUST NOT go around it**, but hands its fix to the dev lead.
+- **Milestone caps (D107):** a turn's is its budget plus 50%; an epic's, its turns' caps plus an
+  hour for each "What Terry provides" row and one for the demo. When a turn is blocked from
+  outside, tell the keeper to move its In Progress cards out until it resumes.
 - **Checking a dev lead's model (D94):** once it is running, `get_session` MUST show
   `claude-opus-*` and effort `high`; raise it with `set_session_model` and `set_session_effort` if
   not, then check again, and only then add the turn's milestone. If the app refuses, ask Terry.

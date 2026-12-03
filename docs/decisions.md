@@ -2068,3 +2068,27 @@ and settles the points D105 left to that research.
 - **Terry's first sign-in comes after T04-S02's deploy**, since no agent MAY sign in and
   production refuses `localhost`. If an invited user cannot sign up with Google from the invitation
   itself, they sign up with a password and then add Google, which Clerk links.
+
+## D107: Milestone caps price the time around the work, and a blocked turn's clock stops
+
+**Terry, 2026-12-02**: "Our estimates on this project have repeatedly been optimistic", and, on the
+architect's proposal, "Yes, record it and use it from T02". This adds to D84 and D93.
+
+- **Why:** since v0.3, turns have mostly finished their own work inside their plan budgets (v0.6's
+  T01 in about an hour of its 2.5). What ran over was the time around the work, which the caps
+  never priced: Terry's steps, demos, overnight pauses, policy applies, CI waits, and on 2026-12-02
+  GitHub Actions' outage and agentspace's idle backstop, which ran v0.7-T01's clock to 6.19 hours
+  of its 2.5 with no agent working.
+- **A turn's milestone cap MUST be its plan block's `budget_minutes`, in hours, plus 50%**, for CI
+  waits, fixes and merges made one after another. **The plan block's budgets are unchanged**:
+  agentspace sizes leases from them (D1).
+- **An epic's milestone cap MUST be the sum of its turns' caps, plus one hour for each row of its
+  "What Terry provides" table and one hour for its demo.** A turn whose cap Terry set by hand
+  counts at that cap.
+- **When a turn is blocked by something outside it**, such as an outage, a lease gap or a wait on
+  Terry, **the architect MUST tell the keeper, which moves the turn's In Progress cards out of In
+  Progress** (to Needs Terry when Terry is what it waits on, else back to Ready For Work) **until
+  the turn resumes**, so that its clock does not count time with no agent working.
+- **From v0.7's T02.** T01 keeps the 9.5 hours Terry gave it. **v0.7's cap becomes 27.5 hours**:
+  T01's 9.5; T02's 3 hours, T03's, T04's and T05's 2.5, 2.5 and 2, each plus 50%, 15 in all; and
+  3 for its two "What Terry provides" rows and its demo.
