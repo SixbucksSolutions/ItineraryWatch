@@ -118,6 +118,18 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 - **v0.7 Accounts is laid out and approved** ([docs/epics/v0.7.md](epics/v0.7.md), D104, D105):
   eleven stories in five turns. Its epic card goes to In Progress and its stories to Ready For
   Work; no turn starts until Terry says so, and T01-S01's Clerk finding goes to Terry before T02.
+- **v0.7's T01, as of 2026-12-02 about 3:40pm EST:** its dev lead is "ItineraryWatch v0.7 T01 dev
+  lead (EC2)"; PRs #71 (S01) and #68 (S04) are merged; #69 (S03) and #70 (S02) are reviewed and
+  accepted, and each needs main merged in, #69 first, fixing `crates/checker/src/day/tests.rs`'s
+  watch helper, then #70, whose `account::UserId` then calls `watch::parse_uuid_v4`. Terry chose
+  inline JavaScript for the demo page (D106). GitHub Actions' outage dropped the PRs' CI events;
+  closing and reopening a PR reruns them. agentspace's idle backstop released every lease at
+  3:21pm EST; Terry then raised T01's cap to 4.5 hours and v0.7's to 14.5, and asked for T01's `m`
+  lease again. **T02's brief MUST carry**: a run by hand through `check-run.yml` skips the attempt's
+  claim and counts as a run; a message naming an id no watch holds is dropped unread and unclaimed;
+  the API reads only the user its caller's identity points at, 404 otherwise; an identity pointing
+  at a missing user is an error; time zones are checked against the IANA database by `PATCH`. T05's
+  brief MUST have Terry read the owner item back the day he puts its `userId`.
 - **v0.6 Summaries is done** (D103): the notifier emails a watch's daily summary and the owner's
   alert, on its own schedule at 10:30am UTC, and its first scheduled run on 2026-12-02 was quiet.
 - **Each morning, the day's scheduled runs** (D91, D101): Celebrity's check at 10:00am UTC,
