@@ -1,5 +1,5 @@
-//! The API Lambda function (E0.7-T02-S01, E0.7-T03-S01), for the `provided.al2023` runtime on arm64, behind an
-//! API Gateway HTTP API with payload format 2.0.
+//! The API Lambda function (E0.7-T02-S01, E0.7-T03-S01), for the `provided.al2023` runtime on
+//! arm64, behind an API Gateway HTTP API with payload format 2.0.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!

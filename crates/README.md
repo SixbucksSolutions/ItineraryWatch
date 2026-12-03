@@ -459,7 +459,8 @@ cargo lambda build --release --arm64 --locked
   `PATCH` at least one, keeping what it leaves out, its `searches` replacing the list whole. A
   title MUST be 1 to 100 characters, not only spaces, with no control character (D99); a watch
   MUST hold at least one search and at most one for each line (D2), each URL on its line's site,
-  with no control character, and read by its adapter's `canonical_search`, which fetches nothing.
+  with no control character and no whitespace, and read by its adapter's `canonical_search`,
+  which fetches nothing.
   Each refusal is a 400 with its own code, `invalid_body`, `invalid_title`, `no_searches`,
   `two_searches_for_one_line`, `unsupported_cruise_line` or `invalid_search`, whose message holds
   nothing the body held. **No count of watches or searches is limited.** An answer is the watch,

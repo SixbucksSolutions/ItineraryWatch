@@ -6,7 +6,7 @@ use serde_json::json;
 use watch::{WatchId, WatchStore};
 
 use crate::common::{Harness, Token, random_id};
-use crate::watches::{CELEBRITY, NORWEGIAN, body, listed, search, v06_watch};
+use crate::watches::{CELEBRITY, CELEBRITY_OTHER, NORWEGIAN, body, listed, search, v06_watch};
 
 /// Alice's and Bob's watches, one each, made through the API.
 fn two_users() -> (Harness, String, String) {
@@ -69,12 +69,20 @@ fn anothers_patch_and_delete_change_nothing() {
     let (mut harness, alices, _bobs) = two_users();
 
     harness.patch_watch(&alices, &Token::bob(), r#"{"title": "Taken"}"#);
+    harness.queue.sent.clear();
     harness.patch_watch(
         &alices,
         &Token::bob(),
         &json!({"searches": [search("norwegian", NORWEGIAN)]}).to_string(),
     );
+    // A search no watch holds: a refused PATCH MUST NOT queue it.
+    harness.patch_watch(
+        &alices,
+        &Token::bob(),
+        &json!({"searches": [search("celebrity", CELEBRITY_OTHER)]}).to_string(),
+    );
     harness.delete_watch(&alices, &Token::bob());
+    assert_eq!(harness.queue.sent.len(), 0);
 
     let read = harness.get(&format!("/watches/{alices}"), Some(&Token::alice()));
     assert_eq!(read.status(), 200);

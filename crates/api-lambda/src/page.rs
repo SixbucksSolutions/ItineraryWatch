@@ -1,5 +1,6 @@
 //! v0.7's demo page (D106): one HTML document with one inline script, which signs in with
-//! `ClerkJS` and calls the API's routes, the users' and the watches'. **It MUST be removed when v0.8's web app ships.**
+//! `ClerkJS` and calls the API's routes, the users' and the watches'. **It MUST be removed when
+//! v0.8's web app ships.**
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!

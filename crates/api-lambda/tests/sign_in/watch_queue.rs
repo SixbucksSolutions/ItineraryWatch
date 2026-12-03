@@ -263,3 +263,26 @@ fn what_the_log_line_is_made_of_holds_no_url_address_token_or_sub() {
         }
     }
 }
+
+/// The same search as [`CELEBRITY`], spelled with the market its adapter reads by default.
+fn celebrity_variant() -> String {
+    format!("{CELEBRITY}&country=USA&currency=USD")
+}
+
+#[test]
+fn another_spelling_of_a_held_search_is_not_queued() {
+    let mut harness = alice();
+    let variant = celebrity_variant();
+    assert_ne!(variant, CELEBRITY);
+    assert_eq!(
+        id_of(CruiseLine::Celebrity, &variant),
+        id_of(CruiseLine::Celebrity, CELEBRITY),
+        "The two spellings are one search"
+    );
+    harness.make_watch(&Token::alice(), "One", &[search("celebrity", CELEBRITY)]);
+    harness.queue.sent.clear();
+
+    harness.make_watch(&Token::alice(), "Two", &[search("celebrity", &variant)]);
+
+    assert_eq!(harness.queue.sent.len(), 0);
+}

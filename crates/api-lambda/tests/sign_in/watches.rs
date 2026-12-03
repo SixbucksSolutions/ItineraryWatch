@@ -492,6 +492,18 @@ fn the_searches_rules_are_each_a_400_that_holds_no_url() {
         (vec![search("celebrity", REFUSED)], "invalid_search"),
         (vec![search("celebrity", "not a URL")], "invalid_search"),
         (
+            vec![search("celebrity", &format!(" {CELEBRITY}"))],
+            "invalid_search",
+        ),
+        (
+            vec![search("celebrity", &format!("{CELEBRITY} "))],
+            "invalid_search",
+        ),
+        (
+            vec![search("celebrity", &format!("{CELEBRITY}\u{a0}"))],
+            "invalid_search",
+        ),
+        (
             vec![search(
                 "celebrity",
                 &CELEBRITY.replace("https://", "http://"),

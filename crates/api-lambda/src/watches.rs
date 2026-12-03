@@ -19,9 +19,9 @@
 //!   least one, keeps what it leaves out, and its `searches` replace the watch's list whole.
 //! - **A title MUST be 1 to 100 characters, not only spaces, with no control character** (D99).
 //! - **A watch MUST hold at least one search, and at most one for each cruise line** (D2). Each URL
-//!   MUST be on its line's own site, with no control character, and one its line's adapter reads
-//!   (`checker::line_search_id`, through `canonical_search`, which makes no request). **No count
-//!   of watches or searches is limited beyond that.**
+//!   MUST be on its line's own site, with no control character and no whitespace, and one its
+//!   line's adapter reads (`checker::line_search_id`, through `canonical_search`, which makes no
+//!   request). **No count of watches or searches is limited beyond that.**
 //! - **A search no watch held before the write MUST be queued for its check at once** (D104),
 //!   with exactly the dispatcher's message (`dispatcher_lambda::Message::of`, D112), for the UTC
 //!   day of the time the request is handled at. The searches held are read from every watch
@@ -372,8 +372,10 @@ fn searches_of(list: &[Value]) -> Result<Vec<Checked>, Failure> {
     Ok(checked)
 }
 
-/// The search at `url` on `line`, with its id: on the line's own site, with no control character,
-/// and one its adapter reads. **The refusal names the line only, never the URL or the adapter's
+/// The search at `url` on `line`, with its id: on the line's own site, with no control character
+/// and no whitespace, and one its adapter reads. **Whitespace MUST be refused**, since the `url`
+/// crate strips it at either end, and a URL that kept it would sort first among a search's URLs
+/// (D108) and be the one every watch of that search is read and shown by. **The refusal names the line only, never the URL or the adapter's
 /// sentence**, which can quote it.
 fn check_search(line: CruiseLine, url: &str) -> Result<Checked, Failure> {
     let refused = || {
@@ -385,7 +387,10 @@ fn check_search(line: CruiseLine, url: &str) -> Result<Checked, Failure> {
             ),
         )
     };
-    if url.chars().any(char::is_control) {
+    if url
+        .chars()
+        .any(|character| character.is_control() || character.is_whitespace())
+    {
         return Err(refused());
     }
     let search = Search::new(line, url).map_err(|_| refused())?;
