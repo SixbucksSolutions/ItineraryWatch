@@ -1,6 +1,6 @@
 [package]
 name = "notifier-lambda"
-description = "The notifier Lambda function: each watch's daily summary to its recipients and the owner's alert, through SES, from the history and the watches in DynamoDB (E0.6-T02-S01, D6, D7, D9, D96)."
+description = "The notifier Lambda function: each watch's daily summary to its owner, or to a v0.6 watch's recipients, and the owner's alert, through SES, from the history, the watches and the users in DynamoDB (E0.6-T02-S01, E0.7-T03-S02, D6, D7, D9, D96, D104)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,8 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+# A user's address, which an owned watch's summary goes to (D104).
+account = { path = "../account" }
 # The owner's alert: each search's decision and the day's email.
 alert = { path = "../alert" }
 # The DynamoDB client the store calls through, built with the checker's bounded configuration.

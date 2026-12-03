@@ -481,6 +481,7 @@ SEARCH_KEYS = frozenset({"index", "id", "decision", "state", "reason", "alert", 
 OWNER_KEYS = frozenset({"outcome", "alreadyClaimed", "subject", "alerts", "ok", "error"})
 WATCH_OUTCOMES = {
     "sent": "Sent",
+    "send_failed": "Send failed: every send failed, so nothing reached anyone",
     "quiet": "Quiet: no change, nothing sent",
     "failures_only": "Failures only: no change, some search not checked, nothing sent",
     "no_result": "Claimed before with no result: nothing sent",

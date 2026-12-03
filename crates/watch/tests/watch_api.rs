@@ -376,11 +376,34 @@ mod results {
             result
         );
         for (outcome, text) in [
+            (Outcome::SendFailed, "send_failed"),
             (Outcome::Quiet, "quiet"),
             (Outcome::FailuresOnly, "failures_only"),
         ] {
             assert_eq!(serde_json::to_value(outcome).expect("JSON"), json!(text));
         }
+    }
+
+    #[test]
+    fn a_send_failed_result_round_trips_and_a_sent_one_with_every_send_failed_still_reads() {
+        // E0.7-T03-S02, D103: nothing reached anyone.
+        let failed = DayResult::new(
+            Outcome::SendFailed,
+            Some("Subject".to_owned()),
+            vec![SendResult::failed(1, "Not verified: one@example.com")],
+        )
+        .expect("A result");
+        let json = serde_json::to_value(&failed).expect("JSON");
+        assert_eq!(json["outcome"], "send_failed");
+        assert_eq!(
+            serde_json::from_value::<DayResult>(json).expect("A result"),
+            failed
+        );
+        // A day recorded before the outcome existed says `sent` for the same failed send.
+        let old = json!({"outcome": "sent", "subject": "Subject",
+            "sends": [{"recipient": 1, "ok": false, "error": "Not verified: <address>"}]});
+        let old: DayResult = serde_json::from_value(old).expect("It still reads");
+        assert_eq!(old.outcome(), Outcome::Sent);
     }
 
     #[test]
