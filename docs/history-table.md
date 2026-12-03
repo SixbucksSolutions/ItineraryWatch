@@ -14,10 +14,11 @@ says how.
   read in this epic is a `GetItem` or a `Query` on one `pk`, so none is needed.
 - **The rehearsal's table, `itinerarywatch-rehearsal`, MUST have the same layout**, so that the
   same store code reads and writes both. The rehearsal's step 1 empties it by deleting every item.
-- **v0.6's watches, owner and days go into the same table** (E0.6-T01-S03, D96), and v0.7's
-  accounts will, under prefixes of their own; **v0.7 changes a watch to an owned one** (D104).
-  **No item MAY use a `pk` other than `SEARCH#<id>` and `SAILING#<sailing key>` (v0.4), `WATCHES`,
-  `WATCH#<id>` and `OWNER` (v0.6)**; a later epic adds its own prefix here before it writes one.
+- **v0.6's watches, owner and days go into the same table** (E0.6-T01-S03, D96), and so do v0.7's
+  accounts (E0.7-T01-S02, D104), under prefixes of their own; **v0.7 changes a watch to an owned
+  one** (D104). **No item MAY use a `pk` other than `SEARCH#<id>` and `SAILING#<sailing key>`
+  (v0.4), `WATCHES`, `WATCH#<id>` and `OWNER` (v0.6), and `USER#<uuid>` and
+  `IDENTITY#<provider>|<id>` (v0.7)**; a later epic adds its own prefix here before it writes one.
 
 ## The items
 
@@ -32,6 +33,8 @@ says how.
 | A search's alert state | `SEARCH#<id>` | `ALERT` | Whether the search's last decided day was failing, and the facts the owner's alert needs the next day (E0.6-T01-S03) |
 | A watch | `WATCHES` | `WATCH#<watch id>` | Its title, its searches, and its recipients (v0.6, put by Terry, D96) or its owner (v0.7, put by the API, D104) |
 | The owner | `OWNER` | `META` | The owner's address and time zone, and from v0.7 the owner's `userId`; put by Terry (D96) |
+| A user | `USER#<uuid>` | `META` | Its id, its address and its time zone, or none; made by the API (E0.7-T01-S02, D104) |
+| An identity | `IDENTITY#<provider>\|<id>` | `META` | The provider, the caller's id there and the user it points at; **the only item that holds a provider's id**, and the commit point of making a user (D104) |
 | A watch's day | `WATCH#<watch id>` | `DAY#<YYYY-MM-DD>` | Who claimed the watch's UTC day and when, and what the notifier did, once it recorded it (D96) |
 | The owner's day | `OWNER` | `DAY#<YYYY-MM-DD>` | When the notifier claimed the owner's UTC day, and what it did with the day's alert email, once it recorded it (E0.6-T02-S01) |
 
@@ -64,6 +67,12 @@ says how.
   a watch whose `id` breaks it. **An owned watch's id is a UUIDv4 the API makes** (D104), written
   in lowercase with hyphens, 36 characters, which fits the rule; **a v0.6 watch's is a slug Terry
   picks, and MUST NOT be a UUIDv4**, so that the id says which form the item is.
+- **`<uuid>` is a user's id: a UUIDv4 (version 4, RFC 9562's variant) in lowercase with
+  hyphens**, as the `account` crate's `UserId` writes it, such as
+  `3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13`. It holds no `#`. **`<provider>`
+  is `clerk`, and `<id>` is the caller's id at that provider**, 1 to 128 of `A` to `Z`, `a` to `z`,
+  `0` to `9`, `_`, `-` and `.`, so it holds no `#` and no `|`; another identity provider adds its
+  own `<provider>` and its own rule for `<id>` in this document before it writes one.
 - **A `#` separates the parts of a key**, and the sailing key holds none of its own, so a key MAY
   be split at each `#`: `CHANGE#2026-12-01#celebrity|Celebrity Eclipse|2028-01-17` is `CHANGE`, the
   day and the sailing key.
@@ -358,6 +367,57 @@ address** (D92).
   owner's `pk` beside the owner's `META` item, which `GetItem` reads by its own key, so neither is
   read as the other.
 
+### A user
+
+**Made by the API** (E0.7-T01-S02, D104), by the `account` crate's `AccountStore` over `store`'s
+`DynamoStore`. It is read with one `GetItem` of `USER#<uuid>`, `META`. **It holds no provider's id**:
+the identity item points at the user, and the user does not point back.
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `id` | `S` | The user's id, as in its `pk` |
+| `email` | `S` | The user's address, from a claim in the identity provider's session token; refreshed on each login |
+| `timeZone` | `S`, `NULL` or absent | An IANA name the user sets, or none: a time is then shown in UTC, labelled (D96). Its shape is checked, 1 to 64 of `A` to `Z`, `a` to `z`, `0` to `9`, `/`, `_`, `-` and `+`; **the API checks the name against its compiled-in database** (D99) before it writes one |
+
+- **A store MUST refuse to read a user** whose `id` is not a version 4 UUID in lowercase with
+  hyphens or does not give back its `pk`, whose address is not one, whose `timeZone` is empty or
+  breaks the shape, or that has a field this table does not list. Its error text hides every word
+  that holds an `@` (D92).
+- **A write to an existing user is a `PutItem` of the whole item** on the condition that it exists
+  and still holds the `email` and `timeZone` read (`attribute_exists(pk) AND #email = :email` and
+  the `timeZone` as read, `NULL` or absent for none), so that it never makes a user with no
+  identity and one write never loses the other's field. A failed condition reads the user again,
+  at most 4 times in all. The store makes no `UpdateItem` call.
+
+### An identity
+
+**The only item that holds an identity provider's id** (D104): `IDENTITY#clerk|<Clerk user id>`,
+`META`. **No response, path, log, error text or other item MAY hold it.** It is read with one
+`GetItem`.
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `provider` | `S` | The provider, as in its `pk`: `clerk` |
+| `subject` | `S` | The caller's id at the provider, as in its `pk` |
+| `userId` | `S` | The id of the user it points at |
+
+- **A store MUST refuse to read an identity** whose fields do not give back its `pk` and `sk`,
+  whose `subject` breaks the rule above, whose `userId` is not a version 4 UUID, or that has a
+  field this table does not list. **Its error text names its key as `IDENTITY#..`, never as
+  stored, and holds no attribute's name or value**, so that an item typed wrong by hand never
+  echoes a provider's id.
+- **A user is made in two puts** (D66, D104): the user item on `attribute_not_exists(pk)`, then the
+  identity item last, on `attribute_not_exists(pk)`, as the commit point. **An identity that exists
+  always has its user**; a user item with no identity, which a call cut off between the puts
+  leaves, is never reached from an identity and nothing reads it. A call whose identity put fails
+  its condition reads the identity again. **When it points at another user, the call lost the
+  race**: it deletes its own user item, with a `DeleteItem` that may fail harmlessly, and gives the
+  winner's user id. **When it points at the call's own user, the put landed and the SDK's retry of
+  it was refused**, and the call MUST NOT delete that user. A call that finds the identity first
+  writes nothing.
+- **No item but the identity holds a provider's id, and no item but a user, a watch and the owner
+  holds an address.**
+
 ## How a check is written
 
 - **At most one check per search per UTC day.** The check item MUST be written last, on the
@@ -382,6 +442,8 @@ address** (D92).
 | A sailing's versions, oldest first | `Query` on `pk = SAILING#<sailing key>`, `sk` beginning with `V#` |
 | Every watch | `Query` on `pk = WATCHES`, `sk` beginning with `WATCH#`, every page |
 | One watch by its id | `GetItem` of `WATCHES`, `WATCH#<watch id>` |
+| A user | `GetItem` of `USER#<uuid>`, `META` |
+| The user an identity points at | `GetItem` of `IDENTITY#<provider>\|<id>`, `META`, then `GetItem` of the user it names |
 | The owner | `GetItem` of `OWNER`, `META` |
 | A watch's day | `GetItem` of `WATCH#<watch id>`, `DAY#<YYYY-MM-DD>` |
 | The owner's day | `GetItem` of `OWNER`, `DAY#<YYYY-MM-DD>` |

@@ -1,0 +1,360 @@
+//! An in-memory [`AccountStore`], for tests.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use watch::EmailAddress;
+
+use crate::{AccountStore, Identity, MadeUser, TimeZone, User, UserId};
+
+/// An in-memory store with the table's behaviour: a user is made with its identity written last,
+/// an identity that has a user is not made again, and a write to a user that is not stored writes
+/// nothing.
+///
+/// [`MemoryAccountStore::cut_off_after`] makes it refuse every [`AccountStore`] write after a
+/// given number, as if the API stopped there, so that a test can leave a user item with no
+/// identity, as a call cut off between the two writes does; [`MemoryAccountStore::reconnect`]
+/// lets writes through again. Its `Debug` holds no address and no provider's id.
+#[derive(Clone, Debug, Default)]
+pub struct MemoryAccountStore {
+    users: BTreeMap<UserId, User>,
+    identities: BTreeMap<Identity, UserId>,
+    allowed: Option<usize>,
+}
+
+/// Why a [`MemoryAccountStore`] refused a write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemoryAccountError {
+    /// The store was cut off with [`MemoryAccountStore::cut_off_after`], and stored nothing.
+    CutOff,
+}
+
+impl fmt::Display for MemoryAccountError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("The store is cut off, and stored nothing")
+    }
+}
+
+impl std::error::Error for MemoryAccountError {}
+
+impl MemoryAccountStore {
+    /// An empty store.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Lets `writes` more [`AccountStore`] writes through (each of a user item and an identity
+    /// item is one), then refuses every one with [`MemoryAccountError::CutOff`], storing nothing,
+    /// until [`MemoryAccountStore::reconnect`].
+    pub fn cut_off_after(&mut self, writes: usize) {
+        self.allowed = Some(writes);
+    }
+
+    /// Lets every write through again.
+    pub fn reconnect(&mut self) {
+        self.allowed = None;
+    }
+
+    /// The id of every user item stored, with or without an identity, in order, for a test to look
+    /// at.
+    #[must_use]
+    pub fn user_ids(&self) -> Vec<UserId> {
+        self.users.keys().copied().collect()
+    }
+
+    /// How many identity items are stored.
+    #[must_use]
+    pub fn identity_count(&self) -> usize {
+        self.identities.len()
+    }
+
+    /// Takes one write from the allowance, or refuses it when the store is cut off.
+    fn admit(&mut self) -> Result<(), MemoryAccountError> {
+        match &mut self.allowed {
+            Some(0) => Err(MemoryAccountError::CutOff),
+            Some(left) => {
+                *left -= 1;
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// Puts `changed` over the stored user `id`, when one is stored and differs from it: that
+    /// user as stored.
+    fn change(
+        &mut self,
+        id: &UserId,
+        change: impl FnOnce(&User) -> User,
+    ) -> Result<Option<User>, MemoryAccountError> {
+        let Some(stored) = self.users.get(id) else {
+            return Ok(None);
+        };
+        let changed = change(stored);
+        if &changed == stored {
+            return Ok(Some(changed));
+        }
+        self.admit()?;
+        self.users.insert(*id, changed.clone());
+        Ok(Some(changed))
+    }
+}
+
+impl AccountStore for MemoryAccountStore {
+    type Error = MemoryAccountError;
+
+    fn user_for_identity(&self, identity: &Identity) -> Result<Option<User>, Self::Error> {
+        Ok(self
+            .identities
+            .get(identity)
+            .and_then(|id| self.users.get(id))
+            .cloned())
+    }
+
+    fn user(&self, id: &UserId) -> Result<Option<User>, Self::Error> {
+        Ok(self.users.get(id).cloned())
+    }
+
+    fn make_user(
+        &mut self,
+        identity: &Identity,
+        email: &EmailAddress,
+    ) -> Result<MadeUser, Self::Error> {
+        if let Some(existing) = self.identities.get(identity) {
+            return Ok(MadeUser::Existing(*existing));
+        }
+        let user = User::new(UserId::random(), email.clone(), None);
+        // The user first, the identity last: the identity is the commit point.
+        self.admit()?;
+        self.users.insert(*user.id(), user.clone());
+        self.admit()?;
+        self.identities.insert(identity.clone(), *user.id());
+        Ok(MadeUser::Made(user))
+    }
+
+    fn refresh_email(
+        &mut self,
+        id: &UserId,
+        email: &EmailAddress,
+    ) -> Result<Option<User>, Self::Error> {
+        self.change(id, |user| user.with_email(email.clone()))
+    }
+
+    fn set_time_zone(
+        &mut self,
+        id: &UserId,
+        time_zone: Option<&TimeZone>,
+    ) -> Result<Option<User>, Self::Error> {
+        self.change(id, |user| user.with_time_zone(time_zone.cloned()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn email(text: &str) -> EmailAddress {
+        EmailAddress::new(text).expect("A real address")
+    }
+
+    fn clerk(text: &str) -> Identity {
+        Identity::clerk(text).expect("An identity")
+    }
+
+    fn zone(name: &str) -> TimeZone {
+        TimeZone::new(name).expect("A zone")
+    }
+
+    fn made(result: MadeUser) -> User {
+        match result {
+            MadeUser::Made(user) => user,
+            MadeUser::Existing(_) => panic!("A user was made"),
+        }
+    }
+
+    #[test]
+    fn a_user_is_made_with_the_address_and_no_time_zone_and_is_found_both_ways() {
+        let mut store = MemoryAccountStore::new();
+        let identity = clerk("user_2exampleone");
+        assert_eq!(store.user_for_identity(&identity), Ok(None));
+        let user = made(
+            store
+                .make_user(&identity, &email("one@example.com"))
+                .expect("Made"),
+        );
+        assert_eq!(user.email().expose(), "one@example.com");
+        assert_eq!(user.time_zone(), None);
+        assert_eq!(store.user_for_identity(&identity), Ok(Some(user.clone())));
+        assert_eq!(store.user(user.id()), Ok(Some(user.clone())));
+        assert_eq!(store.user_ids(), [*user.id()]);
+        assert_eq!(store.identity_count(), 1);
+        assert_eq!(store.user(&UserId::random()), Ok(None));
+    }
+
+    #[test]
+    fn an_identity_with_a_user_is_not_made_a_second_one_and_the_existing_id_is_given() {
+        let mut store = MemoryAccountStore::new();
+        let identity = clerk("user_2exampleone");
+        let user = made(
+            store
+                .make_user(&identity, &email("one@example.com"))
+                .expect("Made"),
+        );
+        assert_eq!(
+            store.make_user(&identity, &email("other@example.com")),
+            Ok(MadeUser::Existing(*user.id()))
+        );
+        assert_eq!(store.user_ids().len(), 1);
+        assert_eq!(
+            store
+                .user(user.id())
+                .expect("Read")
+                .expect("A user")
+                .email()
+                .expose(),
+            "one@example.com",
+            "The address is refreshed by refresh_email only"
+        );
+        // Another identity is another user.
+        let second = made(
+            store
+                .make_user(&clerk("user_2exampletwo"), &email("two@example.com"))
+                .expect("Made"),
+        );
+        assert_ne!(second.id(), user.id());
+        assert_eq!(store.identity_count(), 2);
+    }
+
+    #[test]
+    fn a_user_made_with_the_cut_off_after_its_own_item_has_no_identity_and_is_never_found_by_it() {
+        let mut store = MemoryAccountStore::new();
+        let identity = clerk("user_2exampleone");
+        store.cut_off_after(1);
+        assert_eq!(
+            store.make_user(&identity, &email("one@example.com")),
+            Err(MemoryAccountError::CutOff)
+        );
+        // The user item was written, and the identity, the commit point, was not.
+        assert_eq!(store.user_ids().len(), 1);
+        assert_eq!(store.identity_count(), 0);
+        assert_eq!(store.user_for_identity(&identity), Ok(None));
+
+        // A cut-off before either write writes nothing.
+        let mut store = MemoryAccountStore::new();
+        store.cut_off_after(0);
+        assert_eq!(
+            store.make_user(&identity, &email("one@example.com")),
+            Err(MemoryAccountError::CutOff)
+        );
+        assert_eq!(store.user_ids(), Vec::new());
+    }
+
+    #[test]
+    fn after_a_cut_off_the_next_call_makes_one_user_the_identity_reaches() {
+        let mut store = MemoryAccountStore::new();
+        let identity = clerk("user_2exampleone");
+        store.cut_off_after(1);
+        store
+            .make_user(&identity, &email("one@example.com"))
+            .expect_err("Cut off");
+        let orphan = store.user_ids()[0];
+        store.reconnect();
+        let user = made(
+            store
+                .make_user(&identity, &email("one@example.com"))
+                .expect("Made"),
+        );
+        assert_ne!(user.id(), &orphan, "The next call made its own user");
+        assert_eq!(store.user_for_identity(&identity), Ok(Some(user.clone())));
+        assert_eq!(store.user_ids().len(), 2, "The orphan is left, unreached");
+        assert_eq!(
+            store.make_user(&identity, &email("one@example.com")),
+            Ok(MadeUser::Existing(*user.id()))
+        );
+    }
+
+    #[test]
+    fn the_address_is_refreshed_and_an_unchanged_one_writes_nothing() {
+        let mut store = MemoryAccountStore::new();
+        let user = made(
+            store
+                .make_user(&clerk("user_2exampleone"), &email("one@example.com"))
+                .expect("Made"),
+        );
+        store.cut_off_after(0);
+        // The same address is no write, so a cut-off store still answers.
+        let same = store
+            .refresh_email(user.id(), &email("one@example.com"))
+            .expect("No write")
+            .expect("A user");
+        assert_eq!(same, user);
+        assert_eq!(
+            store.refresh_email(user.id(), &email("two@example.com")),
+            Err(MemoryAccountError::CutOff)
+        );
+        store.reconnect();
+        let moved = store
+            .refresh_email(user.id(), &email("two@example.com"))
+            .expect("Written")
+            .expect("A user");
+        assert_eq!(moved.email().expose(), "two@example.com");
+        assert_eq!(store.user(user.id()), Ok(Some(moved)));
+        assert_eq!(
+            store.refresh_email(&UserId::random(), &email("two@example.com")),
+            Ok(None),
+            "No user is made by a refresh"
+        );
+        assert_eq!(store.user_ids().len(), 1);
+    }
+
+    #[test]
+    fn a_time_zone_is_set_replaced_and_cleared_and_the_address_is_kept() {
+        let mut store = MemoryAccountStore::new();
+        let user = made(
+            store
+                .make_user(&clerk("user_2exampleone"), &email("one@example.com"))
+                .expect("Made"),
+        );
+        let lisbon = zone("Europe/Lisbon");
+        let set = store
+            .set_time_zone(user.id(), Some(&lisbon))
+            .expect("Set")
+            .expect("A user");
+        assert_eq!(set.time_zone(), Some(&lisbon));
+        assert_eq!(set.email().expose(), "one@example.com");
+        let tokyo = zone("Asia/Tokyo");
+        let replaced = store
+            .set_time_zone(user.id(), Some(&tokyo))
+            .expect("Set")
+            .expect("A user");
+        assert_eq!(replaced.time_zone(), Some(&tokyo));
+        let cleared = store
+            .set_time_zone(user.id(), None)
+            .expect("Cleared")
+            .expect("A user");
+        assert_eq!(cleared, user);
+        assert_eq!(
+            store.set_time_zone(&UserId::random(), Some(&tokyo)),
+            Ok(None),
+            "No user is made by a time zone"
+        );
+        assert_eq!(store.user_ids().len(), 1);
+    }
+
+    #[test]
+    fn neither_the_store_nor_its_errors_show_an_address_or_a_provider_id() {
+        let mut store = MemoryAccountStore::new();
+        let identity = clerk("user_2exampleone");
+        store
+            .make_user(&identity, &email("one@example.com"))
+            .expect("Made");
+        store.cut_off_after(0);
+        let error = store
+            .make_user(&clerk("user_2exampletwo"), &email("two@example.com"))
+            .expect_err("Cut off");
+        let text = format!("{store:?} {error} {error:?}");
+        assert!(!text.contains("example.com"), "{text}");
+        assert!(!text.contains("2example"), "{text}");
+    }
+}
