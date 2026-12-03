@@ -1,0 +1,19 @@
+{
+  "pk": { "S": "WATCHES" },
+  "sk": { "S": "WATCH#0e8f3b1a-7c24-4a69-b5d0-9f1e2c3a4b5d" },
+  "id": { "S": "0e8f3b1a-7c24-4a69-b5d0-9f1e2c3a4b5d" },
+  "title": { "S": "Jan 2028 (Caribbean)" },
+  "searches": {
+    "L": [
+      {
+        "M": {
+          "cruiseLine": { "S": "celebrity" },
+          "url": {
+            "S": "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD"
+          }
+        }
+      }
+    ]
+  },
+  "owner": { "S": "6f1c9a52-3b7e-4d08-8c41-0a5e2b9d7f13" }
+}

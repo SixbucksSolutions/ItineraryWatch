@@ -16,6 +16,7 @@ sailing = { path = "../sailing" }
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt"] }
+uuid.workspace = true
 watch = { path = "../watch" }
 
 [dev-dependencies]

@@ -33,6 +33,7 @@ sha2 = "0.11.2"
 # The async runtime the AWS SDK's futures run on (E0.4-T02-S01); each crate adds the features it uses.
 tokio = { version = "1.54.1", default-features = false }
 url = "2.5.9"
+# A watch's id and its owner are UUIDv4s (E0.7-T01-S03, D104); only version 4 is made, so only its feature.
 uuid = { version = "1.29.3", features = ["v4"] }
 
 # CI runs Clippy with `-D warnings`, so each `warn` here fails CI too.

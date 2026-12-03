@@ -14,11 +14,11 @@ says how.
   read in this epic is a `GetItem` or a `Query` on one `pk`, so none is needed.
 - **The rehearsal's table, `itinerarywatch-rehearsal`, MUST have the same layout**, so that the
   same store code reads and writes both. The rehearsal's step 1 empties it by deleting every item.
-- **v0.6's watches, owner and days go into the same table** (E0.6-T01-S03, D96), and v0.7's
-  accounts (E0.7-T01-S02, D104) under prefixes of their own. **No item MAY use a `pk` other than
-  `SEARCH#<id>` and `SAILING#<sailing key>` (v0.4), `WATCHES`, `WATCH#<id>` and `OWNER` (v0.6),
-  and `USER#<uuid>` and `IDENTITY#<provider>|<id>` (v0.7)**; a later epic adds its own prefix here
-  before it writes one.
+- **v0.6's watches, owner and days go into the same table** (E0.6-T01-S03, D96), and so do v0.7's
+  accounts (E0.7-T01-S02, D104), under prefixes of their own; **v0.7 changes a watch to an owned
+  one** (D104). **No item MAY use a `pk` other than `SEARCH#<id>` and `SAILING#<sailing key>`
+  (v0.4), `WATCHES`, `WATCH#<id>` and `OWNER` (v0.6), and `USER#<uuid>` and
+  `IDENTITY#<provider>|<id>` (v0.7)**; a later epic adds its own prefix here before it writes one.
 
 ## The items
 
@@ -26,16 +26,17 @@ says how.
 | --- | --- | --- | --- |
 | A search | `SEARCH#<id>` | `META` | Its cruise line and its search URL, put by the checker before each check (E0.4-T03-S01) |
 | A check | `SEARCH#<id>` | `CHECK#<YYYY-MM-DD>` | The UTC day, when it was read, how many requests, and `read` with the count of sailings, or `failed` with its D9 reason and detail |
+| A search's attempt | `SEARCH#<id>` | `ATTEMPT#<YYYY-MM-DD>` | The UTC day, the search's cruise line and when the attempt was claimed, before the search is read (E0.7-T01-S04) |
 | A listing | `SEARCH#<id>` | `LISTED#<sailing key>` | When the search first and last listed the sailing, the version it last saw, and each span it was listed, so a sailing removed and listed again keeps both |
 | A change | `SEARCH#<id>` | `CHANGE#<YYYY-MM-DD>#<sailing key>` | `new`, `changed` or `removed`, with the versions before and after, for v0.6's summary |
 | A version | `SAILING#<sailing key>` | `V#<nnnnnn>` | One version of the sailing's record (D57, D59) in the `sailing` crate's JSON, when it was first and last read |
 | A search's alert state | `SEARCH#<id>` | `ALERT` | Whether the search's last decided day was failing, and the facts the owner's alert needs the next day (E0.6-T01-S03) |
-| A watch | `WATCHES` | `WATCH#<watch id>` | Its title, its searches and its recipients; put by Terry (E0.6-T01-S03, D96) |
-| The owner | `OWNER` | `META` | The owner's address and time zone; put by Terry (D96) |
-| A watch's day | `WATCH#<watch id>` | `DAY#<YYYY-MM-DD>` | Who claimed the watch's UTC day and when, and what the notifier did, once it recorded it (D96) |
-| The owner's day | `OWNER` | `DAY#<YYYY-MM-DD>` | When the notifier claimed the owner's UTC day, and what it did with the day's alert email, once it recorded it (E0.6-T02-S01) |
+| A watch | `WATCHES` | `WATCH#<watch id>` | Its title, its searches, and its recipients (v0.6, put by Terry, D96) or its owner (v0.7, put by the API, D104) |
+| The owner | `OWNER` | `META` | The owner's address and time zone, and from v0.7 the owner's `userId`; put by Terry (D96) |
 | A user | `USER#<uuid>` | `META` | Its id, its address and its time zone, or none; made by the API (E0.7-T01-S02, D104) |
 | An identity | `IDENTITY#<provider>\|<id>` | `META` | The provider, the caller's id there and the user it points at; **the only item that holds a provider's id**, and the commit point of making a user (D104) |
+| A watch's day | `WATCH#<watch id>` | `DAY#<YYYY-MM-DD>` | Who claimed the watch's UTC day and when, and what the notifier did, once it recorded it (D96) |
+| The owner's day | `OWNER` | `DAY#<YYYY-MM-DD>` | When the notifier claimed the owner's UTC day, and what it did with the day's alert email, once it recorded it (E0.6-T02-S01) |
 
 - **`<id>` is the search's id: the SHA-256 of its canonical form's UTF-8 bytes, written as 64
   lowercase hexadecimal digits** (E0.4-T02-S02), which the `checker` crate's `search_id` computes.
@@ -61,11 +62,14 @@ says how.
   the latest plus 1. It MUST be written in decimal, zero-padded to 6 digits, so that the versions
   sort in order: `V#000001`, `V#000002`, up to `V#999999`. The store MUST refuse to write a version
   past `V#999999` rather than write a seventh digit.
-- **`<watch id>` is the watch's id, which Terry picks: a slug of 1 to 64 characters, each `a` to
-  `z`, `0` to `9` or `-`.** It holds no `#`. **It is the only form any code MAY assume**: a store
-  MUST refuse to read a watch whose `id` breaks it, since Terry puts watches by hand.
-- **`<uuid>` is a user's id: a version 4 UUID in lowercase with hyphens**, as the `account` crate's
-  `UserId` writes it, such as `3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13`. It holds no `#`. **`<provider>`
+- **`<watch id>` is the watch's id: a slug of 1 to 64 characters, each `a` to `z`, `0` to `9` or
+  `-`.** It holds no `#`. **It is the only form any code MAY assume**: a store MUST refuse to read
+  a watch whose `id` breaks it. **An owned watch's id is a UUIDv4 the API makes** (D104), written
+  in lowercase with hyphens, 36 characters, which fits the rule; **a v0.6 watch's is a slug Terry
+  picks, and MUST NOT be a UUIDv4**, so that the id says which form the item is.
+- **`<uuid>` is a user's id: a UUIDv4 (version 4, RFC 9562's variant) in lowercase with
+  hyphens**, as the `account` crate's `UserId` writes it, such as
+  `3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13`. It holds no `#`. **`<provider>`
   is `clerk`, and `<id>` is the caller's id at that provider**, 1 to 128 of `A` to `Z`, `a` to `z`,
   `0` to `9`, `_`, `-` and `.`, so it holds no `#` and no `|`; another identity provider adds its
   own `<provider>` and its own rule for `<id>` in this document before it writes one.
@@ -150,6 +154,33 @@ object as `M`, by one function each way in the `store` crate.
 check exists for its day. A failed condition writes nothing, and is no error: the day was
 already checked.
 
+### A search's attempt
+
+**A search's attempt is claimed before the search is read, once a UTC day** (E0.7-T01-S04, D104),
+so that a check delivered twice never reads a cruise line twice in one day. It is the `history`
+crate's `Attempt`, which `checker::claim_attempt` writes.
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `search` | `S` | The search's id, as in its `pk` |
+| `day` | `S` | The UTC day, as in its `sk` |
+| `cruiseLine` | `S` | The search's cruise line, as a search's |
+| `claimedAt` | `N` | When the attempt was claimed |
+
+- **An attempt is put on the condition `attribute_not_exists(pk)`**, and never written again. A
+  failed condition writes nothing, and is no error: the day was already attempted, and the search
+  MUST NOT be read again that day.
+- **It does not replace the check**: the check is written after the read, on its own condition,
+  and stays the commit point; a day already checked is still refused, and a failed read is still
+  a check (D9). An attempt with no check is a read still running, or one that stopped before its
+  check was stored.
+- **The day's last search is done when each of the day's searches has its check for the day**
+  (`checker::all_checked`), and attempts do not count: the attempt only stops a second read, and
+  the lines are read in parallel, so a later claim can finish first. A check made by hand, with no
+  attempt, counts.
+- **No read of a search's history picks it up**: its sort key begins with none of `CHECK#`,
+  `LISTED#` and `CHANGE#`, as the alert state's does not.
+
 ### A listing
 
 | Attribute | Type | Holds |
@@ -212,37 +243,76 @@ or a string; a read also accepts them absent.
 
 ### A watch
 
-**Terry puts it himself**, with `aws dynamodb put-item` and a file he fills in from
-`infra/watch.example.json`; no agent and no workflow writes it (D96). A store reads every watch
-with one `Query` of `pk = WATCHES`, `sk` beginning with `WATCH#`, every page.
+**A watch is one of two forms, and a store MUST refuse to read any mix** (E0.7-T01-S03, D104):
+
+| Form | Id | `owner` | `recipients` | Put by |
+| --- | --- | --- | --- | --- |
+| An owned watch, from v0.7 | A UUIDv4 | The user's UUID, a UUIDv4 | None | The API, through the conditional writes below |
+| A v0.6 watch | A slug that is not a UUIDv4 | None | At least one | Terry, with `aws dynamodb put-item` from `infra/watch.example.json` (D96), until his is moved to a user |
+
+**An owned watch emails its owner only**, at the address in the owner's user item (E0.7-T03-S02);
+the notifier reads a v0.6 watch until Terry's is moved, and a later epic MAY drop it. **Both forms
+sit at `WATCHES`, `WATCH#<watch id>`**, so that a store reads every watch with one `Query` of
+`pk = WATCHES`, `sk` beginning with `WATCH#`, every page. `infra/owned-watch.example.json` shows an
+owned watch's item, with placeholder UUIDs.
 
 | Attribute | Type | Holds |
 | --- | --- | --- |
 | `id` | `S` | The watch's id, as in its `sk` |
 | `title` | `S` | The title, not empty |
 | `searches` | `L` | At least one search, and at most one for each cruise line (D2): an `M` of `cruiseLine`, an `S`, the line in the `sailing` crate's JSON, `celebrity` or `norwegian`, and `url`, an `S`, an `https` URL on that line's own site, `www.celebritycruises.com` or `www.ncl.com`, with no user name, password or port |
-| `recipients` | `L` | At least one recipient, in the order the emails go: an `M` of `email`, an `S`, an address, and `timeZone`, an `S` holding an IANA name, or `NULL` or absent for none (UTC, labelled) |
+| `owner` | `S`, or absent | An owned watch's user's UUID, a UUIDv4 in lowercase with hyphens; absent in a v0.6 watch, and `NULL` is read as absent |
+| `recipients` | `L` | A v0.6 watch's at least one recipient, in the order the emails go: an `M` of `email`, an `S`, an address, and `timeZone`, an `S` holding an IANA name, or `NULL` or absent for none (UTC, labelled); absent in an owned watch |
 
 - **A store MUST refuse to read a watch** whose `id` breaks the rule above or does not give back
-  its `sk`, whose title is empty, that has no search, two searches for one line, a URL off its
-  line's site or no recipient, that has a field this table does not list, or whose `timeZone` is
-  empty. **A time zone's name is checked no further than that** when it is read.
+  its `sk`, whose title is empty, that has no search, two searches for one line or a URL off its
+  line's site, that has a field this table does not list, or whose `timeZone` is empty. **It MUST
+  also refuse a watch of neither form**: with both `owner` and `recipients`, with neither, with an
+  `owner` that is not a UUIDv4 in lowercase with hyphens, with an `owner` and an id that is not a
+  UUIDv4, with `recipients` and an id that is a UUIDv4, or with `recipients` and none in the list.
+  **A time zone's name is checked no further than that** when it is read.
 - **Each watch's item MUST be read on its own** (E0.6-T02-S01, D99): an item a store refuses is
   given back in its place, as unreadable, with its id as its `sk` holds it after `WATCH#` and why,
   every `@` word of both hidden, and **the other watches MUST still be read**, so that one item
   typed wrong never silences the rest. Only a failure of the `Query` itself fails the read.
+- **The API's writes of an owned watch** (E0.7-T01-S03, D104), each one call and each
+  conditional, so that a user makes a watch, or replaces or removes their own, and never
+  another's:
+
+  | Write | Call | Condition |
+  | --- | --- | --- |
+  | Make a watch | `PutItem` | `attribute_not_exists(pk)`; **its id MUST be one the API made**, a random UUIDv4, never one a caller chose |
+  | Replace a watch, whole | `PutItem` | `attribute_exists(pk) AND #owner = :owner`, `:owner` the watch's own `owner`, the caller's UUID |
+  | Remove a watch | `DeleteItem` | `attribute_exists(pk) AND #owner = :owner`, `:owner` the caller's UUID |
+  | Read one watch by its id | `GetItem`, consistent | None; an item whose `owner` is not the caller's is not read as a watch |
+
+  **A failed condition is told apart from success and from an error, and writes nothing.** It is
+  one answer for a key nothing holds, another user's watch and a v0.6 watch, which has no `owner`,
+  so **the API answers 404 for each and never 403**, and never confirms that another's watch
+  exists. Since a make takes only an id the API made, no route makes a watch at an id a caller
+  chose, or tells a free id from another's. **A v0.6 watch is never written by code.** `owner` is
+  a reserved word in `DynamoDB`'s expressions, so a condition names it through `#owner`. **No new
+  action is needed** (D47).
 - **An address MUST NOT be committed, logged or shown** (D92). A store's error text for an
   unreadable item hides every word that holds an `@`.
 
 ### The owner
 
-**Terry puts it himself**, from `infra/owner.example.json`, the same way. It is read with one
-`GetItem` of `OWNER`, `META`, and its fields are a recipient's.
+**Terry puts it himself**, with `aws dynamodb put-item` from `infra/owner.example.json`, as he puts
+a v0.6 watch. It is read with one `GetItem` of `OWNER`, `META`, and its fields are a recipient's,
+with one more.
 
 | Attribute | Type | Holds |
 | --- | --- | --- |
 | `email` | `S` | The owner's address |
 | `timeZone` | `S`, `NULL` or absent | An IANA name, as a recipient's |
+| `userId` | `S`, `NULL` or absent | From v0.7, the UUID of the owner's own user (`USER#<uuid>`), a UUIDv4 in lowercase with hyphens, which Terry puts by hand once the user exists (D104) |
+
+- **`userId` is optional on read**: Terry's item has none until v0.7's demo, and the notifier reads
+  the item every day, so its absence MUST NOT break a read. **One that is there and is not a
+  UUIDv4 (version 4, RFC 9562's variant) in lowercase with hyphens makes the item unreadable.**
+  `infra/owner.example.json` holds none, so that no placeholder is ever copied into the table. A
+  write of the item leaves `userId` out when there is none.
 
 ### A watch's day
 
@@ -365,14 +435,16 @@ the identity item points at the user, and the user does not point back.
 | --- | --- |
 | A search's checks, oldest first | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `CHECK#` |
 | Whether a day is checked | `GetItem` of `SEARCH#<id>`, `CHECK#<YYYY-MM-DD>` |
+| A search's attempt on a day | `GetItem` of `SEARCH#<id>`, `ATTEMPT#<YYYY-MM-DD>` |
 | A search's listings | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `LISTED#` |
 | A search's changes on one day | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `CHANGE#<YYYY-MM-DD>#` |
 | A sailing's latest version | `Query` on `pk = SAILING#<sailing key>`, `sk` beginning with `V#`, newest first, limit 1 |
 | A sailing's versions, oldest first | `Query` on `pk = SAILING#<sailing key>`, `sk` beginning with `V#` |
 | Every watch | `Query` on `pk = WATCHES`, `sk` beginning with `WATCH#`, every page |
+| One watch by its id | `GetItem` of `WATCHES`, `WATCH#<watch id>` |
+| A user | `GetItem` of `USER#<uuid>`, `META` |
+| The user an identity points at | `GetItem` of `IDENTITY#<provider>\|<id>`, `META`, then `GetItem` of the user it names |
 | The owner | `GetItem` of `OWNER`, `META` |
 | A watch's day | `GetItem` of `WATCH#<watch id>`, `DAY#<YYYY-MM-DD>` |
 | The owner's day | `GetItem` of `OWNER`, `DAY#<YYYY-MM-DD>` |
 | A search's alert state | `GetItem` of `SEARCH#<id>`, `ALERT` |
-| A user | `GetItem` of `USER#<uuid>`, `META` |
-| The user an identity points at | `GetItem` of `IDENTITY#<provider>\|<id>`, `META`, then `GetItem` of the user it names |

@@ -544,9 +544,11 @@ dependencies = [
  "celebrity",
  "history",
  "http",
+ "norwegian",
  "sailing",
  "serde_json",
  "sha2",
+ "watch",
 ]
 
 [[package]]
@@ -2239,6 +2241,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "uuid",
  "watch",
 ]
 
@@ -2743,6 +2746,7 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
+ "uuid",
 ]
 
 [[package]]

@@ -4,7 +4,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
-use uuid::{Uuid, Variant, Version};
+use uuid::Uuid;
 
 use crate::UserIdError;
 
@@ -45,8 +45,11 @@ impl UserId {
         if !plain {
             return Err(UserIdError::NotLowercaseHyphenated);
         }
-        let uuid = Uuid::parse_str(text).map_err(|_| UserIdError::NotLowercaseHyphenated)?;
-        Self::try_from(uuid)
+        // The `watch` crate's parser is the one check of a `UUIDv4`'s text (D104); the shape is
+        // checked above only to say which error it is.
+        watch::parse_uuid_v4(text)
+            .map(Self)
+            .ok_or(UserIdError::NotVersion4)
     }
 
     /// The id as a [`Uuid`], for the `watch` crate's owner and watches (E0.7-T01-S03).
@@ -83,7 +86,7 @@ impl TryFrom<Uuid> for UserId {
 
     /// The id of a [`Uuid`], refused unless it is a version 4 UUID of the RFC 4122 variant.
     fn try_from(uuid: Uuid) -> Result<Self, Self::Error> {
-        if uuid.get_version() == Some(Version::Random) && uuid.get_variant() == Variant::RFC4122 {
+        if watch::is_uuid_v4(&uuid) {
             Ok(Self(uuid))
         } else {
             Err(UserIdError::NotVersion4)

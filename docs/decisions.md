@@ -1341,7 +1341,7 @@ crate and D66's item table.
   first or last day names its check.
 - **v0.6's summaries report per day**, so a day is the grain they need.
 
-## D77: JavaScript is used for the Markdown checks' custom rule only
+## D77: JavaScript is used for the Markdown checks' custom rule only (an exception for v0.7's demo page in D106)
 
 **The architect, 2026-11-30**, on a point E0.4-T01-S05's dev lead raised: D38's order of languages
 does not name tooling that only one language can extend.
@@ -2030,3 +2030,65 @@ block as written after D104, with the architect's calls in it, each of which Ter
 - **No turn starts until Terry says so.** T01's dev lead starts once the keeper has made T01's plan
   lease and told agentspace's architect (D1); its milestone is added, and its cards move to In
   Progress, only once the dev lead is running and its model and effort are checked (D82, D94).
+
+## D106: v0.7's demo page, and how the API checks Clerk's token
+
+**Terry, 2026-12-02**: "yes, inline JS for the demo page only", on the architect's recommendation
+from E0.7-T01-S01's research (PR #71, `docs/research/clerk.md`). This makes one exception to D77,
+and settles the points D105 left to that research.
+
+- **v0.7's demo is driven from one static HTML page, served by the API function at
+  `GET https://api.itinerarywatch.com/`**, unauthenticated, in E0.7-T02-S01. It loads ClerkJS from
+  Clerk's Frontend API with two script tags, signs the user in, and calls the API's routes with a
+  token from `getToken()` before each call, sent as a Bearer token. **Why:** a session token lives
+  60 seconds and a production instance refuses `localhost`, so no copied token or command-line
+  client can drive the API; Clerk's OAuth gives an access token, not a session token.
+- **The page MAY hold inline JavaScript, and no other file in the repository MAY, beside D77's
+  Markdown checks.** No npm, no build and no TypeScript for it. **It MUST be removed when v0.8's web
+  app ships.** It is sent `Cache-Control: private, no-store` with the Content Security Policy
+  Clerk documents for ClerkJS, which the research lists.
+- **Clerk's publishable key is in the page as configuration** (D3): it is public by design, and
+  MUST NOT be confused with the secret key, which ItineraryWatch does not use.
+- **The architect's calls on the token, which Terry MAY overrule:**
+  - **It is read from the `Authorization` header only**, never from Clerk's `__session` cookie.
+  - **It is verified with no network call**, by Clerk's PEM public key held as configuration, its
+    algorithm RS256, its issuer exactly the configured one (expected
+    `https://clerk.itinerarywatch.com`), its times with at most 5 seconds' skew.
+  - **`azp` MUST be present, and MUST be one of the configured origins**: in v0.7,
+    `https://api.itinerarywatch.com` alone; v0.8 adds `https://itinerarywatch.com`.
+  - **`sts` MUST be `active`**: any other session status is refused.
+  - **The address is the `email` claim** Terry adds on Clerk's Sessions page
+    (`{{user.primary_email_address}}`); **no `email_verified` claim is required**, since an invited
+    user's address is the invitation's, and Google's is Google's.
+  - **API Gateway's JWT authorizer is not used**: it needs a static `aud` claim, cannot check
+    `azp` and fetches keys over the network.
+- **Terry adds two settings in Clerk** before E0.7-T04-S02: the email claim, and the Account
+  Portal's redirect fallbacks set to the demo page, since a Dashboard invitation opens the Account
+  Portal with no redirect of its own.
+- **Terry's first sign-in comes after T04-S02's deploy**, since no agent MAY sign in and
+  production refuses `localhost`. If an invited user cannot sign up with Google from the invitation
+  itself, they sign up with a password and then add Google, which Clerk links.
+
+## D107: Milestone caps price the time around the work, and a blocked turn's clock stops
+
+**Terry, 2026-12-02**: "Our estimates on this project have repeatedly been optimistic", and, on the
+architect's proposal, "Yes, record it and use it from T02". This adds to D84 and D93.
+
+- **Why:** since v0.3, turns have mostly finished their own work inside their plan budgets (v0.6's
+  T01 in about an hour of its 2.5). What ran over was the time around the work, which the caps
+  never priced: Terry's steps, demos, overnight pauses, policy applies, CI waits, and on 2026-12-02
+  GitHub Actions' outage and agentspace's idle backstop, which ran v0.7-T01's clock to 6.19 hours
+  of its 2.5 with no agent working.
+- **A turn's milestone cap MUST be its plan block's `budget_minutes`, in hours, plus 50%**, for CI
+  waits, fixes and merges made one after another. **The plan block's budgets are unchanged**:
+  agentspace sizes leases from them (D1).
+- **An epic's milestone cap MUST be the sum of its turns' caps, plus one hour for each row of its
+  "What Terry provides" table and one hour for its demo.** A turn whose cap Terry set by hand
+  counts at that cap.
+- **When a turn is blocked by something outside it**, such as an outage, a lease gap or a wait on
+  Terry, **the architect MUST tell the keeper, which moves the turn's In Progress cards out of In
+  Progress** (to Needs Terry when Terry is what it waits on, else back to Ready For Work) **until
+  the turn resumes**, so that its clock does not count time with no agent working.
+- **From v0.7's T02.** T01 keeps the 9.5 hours Terry gave it. **v0.7's cap becomes 27.5 hours**:
+  T01's 9.5; T02's 3 hours, T03's, T04's and T05's 2.5, 2.5 and 2, each plus 50%, 15 in all; and
+  3 for its two "What Terry provides" rows and its demo.

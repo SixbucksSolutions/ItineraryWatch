@@ -6,9 +6,11 @@ use std::fmt;
 use history::{SearchId, UtcSeconds};
 use sailing::Date;
 
+use uuid::Uuid;
+
 use crate::{
-    AlertState, Claim, DayRecord, DayResult, Owner, OwnerClaim, OwnerDayRecord, ResultWrite,
-    UnreadableWatch, Watch, WatchId, WatchStore,
+    AlertState, Claim, DayRecord, DayResult, OwnedWatch, OwnedWatchStore, Owner, OwnerClaim,
+    OwnerDayRecord, ResultWrite, UnreadableWatch, Watch, WatchId, WatchStore, WatchWrite,
 };
 
 /// An in-memory store with the table's behaviour: a day is claimed once, a result is written once
@@ -210,5 +212,56 @@ impl WatchStore for MemoryWatchStore {
         self.admit()?;
         self.alerts.insert(search.clone(), state.clone());
         Ok(())
+    }
+}
+
+impl MemoryWatchStore {
+    /// Whether the item stored under `id` is a readable watch owned by `owner`.
+    fn is_owned_by(&self, id: &str, owner: Uuid) -> bool {
+        matches!(self.watches.get(id), Some(Ok(watch)) if watch.owner() == Some(owner))
+    }
+}
+
+impl OwnedWatchStore for MemoryWatchStore {
+    fn owned_watch(&self, owner: Uuid, id: &WatchId) -> Result<Option<OwnedWatch>, Self::Error> {
+        Ok(match self.watches.get(id.as_str()) {
+            Some(Ok(watch)) if watch.owner() == Some(owner) => {
+                OwnedWatch::try_from(watch.clone()).ok()
+            }
+            _ => None,
+        })
+    }
+
+    fn put_owned_watch(&mut self, watch: &OwnedWatch) -> Result<WatchWrite, Self::Error> {
+        let id = watch.id().as_str();
+        // The table's condition: nothing under the key.
+        if self.watches.contains_key(id) {
+            return Ok(WatchWrite::NotTheCallers);
+        }
+        self.admit()?;
+        self.watches
+            .insert(id.to_owned(), Ok(watch.watch().clone()));
+        Ok(WatchWrite::Done)
+    }
+
+    fn replace_owned_watch(&mut self, watch: &OwnedWatch) -> Result<WatchWrite, Self::Error> {
+        let id = watch.id().as_str();
+        // The table's condition: the stored item exists and has the same owner.
+        if !self.is_owned_by(id, watch.owner()) {
+            return Ok(WatchWrite::NotTheCallers);
+        }
+        self.admit()?;
+        self.watches
+            .insert(id.to_owned(), Ok(watch.watch().clone()));
+        Ok(WatchWrite::Done)
+    }
+
+    fn delete_owned_watch(&mut self, owner: Uuid, id: &WatchId) -> Result<WatchWrite, Self::Error> {
+        if !self.is_owned_by(id.as_str(), owner) {
+            return Ok(WatchWrite::NotTheCallers);
+        }
+        self.admit()?;
+        self.watches.remove(id.as_str());
+        Ok(WatchWrite::Done)
     }
 }
