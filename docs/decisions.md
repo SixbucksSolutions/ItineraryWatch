@@ -2092,3 +2092,40 @@ architect's proposal, "Yes, record it and use it from T02". This adds to D84 and
 - **From v0.7's T02.** T01 keeps the 9.5 hours Terry gave it. **v0.7's cap becomes 27.5 hours**:
   T01's 9.5; T02's 3 hours, T03's, T04's and T05's 2.5, 2.5 and 2, each plus 50%, 15 in all; and
   3 for its two "What Terry provides" rows and its demo.
+
+## D108: What v0.7's T01 settled
+
+**The architect, 2026-12-02**, from E0.7-T01's four stories (PRs #68 to #71) and its dev lead's
+calls, within D104 to D106.
+
+- **The day is done when every one of its searches has its check for the day stored**
+  (`checker::all_checked`, PR #68): attempts do not count, since the lines are read in parallel
+  and a claimed read MAY still be running. The check is the commit point (D66), so a check made by
+  hand counts; an attempt that stored no check leaves the day to the notifier's backstop.
+- **A search's attempt is `SEARCH#<id>`, `ATTEMPT#<YYYY-MM-DD>`**, put on
+  `attribute_not_exists(pk)` before the read, behind `history::AttemptStore`; a lost claim is a
+  value, not an error. T02's order is claim, `check_search`, check item, and a check with no claim
+  stays valid. **A run by hand through `check-run.yml` skips the claim**, and counts as a run.
+- **Two watches holding one search under two URLs keep the least URL in byte order**, under the
+  search's one id. **A message naming an id no watch holds any more is dropped unread and
+  unclaimed** (T02).
+- **A watch is owned or of v0.6's form, never a mix** (`watch::Audience`, PR #69): an owned watch
+  has a UUIDv4 id and `owner`; a v0.6 watch a slug id and `recipients`. **Every UUID is checked
+  for version 4 and RFC 9562's variant** by one parser, `watch::parse_uuid_v4`, which
+  `account::UserId` uses too.
+- **`put_owned_watch` is create-only**, on `attribute_not_exists(pk)`, and takes only an id the API
+  made; **`replace_owned_watch`** is on `attribute_exists(pk) AND #owner = :owner`, and answers
+  `NotTheCallers` alike for a missing watch, another's or a v0.6 one, so no route can create at an
+  id its caller chose or tell a free id from another's. GET /watches filters the one `WATCHES`
+  query by owner.
+- **`infra/owner.example.json` holds no `userId`**: T04-S02's steps have Terry add the id
+  `POST /login` returned, and **T05-S01 has Terry read the owner item back the day he puts it.**
+- **A user is made with its identity item as the commit point** (`account`, PR #70); a refused
+  identity put is read back before anything is deleted, so an SDK retry of a landed put never
+  deletes the user it points at. **The API MUST read only the user its caller's identity points
+  at, and answer 404 otherwise**, since `user(id)` cannot tell a leftover user item from a real
+  one. **An identity pointing at a missing user is an error.** A time zone is checked for shape in
+  the store, and against the IANA database by `PATCH /users/{id}`.
+- **An identity item's read error holds no attribute's name and no serde text**, so a Clerk id
+  never echoes through it.
+- **E0.7-T01-S01's research is `docs/research/clerk.md`** (PR #71), and D106 is Terry's call on it.
