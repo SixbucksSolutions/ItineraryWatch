@@ -1,14 +1,15 @@
-//! The notifier Lambda function's logic (E0.6-T02-S01; D6, D7, D9, D67, D92, D96, D99): each
-//! watch's daily summary to its recipients, the owner's alert, and the day's decisions recorded,
-//! from the history and the watches in one table, through a [`Mailer`].
+//! The notifier Lambda function's logic (E0.6-T02-S01, E0.7-T03-S02; D6, D7, D9, D67, D92, D96,
+//! D99, D103, D104): each watch's daily summary to its owner, or to a v0.6 watch's recipients, the
+//! owner's alert, and the day's decisions recorded, from the history, the watches and the users in
+//! one table, through a [`Mailer`].
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
 //! [`notify`] joins the `summary`, `alert` and `watch` crates and the history behind one handler.
 //! It is synchronous: the binary runs it inside `tokio::task::spawn_blocking` (D50), with
 //! `store::DynamoStore` and [`SesMailer`], whose methods MUST be called from outside the runtime's
-//! async context. Its tests run it over `history::MemoryStore`, `watch::MemoryWatchStore` and a
-//! fake [`Mailer`], with no email sent and no AWS reached.
+//! async context. Its tests run it over `history::MemoryStore`, `watch::MemoryWatchStore`,
+//! `account::MemoryAccountStore` and a fake [`Mailer`], with no email sent and no AWS reached.
 //!
 //! # The payload
 //!
@@ -38,35 +39,42 @@
 //! made or a failed send for one watch MUST NOT stop any other**, and the answer names the one that
 //! failed by its position and, where it has one, its id. For each watch, in the order of its id:
 //!
-//! 1. **Each of its searches is matched to one of the run's searches by its id** (D66): its URL is given
-//!    its canonical form by its line's adapter, `CelebrityAdapter` or `NorwegianAdapter`, and
-//!    `checker::search_id` of that is compared with each of the run's searches'. **A URL that
+//! 1. **Whom the watch emails is found** ([`recipients_of`]): **an owned watch's one recipient is
+//!    its owner's user, read through `account::AccountStore::user` by the watch's `owner`, at the
+//!    address in the user's item** (E0.7-T03-S02, D104), and no one else; **a v0.6 watch's
+//!    recipients are the ones it holds, and no user item is read for it** (D110). **An owned
+//!    watch whose user is not stored, or cannot be read, is an `error`, not claimed**, and the
+//!    other watches go on.
+//! 2. **Each of its searches is matched to one of the run's searches by its id** (D66): its URL is
+//!    given its canonical form by its line's adapter, `CelebrityAdapter` or `NorwegianAdapter`,
+//!    and `checker::search_id` of that is compared with each of the run's searches'. **A URL that
 //!    matches none, or that its adapter refuses, is `NotConfigured`**, listed in a summary as not
 //!    checked, so that it never fails silently (D96).
-//! 2. **The day's check of each matched search is read** (`history::Store::check`), **none being
+//! 3. **The day's check of each matched search is read** (`history::Store::check`), **none being
 //!    `NoCheck`**, and, for a read, the day's changes (`Store::changes`, those of the day) and the
 //!    records of the versions they name (`Store::version`).
-//! 3. **`summary::summarize` makes the summary**, or none.
-//! 4. **The watch's day is claimed** (`WatchStore::claim_day`), a conditional write, before
+//! 4. **`summary::summarize` makes the summary**, or none.
+//! 5. **The watch's day is claimed** (`WatchStore::claim_day`), a conditional write, before
 //!    anything is sent. **A claim lost to an earlier run sends nothing**, and reports the stored
 //!    result, or `no_result` where that run recorded none: **a claim with no result is reported,
 //!    never sent again by itself.**
-//! 5. **A summary is sent to each recipient in the watch's order**, through the [`Mailer`], a
+//! 6. **A summary is sent to each recipient in the watch's order**, through the [`Mailer`], a
 //!    failed send not stopping the next; no summary sends nothing.
-//! 6. **The result is recorded on the claim** (`WatchStore::record_result`): `sent` with each send
+//! 7. **The result is recorded on the claim** (`WatchStore::record_result`): `sent` with each send
 //!    by recipient position, SES's error text through `watch::SendResult::failed`, which hides
-//!    every `@` word; `quiet` when no search changed and every one was read; `failures_only` when
-//!    no search changed and some search was not read (D7, D9).
+//!    every `@` word; **`send_failed` when a summary was tried and no send worked** (D103, D104),
+//!    with the same sends; `quiet` when no search changed and every one was read; `failures_only`
+//!    when no search changed and some search was not read (D7, D9). **A day with at least one
+//!    send that worked is `sent`**, whatever became of the others.
 //!
-//! **Steps 1 to 3 only read, so a watch that cannot be decided is not claimed**, and a later run
+//! **Steps 1 to 4 only read, so a watch that cannot be decided is not claimed**, and a later run
 //! the same day decides it once the cause is fixed.
 //!
-//! **An owned watch is not decided yet** (E0.7-T01-S03, D104): it emails its owner at the address
-//! in the owner's user item, which E0.7-T03-S02 builds. Until then the notifier reads it, **sends
-//! nothing for it and does not claim its day**, and reports it as an `error` with a sentence
-//! ([`OWNED_WATCH_NOT_DECIDED`]), so that T03-S02 decides its day, and so that a deploy that
-//! reached an owned watch too early would show. A v0.6 watch, with a slug id and recipients, is
-//! decided exactly as before.
+//! **An owned watch is decided exactly as a v0.6 watch is, with its owner's user as its one
+//! recipient, position 1** (E0.7-T03-S02, D104). **The summary takes no time zone** (D99), so the
+//! user's own is not read for it. The user is read in step 1, so that a user that is missing is
+//! seen on a quiet day too, and an owned watch costs one `GetItem` more than a v0.6 watch, which
+//! costs none.
 //!
 //! # The owner's alert, at most once a UTC day (D9, D96)
 //!
@@ -82,8 +90,10 @@
 //! 3. **The owner's day is claimed** (`WatchStore::claim_owner_day`), whether or not there is an
 //!    email. **Only if this run claimed it and there is an email is the email sent**, to the owner
 //!    alone; then the result is recorded (`WatchStore::record_owner_result`): `sent` with its one
-//!    send, its error hidden as a recipient's is, or `quiet` with none. **A claim lost sends
-//!    nothing, and is no error.**
+//!    send, or **`send_failed` with its one send when it failed** (D103), its error hidden as a
+//!    recipient's is, or `quiet` with none. **A claim lost sends nothing, and is no error.** A
+//!    day recorded before E0.7-T03-S02 as `sent` with a failed send is still read from its send,
+//!    so it still answers `send_failed`.
 //! 4. **Then each search's decided state is stored** (`WatchStore::put_alert_state`), by this
 //!    rule (the architect, on PR #63): **a search's new state MUST be stored only when no alert is
 //!    due for it, or when this run claimed the owner's day and SES accepted the owner's email that
@@ -106,8 +116,9 @@
 //!
 //! # The answer, and what it MUST NOT hold (D92)
 //!
-//! [`NotifierResponse`]: the day, the mode and step, each watch's position, id, outcome, subject
-//! and sends by recipient position, each of the run's searches' index, id, decision, state, reason
+//! [`NotifierResponse`]: the day, the mode and step, each watch's position, id, outcome (`sent`,
+//! `send_failed`, `quiet`, `failures_only`, `no_result` or `error`), subject and sends by
+//! recipient position, each of the run's searches' index, id, decision, state, reason
 //! and alert kind, and the owner's email's outcome, subject and result.
 //!
 //! ```json
@@ -130,13 +141,16 @@
 //!
 //! **It MUST NOT hold an email address, an email's body or a check's failure detail, and neither
 //! MAY any log line**: a recipient is its position, an error text has every `@` word hidden, and a
-//! failure's detail goes into the owner's email only. When the watches cannot be listed at all,
-//! the answer holds one watch report at position 0, with no id, that says so.
+//! failure's detail goes into the owner's email only. **Nor does it hold a user's id**: an owned
+//! watch's report is its own id, position, outcome and sends only, and a user's read error is a
+//! fixed sentence, never the store's text, which names the item. When the watches cannot be
+//! listed at all, the answer holds one watch report at position 0, with no id, that says so.
 
 mod payload;
 mod ses;
 mod states;
 
+use account::{AccountStore, UserId};
 use celebrity::CelebrityAdapter;
 use checker_lambda::Search as ConfiguredSearch;
 use history::{CheckResult, SearchId, UtcSeconds};
@@ -271,11 +285,6 @@ pub fn rehearsal_watch(owner: &Owner) -> Result<Watch, String> {
     .map_err(|error| fixed(&error))
 }
 
-/// What the answer says of an owned watch, which the notifier reads and does not decide until
-/// E0.7-T03-S02: nothing was sent and its day was not claimed.
-pub const OWNED_WATCH_NOT_DECIDED: &str = "The watch belongs to a user, and sending to a user's \
-    address is not built yet, so nothing was sent and its day was not claimed";
-
 /// What one invocation returns. **It holds no email address, no email's body and no failure's
 /// detail** (D92).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -331,8 +340,10 @@ pub struct WatchReport {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WatchOutcome {
-    /// A summary was made and sent or tried for each recipient.
+    /// A summary was made and tried for each recipient, and at least one send worked.
     Sent,
+    /// A summary was made and tried for each recipient, and no send worked (D103).
+    SendFailed,
     /// No change and every search read: nothing sent.
     Quiet,
     /// No change, some search not read: nothing sent (D9).
@@ -420,20 +431,23 @@ fn hidden(error: &impl std::fmt::Display) -> String {
 /// Runs the notifier once. `owner` is the owner as read from the data table (the caller reads it:
 /// in a rehearsal the data table is not `store`). `history` and `store` are the history and the
 /// watch store of the run's table (the data table for `Mode::Day`, the rehearsal table in a
-/// rehearsal). In `Mode::Day` the watches are `store.watches()`; in a rehearsal, the one fixed
-/// rehearsal watch ([`rehearsal_watch`]), whose one recipient is the owner. It never panics on bad
-/// data and never returns an error: every failure is in the answer. The crate's rustdoc gives the
-/// order of its reads, claims, sends and writes.
-pub fn notify<H, W, M>(
+/// rehearsal). `accounts` is the data table's users, read only for an owned watch (D104, D110). In
+/// `Mode::Day` the watches are `store.watches()`; in a rehearsal, the one fixed rehearsal watch
+/// ([`rehearsal_watch`]), whose one recipient is the owner, and which reads no user. It never
+/// panics on bad data and never returns an error: every failure is in the answer. The crate's
+/// rustdoc gives the order of its reads, claims, sends and writes.
+pub fn notify<H, W, A, M>(
     run: &Run,
     owner: Result<Option<Owner>, String>,
     history: &H,
     store: &mut W,
+    accounts: &A,
     mailer: &mut M,
 ) -> NotifierResponse
 where
     H: history::Store,
     W: WatchStore,
+    A: AccountStore,
     M: Mailer,
 {
     let mut watches = Vec::new();
@@ -443,7 +457,9 @@ where
                 for (at, item) in items.into_iter().enumerate() {
                     let position = at + 1;
                     watches.push(match item {
-                        Ok(watch) => decide_watch(run, position, &watch, history, store, mailer),
+                        Ok(watch) => {
+                            decide_watch(run, position, &watch, history, store, accounts, mailer)
+                        }
                         Err(unreadable) => WatchReport::failed(
                             position,
                             Some(unreadable.id),
@@ -462,7 +478,7 @@ where
             let id = Some(REHEARSAL_WATCH_ID.to_owned());
             watches.push(match &owner {
                 Ok(Some(owner)) => match rehearsal_watch(owner) {
-                    Ok(watch) => decide_watch(run, 1, &watch, history, store, mailer),
+                    Ok(watch) => decide_watch(run, 1, &watch, history, store, accounts, mailer),
                     Err(sentence) => WatchReport::failed(1, id, sentence),
                 },
                 Ok(None) => WatchReport::failed(
@@ -537,29 +553,71 @@ impl WatchReport {
 const fn watch_outcome(outcome: Outcome) -> WatchOutcome {
     match outcome {
         Outcome::Sent => WatchOutcome::Sent,
+        Outcome::SendFailed => WatchOutcome::SendFailed,
         Outcome::Quiet => WatchOutcome::Quiet,
         Outcome::FailuresOnly => WatchOutcome::FailuresOnly,
     }
 }
 
-/// Decides one watch's day: reads, summary, claim, sends, result (the crate's rustdoc).
-fn decide_watch<H, W, M>(
+/// Whom a watch's summary goes to, in the order the sends go, or why it cannot be decided.
+///
+/// **A v0.6 watch's are its own recipients, and `accounts` is not touched for it** (D110): the
+/// notifier's deployed role has `GetItem`, which a user's read is, but a v0.6 watch MUST NOT depend
+/// on a user item. **An owned watch's one is its owner's user's address** (D104), read through
+/// `accounts` by the watch's `owner`; a user that is not stored, or whose item cannot be read, is
+/// an error, whose sentence is fixed, so that it holds no address and no id.
+fn recipients_of<A: AccountStore>(
+    watch: &Watch,
+    accounts: &A,
+) -> Result<Vec<EmailAddress>, String> {
+    match watch.audience() {
+        Audience::Recipients(recipients) => Ok(recipients
+            .iter()
+            .map(|recipient| recipient.email().clone())
+            .collect()),
+        Audience::Owner(owner) => {
+            let Ok(user) = UserId::try_from(*owner) else {
+                return Err(
+                    "The watch's owner is not a user's id, so it has no recipient".to_owned(),
+                );
+            };
+            match accounts.user(&user) {
+                Ok(Some(user)) => Ok(vec![user.email().clone()]),
+                Ok(None) => Err("The watch's owner has no user stored, so the watch has no \
+                     recipient"
+                    .to_owned()),
+                // The store's text MAY name the item, and so the user's id: a fixed sentence.
+                Err(_) => Err(
+                    "The watch's owner's user could not be read, so the watch has no \
+                     recipient"
+                        .to_owned(),
+                ),
+            }
+        }
+    }
+}
+
+/// Decides one watch's day: recipients, reads, summary, claim, sends, result (the crate's
+/// rustdoc).
+fn decide_watch<H, W, A, M>(
     run: &Run,
     position: usize,
     watch: &Watch,
     history: &H,
     store: &mut W,
+    accounts: &A,
     mailer: &mut M,
 ) -> WatchReport
 where
     H: history::Store,
     W: WatchStore,
+    A: AccountStore,
     M: Mailer,
 {
     let id = watch.id().as_str().to_owned();
-    // An owned watch is decided from E0.7-T03-S02: until then nothing is read, claimed or sent.
-    let Audience::Recipients(recipients) = watch.audience() else {
-        return WatchReport::failed(position, Some(id), OWNED_WATCH_NOT_DECIDED.to_owned());
+    let recipients = match recipients_of(watch, accounts) {
+        Ok(recipients) => recipients,
+        Err(sentence) => return WatchReport::failed(position, Some(id), sentence),
     };
     let days = match search_days(run, watch, history) {
         Ok(days) => days,
@@ -598,17 +656,23 @@ where
         None => (Outcome::FailuresOnly, None, Vec::new()),
         Some(summary) => {
             let subject = subject_for(run.mode, summary.subject);
-            let sends = recipients
+            let sends: Vec<SendResult> = recipients
                 .iter()
                 .zip(1_u32..)
-                .map(|(recipient, at)| {
-                    match mailer.send(recipient.email(), &subject, &summary.text) {
+                .map(
+                    |(recipient, at)| match mailer.send(recipient, &subject, &summary.text) {
                         Ok(()) => SendResult::succeeded(at),
                         Err(error) => SendResult::failed(at, &error),
-                    }
-                })
+                    },
+                )
                 .collect();
-            (Outcome::Sent, Some(subject), sends)
+            // At least one send that worked keeps the day `sent`; none is `send_failed` (D103).
+            let outcome = if sends.iter().any(SendResult::ok) {
+                Outcome::Sent
+            } else {
+                Outcome::SendFailed
+            };
+            (outcome, Some(subject), sends)
         }
     };
     let error = record(
@@ -943,7 +1007,13 @@ fn send_to_owner<W: WatchStore, M: Mailer>(
                     report.error = send.error().map(str::to_owned);
                     report.subject = Some(email.subject.clone());
                     delivered = send.ok();
-                    DayResult::new(Outcome::Sent, Some(email.subject), vec![send])
+                    // A send that failed is recorded `send_failed`, as a watch's day is (D103).
+                    let outcome = if send.ok() {
+                        Outcome::Sent
+                    } else {
+                        Outcome::SendFailed
+                    };
+                    DayResult::new(outcome, Some(email.subject), vec![send])
                 }
             };
             if let Some(why) = record(result, |result| store.record_owner_result(run.day, result)) {

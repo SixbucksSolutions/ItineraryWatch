@@ -1672,6 +1672,7 @@ dependencies = [
 name = "notifier-lambda"
 version = "0.2.0"
 dependencies = [
+ "account",
  "alert",
  "aws-sdk-dynamodb",
  "aws-sdk-sesv2",
