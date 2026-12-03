@@ -24,7 +24,7 @@ use watch::{
 
 use crate::{
     Mailer, Mode, NotifierResponse, OWNED_WATCH_NOT_DECIDED, REHEARSAL_PREFIX, REHEARSAL_WATCH_ID,
-    Run, mode, notify, rehearsal_searches,
+    Refused, Run, days_run, mode, notify, rehearsal_searches,
 };
 
 /// The owner's address, which no watch's recipient shares.
@@ -371,6 +371,20 @@ impl World {
         notify(
             &run,
             owner,
+            &self.history,
+            &mut self.watches,
+            &mut self.mailer,
+        )
+    }
+
+    /// The notifier's day run for the December day with the owner stored, the day's searches read
+    /// from the watches, as the deployed function reads them (E0.7-T02-S02), not configured.
+    fn run_from_watches(&mut self, of_month: u8) -> NotifierResponse {
+        let run =
+            days_run(&self.watches, day(of_month), run_at(of_month)).expect("The watches are read");
+        notify(
+            &run,
+            Ok(Some(owner())),
             &self.history,
             &mut self.watches,
             &mut self.mailer,
@@ -1592,4 +1606,217 @@ fn the_renderers_test_answer_is_day_4s_run_after_day_3s() {
     )
     .expect("The stored answer is JSON");
     assert_eq!(stored, answer);
+}
+
+// The day's searches come from the watches (E0.7-T02-S02, D104).
+
+/// An answer's searches without their `index`, which is a place in the order, in the order of
+/// their ids.
+fn searches_by_id(answer: &Value) -> Vec<Value> {
+    let mut searches: Vec<Value> = answer["searches"].as_array().expect("A list").clone();
+    for search in &mut searches {
+        search.as_object_mut().expect("An object").remove("index");
+    }
+    searches.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+    searches
+}
+
+#[test]
+fn the_days_run_reads_its_searches_from_the_watches_in_the_order_of_their_ids() {
+    let world = World::new();
+    let run = days_run(&world.watches, day(3), run_at(3)).expect("The watches are read");
+    assert_eq!(run.day, day(3));
+    assert_eq!(run.mode, Mode::Day);
+    assert_eq!(run.now, run_at(3));
+    let mut configured = rehearsal_searches().expect("The rehearsal's two searches");
+    configured.sort_by(|a, b| a.id.cmp(&b.id));
+    assert_eq!(run.searches, configured, "The same two searches, by id");
+}
+
+#[test]
+fn terrys_two_search_watch_gives_the_same_answer_from_the_watches_as_from_the_variable() {
+    let (mut configured, mut from_watches) = (World::new(), World::new());
+    for world in [&mut configured, &mut from_watches] {
+        world.baseline();
+        world.read(3, "22:00", "20:00");
+    }
+    let before = answer(&configured.run(3));
+    let after = answer(&from_watches.run_from_watches(3));
+    assert_eq!(before["day"], after["day"]);
+    assert_eq!(before["mode"], after["mode"]);
+    assert_eq!(before["watches"], after["watches"]);
+    assert_eq!(before["owner"], after["owner"]);
+    assert_eq!(searches_by_id(&before), searches_by_id(&after));
+    // Its index is its place among the day's searches.
+    for (at, search) in after["searches"]
+        .as_array()
+        .expect("A list")
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(search["index"], at);
+    }
+    assert_eq!(
+        configured.mailer.addresses(),
+        from_watches.mailer.addresses()
+    );
+    assert_eq!(
+        configured.mailer.given[0].text,
+        from_watches.mailer.given[0].text
+    );
+    // The same answer's keys, which `scripts/history_summary.py` checks.
+    let keys = |value: &Value| -> Vec<String> {
+        value
+            .as_object()
+            .expect("An object")
+            .keys()
+            .cloned()
+            .collect()
+    };
+    assert_eq!(keys(&before), keys(&after));
+    assert_eq!(keys(&before["searches"][0]), keys(&after["searches"][0]),);
+}
+
+#[test]
+fn a_watchs_search_on_no_other_watch_is_still_checked() {
+    let mut world = World::new();
+    let solo_url = OTHER_CELEBRITY_URL;
+    world.watches.put_watch(
+        Watch::new(
+            watch_id("solo"),
+            "Solo",
+            vec![WatchSearch::new(CruiseLine::Celebrity, solo_url).expect("A Celebrity URL")],
+            Audience::Recipients(vec![
+                Recipient::new(address(FIRST), Some("Asia/Tokyo".to_owned())).expect("A recipient"),
+            ]),
+        )
+        .expect("A real watch"),
+    );
+    let solo = checker::line_search_id(CruiseLine::Celebrity, solo_url).expect("A search");
+    for (of_month, departure) in [(2, "23:00"), (3, "22:00")] {
+        let check = Check {
+            day: day(of_month),
+            read_at: run_at(of_month),
+            requests: 1,
+            outcome: CheckOutcome::Read(vec![eclipse(departure)]),
+        };
+        record_check(&mut world.history, &solo, &check).expect("Recorded");
+    }
+    world.baseline();
+    world.read(3, "23:00", "20:00");
+    let response = world.run_from_watches(3);
+    let answer = answer(&response);
+
+    let searches = answer["searches"].as_array().expect("A list");
+    assert_eq!(
+        searches.len(),
+        3,
+        "The solo watch's search is one of the day's"
+    );
+    let ids: Vec<&str> = searches.iter().filter_map(|s| s["id"].as_str()).collect();
+    assert!(ids.contains(&solo.as_str()), "{ids:?}");
+    assert!(
+        searches
+            .iter()
+            .all(|search| search["decision"] == "decided")
+    );
+    // Watches are read in the order of their ids: family, then solo.
+    assert_eq!(watch_report(&answer, 0)["outcome"], "quiet");
+    assert_eq!(watch_report(&answer, 1)["id"], "solo");
+    assert_eq!(watch_report(&answer, 1)["outcome"], "sent");
+    let given = world.mailer.to(FIRST);
+    assert_eq!(given.len(), 1, "Only the solo watch had a change");
+    assert!(
+        given[0].text.contains("departs 10:00pm, was 11:00pm"),
+        "{}",
+        given[0].text
+    );
+}
+
+#[test]
+fn a_url_its_adapter_refuses_is_not_checked_as_an_unconfigured_one_is() {
+    let mut world = World::new();
+    let refused = "https://www.celebritycruises.com/cruises?search=nights:7&country=GBR";
+    world.watches.put_watch(family_watch(refused));
+    world.baseline();
+    world.read(3, "23:00", "22:00");
+    let run = days_run(&world.watches, day(3), run_at(3)).expect("The watches are read");
+    // The watch replaces the family's, holding the refused URL and Norwegian's search.
+    assert_eq!(
+        run.searches.len(),
+        1,
+        "The refused URL is no search of the day's"
+    );
+    assert_eq!(run.searches[0].cruise_line, CruiseLine::Norwegian);
+    let response = world.run_from_watches(3);
+    let text = &world.mailer.given[0].text;
+    assert!(
+        text.contains(
+            "Not checked today:\n- Celebrity: this search is not one ItineraryWatch checks yet.\n"
+        ),
+        "{text}"
+    );
+    let answer = answer(&response);
+    assert_eq!(answer["searches"].as_array().expect("A list").len(), 1);
+    assert_eq!(watch_report(&answer, 0)["outcome"], "sent");
+}
+
+/// A watch store whose list of watches cannot be read, and which holds nothing else.
+struct UnreadableStore;
+
+impl WatchStore for UnreadableStore {
+    type Error = watch::MemoryWatchError;
+
+    fn watches(&self) -> Result<Vec<Result<Watch, watch::UnreadableWatch>>, Self::Error> {
+        Err(watch::MemoryWatchError::CutOff)
+    }
+
+    fn owner(&self) -> Result<Option<Owner>, Self::Error> {
+        unreachable!("The days_run reads the watches only")
+    }
+
+    fn claim_day(&mut self, _: &WatchId, _: Date, _: UtcSeconds) -> Result<Claim, Self::Error> {
+        unreachable!("Nothing is claimed")
+    }
+
+    fn record_result(
+        &mut self,
+        _: &WatchId,
+        _: Date,
+        _: &DayResult,
+    ) -> Result<watch::ResultWrite, Self::Error> {
+        unreachable!("Nothing is recorded")
+    }
+
+    fn claim_owner_day(&mut self, _: Date, _: UtcSeconds) -> Result<OwnerClaim, Self::Error> {
+        unreachable!("Nothing is claimed")
+    }
+
+    fn record_owner_result(
+        &mut self,
+        _: Date,
+        _: &DayResult,
+    ) -> Result<watch::ResultWrite, Self::Error> {
+        unreachable!("Nothing is recorded")
+    }
+
+    fn alert_state(&self, _: &SearchId) -> Result<Option<AlertState>, Self::Error> {
+        unreachable!("Nothing is read")
+    }
+
+    fn put_alert_state(&mut self, _: &SearchId, _: &AlertState) -> Result<(), Self::Error> {
+        unreachable!("Nothing is stored")
+    }
+}
+
+#[test]
+fn a_run_that_cannot_read_the_watches_at_all_is_refused_before_any_claim_or_send() {
+    let refused = days_run(&UnreadableStore, day(3), run_at(3)).expect_err("Refused");
+    assert_eq!(refused, Refused::Watches);
+    let text = refused.to_string();
+    assert!(text.starts_with("The watches could not be read"), "{text}");
+    assert!(!text.contains("cut off"), "No store text in it: {text}");
+    // No watch and no search is no refusal.
+    let run = days_run(&MemoryWatchStore::new(), day(3), run_at(3)).expect("No watch is no error");
+    assert_eq!(run.searches, []);
 }

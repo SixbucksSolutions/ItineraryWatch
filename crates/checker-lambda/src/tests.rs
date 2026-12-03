@@ -20,7 +20,8 @@ use crate::{
     CacheReport, CheckerResponse, DYNAMODB_ATTEMPT_TIMEOUT, DYNAMODB_CALL_TIMEOUT,
     DYNAMODB_CONNECT_TIMEOUT, DYNAMODB_MAX_ATTEMPTS, ErrorKind, LineFetch, Refused, ResponseCache,
     SEARCHES_VARIABLE, Search, SearchOutcome, SearchResult, SearchStore, TABLE_VARIABLE, check_one,
-    check_one_reporting, check_search_at, config_from, dynamodb_config, search_index, utc_day,
+    check_one_reporting, check_search_at, config_from, dynamodb_config, search_index, table_config,
+    utc_day,
 };
 
 /// Terry's search (D2), the default the stack configures.
@@ -1211,4 +1212,32 @@ fn each_name_is_as_on_the_wire() {
             json!(kind.name())
         );
     }
+}
+
+// The table alone, for the functions that read the searches from the watches (E0.7-T02-S02).
+
+#[test]
+fn the_table_alone_is_the_configuration_of_a_function_that_reads_the_watches() {
+    assert_eq!(
+        table_config(variables(&[(TABLE_VARIABLE, "itinerarywatch-data")])),
+        Ok("itinerarywatch-data".to_owned())
+    );
+    // The searches' variable is neither needed nor read, even when it is nonsense.
+    assert_eq!(
+        table_config(variables(&[
+            (TABLE_VARIABLE, "itinerarywatch-data"),
+            (SEARCHES_VARIABLE, "not json"),
+        ])),
+        Ok("itinerarywatch-data".to_owned())
+    );
+    assert_eq!(
+        table_config(variables(&[(SEARCHES_VARIABLE, &listed(&[TERRY]))])),
+        Err(Refused::Missing(TABLE_VARIABLE))
+    );
+    let refused = table_config(variables(&[(TABLE_VARIABLE, "no")])).expect_err("Refused");
+    assert!(
+        matches!(&refused, Refused::Malformed { variable, .. } if *variable == TABLE_VARIABLE),
+        "{refused:?}"
+    );
+    assert!(!refused.to_string().contains("\"no\""), "{refused}");
 }

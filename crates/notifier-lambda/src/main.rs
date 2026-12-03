@@ -3,8 +3,8 @@
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
 //! - **Each invocation MUST run what its payload, exactly `{}` or `{"rehearsal": n}`, asks for**,
-//!   and return [`notifier_lambda::NotifierResponse`]. **The configuration (the checker's
-//!   searches and table, and the sender), the payload and Lambda's region and credentials are
+//!   and return [`notifier_lambda::NotifierResponse`]. **The configuration (the data
+//!   table and the sender), the payload and Lambda's region and credentials are
 //!   checked before anything is read or sent**, and any of them missing or malformed refuses the
 //!   invocation ([`notifier_lambda::Refused`]).
 //! - **The run MUST be inside `tokio::task::spawn_blocking`** (D50): `store::DynamoStore` and
@@ -18,10 +18,10 @@
 //!   sentences are in the answer only, with their `@` words hidden.
 
 use checker::{Clock, SystemClock};
-use checker_lambda::{config_from, dynamodb_config, utc_day};
+use checker_lambda::{dynamodb_config, table_config, utc_day};
 use lambda_runtime::{Error, LambdaEvent, service_fn, tracing};
 use notifier_lambda::{
-    Mode, NotifierResponse, Refused, Run, SENDER_VARIABLE, SesMailer, mode, notify,
+    Mode, NotifierResponse, Refused, Run, SENDER_VARIABLE, SesMailer, days_run, mode, notify,
     rehearsal_searches, sender_from, ses_config,
 };
 use rehearsal_lambda::REHEARSAL_TABLE;
@@ -46,7 +46,7 @@ async fn handle(event: LambdaEvent<Value>) -> Result<NotifierResponse, Error> {
         tracing::error!("{refusal}");
         Error::from(refusal)
     };
-    let config = config_from(variable)
+    let table = table_config(variable)
         .map_err(Refused::from)
         .map_err(refused)?;
     let mode = mode(&event.payload).map_err(refused)?;
@@ -58,43 +58,50 @@ async fn handle(event: LambdaEvent<Value>) -> Result<NotifierResponse, Error> {
     );
     let ses = aws_sdk_sesv2::Client::from_conf(ses_config(variable).map_err(refused)?);
     let now = SystemClock.now();
-    let (day, searches, table) = match mode {
-        Mode::Day => (
-            utc_day(now).ok_or(Refused::Clock).map_err(refused)?,
-            config.searches,
-            config.table.clone(),
-        ),
-        Mode::Rehearsal(step) => (
-            step.day(),
-            rehearsal_searches()
+    let runtime = tokio::runtime::Handle::current();
+    // The table the run's history, claims and alert states are kept in: the data table, or the
+    // rehearsal's. The owner and the day's watches are always the data table's.
+    let run_table = match mode {
+        Mode::Day => table.clone(),
+        Mode::Rehearsal(_) => REHEARSAL_TABLE.to_owned(),
+    };
+    let data = DynamoStore::new(dynamodb.clone(), table, runtime.clone());
+    // The day's run reads its searches from the data table's watches inside the blocking task;
+    // a rehearsal's are fixed in code.
+    let (day, rehearsal) = match mode {
+        Mode::Day => (utc_day(now).ok_or(Refused::Clock).map_err(refused)?, None),
+        Mode::Rehearsal(step) => {
+            let searches = rehearsal_searches()
                 .map_err(|why| Refused::Malformed {
                     variable: "the rehearsal's searches",
                     why,
                 })
-                .map_err(refused)?,
-            REHEARSAL_TABLE.to_owned(),
-        ),
+                .map_err(refused)?;
+            (step.day(), Some(searches))
+        }
     };
-    let run = Run {
-        day,
-        mode,
-        searches,
-        now,
-    };
-    let runtime = tokio::runtime::Handle::current();
-    let data = DynamoStore::new(dynamodb.clone(), config.table, runtime.clone());
-    let history = DynamoStore::new(dynamodb.clone(), table.clone(), runtime.clone());
-    let mut store = DynamoStore::new(dynamodb, table, runtime.clone());
+    let history = DynamoStore::new(dynamodb.clone(), run_table.clone(), runtime.clone());
+    let mut store = DynamoStore::new(dynamodb, run_table, runtime.clone());
     let mut mailer = SesMailer::new(ses, sender, runtime);
     let response = tokio::task::spawn_blocking(move || {
+        let run = match rehearsal {
+            Some(searches) => Run {
+                day,
+                mode,
+                searches,
+                now,
+            },
+            None => days_run(&data, day, now)?,
+        };
         let owner = data.owner().map_err(|error| error.to_string());
-        notify(&run, owner, &history, &mut store, &mut mailer)
+        Ok(notify(&run, owner, &history, &mut store, &mut mailer))
     })
     .await
     .map_err(|_| {
         tracing::error!("The run stopped before it returned");
         Error::from("The notifier's run stopped before it returned")
-    })?;
+    })?
+    .map_err(refused)?;
     log(&response);
     Ok(response)
 }

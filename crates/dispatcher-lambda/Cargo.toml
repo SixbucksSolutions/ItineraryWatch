@@ -1,0 +1,36 @@
+[package]
+name = "dispatcher-lambda"
+description = "The dispatcher Lambda function: sends one FIFO message a day's search, from the watches, to the checker's queue (E0.7-T02-S02, D104)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+# The DynamoDB client the watches are read through, built with the checker's bounded configuration.
+aws-sdk-dynamodb.workspace = true
+# The SQS client the messages are sent through, bounded as the DynamoDB client is.
+aws-sdk-sqs.workspace = true
+# The day's searches, the clock and the UTC day.
+checker = { path = "../checker" }
+# The checker's bounded client configuration, its table's configuration and its UTC day.
+checker-lambda = { path = "../checker-lambda" }
+history = { path = "../history" }
+# The Rust runtime for AWS Lambda's `provided.al2023`; its default `tracing` feature writes the
+# function's log lines.
+lambda_runtime = "1.5.0"
+sailing = { path = "../sailing" }
+serde.workspace = true
+serde_json.workspace = true
+store = { path = "../store" }
+# The runtime lambda_runtime runs on; the dispatch runs on its blocking pool (D50), and the SDKs'
+# calls run on its handle.
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+# The queue URL's scheme, host and path.
+url.workspace = true
+watch = { path = "../watch" }
+
+[lints]
+workspace = true

@@ -161,11 +161,15 @@ def test_the_notifier_crate_is_a_workspace_member_with_its_binary() -> None:
 
 
 def test_the_crate_reads_the_variables_the_stack_sets() -> None:
-    """The sender's variable is the notifier's; the searches' and the table's are the checker's."""
+    """The sender's variable is the notifier's; the table's is the checker's.
+
+    Since E0.7-T02-S02 the notifier reads the day's searches from the watches, not the searches'
+    variable, which the stack still sets for the checker (D110).
+    """
     notifier = (CRATES / "notifier-lambda" / "src" / "lib.rs").read_text(encoding="utf-8")
     assert 'pub const SENDER_VARIABLE: &str = "ITINERARYWATCH_SENDER";' in notifier
     main = (CRATES / "notifier-lambda" / "src" / "main.rs").read_text(encoding="utf-8")
-    assert "config_from(variable)" in main
+    assert "table_config(variable)" in main
     checker = (CRATES / "checker-lambda" / "src" / "lib.rs").read_text(encoding="utf-8")
     assert 'pub const SEARCHES_VARIABLE: &str = "ITINERARYWATCH_SEARCHES";' in checker
     assert 'pub const TABLE_VARIABLE: &str = "ITINERARYWATCH_TABLE";' in checker

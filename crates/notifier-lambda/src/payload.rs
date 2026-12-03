@@ -27,6 +27,9 @@ pub enum Refused {
     Payload(&'static str),
     /// The clock reads before 1970-01-01, which a working clock never does.
     Clock,
+    /// The day's run could not read the watches at all, so it could not know the day's searches
+    /// (E0.7-T02-S02). Nothing was claimed or sent: a later run decides the day.
+    Watches,
 }
 
 impl fmt::Display for Refused {
@@ -47,6 +50,10 @@ impl fmt::Display for Refused {
             Self::Clock => {
                 f.write_str("The clock reads before 1970-01-01, so nothing was read or sent.")
             }
+            Self::Watches => f.write_str(
+                "The watches could not be read, so the day's searches are not known and nothing \
+                 was claimed or sent.",
+            ),
         }
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "checker-lambda"
-description = "The checker Lambda function: checks the one configured search its payload names, through its line's adapter and the check routine into the DynamoDB store (E0.4-T03-S01, E0.5-T03-S01)."
+description = "The checker Lambda function: checks the one search its payload or SQS message names, through its line's adapter and the check routine into the DynamoDB store (E0.4-T03-S01, E0.5-T03-S01, E0.7-T02-S02)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,8 @@ repository.workspace = true
 # The DynamoDB client the store calls through, built here with the function's own credentials and
 # an explicit timeout and retry configuration, so that the stack's timeout is sized on real bounds.
 aws-sdk-dynamodb.workspace = true
+# The Lambda client that starts the notifier at the day's last check (E0.7-T02-S02).
+aws-sdk-lambda.workspace = true
 celebrity = { path = "../celebrity" }
 checker = { path = "../checker" }
 history = { path = "../history" }
@@ -30,6 +32,8 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 # A search URL's host, which picks the adapter that reads it.
 url.workspace = true
 utc = { path = "../utc" }
+# The watches the day's searches are read from (E0.7-T02-S02).
+watch = { path = "../watch" }
 
 [dev-dependencies]
 http.workspace = true
