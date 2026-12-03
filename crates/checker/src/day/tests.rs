@@ -6,7 +6,10 @@ use history::{
     SearchId, Store, UtcSeconds,
 };
 use sailing::{CruiseLine, Date, Failure, FailureReason};
-use watch::{EmailAddress, MemoryWatchStore, Recipient, Search, UnreadableWatch, Watch, WatchId};
+use watch::{
+    Audience, EmailAddress, MemoryWatchStore, OwnedWatch, Recipient, Search, UnreadableWatch,
+    Watch, WatchId,
+};
 
 use super::{DaySearch, all_checked, claim_attempt, days_searches};
 use crate::search_id;
@@ -46,7 +49,7 @@ fn watch(id: &str, searches: &[(CruiseLine, &str)]) -> Watch {
         WatchId::new(id).expect("An id"),
         format!("Watch {id}"),
         searches,
-        vec![recipient],
+        Audience::Recipients(vec![recipient]),
     )
     .expect("A watch")
 }
@@ -151,6 +154,33 @@ fn a_search_two_watches_hold_is_one_search_under_the_least_url() {
         assert_eq!(terry.url, least);
         assert_eq!(day.searches.len(), 3, "Three distinct searches");
     }
+}
+
+#[test]
+fn an_owned_watch_and_a_v0_6_watch_give_their_searches_alike() {
+    // Terry's v0.6 watch and the owned watch that replaces it hold one search: it is one search,
+    // under its one id, so its history carries on when the watch is moved (D104).
+    let owned = OwnedWatch::new(
+        WatchId::random(),
+        watch::parse_uuid_v4("6f1c9a52-3b7e-4d08-8c41-0a5e2b9d7f13").expect("A UUIDv4"),
+        "Jan 2028 (Caribbean)",
+        vec![
+            Search::new(CruiseLine::Celebrity, TERRY).expect("A search"),
+            Search::new(CruiseLine::Norwegian, NORWEGIAN).expect("A search"),
+        ],
+    )
+    .expect("An owned watch");
+    let watches = store_of(vec![
+        watch("jan-2028", &[(CruiseLine::Celebrity, TERRY)]),
+        owned.into_watch(),
+    ]);
+    let day = days_searches(&watches).expect("Watches read");
+    assert_eq!(day.searches.len(), 2, "Celebrity's once, and Norwegian's");
+    assert_eq!(
+        day.search(&id(TERRY_ID)).expect("Terry's search").url,
+        TERRY
+    );
+    assert!(day.refused.is_empty() && day.unreadable.is_empty());
 }
 
 #[test]

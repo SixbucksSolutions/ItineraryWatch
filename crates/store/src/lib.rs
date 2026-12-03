@@ -39,6 +39,10 @@
 //!   **Each watch's item is read on its own** (E0.6-T02-S01, D99): one that is refused is an
 //!   [`UnreadableWatch`] in its place, its id the one its `sk` holds, and the others are still
 //!   read.
+//! - **An owned watch** (E0.7-T01-S03, D104) is the same item with an `owner` and no
+//!   `recipients`, and its id a `UUIDv4`; the owner's item gains an optional `userId`. **The API's
+//!   writes of one**, put and delete conditional on its owner, and the read of one by its id,
+//!   are `watch::OwnedWatchStore` for [`DynamoStore`], in `watch_writes.rs`.
 //! - **A watch's day** is at `WATCH#<id>`, `DAY#<YYYY-MM-DD>`, claimed with
 //!   `attribute_not_exists(pk)` and its result written by a put of the whole item, conditioned on
 //!   the claim read still being stored, with its `claimedAt`, and holding no result (so that the
@@ -62,6 +66,7 @@
 //! back its own `pk` and `sk`.
 
 mod attempts;
+mod watch_writes;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -1508,6 +1513,7 @@ mod tests {
     }
 
     const WATCH_EXAMPLE: &str = include_str!("../../../infra/watch.example.json");
+    const OWNED_WATCH_EXAMPLE: &str = include_str!("../../../infra/owned-watch.example.json");
     const OWNER_EXAMPLE: &str = include_str!("../../../infra/owner.example.json");
 
     #[test]
@@ -1516,14 +1522,56 @@ mod tests {
         let watch = watch_from_item(item.clone()).expect("The example is a valid watch");
         assert_eq!(watch.id().as_str(), "jan-2028-caribbean");
         assert_eq!(watch.searches().len(), 2);
-        assert_eq!(watch.recipients().len(), 2);
-        assert_eq!(watch.recipients()[0].time_zone(), Some("Europe/Berlin"));
-        assert_eq!(watch.recipients()[1].time_zone(), None);
+        let watch::Audience::Recipients(recipients) = watch.audience() else {
+            panic!("The v0.6 example has recipients");
+        };
+        assert_eq!(recipients.len(), 2);
+        assert_eq!(recipients[0].time_zone(), Some("Europe/Berlin"));
+        assert_eq!(recipients[1].time_zone(), None);
+        assert_eq!(watch.owner(), None);
         // The file is exactly the item the code makes, so it cannot drift from the code.
         let written = to_item(&watch, WATCHES.to_owned(), watch_sk(watch.id())).expect("An item");
         assert_eq!(written, item);
-        for recipient in watch.recipients() {
+        for recipient in recipients {
             assert!(recipient.email().expose().ends_with("@example.com"));
+        }
+    }
+
+    #[test]
+    fn the_owned_watch_example_reads_as_an_owned_watch_and_is_what_the_store_writes() {
+        let item = dynamodb_json_item(OWNED_WATCH_EXAMPLE);
+        let watch = watch_from_item(item.clone()).expect("The example is a valid owned watch");
+        assert!(watch.id().uuid_v4().is_some());
+        assert!(watch.owner().is_some());
+        assert!(matches!(watch.audience(), watch::Audience::Owner(_)));
+        assert_eq!(watch.searches().len(), 1);
+        assert!(!item.contains_key("recipients"));
+        let written = to_item(&watch, WATCHES.to_owned(), watch_sk(watch.id())).expect("An item");
+        assert_eq!(written, item);
+    }
+
+    #[test]
+    fn a_watch_item_that_mixes_the_two_forms_is_unreadable_with_no_address() {
+        let user_watch = dynamodb_json_item(OWNED_WATCH_EXAMPLE);
+        let v06 = dynamodb_json_item(WATCH_EXAMPLE);
+        let recipients = v06.get("recipients").cloned().expect("Recipients");
+        let user = user_watch.get("owner").cloned().expect("An owner");
+        let mut both = user_watch.clone();
+        both.insert("recipients".to_owned(), recipients);
+        let mut neither = user_watch.clone();
+        neither.remove("owner");
+        let mut slug_owner = v06.clone();
+        slug_owner.insert("owner".to_owned(), user);
+        slug_owner.remove("recipients");
+        let mut old_owner = user_watch.clone();
+        old_owner.insert(
+            "owner".to_owned(),
+            AttributeValue::S("not a uuid".to_owned()),
+        );
+        for item in [both, neither, slug_owner, old_owner] {
+            let error = watch_from_item(item).expect_err("The mix is refused");
+            assert!(matches!(error, StoreError::Unreadable { .. }), "{error}");
+            assert!(!error.to_string().contains("example.com"), "{error}");
         }
     }
 
@@ -1536,8 +1584,53 @@ mod tests {
         .expect("The example is a valid owner");
         assert!(owner.email().expose().ends_with("@example.com"));
         assert_eq!(owner.time_zone(), Some("Australia/Sydney"));
+        // No placeholder `userId` that Terry could copy by mistake: he adds his own (D104).
+        assert_eq!(owner.user_id(), None);
         let written = to_item(&owner, OWNER.to_owned(), META.to_owned()).expect("An item");
         assert_eq!(written, item);
+    }
+
+    #[test]
+    fn an_owner_item_with_no_user_id_still_reads_a_good_one_reads_and_a_bad_one_is_refused() {
+        let mut item = dynamodb_json_item(OWNER_EXAMPLE);
+        let owner: watch::Owner = from_item(item.clone(), |_: &watch::Owner| {
+            Ok((OWNER.to_owned(), META.to_owned()))
+        })
+        .expect("Terry's item has no userId yet");
+        assert_eq!(owner.user_id(), None);
+        // An owner with no userId is written with none, not as NULL.
+        let written = to_item(&owner, OWNER.to_owned(), META.to_owned()).expect("An item");
+        assert_eq!(written, item);
+        // The owned example's owner, as the owner's own user.
+        let watch = watch_from_item(dynamodb_json_item(OWNED_WATCH_EXAMPLE)).expect("A watch");
+        let user = watch.owner().expect("An owner");
+        let mut with_user = item.clone();
+        with_user.insert(
+            "userId".to_owned(),
+            AttributeValue::S(user.hyphenated().to_string()),
+        );
+        let owner: watch::Owner = from_item(with_user.clone(), |_: &watch::Owner| {
+            Ok((OWNER.to_owned(), META.to_owned()))
+        })
+        .expect("An owner with a userId");
+        assert_eq!(owner.user_id(), Some(user));
+        let written = to_item(&owner, OWNER.to_owned(), META.to_owned()).expect("An item");
+        assert_eq!(written, with_user);
+        for bad in [
+            // Version 4 of another variant.
+            AttributeValue::S("6f1c9a52-3b7e-4d08-0c41-0a5e2b9d7f13".to_owned()),
+            AttributeValue::S("6F1C9A52-3B7E-4D08-8C41-0A5E2B9D7F13".to_owned()),
+            AttributeValue::S("not a uuid".to_owned()),
+            AttributeValue::N("7".to_owned()),
+        ] {
+            item.insert("userId".to_owned(), bad);
+            let error = from_item(item.clone(), |_: &watch::Owner| {
+                Ok((OWNER.to_owned(), META.to_owned()))
+            })
+            .map(|_: watch::Owner| ())
+            .expect_err("A bad userId is refused");
+            assert!(!error.to_string().contains("example.com"), "{error}");
+        }
     }
 
     #[test]

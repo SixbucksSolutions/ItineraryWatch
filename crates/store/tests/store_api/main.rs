@@ -40,6 +40,7 @@ mod emptying;
 mod guard;
 mod key_encoding;
 mod layout;
+mod owned_watches;
 mod pagination;
 mod parity;
 mod reads;
