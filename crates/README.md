@@ -9,6 +9,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 | --- | --- |
 | `account` | The users and their identities (E0.7-T01-S02, D17, D66, D92, D104), with no AWS dependency: `UserId`, a version 4 UUID of RFC 9562's variant in lowercase with hyphens, checked by the `watch` crate's `parse_uuid_v4` and `is_uuid_v4` (`random` makes one, `parse` refuses any other version or variant, uppercase, braces, a URN and no hyphens, and it converts to and from `uuid::Uuid`); `User`, its id, its `watch::EmailAddress` (whose `Debug` hides it) and a `TimeZone`, an IANA name checked for its shape only, or none (a time is then shown in UTC, labelled, D96); `Identity`, a `Provider` (`clerk`) and a `Subject`, the caller's id at it, **held in the identity item only**, whose `Debug` is `Subject(..)`, which has no `Display` and which is read only through `expose()`, and which holds no `#` or `\|`; and `IdentityRecord`, the identity item. The `AccountStore` trait holds `user_for_identity`, `user`, `make_user` (the user first and the identity item last, as the commit point; `MadeUser::Existing` gives the id of an identity that already has a user), `refresh_email` and `set_time_zone`, whose reads MUST be strongly consistent and whose writes to a user never make one. `MemoryAccountStore` is the in-memory one, which a test can cut off after n writes to leave a user item with no identity |
 | `alert` | The owner's alert (E0.6-T01-S02, D9, D96): `AlertState`, a search's alert state in the JSON `docs/history-table.md` gives for it, which the `watch` crate stores (`failing`, `reason`, `since`, `lastTold`, `lastDay`, every field always written, any other field refused; any combination of them but not failing with the other three `null`, or failing with all three set and in order, is refused on read), and `AlertReason`, a D9 reason or `no_check`. `decide` takes one UTC day, a search's line and URL, its stored state (`None` is a healthy search never decided) and its check for the day (`None` is no check, which counts as failing, `no_check`), and gives `Decision::Decided`, the new state and an `Alert` or none, or `Decision::AlreadyDecided` with the stored state unchanged when the day is equal to or before its `lastDay`, so a second run of the notifier sends nothing; a check for another day than the day is an error. D96's rule is the default until v0.9: an alert on the first failing day, on a day the reason changes, every 7 days after the owner was last told while it keeps failing (told on 2026-12-03, reminded on 2026-12-10, 8 days failing, both counted, and not on 2026-12-09), and on recovery, with how long it failed. `render` makes one email of a day's alerts, a subject (`ItineraryWatch: 2 search alerts on 2026-12-03`) and a plain-text body, or `None` for no alert, with each check's time as `2026-12-03 11:00am CET` in the owner's `Zone`, or `2026-12-03 10:00am UTC`, labelled, for `None` (D67). A failure's `detail` goes in that email only, and MUST NOT reach a log or a function's answer (D92). **Its time zones come from `jiff` with the IANA database compiled in** and none of its features that read the system's zone database, which Lambda's runtime may lack; the workspace's `Cargo.toml` says how, and a test fails if one is turned on, in any crate of the build. It is pure: no request, store, clock or environment |
+| `api-lambda` | The API Lambda function (E0.7-T02-S01, D104, D106, D108), behind an API Gateway HTTP API with payload format 2.0 (`ApiRequest::from_event`, `ApiResponse::to_event`): `GET /`, v0.7's demo page, one HTML document with one inline script that signs in with ClerkJS loaded from Clerk's Frontend API and calls the routes, sent with a Content-Security-Policy holding that script's SHA-256; `POST /login`, the caller's user, found through its identity or made, its address brought up to the token's `email` claim; and `GET` and `PATCH /users/{id}`, the caller's own user and its time zone, checked against jiff's compiled-in IANA database. `Verifier` checks Clerk's session token from the `Authorization` header with no network call: RS256 by the configured PEM key through `jsonwebtoken` on aws-lc-rs, the issuer exactly, 5 seconds' leeway on `exp`, `nbf` and `iat`, `azp` one of the configured origins and `sts` `active`. Its configuration is `ITINERARYWATCH_TABLE` and four `ITINERARYWATCH_CLERK_` variables (`config_from`), and its store `store::DynamoStore` as the `account::AccountStore`. Not deployed until E0.7-T04-S02 |
 | `celebrity` | The Celebrity adapter (E0.3-T02-S01): a Celebrity search URL in, its `cruiseSearch` GraphQL query (D24) asked one page of 24 cruises after another, at most 5 pages (D57), with the search's sort and the market stated in headers (D33, D50), and every sailing out as a `sailing::Sailing` with its days and their stops (D59), or a failure with its reason (D9), with the market checked on every sailing, each sailing's own itinerary code checked against its cruise's, and its cruise's `sailingNights` checked against its days less one, a day of several stops counting as one (D61, E0.5-T01-S03). A search of more than 120 cruises is `incomplete`. A search's canonical form (E0.4-T02-S02) is `celebrity:country=USA&currency=USD&search=` and the filters as sent, from the same parse as the read: the `sort`, ignored parameters such as `utm_*`, and an absent market's spelling are left out, and the filters are never reordered. `examples/read_once.rs` reads one search through the adapter with one real request per page, and MUST NOT be run in a loop |
 | `checker` | The check routine (E0.4-T02-S02): `check_search` checks one search for a given UTC day, with the time from a `Clock` (`SystemClock` for the Lambda function), through its line's adapter and a `Fetch`, and records it with `history::record_check` in any `history::Store`. It is refused before any request when the day is already checked or is not after the last successful check; a failed read is recorded as a check (D9). `search_id` is the search's id, the SHA-256 of its adapter's canonical form in lowercase hex (`docs/history-table.md`). Since E0.7-T01-S04 (D104) it also gives the day's searches from the watches: `days_searches` reads every watch through a `watch::WatchStore` and gives every distinct search, by id, with its line and URL, in the order of its id, the least URL in byte order kept where two watches hold one search, beside each URL its adapter refuses (named by its watch's id) and each unreadable watch, neither of which stops the rest; `claim_attempt` claims a search's attempt for a UTC day before its read, a claim lost being no error; and `all_checked` is true only when every one of the day's searches has its check for the day stored, attempts not counting, so that a check finishing while another line's read runs never starts the notifier early. `adapter_of` and `line_search_id` are the one place a URL is mapped to its adapter and id, which `checker-lambda` uses too. It makes no request of its own and reads no clock but the `Clock` it is given |
 | `checker-lambda` | The checker Lambda function (E0.4-T03-S01, E0.5-T03-S01): each invocation checks the one configured search its payload, `{"search": n}`, names by its 0-based index, inside `spawn_blocking` (D50), through `checker::check_search` with the adapter of the search's line, `CelebrityAdapter` or, through `NorwegianAdapter::read_with_cache`, the Norwegian adapter, with that line's real `ReqwestFetch` (`LineFetch`), `checker::SystemClock` and `store::DynamoStore`, for the UTC day the clock reads as the invocation starts, after putting the search's `META` item; and returns `{"day": ..., "searchIndex": n, "searches": [...]}`, its one search `checked` with its check and changes, `already_checked`, `not_after_last_success` or an `error` with its kind and sentence, and, for a Norwegian read, each response's cache values as `responses` and `droppedOutsideMonths` (D90). The searches and the table come from its environment, set by the application stack, and any other payload is refused before any check. The stack deploys it as `itinerarywatch-checker`; a daily EventBridge Scheduler schedule for each search invokes it, and `.github/workflows/check-run.yml` invokes it by hand, once for each search |
@@ -78,10 +79,11 @@ cargo lambda build --release --arm64 --locked
   allowed only in `[workspace.lints]` in `Cargo.toml` with a one-line comment giving its reason, or
   in one place with an `#[expect]` whose comment names the lint and the reason** (D30).
 - **Every crate MUST take the workspace's lints**, with `[lints] workspace = true`.
-- **`cargo lambda build` packages the workspace's six binaries**: `probe`, `checker-lambda`,
-  `rehearsal-lambda`, `history-lambda` and `notifier-lambda`, each as
-  `target/lambda/<name>/bootstrap`, which are Lambda functions: the application stack deploys all
-  five, the notifier since E0.6-T03-S01. The sixth is `http-check`, as
+- **`cargo lambda build` packages the workspace's seven binaries**: `probe`, `checker-lambda`,
+  `rehearsal-lambda`, `history-lambda`, `notifier-lambda` and `api-lambda`, each as
+  `target/lambda/<name>/bootstrap`, which are Lambda functions: the application stack deploys the
+  first five, the notifier since E0.6-T03-S01, and **`api-lambda` MUST NOT be deployed before
+  E0.7-T04-S02**, which adds it to the stack. The seventh is `http-check`, as
   `target/lambda/http-check/bootstrap`. **`http-check` is a check run by hand, not a Lambda
   function: it has no Lambda handler, and MUST NOT be deployed.** The deploy builds the five, each
   through `cargo-lambda-cdk` with its own `--bin` (`infra/README.md`).
@@ -313,6 +315,44 @@ cargo lambda build --release --arm64 --locked
   formats (D67): days as `YYYY-MM-DD`, an instant as whole seconds since the epoch, UTC, and a
   stop's time as `HH:MM`. `scripts/history_summary.py` formats them for a job summary.
 - **It MUST NOT be invoked from the host**: `history-show.yml` invokes it.
+
+## `api-lambda`
+
+- **Its configuration MUST be checked whole before a request is answered** (`config_from`):
+  `ITINERARYWATCH_TABLE`; `ITINERARYWATCH_CLERK_ISSUER`, `https://` and a lowercase host with no
+  path, port or trailing slash; `ITINERARYWATCH_CLERK_PUBLIC_KEY`, Clerk's RSA public key in PEM;
+  `ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES`, a non-empty JSON list of origins of the issuer's
+  shape; and `ITINERARYWATCH_CLERK_PUBLISHABLE_KEY`, `pk_live_` or `pk_test_` then base64
+  characters. **A refusal names the variable and never holds its value.** Each is configuration,
+  not a secret (D3); the API holds no Clerk secret key.
+- **The token MUST be read from the `Authorization` header only** (`Bearer` in any case, one
+  space, the token), never from Clerk's `__session` cookie, and **is verified with no network
+  call** (D106, `Verifier`): `alg` exactly `RS256`, checked before the signature; the signature,
+  by the configured key; `iss` exactly the issuer; `exp`, `nbf` and `iat` present, with 5 seconds'
+  leeway; `azp` exactly one of the authorized parties; `sts` exactly `active`; and `sub` an
+  `account::Subject`. A claim of the wrong JSON type is `malformed`. `aud` is not read.
+- **Every refusal MUST be the same 401**, `{"error": "unauthorized", ...}` with a fixed message,
+  and **authentication MUST come before the route's 404** for `/login` and `/users/{id}`. A known
+  path with another method is a 405 with `Allow`, before authentication; any other path is a 404.
+- **`POST /login` needs a valid `email` claim**, and answers the caller's user: found through its
+  identity, or made with its identity item last (`make_user`), its address refreshed when the
+  claim's differs. **`GET` and `PATCH /users/{id}` MUST read only the user the caller's identity
+  points at** (D108), and answer 404 for any other id, a malformed one and a caller with no user
+  yet. `PATCH`'s body MUST be exactly `{"timeZone": "<IANA name>"}` or `{"timeZone": null}`; a
+  name the compiled-in database lacks is a 400, and the database's spelling is stored.
+- **`GET /` is v0.7's demo page** (D106): one HTML document with one inline script, no other file
+  and no build, which loads ClerkJS from the issuer and sends `getToken()`'s token before each
+  call. Its Content-Security-Policy is Clerk's list with `'self'` and the inline script's SHA-256,
+  computed from the constant the page embeds. **It MUST be removed when v0.8's web app ships.**
+- **Every response the function returns MUST carry `Cache-Control: private, no-store`**, and every
+  error is JSON, `{"error": "<code>", "message": "<a sentence>"}`. A store's error is a 500 with
+  no detail. **No response other than the caller's own user MAY hold an address, and none MAY hold
+  a token or a `sub`.**
+- **Each request MUST be logged in one line**: its method, its route's pattern (such as
+  `/users/{id}`, never the raw path), its status and, on a 401, the refusal's name, and nothing
+  else. The store's calls run inside `spawn_blocking`, bounded by the checker's constants.
+- **Its tests sign their tokens with an RSA key made at test time**; no private key MAY be
+  committed, and no test MAY reach Clerk or AWS. **It is not deployed until E0.7-T04-S02.**
 
 ## `http-check`
 
