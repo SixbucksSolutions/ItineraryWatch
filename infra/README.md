@@ -1756,15 +1756,15 @@ aws dynamodb get-item --table-name itinerarywatch-data --region us-east-2 --key 
 ## After the API's first deploy, run by Terry: the second user and the v0.6 watch's move
 
 **Terry MUST run these himself, in order, with the architect's walk-through one step at a time**
-(E0.7-T05-S01, D104, D114). The AWS commands run from his laptop as in the steps above, in PowerShell
-with no `AWS_EC2_METADATA_DISABLED`, in `us-east-2`, with the JSON in files in
+(E0.7-T05-S01, D104, D114). The AWS commands run from his laptop as in the steps above, in
+PowerShell with no `AWS_EC2_METADATA_DISABLED`, in `us-east-2`, with the JSON in files in
 `$HOME\itinerarywatch-items`. **No address MAY be committed or pasted into a card or a message**
 (D92). The demo's record is `docs/runs/v0.7-accounts.md`.
 
 ### The second user
 
-**SES is in its sandbox until v1.0** (D104), so **each user invited after Terry MUST have their
-address verified in SES by Terry**, before the user's first summary.
+**SES is in its sandbox** (D104), at least until v1.0 (D119), so **each user invited after Terry
+MUST have their address verified in SES by Terry**, before the user's first summary.
 
 1. **Verify the address in SES**, tagged `project: itinerarywatch`, as step 4 of "After the
    notifier's first deploy" does, with the address in `$Second`:
@@ -1786,25 +1786,27 @@ address verified in SES by Terry**, before the user's first summary.
    second profile or a private window, so that the two sessions do not mix. **Chrome's Incognito
    windows share one session**, so two Incognito windows are one user, not two.
 
-**A user's watches are theirs alone** (D108, D113): another user's watch or user answers the one
-404, and `GET /watches` lists the caller's own.
+**A user's watches are theirs alone** (D104, D108, D113): another user's watch or user answers
+the one 404, and `GET /watches` lists the caller's own.
 
 ### Moving the v0.6 watch
 
 **Terry's real watch moves to his user under a UUID** (D104, D108), in this order, and **the order
 MUST NOT change**. **Done on 2026-12-05** (`docs/runs/v0.7-accounts.md`): the watch was made at
-10:20pm UTC and the v0.6 item deleted by 10:34pm UTC. These steps are kept for a self-hoster.
+about 10:20pm UTC and the v0.6 item deleted by 10:34pm UTC. A self-hoster runs them in this
+order.
 
-1. **Make the watch again through the demo page**, signed in as Terry: a title of his choosing and **the
-   exact URLs the v0.6 item holds**, as `history-show.yml` shows them, so that the two watches hold
-   one URL for each search (when they differ, the least in byte order is the one kept, D108). The
-   searches keep their ids, since an id is the SHA-256 of the adapter's canonical form and not of
-   the URL, so **the history carries on**. **The v0.6 watch already holds both searches, so the API
-   queues nothing and no cruise line is read** (D113). **No write MAY be made through the API from
-   11:40pm UTC** (D113).
+1. **Make the watch again through the demo page**, signed in as Terry: a title of his choosing and
+   **the exact URLs the v0.6 item holds**, as `history-show.yml` shows them, so that the two watches
+   hold one URL for each search (when they differ, the least in byte order is the one kept, D108).
+   The searches keep their ids, since an id is the SHA-256 of the adapter's canonical form and not
+   of the URL, so **the history carries on**. **The v0.6 watch already holds both searches, so the
+   API queues nothing and no cruise line is read** (D113). **From 11:40pm UTC the API queues no new
+   search** (D113); it is checked the next day.
 2. **Read it back** from "List my watches" and "Read a watch by id".
 3. **Delete the v0.6 item, after the day's notifier run and before 10:00am UTC the next day**, so
-   that neither watch id is decided twice in one UTC day (D104). **Between the new watch and this
+   that no UTC day decides both the old and the new watch, which would email the same searches'
+   changes twice (D104). **Between the new watch and this
    delete, no run of the notifier MAY be made**, including `summary-run.yml`'s `day`. Key through a
    file; the condition makes a wrong key delete nothing. PowerShell:
 
@@ -1826,7 +1828,7 @@ MUST NOT change**. **Done on 2026-12-05** (`docs/runs/v0.7-accounts.md`): the wa
   `DAY#<date>` items stay, unread by anything; the new id's days start the next day.
 - **The v0.6 watch's recipients stop getting its summary**: an owned watch emails its owner only.
 - **The next day**, after 12:00pm UTC, one `history-show.yml` run and one `summary-run.yml` `day`
-  run show both searches read at 10:00am UTC and the notifier's decision for the new watch.
+  run show both searches read from 10:00am UTC and the notifier's decision for the new watch.
 
 ## Changing a policy later
 

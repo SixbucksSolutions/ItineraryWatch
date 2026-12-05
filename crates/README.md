@@ -528,9 +528,9 @@ cargo lambda build --release --arm64 --locked
 - **`GET /` is v0.7's demo page** (D106): one HTML document with one inline script, no other file
   and no build, which loads ClerkJS from the issuer and sends `getToken()`'s token before each
   call. Its Content-Security-Policy is Clerk's list with `'self'` and the inline script's SHA-256,
-  computed from the constant the page embeds. **E0.7-T05-S01's demo is driven through it**: each
-  user logs in, makes, changes and removes a watch, and reads another's id as a 404
-  (`infra/README.md`, "The second user"). **It MUST be removed when v0.8's web app ships.**
+  computed from the constant the page embeds. **E0.7-T05-S01's demo was driven through it**
+  (`docs/runs/v0.7-accounts.md`): two users logged in, watches were made, changed and removed,
+  and another user's watch and user answered 404. **It MUST be removed when v0.8's web app ships.**
 - **Every response the function returns MUST carry `Cache-Control: private, no-store`**, and every
   error is JSON, `{"error": "<code>", "message": "<a sentence>"}`. A store's error is a 500 with
   no detail. **No response other than the caller's own user MAY hold an address, and none MAY hold
