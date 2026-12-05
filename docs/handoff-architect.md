@@ -3,7 +3,7 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 > **Written 2026-11-29 by ItineraryWatch's first architect on the host, and kept up to date by each
-> architect since; last at the close of v0.6, on 2026-12-02 about 11:00am EST (D103).** One
+> architect since; last at the close of v0.7's turns, on 2026-12-05 about 6:30pm EST.** One
 > architect session works a full day (D64), and Terry runs `/clear` on it between epics (D65), so
 > this file is how the architect starts each epic, in the same session or a new one. It assumes
 > you have read [AGENTS.md](../AGENTS.md). Where this file and AGENTS.md or `docs/decisions.md`
@@ -20,12 +20,13 @@ RFC 2119 keywords; the capitals are load-bearing.
    it by session id; reply to the `from` on its messages. If `ListAgents` does not show the keeper
    when you need to start a conversation, tell Terry, and MUST NOT fall back to the mailboxes.
 3. **Pull `main`**: it is at the commit that brought this file up to date, or later. Nothing was
-   left unpushed on the host on 2026-12-02.
+   left unpushed on the host on 2026-12-05.
 4. **Send the keeper one line with `SendMessage`** saying the architect has started, or, after a
    `/clear`, that it is back with fresh context.
-5. **Check the scheduled checks of each day since the last record** (D91), before anything else:
-   see [Next](#next). If one is missing or failed, that is the day's first job.
-6. **Then ask Terry whether to lay out v0.7's stories** (D18, D42): see [Next](#next).
+5. **Do v0.7's step f if it is not yet written**, then ask Terry to accept v0.7: see
+   [docs/handoff-v0.7-to-v0.8.md](handoff-v0.7-to-v0.8.md), "Start here", step 4.
+6. **Then lay out v0.8 with Terry** (D18, D42): see that file's "v0.8: the questions to settle
+   first".
 
 ## How the work is run
 
@@ -94,8 +95,9 @@ decision or in AGENTS.md; this list says where.**
 
 ## Where it stands
 
-**As of 2026-12-02, about 11:00am EST, with v0.6 done (D103); v0.7 was laid out and approved
-later that day (D104, D105), its T01 not yet started.**
+**As of 2026-12-05, about 6:30pm EST, with v0.7's turns done and its step f due on 2026-12-06;
+v0.8 is not laid out.** The AWS row below is v0.6's: v0.7's changes to it are in
+[docs/handoff-v0.7-to-v0.8.md](handoff-v0.7-to-v0.8.md), "Where v0.7 ended".
 If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
@@ -108,6 +110,7 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 | v0.4 History | Epic card #26, [docs/epics/v0.4.md](epics/v0.4.md) (D66 to D69). T01 (#38 to #42; PRs #37 to #41): the `history` crate (D75, D76), v0.3's cleanups, the tables `itinerarywatch-data` and `itinerarywatch-rehearsal`, the rehearsal's recorded responses, and the Markdown checks (D69, D77). T02 (#43, #44; PRs #42, #43): the `checker` library with each search's id, and the `store` crate over DynamoDB. T03 (#45, #46; PRs #44, #45): `itinerarywatch-checker` with its daily schedule at 10:00 UTC, and the rehearsal and history functions with `rehearsal-run.yml` and `history-show.yml`. T04 (#47; PRs #46, #47): `check-run.yml` and the run record, `docs/runs/v0.4-history.md`. **Done (D85)**: Terry ran the rehearsal's four steps, `history-show.yml` and `check-run.yml` himself and accepted the demo; the keeper moves #26 to Ready For Review and stops `v0.4`, and completing #26 and #47 is Terry's. The schedule's first check is due 2026-12-01 10:00am UTC |
 | v0.5 Norwegian | Epic card #27, [docs/epics/v0.5.md](epics/v0.5.md), approved (D87). **Done (D95)**: Terry walked through the demo on 2026-12-01 and accepted it; the keeper moves #27 to Ready For Review and stops `v0.5`, and completing #27 and #48 to #54 is Terry's. T01 (#48 to #50; PRs #48 to #50): Celebrity's two checks (D88), Norwegian's search URL and canonical form, and the research on Norwegian's days, `docs/research/norwegian-days.md`, which found the events call and changed the read (D89). T02 (#51; PR #51): the Norwegian adapter (D90), one live read of 27 requests. T03 (#52, #53; PRs #52 to #54): the checker checks one search an invocation, with a schedule a search 15 minutes apart (D91), Terry's Norwegian search configured, and the probe on the adapter, its one run recorded in `docs/runs/v0.5-norwegian.md`. T04 (#54; PR #57): the demo's runs and record, `docs/runs/v0.5-norwegian.md`. Every turn's dev lead is archived and its milestone removed |
 | v0.6 Summaries | Epic card #28, [docs/epics/v0.6.md](epics/v0.6.md), its six questions settled with Terry (D96), proposed (D97) and approved (D98). **Done (D103)**: Terry accepted it on 2026-12-02 after T04's demo, and moved #28 and #56 to #62 to Completed himself. T01 (#56 to #59; PRs #59 to #62): the `summary`, `alert` and `watch` crates, the watch items, and Norwegian in the rehearsal (D99). T02 (#60; PR #63): the notifier, `notifier-lambda` (D100). T03 (#61; PRs #64, #65): the SES identity, the notifier on AWS at 10:30am UTC and `summary-run.yml` (D101). T04 (#62; PRs #66, #67): the demo, after the boundary's send lost its tag condition (D102), recorded in `docs/runs/v0.6-summaries.md`. Every turn's dev lead is archived and its milestone removed |
+| v0.7 Accounts | [docs/epics/v0.7.md](epics/v0.7.md), approved (D105), cards #63 to #73. All eleven stories merged in five turns, PRs #68 to #80 (D108 to D119): the API at `https://api.itinerarywatch.com`, sign-in through Clerk, the checks from a queue, and Terry's watch moved to his user. The demo ran on 2026-12-05 ([docs/runs/v0.7-accounts.md](runs/v0.7-accounts.md)); its step f is due after 12:00pm UTC on 2026-12-06, and then accepting v0.7 is Terry's. Every turn's dev lead is archived and its milestone removed |
 | AWS | The Sixbucks account (D46) bootstrapped by Terry (D48): the scoped policies (D47), `CDKToolkit-itinwatch`, the OIDC role `itinerarywatch-github-deploy`, and the repository variables `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN`. The application stack holds the two tables, the probe, the checker and its two schedules (D91), the rehearsal and history functions, the notifier with its schedule `itinerarywatch-notifier-daily` at 10:30am UTC (D101), SES's identity for `itinerarywatch.com` with Easy DKIM, verified on 2026-12-02, and the GitHub roles `itinerarywatch-github-probe` and `itinerarywatch-github-history`. SES is in its sandbox until v1.0; Terry's own address is its one verified recipient, and the watch `jan-2028-caribbean` and the owner item are in `itinerarywatch-data`. Policy versions: `itinerarywatch-cfn-exec-2` v2 (D101) and `itinerarywatch-boundary` v2 (D102). The account's Lambda limit is 1,000 |
 | The domain | `itinerarywatch.com` on Cloudflare Registrar and DNS, transfer-locked (D39) |
 | The host | The architect's lease at `s` between turns (D80), kept across turns and epics for a full day and released only on Terry's word (D63, D64), or by agentspace's backstop (D70); each turn's lease is sized from its plan and released once its work is merged. The disk is 50 GiB, at 23% on 2026-12-02, and survives a stop |
@@ -116,8 +119,9 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 ## Next
 
-- **Read [docs/handoff-v0.6-to-v0.7.md](handoff-v0.6-to-v0.7.md) first when starting v0.7**: it
-  is v0.6's end and v0.7's open questions in one place, with its own "Start here".
+- **Read [docs/handoff-v0.7-to-v0.8.md](handoff-v0.7-to-v0.8.md) first when starting v0.8**: it
+  is v0.7's end, its step f, and v0.8's open questions in one place, with its own "Start here".
+  [docs/handoff-v0.6-to-v0.7.md](handoff-v0.6-to-v0.7.md) is v0.6's, kept as history.
 - **v0.7 Accounts is laid out and approved** ([docs/epics/v0.7.md](epics/v0.7.md), D104, D105):
   eleven stories in five turns. Its epic card goes to In Progress and its stories to Ready For
   Work; no turn starts until Terry says so, and T01-S01's Clerk finding goes to Terry before T02.
