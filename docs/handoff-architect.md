@@ -141,10 +141,12 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 - **Next is T05, on Terry's word.** Before it, Terry's D114 steps: invite himself in Clerk and sign
   in once alone on the page at `/`. **T05's brief MUST have Terry read the owner item back the day
   he puts its `userId`, and add his dad's Google account to Google's test users** (D114).
-- **The first queued day is 2026-12-05** (D117): the dispatcher at 10:00am UTC, the checks from the
-  queue, and the notifier's backstop at 12:00pm UTC. **Check it before anything else**: one
-  `history-show.yml` after 12:00pm UTC, which MUST show both cruise lines' checks for the day.
-  No agent can read the dead-letter queue (D43); a missing check is asked of Terry.
+- **The first queued day, 2026-12-05, worked** (D117): `history-show.yml` run 47534755208 shows
+  both searches read at 10:00am UTC from the queue, Celebrity's in 1 request with 6 sailings and
+  Norwegian's in 27 with 13, both lines at once, and no changes. Each later day is checked the same
+  way, after 12:00pm UTC; no agent can read the dead-letter queue (D43), so a missing check is
+  asked of Terry. **A job summary is read in Terry's Chrome with the Claude in Chrome tools**: the
+  API and an unsigned fetch of the page do not carry it.
 - **v0.6 Summaries is done** (D103): the notifier emails a watch's daily summary and the owner's
   alert, on its own schedule at 10:30am UTC, and its first scheduled run on 2026-12-02 was quiet.
 - **Each morning, the day's runs** (D117, replacing D91's schedules): the dispatcher queues the
