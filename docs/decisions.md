@@ -2286,3 +2286,50 @@ D101, D103, D104, D108 and D110 to D112. Terry MAY overrule any of them.
 - **Accepted under invite-only use**: a caller can tell from the answer's time whether some watch
   already holds a search, and an invited user can cause a cruise line to be read on demand, as
   D104's "queued at once" intends.
+
+## D114: Clerk's production application, as Terry set it up
+
+**Terry, 2026-12-04**, walked through it one step at a time by the architect: the first row of
+v0.7's "What Terry provides" (before E0.7-T04-S02) is done. These values are configuration, not
+secrets (D3, D106).
+
+- **ItineraryWatch has a Clerk application of its own**, with one production instance on
+  `itinerarywatch.com` and no use of its development instance. **No other Clerk application MAY be
+  used for ItineraryWatch.** It is on Clerk's paid plan, $240 a year (Terry, 2026-12-04).
+- **The issuer is `https://clerk.itinerarywatch.com`**, the Frontend API's URL, as D106 expected.
+- **The publishable key is `pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA`**, as Clerk shows it,
+  with no base64 padding.
+- **The public key is RSA, 3,072 bits, for RS256**, and matches the one key in
+  `https://clerk.itinerarywatch.com/.well-known/jwks.json` on 2026-12-04:
+
+  ```text
+  -----BEGIN PUBLIC KEY-----
+  MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA2kyq6lXQeWjHxPc4j8RR
+  auIsurTpJkWiCAIfoQKdce/ypf1riBoftEQXr6Tj+BkIbMp8YEoHIYJ3DZ+oEjV0
+  NtKu1L5Uv3xsXTicOadSkvE4FO/mTMWNqt/+UZpt/hkkfxFxf/YS8paDdvQCskJu
+  OAnVJl+9sD8v8KQ8WN/mcn1SwhZD9uI9dXwdHJPPnxv3bMvdayFLOxsWS+xCottK
+  eU+aoCp0l7rLLPwslEoFrm6prUFiuxi9AWvRrECu0pvzSSPEkn0s4CLSKID/Yt70
+  jzUJ+xZxtwcG5elU1OhgviVdT3eBQSbQmmVGUovxkdk1dSHTUN/V/pCuywmheTBr
+  cs3s9KoD1gcSJazNuLNlb4bKnGMxTe9akurNKUxbHDgcIPXwz2O8bY71KZrkYz8N
+  hZ2T8e3k0u++pBdSNnDnmCMqqQ/FyxOQeoLm3mDKPXBQY3AXmvMs4pA6oEJPNzf/
+  ezZ9kxWdc4/btPE7mvNHKPd5sMyo3yeRTOswdiWvhxQBAgMBAAE=
+  -----END PUBLIC KEY-----
+  ```
+
+- **DNS**: Clerk's five CNAMEs (`clerk`, `accounts`, `clkmail`, `clk._domainkey`,
+  `clk2._domainkey`) and the `_dmarc` record are in Cloudflare, DNS only, and Clerk verified them.
+  They held exactly the values the new instance asked for before the walk-through, and were kept.
+- **Sign-in**: email with a password, verified by a code, and Google. **Sign-up is invite-only**,
+  with no allowlist. **The session token carries `"email": "{{user.primary_email_address}}"`**
+  (D106). **The Account Portal's fallbacks** after sign-up, after sign-in and after a logo click are
+  `https://api.itinerarywatch.com/`.
+- **Google's OAuth client is Terry's own**, in a new Google Cloud project, a web client whose one
+  redirect URI is `https://clerk.itinerarywatch.com/v1/oauth_callback`, with the scopes `openid`,
+  `email` and `profile`; its secret is kept in Clerk only. **The app stays in Google's Testing
+  status**, since publishing needs a home page and a privacy policy that ItineraryWatch does not
+  have before v0.8: **only a Google account on its test-user list can sign in with Google**, and
+  **E0.7-T05-S01 MUST have Terry add his dad's Google account to that list** before the invitation,
+  or his dad signs up with a password. v0.8 MAY publish it.
+- **No invitation is sent before E0.7-T04-S02's deploy**: production refuses `localhost`, and an
+  invitation lapses after a month. **T04-S02's steps for Terry MUST start with inviting himself**
+  and signing in once alone (D106); his dad's invitation comes in T05.

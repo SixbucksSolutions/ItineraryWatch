@@ -132,14 +132,15 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 - **v0.7's T03 is done** (D113): it started on Terry's word at 5:53pm EST on 2026-12-03, and PRs
   #74 (owner-only sends, deployed) and #75 (the API's five watch routes) merged by 6:30pm EST.
   **T04 is next, and starts only on Terry's word**: its cap is 3.75 hours by D107 (150 minutes
-  plus 50%), and Terry's first "What Terry provides" row (Clerk's application) MUST be done
-  before E0.7-T04-S02.
+  plus 50%). Terry's first "What Terry provides" row, Clerk's application, was done on
+  2026-12-04, and D114 holds its issuer, publishable key and public key for E0.7-T04-S02.
   **T04's brief MUST carry** D113's guard (the checker invokes the notifier only while the UTC day
   is still the one it checked) and its API timeouts, and: D111's API timeout against API
   Gateway's 29 seconds and the PEM's newlines; D112's `ITINERARYWATCH_NOTIFIER` set to a name,
   not an ARN, the dispatcher failing when it queued fewer than the day's searches, and the
-  `NOTIFIER_*` comment and its test. T05's brief MUST have Terry read the owner item back the
-  day he puts its `userId`.
+  `NOTIFIER_*` comment and its test; and D114's values and its first steps for Terry (invite
+  himself, sign in once alone). T05's brief MUST have Terry read the owner item back the day he
+  puts its `userId`, and add his dad's Google account to Google's test users (D114).
 - **v0.6 Summaries is done** (D103): the notifier emails a watch's daily summary and the owner's
   alert, on its own schedule at 10:30am UTC, and its first scheduled run on 2026-12-02 was quiet.
 - **Each morning, the day's scheduled runs** (D91, D101): Celebrity's check at 10:00am UTC,
