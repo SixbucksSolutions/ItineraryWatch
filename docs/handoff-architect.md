@@ -138,9 +138,11 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   CNAME written by the deploy (D116). Policy versions: `itinerarywatch-boundary` v3 and
   `itinerarywatch-cfn-exec-2` v5, **at IAM's limit of five** (D117). Its dev lead is archived and
   `v0.7-T04` removed from the milestone file; cards #71 and #72 go to Ready For Review.
-- **Next is T05, on Terry's word.** Before it, Terry's D114 steps: invite himself in Clerk and sign
-  in once alone on the page at `/`. **T05's brief MUST have Terry read the owner item back the day
-  he puts its `userId`, and add his dad's Google account to Google's test users** (D114).
+- **Next is T05, on Terry's word.** Terry's D114 steps are done: on 2026-12-05 about 10:20am EST
+  he invited himself in Clerk's production instance, accepted it, and his first log-in on the page
+  at `/` answered 200 with `userId`, `email` and `timeZone`. He is Clerk's one user. **T05's
+  brief MUST have Terry read the owner item back the day he puts its `userId`, and add his dad's
+  Google account to Google's test users** (D114); his dad is invited the same way.
 - **The first queued day, 2026-12-05, worked** (D117): `history-show.yml` run 47534755208 shows
   both searches read at 10:00am UTC from the queue, Celebrity's in 1 request with 6 sailings and
   Norwegian's in 27 with 13, both lines at once, and no changes. Each later day is checked the same
