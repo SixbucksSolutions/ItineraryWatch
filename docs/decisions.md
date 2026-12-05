@@ -2373,3 +2373,68 @@ it. It replaces D115's last step, where Terry added the CNAME `api` by hand afte
   succeeds. A failed Cloudflare call MUST fail the job, so a wrong record is never silent.
 - **It is built in E0.7-T04-S02.** If the token is not in place by S02's merge, Terry adds the
   CNAME by hand once, as D115 said, and the next deploy keeps it.
+
+## D117: What v0.7's T04 settled
+
+**The architect, 2026-12-04 and 2026-12-05**, on E0.7-T04-S01 (#76) and E0.7-T04-S02 (#77, and
+the architect's #78 and #79), their reviews and their deploys. Terry MAY overrule any of them.
+
+- **The checks run from the queue** (#76): the per-search schedules and `checkerSearches` are gone.
+  The dispatcher runs at 10:00 UTC and queues the day's searches on `itinerarywatch-checks.fifo`,
+  one message group a cruise line. The checker takes one message at a time, at most two at once.
+  Its dead-letter queue takes a message after one receive, its visibility timeout is 5,400
+  seconds, and it keeps messages 1 day, its dead-letter queue 14.
+- **A failed check MUST NOT hold its cruise line's queue**: the checker sets a failed message's
+  visibility to 0 before it returns the failure, so the message reaches the dead-letter queue in
+  seconds and the line's next search runs. **A checker that dies without returning still holds the
+  line for up to 5,400 seconds**; that residual is documented, and accepted.
+- **The checker's reserved concurrency is 5**: the trigger's two, a hand run, and AWS's advice of
+  at least 5. A throttled message is a lost check, since it is received only once.
+- **The dispatcher fails its run** when it queued fewer than the day's searches (D112), and when a
+  watch cannot be read or holds a URL the API would refuse, **after every readable watch's searches
+  are queued**: one bad item MUST NOT cost the others their day. Its log gives counts, never a URL
+  or an address.
+- **The notifier's backstop runs at 12:00 UTC**, and synthesis refuses `checkerScheduleTime` after
+  11:45. **The checker invokes the notifier only while the UTC day is the one it checked** (D113),
+  and drops unread a message sent on an earlier UTC day.
+- **Hand runs** (`check-run.yml`): `{"list":"searches"}`, then `{"searchId": …}` for each. They skip
+  the attempt claim and never invoke the notifier.
+- **The API function has no reserved concurrency**: the stage's throttle, 10 requests a second with
+  bursts of 20, guards cost. **A request's calls stop at 20 seconds**, the function at 25 and API
+  Gateway's integration at 29 (D111).
+- **The domain is context**, `apiDomainName`, and Clerk's authorized parties default to its origin.
+- **The policies:**
+  - **`DomainCertificatesAdd`** allows `apigateway:AddCertificateToDomain` on `/domainnames` and
+    `/domainnames/*`; **`DomainCertificatesRemove`** allows `RemoveCertificateFromDomain` on
+    `/domainnames/*` only. Both are unconditioned, since neither action has a condition key.
+    **Remove MUST stay**: CloudFormation's update and delete of a domain call it, and a rollback
+    without it leaves the stack in `UPDATE_ROLLBACK_FAILED`.
+  - **The execution policy holds no ACM action on a certificate** (`Certificates` and
+    `OwnCertificates` were dropped): since D115 no stack makes one, and the tag-held delete would
+    have reached Terry's own, which carries `project: itinerarywatch`. `acm:RequestCertificate`
+    is still in `itinerarywatch-cfn-exec`'s `UnscopedInRegion`, unused; it SHOULD be dropped the
+    next time that policy is applied for another reason.
+  - **`ApiTags` allows `POST`** (#78): API Gateway authorizes the tags of an HTTP API it is making
+    as `POST` on `/tags/*`, which no registry schema lists. #77's deploy was refused it and rolled
+    back cleanly to #76's state.
+  - **`ApiTagActions` allows `apigateway:TagResource` and `UntagResource`** on `/apis/*` and on
+    domains, unconditioned (#79): #78's deploy made the API, then was refused `TagResource` on its
+    stage as it was made. The stage's schema lists both; #77's test had taken them for no IAM
+    action. **A test of the registry schemas' permissions is not proof that a deploy will pass**,
+    and a story that adds a service SHOULD expect a refused deploy or two.
+  - **`itinerarywatch-cfn-exec-2` is at IAM's limit of five versions**: the next change to it MUST
+    first delete its oldest version that is not the default.
+  - `test_workflows.py`'s rule against `vars.` in a workflow that assumes a role allows exactly
+    `vars.CLOUDFLARE_ZONE_ID`, in `deploy.yml` only (D116).
+  - Applied by Terry on 2026-12-05: `itinerarywatch-boundary` v3, and `itinerarywatch-cfn-exec-2`
+    v3 to v5.
+- **A story whose branch holds another story's branch merged in conflicts once the first is
+  squash-merged.** When the merged tree is the second branch's own, as `git merge-tree
+  --merge-base <first's head> main <second>` shows, the architect records `main` as a parent
+  without changing the tree, and merges.
+- **The deploys:** #76's (95553c5) succeeded at 10:18pm EST on 2026-12-04. #77's and #78's were
+  refused and rolled back to #76's state. #79's (3601653, run 47488823783) succeeded at about
+  1:35am EST on 2026-12-05, and its CNAME step created `api` pointing at the domain's regional
+  target, DNS only (D116). **For a minute or two after the domain was made, it served API
+  Gateway's default certificate**, and then Terry's. Read once from the host: `GET /` answered 200
+  with the page, `GET /watches` 401, an unknown path 404, and `DELETE /` 405 with `Allow: GET`.

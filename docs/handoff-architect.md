@@ -131,26 +131,28 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   5:32pm EST. Neither new function is deployed until T04 (D110).
 - **v0.7's T03 is done** (D113): it started on Terry's word at 5:53pm EST on 2026-12-03, and PRs
   #74 (owner-only sends, deployed) and #75 (the API's five watch routes) merged by 6:30pm EST.
-  **T04 started on Terry's word at 8:52pm EST on 2026-12-04**: its cap is 3.75 hours by D107
-  (150 minutes plus 50%). Terry's first "What Terry provides" row, Clerk's application, was done on
-  2026-12-04, and D114 holds its issuer, publishable key and public key for E0.7-T04-S02.
-  The API's certificate (D115), id `52d0e0c9-f28a-4bed-b2cf-9bccc130a61d`, was issued at 9:02pm
-  EST on 2026-12-04, its validation CNAME in Cloudflare; E0.7-T04-S02 carries the id as
-  `apiCertificateId`, and the `api` CNAME is Terry's after its deploy.
-  **T04's brief MUST carry** D113's guard (the checker invokes the notifier only while the UTC day
-  is still the one it checked) and its API timeouts, and: D111's API timeout against API
-  Gateway's 29 seconds and the PEM's newlines; D112's `ITINERARYWATCH_NOTIFIER` set to a name,
-  not an ARN, the dispatcher failing when it queued fewer than the day's searches, and the
-  `NOTIFIER_*` comment and its test; and D114's values and its first steps for Terry (invite
-  himself, sign in once alone). T05's brief MUST have Terry read the owner item back the day he
-  puts its `userId`, and add his dad's Google account to Google's test users (D114).
+- **v0.7's T04 is done** (D115 to D117): it started on Terry's word at 8:52pm EST on 2026-12-04,
+  and PRs #76 (the day's checks from the queue), #77 (the API on AWS) and the architect's #78 and
+  #79 (two API Gateway tag permissions no schema test caught) merged by 1:35am EST on 2026-12-05.
+  **The API is live at `https://api.itinerarywatch.com`**, on Terry's certificate (D115), its
+  CNAME written by the deploy (D116). Policy versions: `itinerarywatch-boundary` v3 and
+  `itinerarywatch-cfn-exec-2` v5, **at IAM's limit of five** (D117). Its dev lead is archived and
+  `v0.7-T04` removed from the milestone file; cards #71 and #72 go to Ready For Review.
+- **Next is T05, on Terry's word.** Before it, Terry's D114 steps: invite himself in Clerk and sign
+  in once alone on the page at `/`. **T05's brief MUST have Terry read the owner item back the day
+  he puts its `userId`, and add his dad's Google account to Google's test users** (D114).
+- **The first queued day is 2026-12-05** (D117): the dispatcher at 10:00am UTC, the checks from the
+  queue, and the notifier's backstop at 12:00pm UTC. **Check it before anything else**: one
+  `history-show.yml` after 12:00pm UTC, which MUST show both cruise lines' checks for the day.
+  No agent can read the dead-letter queue (D43); a missing check is asked of Terry.
 - **v0.6 Summaries is done** (D103): the notifier emails a watch's daily summary and the owner's
   alert, on its own schedule at 10:30am UTC, and its first scheduled run on 2026-12-02 was quiet.
-- **Each morning, the day's scheduled runs** (D91, D101): Celebrity's check at 10:00am UTC,
-  Norwegian's at 10:15am UTC and the notifier at 10:30am UTC. A change now emails Terry by itself.
-  To read them: one `history-show.yml`, and, only after 10:30am UTC, one `summary-run.yml` with
-  `day`, which then sends nothing and shows the scheduled decision; **never a day run between
-  12:00am UTC and 10:30am UTC** ([infra/README.md](../infra/README.md)). Both answers are only in
+- **Each morning, the day's runs** (D117, replacing D91's schedules): the dispatcher queues the
+  day's searches at 10:00am UTC, the checker takes them from the queue, the day's last check
+  invokes the notifier, and its backstop runs at 12:00pm UTC. A change emails Terry by itself.
+  To read them: one `history-show.yml`, and, only after 12:00pm UTC, one `summary-run.yml` with
+  `day`, which then sends nothing and shows the decision; **never a day run between 12:00am UTC
+  and the day's last check** ([infra/README.md](../infra/README.md)). Both answers are only in
   their job summaries, read in Terry's Chrome or pasted by him.
 - **From 2026-12-01, D80 applies** (D81 set it aside for 2026-11-30 only): between turns the
   architect's lease is `s`, the host is resized at each turn's boundary, and that ends the
