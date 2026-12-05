@@ -235,7 +235,9 @@ once for each message.**
 
 **The checks queue triggers the checker through one event source mapping**, with a batch size of 1,
 so that each invocation is one search, and a maximum concurrency of 2. **The checker's reserved
-concurrency is 3: the trigger's 2, and 1 for `check-run.yml`.**
+concurrency is 5: the trigger's 2, 1 for `check-run.yml`, and 2 more as a margin against
+throttling** (D117), as AWS's guide to Lambda's SQS trigger recommends where a function's
+concurrency is reserved.
 
 - **A FIFO queue hands out one message of a message group at a time**, and the group is the cruise
   line, so the trigger runs at most one check a line at once: Celebrity's and Norwegian's in
@@ -248,20 +250,20 @@ concurrency is 3: the trigger's 2, and 1 for `check-run.yml`.**
   the message then goes back to the queue, where, with `maxReceiveCount` 1, its next receive moves
   it to the dead-letter queue, unchecked. **So no invocation the trigger makes SHOULD ever be
   throttled.**
-- **The trigger never makes more invocations than its maximum concurrency, 2**, and the reserved
-  concurrency is one more than that: **only `check-run.yml` invokes the checker otherwise, and
-  never two at once** (`max-parallel: 1` and its `concurrency` group). 2 + 1 = 3,
-  so the trigger's invocations always have their slots, and a run by hand never takes one.
-  `tests/test_checker.py` checks that the reserved concurrency is the trigger's maximum plus one,
-  and that the trigger's is below it.
+- **The trigger is held to its maximum concurrency, 2**, and **only `check-run.yml` invokes the
+  checker otherwise, and never two at once** (`max-parallel: 1` and its `concurrency` group), so
+  2 + 1 slots cover every invocation meant to run at once. **The 2 more are the margin**: the
+  trigger's pollers MAY briefly invoke past its maximum while they scale, and a throttle here costs
+  a check. 2 + 1 + 2 = 5. `tests/test_checker.py` checks the sum, that the trigger's maximum stays
+  2, and that it is below the reserved concurrency.
 - **No one MAY invoke the checker by hand any other way**, such as from the console or the CLI
   while `check-run.yml` runs: a second invocation by hand could take the trigger's slot.
 - **The account's Lambda concurrency limit MUST leave room for the reservations**: Lambda refuses a
   reservation that would leave less than its minimum unreserved, so on an account whose limit is
-  still the new-account default of 10 the deploy fails. This story reserves 3 more than before:
-  the checker's 2 more, and the dispatcher's 1. `aws lambda get-account-settings`, run with the
-  owner's own credentials, shows the limit in `AccountLimit.ConcurrentExecutions`; a low one is
-  raised through Service Quotas before the deploy (D3).
+  still the new-account default of 10 the deploy fails. This story reserves 5 more than before:
+  the checker's 4 more, from 1 to 5, and the dispatcher's 1. `aws lambda get-account-settings`,
+  run with the owner's own credentials, shows the limit in `AccountLimit.ConcurrentExecutions`; a
+  low one is raised through Service Quotas before the deploy (D3).
 - **A failed invocation releases its message at once** (D117): before it returns its error, a
   check whose outcome is `error`, or a refusal of the event or the configuration, the checker sets
   the message's visibility to 0 with `ChangeMessageVisibility` on its receipt handle. SQS then

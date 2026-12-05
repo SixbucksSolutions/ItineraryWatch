@@ -55,8 +55,9 @@
 #   check was written that UTC day: a read or a failed read (D9). A search whose outcome was `error`
 #   has no check, so a re-run reads it from its cruise line again, a second live read that day, and
 #   MUST be counted as a run against the story's limit.
-# - The function's reserved concurrency is 3: the most the checks queue's trigger runs at once, 2,
-#   one a cruise line, and one more for this workflow (infra/README.md, "The checker"). This
+# - The function's reserved concurrency is 5: the most the checks queue's trigger runs at once, 2,
+#   one a cruise line, one more for this workflow, and 2 as a margin against throttling
+#   (infra/README.md, "The day's checks"). This
 #   workflow MUST therefore never invoke the checker twice at once (`max-parallel: 1`, and the
 #   `concurrency` group below), and nothing else MAY invoke the checker by hand: a second
 #   invocation by hand could take a slot the queue's trigger needs, and Lambda's refusal of the

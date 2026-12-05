@@ -211,7 +211,8 @@ cargo lambda build --release --arm64 --locked
   built and dropped and `DynamoStore`'s calls run on the runtime's handle. A check that panics is
   an `error` of kind `stopped`. The stack triggers it from a FIFO queue grouped by cruise line, so
   each line's searches are checked one at a time and the lines in parallel, with a reserved
-  concurrency of 3: the trigger's 2 and one run by hand (`infra/README.md`, "The day's checks").
+  concurrency of 5: the trigger's 2, one run by hand and a margin of 2 against throttling
+  (`infra/README.md`, "The day's checks", D117).
 - **A Celebrity search is read by `CelebrityAdapter` exactly as before v0.5**: its id, line, URL,
   `META` item, stored check and answer are unchanged, and a test pins Terry's search's id,
   `3068bd77...`. **A Norwegian search is read through `NorwegianAdapter::read_with_cache`**, with

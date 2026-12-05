@@ -25,6 +25,7 @@ from itinerarywatch_infra.app_stack import (
     CHECKER_RESERVED_CONCURRENCY,
     CHECKER_STORE_SECONDS_PER_SEARCH,
     CHECKER_TABLE_ACTIONS,
+    CHECKER_THROTTLE_MARGIN,
     CHECKER_TIMEOUT_SECONDS,
     CHECKS_MAX_CONCURRENCY,
     CHECKS_VISIBILITY_TIMEOUT_SECONDS,
@@ -239,7 +240,7 @@ def test_the_function_is_a_rust_function_on_arm64_held_to_its_reserved_concurren
     assert function["Handler"] == "bootstrap"
     assert function["Timeout"] == TIMEOUT_SECONDS
     assert function["MemorySize"] == MEMORY_MIB
-    assert function["ReservedConcurrentExecutions"] == CHECKER_RESERVED_CONCURRENCY == 3  # noqa: PLR2004
+    assert function["ReservedConcurrentExecutions"] == CHECKER_RESERVED_CONCURRENCY == 5  # noqa: PLR2004
     assert PROJECT_TAG in function["Tags"]
 
 
@@ -479,16 +480,20 @@ def test_the_lines_are_the_cruise_line_enums_variants() -> None:
 
 
 def test_no_invocation_the_mapping_makes_is_ever_throttled() -> None:
-    """The reserved concurrency is the mapping's maximum and one run by hand.
+    """The reserved concurrency is the mapping's maximum, one run by hand and a margin of 2 (D117).
 
-    A throttled invocation's message is received once, so its next receive moves it to the
-    dead-letter queue unread (`maxReceiveCount` 1). The mapping makes at most its maximum at once,
-    one a line (each line is one message group), and `check-run.yml` one more, so the mapping's
-    invocations always have a slot.
+    A throttled invocation is retried until its message's visibility timeout runs out, and with
+    `maxReceiveCount` 1 the message then goes to the dead-letter queue unchecked. The mapping makes
+    at most its maximum at once, one a line (each line is one message group), `check-run.yml` one
+    more, and 2 more are kept as AWS recommends where concurrency is reserved.
     """
     assert max(2, CHECKER_LINES) <= CHECKS_MAX_CONCURRENCY, "One a line, and Lambda's least is 2"
+    assert CHECKS_MAX_CONCURRENCY == 2  # noqa: PLR2004 - The trigger's maximum stays 2.
     assert CHECKER_HAND_INVOCATIONS == 1
-    assert CHECKER_RESERVED_CONCURRENCY == CHECKS_MAX_CONCURRENCY + CHECKER_HAND_INVOCATIONS
+    assert CHECKER_THROTTLE_MARGIN == 2  # noqa: PLR2004
+    assert CHECKER_RESERVED_CONCURRENCY == (
+        CHECKS_MAX_CONCURRENCY + CHECKER_HAND_INVOCATIONS + CHECKER_THROTTLE_MARGIN
+    )
     template = _template()
     _, function = _function(template)
     assert (

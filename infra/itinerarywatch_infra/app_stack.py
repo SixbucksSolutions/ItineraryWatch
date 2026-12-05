@@ -144,13 +144,19 @@ CHECKS_MAX_CONCURRENCY = max(2, CHECKER_LINES)
 # Invocations made by hand at once: `check-run.yml` invokes the checker one search at a time
 # (`max-parallel: 1`), and two runs never overlap (its `concurrency` group).
 CHECKER_HAND_INVOCATIONS = 1
-# The checker's reserved concurrency: the mapping's maximum and one run by hand, so that **no
-# invocation the mapping makes is ever throttled**. A throttled invocation's message goes back to
-# the queue as received once, and with `maxReceiveCount` 1 its next receive moves it to the
-# dead-letter queue unread. With the mapping held to `CHECKS_MAX_CONCURRENCY` and one slot left
-# for `check-run.yml`, the mapping's invocations always have a slot; a run by hand that finds none
-# is throttled itself, synchronously, and its job fails with nothing checked, to be run again.
-CHECKER_RESERVED_CONCURRENCY = CHECKS_MAX_CONCURRENCY + CHECKER_HAND_INVOCATIONS
+# Slots above those, as a margin against throttling (D117), as AWS's guide to Lambda's SQS trigger
+# recommends where a function's concurrency is reserved: the trigger's pollers MAY briefly invoke
+# more than its maximum concurrency while they scale.
+CHECKER_THROTTLE_MARGIN = 2
+# The checker's reserved concurrency, 5: the mapping's maximum, 2, one run by hand, and the margin
+# of 2, so that **no invocation the mapping makes is throttled**. A throttled invocation is retried
+# by the trigger until its message's visibility timeout runs out; the message then goes back to the
+# queue, and with `maxReceiveCount` 1 its next receive moves it to the dead-letter queue, unchecked.
+# A run by hand that finds no slot is throttled itself, synchronously, and its job fails with
+# nothing checked, to be run again.
+CHECKER_RESERVED_CONCURRENCY = (
+    CHECKS_MAX_CONCURRENCY + CHECKER_HAND_INVOCATIONS + CHECKER_THROTTLE_MARGIN
+)
 # The queue's visibility timeout: six times the checker's timeout, as Lambda's SQS trigger asks,
 # so that a message is never visible again while its check may still run.
 CHECKS_VISIBILITY_TIMEOUT_SECONDS = 6 * CHECKER_TIMEOUT_SECONDS
@@ -669,8 +675,8 @@ class AppStack(Stack):
             log_group=log_group,
         )
         # The queue's trigger: one message an invocation, at most one invocation a line at once,
-        # held under the reserved concurrency with a slot to spare for a run by hand, so that the
-        # mapping is never throttled (`CHECKER_RESERVED_CONCURRENCY`).
+        # held under the reserved concurrency with a slot for a run by hand and a margin of 2, so
+        # that the mapping is not throttled (`CHECKER_RESERVED_CONCURRENCY`).
         lambda_.EventSourceMapping(
             self,
             "CheckerQueueTrigger",
