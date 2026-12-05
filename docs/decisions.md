@@ -2554,3 +2554,20 @@ zone. [docs/epics/v0.8.md](epics/v0.8.md), "The design calls", says each in full
   - **CORS is answered by API Gateway's own configuration**, for `https://itinerarywatch.com` only.
   - **The summary's sailing URL is built from a configured web origin**, which the stack sets.
 - **No turn starts until Terry approves it** (D18, D42), and the `v0.8` milestone starts only then.
+
+## D122: Epic v0.8 is approved
+
+**Terry, 2026-12-05**: "Approve v0.8". This approves [docs/epics/v0.8.md](epics/v0.8.md) and its
+plan block as D121 proposed them, with every design call in it.
+
+- **v0.8's epic card MUST be in In Progress with the epic's description and its one
+  `agentspace-plan` block, and its ten stories MUST have cards in Ready For Work**, made by the
+  keeper as Bot (D21). **The `v0.8` milestone starts when the epic card enters In Progress** (D84),
+  with a cap of 20.5 hours (D107): the architect adds it to `scripts/milestones.json` once the
+  keeper gives the cards' numbers.
+- **v0.7's epic card stays In Progress, and its `v0.7` milestone keeps running**, until Terry
+  accepts v0.7 after step f ([docs/handoff-v0.7-to-v0.8.md](handoff-v0.7-to-v0.8.md)). Each
+  milestone counts only its own epic's cards.
+- **No turn starts until Terry says so.** T01's dev lead starts once the keeper has made T01's plan
+  lease and told agentspace's architect (D1); its milestone is added, and its cards move to In
+  Progress, only once the dev lead is running and its model and effort are checked (D82, D94).
