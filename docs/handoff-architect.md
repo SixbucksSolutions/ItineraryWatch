@@ -122,7 +122,7 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 - **Read [docs/handoff-v0.7-to-v0.8.md](handoff-v0.7-to-v0.8.md) first when starting v0.8**: it
   is v0.7's end, its step f, and v0.8's open questions in one place, with its own "Start here".
   [docs/handoff-v0.6-to-v0.7.md](handoff-v0.6-to-v0.7.md) is v0.6's, kept as history.
-- **v0.8 Web app is laid out and approved** (2026-12-05, about 6:50pm EST): its twelve questions
+- **v0.8 Web app is laid out and approved** (2026-12-05, about 6:45pm EST): its twelve questions
   settled with Terry (D120), [docs/epics/v0.8.md](epics/v0.8.md) proposed (D121) and approved
   (D122), ten stories in five turns. Its epic card goes to In Progress and its stories to Ready For
   Work; **no turn starts until Terry says so.** Step f of v0.7 is still due after 12:00pm UTC on
