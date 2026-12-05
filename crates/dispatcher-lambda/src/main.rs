@@ -11,8 +11,10 @@
 //!   [`dispatcher_lambda::SqsQueue`] run the SDKs' futures on the runtime's handle, and MUST be
 //!   called from outside its async context. Every call is bounded by the checker's constants.
 //! - **An invocation that queued fewer messages than the day's searches MUST return an error**
-//!   (D112), after its counts and each failed search are logged, so that it shows as a failed
-//!   invocation in Lambda's metrics and log.
+//!   (D112), and so MUST one that found an unreadable watch item or a refused search URL (D117),
+//!   after every search it could queue is sent and its counts and each failed search are logged
+//!   ([`dispatcher_lambda::DispatchResponse::failure`]), so that it shows as a failed invocation in
+//!   Lambda's metrics and log. Its error names counts only.
 //! - **A log line MUST NOT hold a URL, a queue's address, a body or an error's message**: one line
 //!   gives the counts, and each failed search is a warning with its id and its error's code.
 
@@ -67,18 +69,9 @@ async fn handle(event: LambdaEvent<Value>) -> Result<DispatchResponse, Error> {
             Error::from(error)
         })?;
     log(&response);
-    if response.short() {
-        tracing::error!(
-            "Day {}: {} of {} searches were not queued",
-            response.day,
-            response.searches - response.queued,
-            response.searches
-        );
-        return Err(Error::from(format!(
-            "{} of the day's {} searches were not queued",
-            response.searches - response.queued,
-            response.searches
-        )));
+    if let Some(failure) = response.failure() {
+        tracing::error!("{failure}");
+        return Err(Error::from(failure));
     }
     Ok(response)
 }

@@ -158,8 +158,11 @@ once for each message.**
   distinct search's id to the checks queue, `{"searchId": "<id>"}`, never a URL, in batches of at
   most 10, with the cruise line as the message group and `<day>-<id>` as the deduplication id.
   **It fails when it queued fewer messages than the day's searches, after sending every one it
-  can** (D112), so that a search left unqueued shows as its error. `crates/README.md` says what it
-  returns.
+  can** (D112), so that a search left unqueued shows as its error. **It fails too when a watch
+  item could not be read, or a watch's search URL was refused, after every readable watch's
+  searches are queued** (D117), so that one bad item costs the other watches nothing and still
+  shows as its error, whose log names how many and never a URL, an id or an address.
+  `crates/README.md` says what it returns.
 - **Its environment is the table and the queue, and nothing else**: `ITINERARYWATCH_TABLE`,
   `itinerarywatch-data`, and `ITINERARYWATCH_QUEUE_URL`, the checks queue's URL.
 - **Its reserved concurrency is 1**, and its asynchronous invocation's retries are off
