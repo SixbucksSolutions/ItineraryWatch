@@ -143,6 +143,15 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   at `/` answered 200 with `userId`, `email` and `timeZone`. He is Clerk's one user. **T05's
   brief MUST have Terry read the owner item back the day he puts its `userId`, and add his dad's
   Google account to Google's test users** (D114); his dad is invited the same way.
+- **v0.7's T05 is paused for lunch** on Terry's word at about 11:15am EST on 2026-12-05, with
+  every lease released. Its dev lead, "ItineraryWatch v0.7 T05 dev lead (EC2)", is kept, not
+  archived; its branch and draft PR hold the demo's notes so far. **Done:** the owner item's
+  `userId`, read back the same day (D108); the second user's address verified in SES, invited in
+  Clerk and signed up with a password; both users logged in, read themselves and set time zones;
+  the second user's throwaway watch made (d4). **Next:** d5 (read and list), then d6 to d8, then
+  Terry's real watch moved (e). **The throwaway watch MUST be removed (d8), and the v0.6 item
+  deleted after the new watch reads back (e), before 10:00am UTC on 2026-12-06**; no API write
+  from 11:40pm UTC (D113). Terry's dad waits for v1.0 (D119).
 - **The first queued day, 2026-12-05, worked** (D117): `history-show.yml` run 47534755208 shows
   both searches read at 10:00am UTC from the queue, Celebrity's in 1 request with 6 sailings and
   Norwegian's in 27 with 13, both lines at once, and no changes. Each later day is checked the same

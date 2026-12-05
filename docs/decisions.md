@@ -2453,3 +2453,14 @@ session."** It follows T04, where the architect wrote #78 and #79 itself.
   the default, so that a failed deploy has someone to fix it.
 - **The architect still writes `docs/decisions.md`, the handoffs, `scripts/milestones.json` and
   the briefs**, and merges and records, as before.
+
+## D119: Terry's dad waits for v1.0
+
+**Terry, 2026-12-05, in T05's demo: "Skip dad we'll handle him after we're at 1.0."** It replaces
+D114's requirement that E0.7-T05-S01 have Terry add his dad's Google account to Google's test
+users before his invitation.
+
+- **No step of v0.7 MAY add Terry's dad to Google's test users, invite him in Clerk, or verify his
+  address in SES.** v0.7's demo is Terry and a second user at an address of his own (the epic).
+- **His dad is set up after v1.0**, when Google's OAuth app MAY be published and SES MAY have left
+  its sandbox (D114); the epic that does it says how.
