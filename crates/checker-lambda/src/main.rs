@@ -172,7 +172,7 @@ fn log_queued(response: &QueuedResponse) {
 }
 
 /// Writes the search's log line, which holds no detail, no error sentence and no cache value.
-/// `label` names the search: by its index and id, or by its id alone.
+/// `label` names the search by its id, and says when it was checked by hand.
 fn log_search(label: &str, search: &SearchOutcome) {
     let result = &search.result;
     let outcome = result.name();
