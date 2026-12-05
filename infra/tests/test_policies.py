@@ -1106,3 +1106,219 @@ def test_the_execution_policy_cannot_send_email_or_invoke_the_notifier() -> None
     """CloudFormation creates the identity and the notifier, and never sends or invokes."""
     assert not _allows(EXECUTION, "lambda:InvokeFunction", NOTIFIER_FUNCTION)
     assert not _allows(EXECUTION, "ses:SendEmail", IDENTITY)
+
+
+# The API (E0.7-T04-S02): one statement more, `DomainCertificates`.
+
+API_FUNCTION = f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:itinerarywatch-api"
+API_EXECUTION_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-api-execution"
+API_LOG_GROUP = f"arn:aws:logs:us-east-2:{ACCOUNT}:log-group:/aws/lambda/itinerarywatch-api"
+HTTP_API = f"{API}/apis/a1b2c3d4e5"
+API_DOMAIN = f"{API}/domainnames/api.itinerarywatch.com"
+# The handlers' permissions in CloudFormation's registry schemas for `us-east-2`
+# (`aws-apigatewayv2-*.json` and `aws-lambda-permission.json` in
+# https://schema.cloudformation.us-east-2.amazonaws.com/CloudformationSchema.zip, 2026-12-04), each
+# with the resource it is called on, or the reason it is never called for the API.
+API_HANDLERS: dict[str, dict[str, str | None]] = {
+    "AWS::ApiGatewayV2::Api": {
+        # POST /apis, then PUT of its tags and body; update PATCHes it.
+        "apigateway:POST": f"{API}/apis",
+        "apigateway:PUT": HTTP_API,
+        "apigateway:PATCH": HTTP_API,
+        "apigateway:GET": HTTP_API,
+        "apigateway:DELETE": HTTP_API,
+        # Only for a body imported from S3 (`BodyS3Location`), which the API has not.
+        "s3:getObject": None,
+    },
+    "AWS::ApiGatewayV2::Stage": {
+        "apigateway:POST": f"{HTTP_API}/stages",
+        "apigateway:PATCH": f"{HTTP_API}/stages/$default",
+        "apigateway:DELETE": f"{HTTP_API}/stages/$default",
+        "apigateway:GET": f"{HTTP_API}/stages/$default",
+        # Not IAM actions: API Gateway's Service Authorization Reference lists none by these names,
+        # and a stage is tagged through `PUT` and `DELETE` on `/tags/*` (`ApiTags`).
+        "apigateway:TagResource": None,
+        "apigateway:UntagResource": None,
+    },
+    "AWS::ApiGatewayV2::Integration": {
+        "apigateway:POST": f"{HTTP_API}/integrations",
+        "apigateway:PATCH": f"{HTTP_API}/integrations/i1",
+        "apigateway:PUT": f"{HTTP_API}/integrations/i1",
+        "apigateway:GET": f"{HTTP_API}/integrations/i1",
+        "apigateway:DELETE": f"{HTTP_API}/integrations/i1",
+        # Only for an integration's credentials role; the API's has none, since a Lambda
+        # permission lets API Gateway invoke the function.
+        "iam:PassRole": None,
+    },
+    "AWS::ApiGatewayV2::Route": {
+        "apigateway:POST": f"{HTTP_API}/routes",
+        "apigateway:PATCH": f"{HTTP_API}/routes/r1",
+        "apigateway:PUT": f"{HTTP_API}/routes/r1",
+        "apigateway:GET": f"{HTTP_API}/routes/r1",
+        "apigateway:DELETE": f"{HTTP_API}/routes/r1",
+    },
+    "AWS::ApiGatewayV2::DomainName": {
+        "apigateway:POST": f"{API}/domainnames",
+        "apigateway:GET": API_DOMAIN,
+        "apigateway:PUT": API_DOMAIN,
+        "apigateway:PATCH": API_DOMAIN,
+        "apigateway:DELETE": API_DOMAIN,
+        # Checked on the collection when the domain is made, and on the domain itself after.
+        "apigateway:AddCertificateToDomain": f"{API}/domainnames",
+        "apigateway:RemoveCertificateFromDomain": API_DOMAIN,
+        # Only for a mutual TLS truststore in S3, which the domain has not.
+        "s3:GetObject": None,
+        "s3:GetObjectVersion": None,
+    },
+    "AWS::ApiGatewayV2::ApiMapping": {
+        "apigateway:POST": f"{API_DOMAIN}/apimappings",
+        "apigateway:PATCH": f"{API_DOMAIN}/apimappings/m1",
+        "apigateway:PUT": f"{API_DOMAIN}/apimappings/m1",
+        "apigateway:GET": f"{API_DOMAIN}/apimappings/m1",
+        "apigateway:DELETE": f"{API_DOMAIN}/apimappings/m1",
+    },
+    "AWS::Lambda::Permission": {
+        "lambda:AddPermission": API_FUNCTION,
+        "lambda:GetPolicy": API_FUNCTION,
+        "lambda:RemovePermission": API_FUNCTION,
+    },
+}
+# The domain name's update and delete also call these on the domain itself.
+API_DOMAIN_EXTRA = [("apigateway:AddCertificateToDomain", API_DOMAIN)]
+# What CloudFormation calls for the function, its log group and its role: the checker's list made
+# the API's, less the asynchronous invocation's settings and the reserved concurrency, which the
+# API's function has not.
+API_FUNCTION_DEPLOY = [
+    (action, resource.replace("itinerarywatch-checker", "itinerarywatch-api"))
+    for action, resource in CHECKER_DEPLOY
+    if "checker-schedule" not in resource
+    and "checker-daily" not in resource
+    and "EventInvokeConfig" not in action
+    and "Concurrency" not in action
+]
+API_DEPLOY = [
+    *API_FUNCTION_DEPLOY,
+    *(
+        (action, resource)
+        for handlers in API_HANDLERS.values()
+        for action, resource in handlers.items()
+        if resource is not None
+    ),
+    *API_DOMAIN_EXTRA,
+]
+
+
+def test_the_apis_deploy_names_the_apis_resources() -> None:
+    """The list the next test checks names the API's function, log group and role only."""
+    resources = {resource for _, resource in API_FUNCTION_DEPLOY}
+    assert {API_FUNCTION, API_EXECUTION_ROLE, API_LOG_GROUP} <= resources
+    assert not any("checker" in resource for resource in resources)
+    assert len(API_DEPLOY) > 50  # noqa: PLR2004 - Not empty.
+
+
+@pytest.mark.parametrize(("action", "resource"), API_DEPLOY)
+def test_the_execution_policy_allows_the_apis_deploy(action: str, resource: str) -> None:
+    """Each call CloudFormation makes for the API's resources is allowed (E0.7-T04-S02)."""
+    assert _allows(EXECUTION, action, resource)
+
+
+def test_every_api_handler_permission_is_allowed_or_never_called() -> None:
+    """The handlers' permissions the API's deploy never calls are only these, for these reasons."""
+    never = sorted(
+        (kind, action)
+        for kind, handlers in API_HANDLERS.items()
+        for action, resource in handlers.items()
+        if resource is None
+    )
+    assert never == [
+        ("AWS::ApiGatewayV2::Api", "s3:getObject"),
+        ("AWS::ApiGatewayV2::DomainName", "s3:GetObject"),
+        ("AWS::ApiGatewayV2::DomainName", "s3:GetObjectVersion"),
+        ("AWS::ApiGatewayV2::Integration", "iam:PassRole"),
+        ("AWS::ApiGatewayV2::Stage", "apigateway:TagResource"),
+        ("AWS::ApiGatewayV2::Stage", "apigateway:UntagResource"),
+    ]
+    for _, action in never:
+        if action.startswith("s3:"):
+            assert not _allows(EXECUTION, action, f"arn:aws:s3:::some-truststore/{action}")
+
+
+@pytest.mark.parametrize(
+    ("action", "resource", "statement"),
+    [
+        # Made only with the tag in the request, and changed only with it on the resource.
+        ("apigateway:POST", f"{API}/apis", "ApiCreate"),
+        ("apigateway:POST", f"{API}/domainnames", "ApiCreate"),
+        ("apigateway:PATCH", HTTP_API, "ApiOwned"),
+        ("apigateway:PATCH", API_DOMAIN, "ApiOwned"),
+        # A domain's API mapping inherits the domain's tags.
+        ("apigateway:POST", f"{API_DOMAIN}/apimappings", "ApiOwned"),
+        ("apigateway:DELETE", f"{API_DOMAIN}/apimappings/m1", "ApiOwned"),
+        # An HTTP API's children are the known gap: `ApiOwned` covers them only if they inherit
+        # the API's tag, and `HttpApiChildren` with no condition.
+        ("apigateway:POST", f"{HTTP_API}/stages", "ApiOwned HttpApiChildren"),
+        ("apigateway:POST", f"{HTTP_API}/integrations", "ApiOwned HttpApiChildren"),
+        ("apigateway:POST", f"{HTTP_API}/routes", "ApiOwned HttpApiChildren"),
+        # The certificate's additional authorization, on its own.
+        ("apigateway:AddCertificateToDomain", f"{API}/domainnames", "DomainCertificates"),
+        ("apigateway:AddCertificateToDomain", API_DOMAIN, "DomainCertificates"),
+        ("apigateway:RemoveCertificateFromDomain", API_DOMAIN, "DomainCertificates"),
+    ],
+)
+def test_each_api_call_is_allowed_by_the_statement_meant(
+    action: str, resource: str, statement: str
+) -> None:
+    """Each of the API's calls is allowed by exactly the statements the README names for it."""
+    allowing = [allowing["Sid"] for allowing in _allows(EXECUTION, action, resource)]
+    assert allowing == statement.split()
+
+
+def test_domain_certificates_holds_only_the_two_certificate_actions() -> None:
+    """A known gap, recorded: the certificate actions take no tag condition on create.
+
+    API Gateway's Service Authorization Reference gives `AddCertificateToDomain` and
+    `RemoveCertificateFromDomain` no condition key of their own, and the domain has no tags before
+    it is made. Each is an additional authorization only: no domain is made or changed without a
+    `POST` or `PATCH`, which `ApiCreate` and `ApiOwned` hold to the tag.
+    """
+    (statement,) = [s for s in _statements(EXECUTION) if s["Sid"] == "DomainCertificates"]
+    assert statement == {
+        "Sid": "DomainCertificates",
+        "Effect": "Allow",
+        "Action": ["apigateway:AddCertificateToDomain", "apigateway:RemoveCertificateFromDomain"],
+        "Resource": [f"{API}/domainnames", f"{API}/domainnames/*"],
+    }
+
+
+def test_the_apis_role_is_created_only_with_the_boundary_and_passed_only_to_lambda() -> None:
+    """The API's role is made with the boundary (D47), and passed to Lambda alone."""
+    for action in ("iam:CreateRole", "iam:PutRolePolicy"):
+        assert _conditions(EXECUTION, action, API_EXECUTION_ROLE) == [
+            {"StringEquals": {"iam:PermissionsBoundary": BOUNDARY_ARN}},
+        ]
+    (passing,) = _allows(EXECUTION, "iam:PassRole", API_EXECUTION_ROLE)
+    assert "lambda.amazonaws.com" in passing["Condition"]["StringEquals"]["iam:PassedToService"]
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        ("dynamodb:GetItem", DATA_TABLE),
+        ("dynamodb:Query", DATA_TABLE),
+        ("dynamodb:PutItem", DATA_TABLE),
+        ("dynamodb:DeleteItem", DATA_TABLE),
+        ("logs:CreateLogStream", f"{API_LOG_GROUP}:log-stream:2026/12/04/[$LATEST]abc"),
+        ("logs:PutLogEvents", f"{API_LOG_GROUP}:log-stream:2026/12/04/[$LATEST]abc"),
+    ],
+)
+def test_the_boundary_allows_what_the_apis_role_uses_of_the_table_and_logs(
+    action: str, resource: str
+) -> None:
+    """The boundary's `TableData` and `WriteLogs` cover the API's role; its SQS send is S01's."""
+    assert _allows(PERMISSIONS_BOUNDARY_NAME, action, resource)
+
+
+def test_the_execution_policy_cannot_invoke_the_api_or_use_the_table() -> None:
+    """CloudFormation makes the API's function and never invokes it or reads the users."""
+    assert not _allows(EXECUTION, "lambda:InvokeFunction", API_FUNCTION)
+    assert not _allows(EXECUTION, "dynamodb:GetItem", DATA_TABLE)

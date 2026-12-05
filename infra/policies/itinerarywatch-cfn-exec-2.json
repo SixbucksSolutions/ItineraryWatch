@@ -61,6 +61,15 @@
       "Resource": "arn:aws:apigateway:us-east-2::/tags/*"
     },
     {
+      "Sid": "DomainCertificates",
+      "Effect": "Allow",
+      "Action": ["apigateway:AddCertificateToDomain", "apigateway:RemoveCertificateFromDomain"],
+      "Resource": [
+        "arn:aws:apigateway:us-east-2::/domainnames",
+        "arn:aws:apigateway:us-east-2::/domainnames/*"
+      ]
+    },
+    {
       "Sid": "EmailRead",
       "Effect": "Allow",
       "Action": ["ses:GetEmailIdentity", "ses:GetConfigurationSet*", "ses:ListTagsForResource"],

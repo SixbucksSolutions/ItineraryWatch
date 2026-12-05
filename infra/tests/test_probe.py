@@ -115,16 +115,24 @@ def test_the_stack_holds_the_probe_the_checker_and_nothing_else() -> None:
     function, its log group and its role, and the role GitHub assumes to invoke them and the
     checker (E0.4-T03-S02), which `test_rehearsal_and_history.py` checks; and SES's domain
     identity, the notifier's function, its asynchronous invocation's settings, its log group, its
-    role, its schedule and that schedule's role (E0.6-T03-S01), which `test_notifier.py` checks.
+    role, its schedule and that schedule's role (E0.6-T03-S01), which `test_notifier.py` checks;
+    and the API's HTTP API, integration, route and stage, its function, its permission for API
+    Gateway, its log group and its role, with no custom domain while no certificate id is given
+    (E0.7-T04-S02), which `test_api.py` checks.
     """
     resources = _template().to_json()["Resources"].values()
     assert sorted(resource["Type"] for resource in resources) == [
+        "AWS::ApiGatewayV2::Api",
+        "AWS::ApiGatewayV2::Integration",
+        "AWS::ApiGatewayV2::Route",
+        "AWS::ApiGatewayV2::Stage",
         "AWS::DynamoDB::Table",
         "AWS::DynamoDB::Table",
-        *["AWS::IAM::Role"] * 9,
+        *["AWS::IAM::Role"] * 10,
         *["AWS::Lambda::EventInvokeConfig"] * 3,
-        *["AWS::Lambda::Function"] * 5,
-        *["AWS::Logs::LogGroup"] * 5,
+        *["AWS::Lambda::Function"] * 6,
+        "AWS::Lambda::Permission",
+        *["AWS::Logs::LogGroup"] * 6,
         "AWS::SES::EmailIdentity",
         *["AWS::Scheduler::Schedule"] * 3,
     ]

@@ -13,6 +13,7 @@ from aws_cdk import aws_scheduler as scheduler
 from aws_cdk import aws_ses as ses
 from cargo_lambda_cdk import BundlingOptions, RustFunction
 
+from itinerarywatch_infra.api import add_api, checks_queue_stand_in
 from itinerarywatch_infra.config import (
     CHECKER_EXECUTION_ROLE_NAME,
     CHECKER_FUNCTION_NAME,
@@ -44,6 +45,7 @@ from itinerarywatch_infra.config import (
     REHEARSAL_TABLE_NAME,
     TABLE_PARTITION_KEY,
     TABLE_SORT_KEY,
+    api_config,
     checker_config,
     email_config,
 )
@@ -340,8 +342,10 @@ class AppStack(Stack):
     DKIM, whose three DKIM records are the stack's outputs, a Rust Lambda function that emails each
     watch's daily summary and the owner's alert through it, its log group and role, and one daily
     EventBridge Scheduler schedule, after the last search's, with a role of its own; the same GitHub
-    role, assumed by `summary-run.yml`, MAY invoke it too. Later stories add the rest of the backend
-    (D34).
+    role, assumed by `summary-run.yml`, MAY invoke it too. And it holds the API (E0.7-T04-S02,
+    `api.py`): an HTTP API whose one route sends every request to a Rust Lambda function, with its
+    log group and role, and, once the owner's certificate's id is configured, its custom domain.
+    Later stories add the rest of the backend (D34).
 
     `data_table` and `rehearsal_table` are the two tables, for the functions that later stories
     grant access to them.
@@ -393,6 +397,14 @@ class AppStack(Stack):
         notifier = self._notifier(environment, email, identity)
         self._notifier_schedule(notifier, config)
         self._history_invoker([checker, rehearsal, history, notifier], provider, github_subject)
+        # The API (E0.7-T04-S02), in `api.py`. The checks queue is a stand-in until E0.7-T04-S01's
+        # queue is merged in, which MUST be passed here in its place.
+        add_api(
+            self,
+            table=self.data_table,
+            queue=checks_queue_stand_in(self),
+            config=api_config(self),
+        )
 
     def _data_table(self) -> dynamodb.Table:
         # The history MUST NOT be discarded (D10): the table is kept when the stack is deleted or
