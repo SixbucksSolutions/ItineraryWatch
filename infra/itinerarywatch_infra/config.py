@@ -1,5 +1,6 @@
 """Settings an instance's owner MAY change, read from CDK context (D3)."""
 
+import json
 import os
 import re
 from dataclasses import dataclass
@@ -125,6 +126,42 @@ CHECKS_BEFORE_BACKSTOP_MINUTES = 15
 # The minutes in a UTC day.
 MINUTES_A_DAY = 24 * 60
 
+# The API (E0.7-T04-S02, D104, D106, D115): its function, built from `crates/api-lambda`, its
+# execution role, and the HTTP API in front of it, which has its own name too.
+API_FUNCTION_NAME = f"{NAME_PREFIX}-api"
+API_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-api-execution"
+API_NAME = f"{NAME_PREFIX}-api"
+# The API function's variables, which `crates/api-lambda` reads (`src/config.rs`): the table's is
+# the checker's, and the queue's the dispatcher's (`dispatcher_lambda::QUEUE_VARIABLE`).
+API_ISSUER_VARIABLE = "ITINERARYWATCH_CLERK_ISSUER"
+API_PUBLIC_KEY_VARIABLE = "ITINERARYWATCH_CLERK_PUBLIC_KEY"
+API_AUTHORIZED_PARTIES_VARIABLE = "ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"
+API_PUBLISHABLE_KEY_VARIABLE = "ITINERARYWATCH_CLERK_PUBLISHABLE_KEY"
+API_QUEUE_VARIABLE = "ITINERARYWATCH_QUEUE_URL"
+# The API's custom domain (D105, D115). Its ACM certificate is the owner's, made before the deploy
+# and imported by its id (`apiCertificateId`), which has no default: with none, the API is made
+# with no custom domain, and is unreachable, since its default endpoint is off.
+DEFAULT_API_DOMAIN = "api.itinerarywatch.com"
+# Clerk's production instance for Terry's (D114). These are configuration, not secrets (D3, D106):
+# the issuer, the publishable key and the PEM public key, which MUST reach the function with its
+# newlines (D111), exactly as D114 and `fixtures/clerk/public-key.pem` hold it. The authorized
+# parties default to the API's own origin, `https://<apiDomainName>`, alone (D106).
+DEFAULT_CLERK_ISSUER = "https://clerk.itinerarywatch.com"
+DEFAULT_CLERK_PUBLISHABLE_KEY = "pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA"
+DEFAULT_CLERK_PUBLIC_KEY = (
+    "-----BEGIN PUBLIC KEY-----\n"
+    "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA2kyq6lXQeWjHxPc4j8RR\n"
+    "auIsurTpJkWiCAIfoQKdce/ypf1riBoftEQXr6Tj+BkIbMp8YEoHIYJ3DZ+oEjV0\n"
+    "NtKu1L5Uv3xsXTicOadSkvE4FO/mTMWNqt/+UZpt/hkkfxFxf/YS8paDdvQCskJu\n"
+    "OAnVJl+9sD8v8KQ8WN/mcn1SwhZD9uI9dXwdHJPPnxv3bMvdayFLOxsWS+xCottK\n"
+    "eU+aoCp0l7rLLPwslEoFrm6prUFiuxi9AWvRrECu0pvzSSPEkn0s4CLSKID/Yt70\n"
+    "jzUJ+xZxtwcG5elU1OhgviVdT3eBQSbQmmVGUovxkdk1dSHTUN/V/pCuywmheTBr\n"
+    "cs3s9KoD1gcSJazNuLNlb4bKnGMxTe9akurNKUxbHDgcIPXwz2O8bY71KZrkYz8N\n"
+    "hZ2T8e3k0u++pBdSNnDnmCMqqQ/FyxOQeoLm3mDKPXBQY3AXmvMs4pA6oEJPNzf/\n"
+    "ezZ9kxWdc4/btPE7mvNHKPd5sMyo3yeRTOswdiWvhxQBAgMBAAE=\n"
+    "-----END PUBLIC KEY-----\n"
+)
+
 CONTEXT_GITHUB_REPOSITORY = "githubRepository"
 CONTEXT_GITHUB_BRANCH = "githubBranch"
 CONTEXT_GITHUB_OWNER_ID = "githubOwnerId"
@@ -137,6 +174,12 @@ CONTEXT_OIDC_PROVIDER_EXISTS = "githubOidcProviderExists"
 CONTEXT_CHECKER_SCHEDULE_TIME = "checkerScheduleTime"
 CONTEXT_EMAIL_DOMAIN = "emailDomain"
 CONTEXT_EMAIL_SENDER = "emailSender"
+CONTEXT_API_DOMAIN = "apiDomainName"
+CONTEXT_API_CERTIFICATE_ID = "apiCertificateId"
+CONTEXT_CLERK_ISSUER = "clerkIssuer"
+CONTEXT_CLERK_PUBLIC_KEY = "clerkPublicKey"
+CONTEXT_CLERK_AUTHORIZED_PARTIES = "clerkAuthorizedParties"
+CONTEXT_CLERK_PUBLISHABLE_KEY = "clerkPublishableKey"
 
 _REPOSITORY_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _BRANCH_PATTERN = re.compile(r"[A-Za-z0-9_./-]+")
@@ -152,6 +195,20 @@ _DOMAIN_MAX_LENGTH = 253
 # them. It is narrower than RFC 5322 allows, which a sender the owner picks never needs.
 _LOCAL_PART_PATTERN = re.compile(r"[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*")
 _LOCAL_PART_MAX_LENGTH = 64
+# An ACM certificate's id, the UUID after `certificate/` in its ARN, in lowercase (D115).
+_CERTIFICATE_ID_PATTERN = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+)
+# An origin as `crates/api-lambda` accepts one (`is_origin`), and stricter: `https://` and a host
+# in lowercase, with no path, port or trailing slash.
+_ORIGIN_PATTERN = re.compile(rf"https://{_DOMAIN_LABEL}(?:\.{_DOMAIN_LABEL})*")
+# A publishable key as `crates/api-lambda` accepts one: `pk_live_` or `pk_test_`, then base64.
+_PUBLISHABLE_KEY_PATTERN = re.compile(r"pk_(?:live|test)_[A-Za-z0-9+/=]{1,512}")
+# An SPKI public key in PEM, as Clerk gives it: its label, base64 lines of at most 64
+# characters, each ended by a newline, and the closing label with its newline.
+_PUBLIC_KEY_PATTERN = re.compile(
+    r"-----BEGIN PUBLIC KEY-----\n(?:[A-Za-z0-9+/=]{1,64}\n)+-----END PUBLIC KEY-----\n"
+)
 
 
 @dataclass(frozen=True)
@@ -214,6 +271,18 @@ class CheckerConfig:
     def notifier_expression(self) -> str:
         """Return EventBridge Scheduler's cron expression for the notifier's backstop."""
         return daily_cron(self.notifier_minutes)
+
+
+@dataclass(frozen=True)
+class ApiConfig:
+    """The API's domain, its certificate, if any, and Clerk's settings (D106, D114, D115)."""
+
+    domain: str
+    certificate_id: str | None
+    issuer: str
+    public_key: str
+    authorized_parties: tuple[str, ...]
+    publishable_key: str
 
 
 @dataclass(frozen=True)
@@ -381,3 +450,76 @@ def email_config(scope: Construct) -> EmailConfig:
         )
         raise _invalid(CONTEXT_EMAIL_SENDER, why)
     return EmailConfig(domain=domain, sender=sender)
+
+
+def _context_origins(scope: Construct, default: list[str]) -> list[str]:
+    # cdk.json MAY give a JSON list; `-c clerkAuthorizedParties='[...]'` gives a string holding one.
+    value = scope.node.try_get_context(CONTEXT_CLERK_AUTHORIZED_PARTIES)
+    if value is None:
+        return default
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            raise _invalid(CONTEXT_CLERK_AUTHORIZED_PARTIES, "it is not a JSON list.") from None
+    if not isinstance(value, list) or not all(isinstance(origin, str) for origin in value):
+        raise _invalid(CONTEXT_CLERK_AUTHORIZED_PARTIES, "it MUST be a list of origins.")
+    return value
+
+
+def api_config(scope: Construct) -> ApiConfig:
+    """Read and check the API's domain, its certificate's id and Clerk's settings from context.
+
+    Synthesis stops on a domain that is not a lowercase domain name, a certificate id that is
+    not a lowercase UUID (D115), an issuer or an authorized party that is not `https://` and a
+    lowercase host, an empty list of parties, a publishable key that is not `pk_live_` or
+    `pk_test_` and base64, or a public key that is not an SPKI PEM key with its newlines (D111),
+    so that a deploy never carries a configuration the function refuses. With no
+    `apiCertificateId`, the certificate is None, and the API has no custom domain.
+    """
+    domain = _context_text(scope, CONTEXT_API_DOMAIN, DEFAULT_API_DOMAIN)
+    if len(domain) > _DOMAIN_MAX_LENGTH or _DOMAIN_PATTERN.fullmatch(domain) is None:
+        why = f"{domain!r} is not a lowercase domain name of two or more labels."
+        raise _invalid(CONTEXT_API_DOMAIN, why)
+    certificate_id = scope.node.try_get_context(CONTEXT_API_CERTIFICATE_ID)
+    if certificate_id is not None and (
+        not isinstance(certificate_id, str)
+        or _CERTIFICATE_ID_PATTERN.fullmatch(certificate_id) is None
+    ):
+        why = (
+            "it MUST be the certificate's id alone, the UUID after `certificate/` in its ARN, in"
+            " lowercase; never the ARN, which holds the account id (D92)."
+        )
+        raise _invalid(CONTEXT_API_CERTIFICATE_ID, why)
+    issuer = _context_text(scope, CONTEXT_CLERK_ISSUER, DEFAULT_CLERK_ISSUER)
+    if _ORIGIN_PATTERN.fullmatch(issuer) is None:
+        why = f"{issuer!r} is not `https://` and a lowercase host, with no path or port."
+        raise _invalid(CONTEXT_CLERK_ISSUER, why)
+    parties = _context_origins(scope, [f"https://{domain}"])
+    if not parties:
+        raise _invalid(CONTEXT_CLERK_AUTHORIZED_PARTIES, "it lists no origin.")
+    for party in parties:
+        if _ORIGIN_PATTERN.fullmatch(party) is None:
+            why = f"{party!r} is not `https://` and a lowercase host, with no path or port."
+            raise _invalid(CONTEXT_CLERK_AUTHORIZED_PARTIES, why)
+    publishable_key = _context_text(
+        scope, CONTEXT_CLERK_PUBLISHABLE_KEY, DEFAULT_CLERK_PUBLISHABLE_KEY
+    )
+    if _PUBLISHABLE_KEY_PATTERN.fullmatch(publishable_key) is None:
+        why = "it is not `pk_live_` or `pk_test_` followed by base64 characters."
+        raise _invalid(CONTEXT_CLERK_PUBLISHABLE_KEY, why)
+    public_key = _context_text(scope, CONTEXT_CLERK_PUBLIC_KEY, DEFAULT_CLERK_PUBLIC_KEY)
+    if _PUBLIC_KEY_PATTERN.fullmatch(public_key) is None:
+        why = (
+            "it is not a PEM public key, `-----BEGIN PUBLIC KEY-----`, its base64 lines and"
+            " `-----END PUBLIC KEY-----`, each line ended by a newline."
+        )
+        raise _invalid(CONTEXT_CLERK_PUBLIC_KEY, why)
+    return ApiConfig(
+        domain=domain,
+        certificate_id=certificate_id,
+        issuer=issuer,
+        public_key=public_key,
+        authorized_parties=tuple(parties),
+        publishable_key=publishable_key,
+    )

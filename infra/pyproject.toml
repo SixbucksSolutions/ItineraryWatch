@@ -25,9 +25,15 @@ testpaths = ["tests"]
 
 [tool.mypy]
 strict = true
-# The job summaries' renderer (E0.4-T03-S02) lives in scripts/, and is checked here with infra/'s
-# own tools; infra.yml names it to ruff too.
-files = ["app.py", "itinerarywatch_infra", "tests", "../scripts/history_summary.py"]
+# The job summaries' renderer (E0.4-T03-S02) and the deploy's CNAME step (E0.7-T04-S02, D116) live
+# in scripts/, and are checked here with infra/'s own tools; infra.yml names them to ruff too.
+files = [
+    "app.py",
+    "itinerarywatch_infra",
+    "tests",
+    "../scripts/history_summary.py",
+    "../scripts/api_cname.py",
+]
 
 [tool.ruff]
 line-length = 100

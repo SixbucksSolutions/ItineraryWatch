@@ -61,6 +61,21 @@
       "Resource": "arn:aws:apigateway:us-east-2::/tags/*"
     },
     {
+      "Sid": "DomainCertificatesAdd",
+      "Effect": "Allow",
+      "Action": "apigateway:AddCertificateToDomain",
+      "Resource": [
+        "arn:aws:apigateway:us-east-2::/domainnames",
+        "arn:aws:apigateway:us-east-2::/domainnames/*"
+      ]
+    },
+    {
+      "Sid": "DomainCertificatesRemove",
+      "Effect": "Allow",
+      "Action": "apigateway:RemoveCertificateFromDomain",
+      "Resource": "arn:aws:apigateway:us-east-2::/domainnames/*"
+    },
+    {
       "Sid": "EmailRead",
       "Effect": "Allow",
       "Action": ["ses:GetEmailIdentity", "ses:GetConfigurationSet*", "ses:ListTagsForResource"],
@@ -186,31 +201,6 @@
         "lambda:UntagResource"
       ],
       "Resource": "arn:aws:lambda:us-east-2:*:event-source-mapping:*"
-    },
-    {
-      "Sid": "Certificates",
-      "Effect": "Allow",
-      "Action": [
-        "acm:DescribeCertificate",
-        "acm:ListTagsForCertificate",
-        "acm:AddTagsToCertificate"
-      ],
-      "Resource": "arn:aws:acm:us-east-2:*:certificate/*"
-    },
-    {
-      "Sid": "OwnCertificates",
-      "Effect": "Allow",
-      "Action": [
-        "acm:DeleteCertificate",
-        "acm:RemoveTagsFromCertificate",
-        "acm:UpdateCertificateOptions"
-      ],
-      "Resource": "arn:aws:acm:us-east-2:*:certificate/*",
-      "Condition": {
-        "StringEquals": {
-          "aws:ResourceTag/project": "itinerarywatch"
-        }
-      }
     }
   ]
 }

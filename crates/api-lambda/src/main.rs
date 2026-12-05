@@ -10,16 +10,19 @@
 //! - **The stores' and the queue's calls MUST run inside `tokio::task::spawn_blocking`** (D50):
 //!   `store::DynamoStore` and `dispatcher_lambda::SqsQueue` run the SDKs' futures on the runtime's
 //!   handle. Every `DynamoDB` and SQS call is bounded by the checker's constants
-//!   (`checker_lambda::dynamodb_config`, `dispatcher_lambda::sqs_config`).
+//!   (`checker_lambda::dynamodb_config`, `dispatcher_lambda::sqs_config`), **and every one MUST
+//!   end by the request's deadline**, [`api_lambda::REQUEST_DEADLINE`] after the invocation
+//!   starts, which the stores and the queue are given, so that the function answers before API
+//!   Gateway's 29 seconds (E0.7-T04-S02).
 //! - **Each request MUST be logged in one line holding its method, its route's pattern (such as
 //!   `/users/{id}`, never the raw path), its status, on a 401 the refusal's name, and the count of
 //!   searches it queued, and nothing else**: no address, token, `sub`, body, header, URL, queue
 //!   address or client address. **Each search the queue did not take is one warning more**, with
 //!   its search's id and its error's code only.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use api_lambda::{Api, ApiRequest, ApiResponse, Handled, config_from};
+use api_lambda::{Api, ApiRequest, ApiResponse, Handled, REQUEST_DEADLINE, config_from};
 use checker_lambda::dynamodb_config;
 use dispatcher_lambda::{SqsQueue, sqs_config};
 use lambda_runtime::{Error, LambdaEvent, service_fn, tracing};
@@ -39,6 +42,7 @@ fn variable(name: &str) -> Option<String> {
 
 /// Handles one invocation: the configuration and the client first, then the request.
 async fn handle(event: LambdaEvent<Value>) -> Result<Value, Error> {
+    let deadline = Instant::now() + REQUEST_DEADLINE;
     let config = config_from(variable).map_err(|refusal| {
         tracing::error!("{refusal}");
         Error::from(refusal)
@@ -62,10 +66,12 @@ async fn handle(event: LambdaEvent<Value>) -> Result<Value, Error> {
     };
     let runtime = tokio::runtime::Handle::current();
     let client = aws_sdk_dynamodb::Client::from_conf(client_config);
-    let mut accounts = DynamoStore::new(client.clone(), config.table.clone(), runtime.clone());
-    let mut watches = DynamoStore::new(client, config.table, runtime.clone());
+    let mut accounts = DynamoStore::new(client.clone(), config.table.clone(), runtime.clone())
+        .with_deadline(deadline);
+    let mut watches =
+        DynamoStore::new(client, config.table, runtime.clone()).with_deadline(deadline);
     let sqs = aws_sdk_sqs::Client::from_conf(queue_config);
-    let mut queue = SqsQueue::new(sqs, config.queue_url, runtime);
+    let mut queue = SqsQueue::new(sqs, config.queue_url, runtime).with_deadline(deadline);
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());

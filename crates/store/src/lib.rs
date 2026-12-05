@@ -26,6 +26,11 @@
 //!   they are read.
 //! - **A sailing key is written and parsed by [`encode_sailing_key`] and [`decode_sailing_key`]
 //!   only**, each one pass, and a key over 900 bytes is refused before any call.
+//! - **A store given a deadline ([`DynamoStore::with_deadline`]) MUST make no call once it has
+//!   passed, and MUST cut off a call still running when it passes** (E0.7-T04-S02): each such
+//!   call fails as an SDK timeout, [`StoreError::Dynamo`], whose text names the deadline. The API
+//!   function gives one, so that it answers before API Gateway gives up; a store with none runs
+//!   each call to the end its client's own timeouts allow.
 //! - **[`DynamoStore::delete_every_item`] empties the table, and MUST be called on the rehearsal's
 //!   table only** (E0.4-T03-S02): it is the one `Scan` the store makes, and the rehearsal's step 1
 //!   its one caller. The data table's history MUST NOT be discarded (D10).
@@ -72,6 +77,7 @@ mod watch_writes;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::fmt::Write as _;
+use std::time::Instant;
 
 use aws_sdk_dynamodb::Client;
 use aws_sdk_dynamodb::error::{DisplayErrorContext, SdkError};
@@ -104,7 +110,11 @@ pub struct DynamoStore {
     client: Client,
     table: String,
     runtime: tokio::runtime::Handle,
+    deadline: Option<Instant>,
 }
+
+/// The text of the SDK timeout a call fails with when the store's deadline has passed.
+pub const DEADLINE_PASSED: &str = "The request's deadline passed before the call ended";
 
 impl DynamoStore {
     /// The store over `table`, through `client`.
@@ -120,7 +130,18 @@ impl DynamoStore {
             client,
             table: table.into(),
             runtime,
+            deadline: None,
         }
+    }
+
+    /// The same store, whose calls MUST end by `deadline`: a call is not started once it has
+    /// passed, and one still running when it passes is cut off, each failing as an SDK timeout
+    /// whose text is [`DEADLINE_PASSED`]. A call cut off MAY still have been carried out by
+    /// `DynamoDB`, as with any timeout.
+    #[must_use]
+    pub const fn with_deadline(mut self, deadline: Instant) -> Self {
+        self.deadline = Some(deadline);
+        self
     }
 
     /// Puts the search's `META` item, whole: its cruise line and search URL. Safe to repeat.
@@ -283,9 +304,24 @@ impl DynamoStore {
         }
     }
 
-    /// Runs one of the SDK's futures to its end.
-    fn block_on<F: Future>(&self, future: F) -> F::Output {
-        self.runtime.block_on(future)
+    /// Runs one of the SDK's calls to its end, or until the store's deadline, if it has one:
+    /// none is started once the deadline has passed, and one still running then is dropped, which
+    /// cuts it off. Either is an SDK timeout whose text is [`DEADLINE_PASSED`].
+    fn block_on<T, E, R>(
+        &self,
+        future: impl Future<Output = Result<T, SdkError<E, R>>>,
+    ) -> Result<T, SdkError<E, R>> {
+        let Some(deadline) = self.deadline else {
+            return self.runtime.block_on(future);
+        };
+        if Instant::now() >= deadline {
+            return Err(SdkError::timeout_error(DEADLINE_PASSED));
+        }
+        self.runtime.block_on(async move {
+            tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), future)
+                .await
+                .unwrap_or_else(|_| Err(SdkError::timeout_error(DEADLINE_PASSED)))
+        })
     }
 
     /// One item, read consistently, if it is stored.
@@ -1917,6 +1953,78 @@ mod tests {
             .check(&search, date("2026-12-01"))
             .expect_err("Nothing listens on the port");
         assert!(matches!(error, StoreError::Dynamo(_)), "{error}");
+    }
+
+    /// A store whose client points at a local listener that takes the connection and never
+    /// answers, bounded by the functions' own timeouts (15 s a call), with `deadline`.
+    fn store_that_hangs(
+        deadline: std::time::Instant,
+    ) -> (
+        super::DynamoStore,
+        tokio::runtime::Runtime,
+        std::net::TcpListener,
+    ) {
+        use aws_sdk_dynamodb::config::timeout::TimeoutConfig;
+        use aws_sdk_dynamodb::config::{BehaviorVersion, Credentials, Region};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("A local port");
+        let port = listener.local_addr().expect("Its address").port();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("A runtime");
+        let config = aws_sdk_dynamodb::Config::builder()
+            .behavior_version(BehaviorVersion::latest())
+            .region(Region::new("us-east-2"))
+            .credentials_provider(Credentials::new("dummy", "dummy", None, None, "hangs"))
+            .endpoint_url(format!("http://127.0.0.1:{port}"))
+            .timeout_config(
+                TimeoutConfig::builder()
+                    .operation_timeout(std::time::Duration::from_secs(15))
+                    .build(),
+            )
+            .build();
+        let client = aws_sdk_dynamodb::Client::from_conf(config);
+        let store = super::DynamoStore::new(client, "table", runtime.handle().clone())
+            .with_deadline(deadline);
+        (store, runtime, listener)
+    }
+
+    #[test]
+    fn a_store_whose_deadline_passed_makes_no_call() {
+        use history::{SearchId, Store};
+
+        let (store, _runtime) = store_that_cannot_call();
+        let store = store.with_deadline(std::time::Instant::now());
+        let search = SearchId::new("abc").expect("A real id");
+        let error = store
+            .check(&search, date("2026-12-01"))
+            .expect_err("The deadline has passed");
+        assert!(
+            matches!(&error, StoreError::Dynamo(text) if text.contains(super::DEADLINE_PASSED)),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_call_still_running_at_the_deadline_is_cut_off_there() {
+        use history::{SearchId, Store};
+
+        let started = std::time::Instant::now();
+        let deadline = started + std::time::Duration::from_millis(300);
+        let (store, _runtime, _listener) = store_that_hangs(deadline);
+        let search = SearchId::new("abc").expect("A real id");
+        let error = store
+            .check(&search, date("2026-12-01"))
+            .expect_err("Nothing ever answers");
+        assert!(
+            matches!(&error, StoreError::Dynamo(text) if text.contains(super::DEADLINE_PASSED)),
+            "{error}"
+        );
+        let took = started.elapsed();
+        assert!(took >= std::time::Duration::from_millis(300), "{took:?}");
+        assert!(took < std::time::Duration::from_secs(5), "{took:?}");
     }
 
     #[test]

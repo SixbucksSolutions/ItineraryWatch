@@ -36,10 +36,18 @@
 //! - **The demo page is one HTML document with one inline script** (D106), sent with a
 //!   Content-Security-Policy whose `script-src` holds that script's SHA-256, computed from the
 //!   same constant the page embeds. It MUST be removed when v0.8's web app ships.
+//! - **Every request's store and queue calls MUST end within [`REQUEST_DEADLINE`] of the
+//!   invocation's start** (E0.7-T04-S02, D111, D113), so that the function answers before API
+//!   Gateway's 29-second integration timeout: the binary gives its stores and its queue that
+//!   deadline (`store::DynamoStore::with_deadline`, `dispatcher_lambda::SqsQueue::with_deadline`).
+//!   A store call cut off is a 500 with no detail, as any store error; a send cut off after the
+//!   write is a search not queued, logged by its id and the code `deadline`, and the answer stands.
 //! - **The library reads no clock or environment, and makes no request but through the stores and
 //!   the queue it is given**: the binary gives it the variables, the stores, the queue and the
 //!   time, from which the UTC day of a queued check is read. **No route makes a request to a
 //!   cruise line**: a URL is checked by its adapter's `canonical_search`, which fetches nothing.
+
+use std::time::Duration;
 
 mod api;
 mod config;
@@ -56,3 +64,11 @@ pub use config::{
 pub use event::{ApiRequest, ApiResponse, BadEvent};
 pub use token::{Caller, LEEWAY_SECONDS, Refusal, Verifier};
 pub use watches::{HOLD_BACK_FROM, MAX_URL_BYTES};
+
+/// How long after an invocation starts its store and queue calls MUST have ended (E0.7-T04-S02):
+/// 20 seconds. The stack's timeouts are sized on it (`infra/itinerarywatch_infra/api.py`): 5
+/// seconds more for the answer make the function's 25-second timeout, inside API Gateway's
+/// 29-second integration timeout. A first login makes about five `DynamoDB` calls and a watch's
+/// write about four calls and a send, each bounded at 15 seconds by the checker's constants, so
+/// that no sum of their bounds fits; the deadline is what does.
+pub const REQUEST_DEADLINE: Duration = Duration::from_secs(20);

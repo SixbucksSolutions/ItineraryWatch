@@ -26,8 +26,8 @@ serde.workspace = true
 serde_json.workspace = true
 store = { path = "../store" }
 # The runtime lambda_runtime runs on; the dispatch runs on its blocking pool (D50), and the SDKs'
-# calls run on its handle.
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+# calls run on its handle; its time driver cuts a send off at the API function's deadline.
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 # The queue URL's scheme, host and path.
 url.workspace = true
 watch = { path = "../watch" }

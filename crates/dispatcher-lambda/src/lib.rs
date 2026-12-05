@@ -58,7 +58,7 @@ use watch::WatchStore;
 
 mod sqs;
 
-pub use sqs::{SqsQueue, sqs_config};
+pub use sqs::{DEADLINE_CODE, SqsQueue, sqs_config};
 
 /// The environment variable that holds the name of the table the watches are kept in.
 pub use checker_lambda::TABLE_VARIABLE;

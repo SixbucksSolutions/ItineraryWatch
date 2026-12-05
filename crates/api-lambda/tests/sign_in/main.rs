@@ -14,6 +14,7 @@
 mod checks;
 mod common;
 mod config;
+mod deadline;
 mod event;
 mod failures;
 mod isolation;
