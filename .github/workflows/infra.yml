@@ -1,6 +1,7 @@
 # Runs the infrastructure checks on each pull request and on each push to main: ruff, mypy, the
 # tests, and a `cdk synth` of the CDK app in infra/ (D30, D38). Ruff, mypy and the tests also cover
-# scripts/history_summary.py, the job summaries' renderer.
+# scripts/history_summary.py, the job summaries' renderer, and scripts/api_cname.py, the deploy's
+# CNAME step (D116), whose tests serve Cloudflare's answers from a local server.
 # This workflow only runs the checks: it uses no secrets, makes no AWS call and deploys nothing.
 # Deploys get their own workflow.
 # The synth builds the application stack's Rust functions with cargo-lambda, as the deploy does, so
@@ -58,12 +59,13 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
-      # The job summaries' renderer in scripts/ is checked with infra/'s settings too (E0.4-T03-S02).
+      # The job summaries' renderer and the CNAME step in scripts/ are checked with infra/'s settings
+      # too (E0.4-T03-S02, D116).
       - name: Lint
-        run: uv run --locked ruff check . ../scripts/history_summary.py
+        run: uv run --locked ruff check . ../scripts/history_summary.py ../scripts/api_cname.py
 
       - name: Format
-        run: uv run --locked ruff format --check . ../scripts/history_summary.py
+        run: uv run --locked ruff format --check . ../scripts/history_summary.py ../scripts/api_cname.py
 
       - name: Typecheck
         run: uv run --locked mypy --strict

@@ -5,6 +5,13 @@
 # role's short-lived credentials come from GitHub's OIDC token. It reads one repository secret,
 # `AWS_DEPLOY_ROLE_ARN`, which is not a credential (D92).
 #
+# After the deploy it points the CNAME `api.itinerarywatch.com` at the API's custom domain (D116),
+# through Cloudflare's API v4, with the repository secret `CLOUDFLARE_API_TOKEN`, which only this job
+# reads, and the repository variable `CLOUDFLARE_ZONE_ID`, which is not secret. It reads the domain
+# and its target from the deploy's outputs file, with no AWS call of its own. It skips with a notice
+# when the stack has no custom domain, or either is not set; a failed Cloudflare call fails the job.
+# It MUST NOT print the token, the outputs file or Cloudflare's answers (scripts/api_cname.py).
+#
 # What it MUST NOT do:
 # - Deploy `itinerarywatch-deploy-role`. That stack, GitHub's OIDC provider and the role this job
 #   assumes are Terry's, and so is the bootstrap (D43, D48): CI never changes its own role. The stack
@@ -140,7 +147,18 @@ jobs:
       # used: it would deploy itinerarywatch-deploy-role, which is Terry's. The CDK CLI runs the app,
       # which reads the account from the credentials above, needs no context lookup, and builds the
       # Rust functions with `cargo lambda build --release --arm64 --locked`.
+      # The outputs file holds the stack's outputs, none of which holds the account id: the DKIM
+      # records, and the API's domain and its regional target. It is written outside the
+      # repository, and is never printed.
       - name: Deploy the application stack
         env:
           CDK_DISABLE_VERSION_CHECK: "1"
-        run: npx --yes "aws-cdk@${CDK_CLI_VERSION}" deploy itinerarywatch-app --exclusively --require-approval never --no-notices
+        run: npx --yes "aws-cdk@${CDK_CLI_VERSION}" deploy itinerarywatch-app --exclusively --require-approval never --no-notices --outputs-file "$RUNNER_TEMP/cdk-outputs.json"
+
+      # D116: the one CNAME the output ApiDomainName names, created or updated to the output
+      # ApiDomainTarget, DNS only. The token reaches the script through its environment only.
+      - name: Point the API's CNAME at its domain
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+        run: python3 -I ../scripts/api_cname.py "$RUNNER_TEMP/cdk-outputs.json"

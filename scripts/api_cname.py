@@ -1,0 +1,223 @@
+"""Points the API's CNAME at its custom domain's regional target, after a deploy (D116).
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+Run by `deploy.yml` after `cdk deploy`, with the runner's own Python and its standard library only:
+
+    python3 -I scripts/api_cname.py <outputs.json>
+
+`<outputs.json>` is the file `cdk deploy --outputs-file` writes. The Cloudflare API token is read
+from `CLOUDFLARE_API_TOKEN` and the zone's id from `CLOUDFLARE_ZONE_ID`, both from the environment
+only, never from an argument.
+
+- **It MUST touch no record but the one CNAME the stack's output `ApiDomainName` names**, such as
+  `api.itinerarywatch.com`: it lists the records of exactly that name, of every type, through
+  Cloudflare's API v4; it updates the one CNAME when its target, proxy or TTL is not right, makes
+  it when there is none, and **refuses, writing nothing, when the name holds a record of another
+  type or more than one CNAME**.
+- **The record is DNS only**: `proxied: false` and `ttl: 1`, Cloudflare's automatic TTL. No CDN
+  (D104).
+- **It skips with a `::notice::` and exits 0** when the outputs name no custom domain (no
+  `apiCertificateId`), or when the token or the zone's id is not set.
+- **It exits 1 with an `::error::`** when the outputs file cannot be read, a value is not of its
+  shape, or a Cloudflare call fails: an HTTP error, `success` not true, a body that is not JSON, a
+  connection error or a timeout. A wrong record is never silent.
+- **It MUST NOT print the token or any of Cloudflare's response bodies**, which can carry account
+  details: its log names only the record, its target and what was done, and a failure only the call
+  and its HTTP status. No request is made from an agent's machine: its tests serve Cloudflare's
+  answers from a local server.
+
+It is Python, not Rust (D38's order), because it runs on the deploy's runner after `cdk deploy`,
+which needs no build of the workspace for it, and its standard library is all it needs.
+`infra/tests/test_api_cname.py` tests it, and `infra.yml` lints, type-checks and tests it with
+infra/'s own checks.
+"""
+
+# A script run by path, not a module of a package.
+# ruff: noqa: INP001
+
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+# Cloudflare's API v4.
+CLOUDFLARE_API = "https://api.cloudflare.com/client/v4"
+# The stack whose outputs hold the domain and its target, and the two outputs.
+STACK = "itinerarywatch-app"
+DOMAIN_OUTPUT = "ApiDomainName"
+TARGET_OUTPUT = "ApiDomainTarget"
+TOKEN_VARIABLE = "CLOUDFLARE_API_TOKEN"  # noqa: S105 - The variable's name, not a token.
+ZONE_VARIABLE = "CLOUDFLARE_ZONE_ID"
+# How long one call MAY take, in seconds.
+TIMEOUT_SECONDS = 30
+# Cloudflare's automatic TTL.
+AUTOMATIC_TTL = 1
+# A zone's id: 32 lowercase hexadecimal characters.
+_ZONE_PATTERN = re.compile(r"[0-9a-f]{32}")
+# A host name in lowercase, two or more labels, as the stack's domain and API Gateway's target are.
+_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_HOST_PATTERN = re.compile(rf"(?:{_LABEL}\.)+[a-z](?:[a-z0-9-]{{0,61}}[a-z0-9])?")
+
+
+class RefusedError(Exception):
+    """The run stops with an `::error::`: the text is one sentence that holds no secret."""
+
+
+def outputs_of(path: Path) -> tuple[str, str] | None:
+    """Return the domain and its target from `cdk deploy`'s outputs file, or None for no domain.
+
+    Raises `RefusedError` when the file is not the outputs' JSON, or a value is not a host name.
+    """
+    try:
+        outputs = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, UnicodeDecodeError, json.JSONDecodeError:
+        message = "The deploy's outputs file cannot be read as JSON."
+        raise RefusedError(message) from None
+    stack = outputs.get(STACK) if isinstance(outputs, dict) else None
+    if not isinstance(stack, dict):
+        message = f"The deploy's outputs file holds no outputs of {STACK}."
+        raise RefusedError(message)
+    domain = stack.get(DOMAIN_OUTPUT)
+    target = stack.get(TARGET_OUTPUT)
+    if domain is None and target is None:
+        return None
+    for name, value in ((DOMAIN_OUTPUT, domain), (TARGET_OUTPUT, target)):
+        if not isinstance(value, str) or _HOST_PATTERN.fullmatch(value) is None:
+            message = f"The output {name} is not a lowercase host name."
+            raise RefusedError(message)
+    assert isinstance(domain, str)  # noqa: S101 - Checked just above, for the type checker.
+    assert isinstance(target, str)  # noqa: S101 - Checked just above, for the type checker.
+    return domain, target
+
+
+def _call(
+    what: str,
+    method: str,
+    url: str,
+    token: str,
+    body: dict[str, object] | None = None,
+) -> object:
+    """Make one Cloudflare call and return its `result`, refusing any failure by its status only."""
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(  # noqa: S310 - The URL is Cloudflare's, or a test's own.
+        url,
+        data=data,
+        method=method,
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # noqa: S310
+            raw = response.read()
+    except urllib.error.HTTPError as error:
+        message = f"Cloudflare refused the call to {what}: HTTP {error.code}."
+        raise RefusedError(message) from None
+    except urllib.error.URLError, TimeoutError, OSError:
+        message = f"Cloudflare could not be reached to {what}, or did not answer in time."
+        raise RefusedError(message) from None
+    try:
+        answer = json.loads(raw)
+    except UnicodeDecodeError, json.JSONDecodeError:
+        message = f"Cloudflare's answer to {what} is not JSON."
+        raise RefusedError(message) from None
+    if not isinstance(answer, dict) or answer.get("success") is not True:
+        message = f"Cloudflare's answer to {what} is not a success."
+        raise RefusedError(message)
+    return answer.get("result")
+
+
+def point(domain: str, target: str, zone: str, token: str, api: str = CLOUDFLARE_API) -> str:
+    """Make the zone's one CNAME `domain` point at `target`, DNS only, and say what was done.
+
+    Returns `created`, `updated` or `already right`. Raises `RefusedError`, having written nothing,
+    when the name holds a record of another type or more than one CNAME, and on any failed call.
+    """
+    records_url = f"{api}/zones/{zone}/dns_records"
+    query = urllib.parse.urlencode({"name": domain, "per_page": 100})
+    records = _call("list the records", "GET", f"{records_url}?{query}", token)
+    if not isinstance(records, list) or not all(isinstance(record, dict) for record in records):
+        message = "Cloudflare's list of records is not a list of records."
+        raise RefusedError(message)
+    named = [record for record in records if str(record.get("name", "")).lower() == domain]
+    if any(record.get("type") != "CNAME" for record in named):
+        message = f"{domain} holds a record of another type than CNAME; nothing was written."
+        raise RefusedError(message)
+    if len(named) > 1:
+        message = f"{domain} holds more than one CNAME; nothing was written."
+        raise RefusedError(message)
+    wanted: dict[str, object] = {
+        "type": "CNAME",
+        "name": domain,
+        "content": target,
+        "proxied": False,
+        "ttl": AUTOMATIC_TTL,
+    }
+    if not named:
+        _call("create the record", "POST", records_url, token, wanted)
+        return "created"
+    (record,) = named
+    if (
+        str(record.get("content", "")).lower() == target
+        and record.get("proxied") is False
+        and record.get("ttl") == AUTOMATIC_TTL
+    ):
+        return "already right"
+    record_id = record.get("id")
+    if not isinstance(record_id, str) or re.fullmatch(r"[0-9a-f]{32}", record_id) is None:
+        message = f"Cloudflare's record for {domain} has no id of its shape."
+        raise RefusedError(message)
+    _call("update the record", "PATCH", f"{records_url}/{record_id}", token, wanted)
+    return "updated"
+
+
+def _say(line: str) -> None:
+    """Write one line of the step's log."""
+    sys.stdout.write(line + "\n")
+
+
+def _checked_zone(zone: str) -> str:
+    """Return the zone's id, or refuse one that is not 32 lowercase hexadecimal characters."""
+    if _ZONE_PATTERN.fullmatch(zone) is None:
+        message = f"{ZONE_VARIABLE} is not a zone's id, 32 lowercase hexadecimal characters."
+        raise RefusedError(message)
+    return zone
+
+
+def run(outputs_path: Path, environment: dict[str, str], api: str = CLOUDFLARE_API) -> int:
+    """Run as the workflow step does, printing its lines, and return its exit status."""
+    try:
+        outputs = outputs_of(outputs_path)
+        if outputs is None:
+            _say("::notice::The stack has no custom domain (no apiCertificateId); skipped.")
+            return 0
+        domain, target = outputs
+        token = environment.get(TOKEN_VARIABLE, "")
+        zone = environment.get(ZONE_VARIABLE, "")
+        if not token:
+            _say(f"::notice::{TOKEN_VARIABLE} is not set; the CNAME {domain} was not checked.")
+            return 0
+        if not zone:
+            _say(f"::notice::{ZONE_VARIABLE} is not set; the CNAME {domain} was not checked.")
+            return 0
+        done = point(domain, target, _checked_zone(zone), token, api)
+    except RefusedError as refusal:
+        _say(f"::error::{refusal}")
+        return 1
+    _say(f"The CNAME {domain} points at {target}, DNS only: {done}.")
+    return 0
+
+
+def main(arguments: list[str]) -> int:
+    """Read the outputs file named by the one argument, and the environment."""
+    if len(arguments) != 1:
+        _say("::error::Usage: python3 -I scripts/api_cname.py <outputs.json>")
+        return 1
+    return run(Path(arguments[0]), dict(os.environ))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
