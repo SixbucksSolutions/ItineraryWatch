@@ -2287,7 +2287,7 @@ D101, D103, D104, D108 and D110 to D112. Terry MAY overrule any of them.
   already holds a search, and an invited user can cause a cruise line to be read on demand, as
   D104's "queued at once" intends.
 
-## D114: Clerk's production application, as Terry set it up
+## D114: Clerk's production application, as Terry set it up (the dad's step replaced by D119)
 
 **Terry, 2026-12-04**, walked through it one step at a time by the architect: the first row of
 v0.7's "What Terry provides" (before E0.7-T04-S02) is done. These values are configuration, not
