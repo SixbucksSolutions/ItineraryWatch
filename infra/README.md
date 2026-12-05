@@ -1792,7 +1792,8 @@ address verified in SES by Terry**, before the user's first summary.
 ### Moving the v0.6 watch
 
 **Terry's real watch moves to his user under a UUID** (D104, D108), in this order, and **the order
-MUST NOT change**:
+MUST NOT change**. **Done on 2026-12-05** (`docs/runs/v0.7-accounts.md`): the watch was made at
+10:20pm UTC and the v0.6 item deleted at 10:40pm UTC. These steps are kept for a self-hoster.
 
 1. **Make the watch again through the demo page**, signed in as Terry: the same title and **the
    exact URLs the v0.6 item holds**, as `history-show.yml` shows them, so that the two watches hold

@@ -248,10 +248,11 @@ or a string; a read also accepts them absent.
 | Form | Id | `owner` | `recipients` | Put by |
 | --- | --- | --- | --- | --- |
 | An owned watch, from v0.7 | A UUIDv4 | The user's UUID, a UUIDv4 | None | The API, through the conditional writes below |
-| A v0.6 watch | A slug that is not a UUIDv4 | None | At least one | Terry, with `aws dynamodb put-item` from `infra/watch.example.json` (D96), until his is moved to a user |
+| A v0.6 watch | A slug that is not a UUIDv4 | None | At least one | Terry, with `aws dynamodb put-item` from `infra/watch.example.json` (D96). Terry's, the only one, was moved to his user on 2026-12-05 (E0.7-T05-S01), and none is left |
 
 **An owned watch emails its owner only**, at the address in the owner's user item (E0.7-T03-S02);
-the notifier reads a v0.6 watch until Terry's is moved, and a later epic MAY drop it. **Both forms
+the notifier still reads a v0.6 watch, though none is left since Terry's was moved to his user on
+2026-12-05 (E0.7-T05-S01), and a later epic MAY drop it. **Both forms
 sit at `WATCHES`, `WATCH#<watch id>`**, so that a store reads every watch with one `Query` of
 `pk = WATCHES`, `sk` beginning with `WATCH#`, every page. `infra/owned-watch.example.json` shows an
 owned watch's item, with placeholder UUIDs.
@@ -308,8 +309,8 @@ with one more.
 | `timeZone` | `S`, `NULL` or absent | An IANA name, as a recipient's |
 | `userId` | `S`, `NULL` or absent | From v0.7, the UUID of the owner's own user (`USER#<uuid>`), a UUIDv4 in lowercase with hyphens, which Terry puts by hand once the user exists (D104) |
 
-- **`userId` is optional on read**: Terry's item has none until v0.7's demo, and the notifier reads
-  the item every day, so its absence MUST NOT break a read. **One that is there and is not a
+- **`userId` is optional on read**: Terry's item had none until v0.7's demo put it on
+  2026-12-05, and the notifier reads the item every day, so its absence MUST NOT break a read. **One that is there and is not a
   UUIDv4 (version 4, RFC 9562's variant) in lowercase with hyphens makes the item unreadable.**
   `infra/owner.example.json` holds none, so that no placeholder is ever copied into the table. A
   write of the item leaves `userId` out when there is none.
