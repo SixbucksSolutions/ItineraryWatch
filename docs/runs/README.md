@@ -4,6 +4,11 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 This folder holds the records of the runs:
 
+- [`v0.7-accounts.md`](v0.7-accounts.md): the demo of v0.7's accounts, on 2026-12-05 UTC: the second
+  user's address verified in SES and invited from Clerk's dashboard, two users each logging in, each
+  making, changing and removing a watch through the API that the other reads as 404, and Terry's
+  real watch moved to his user, with the next day's check to be filled in on 2026-12-06
+  (E0.7-T05-S01, [docs/epics/v0.7.md](../epics/v0.7.md)).
 - [`v0.6-summaries.md`](v0.6-summaries.md): the demo of v0.6's notifier, in 12 runs on 2026-12-02
   UTC: the rehearsal's four steps, each followed by the notifier on its day, steps 1 and 2 twice
   because the first send was refused (D102), the emails Terry received, and the notifier's first

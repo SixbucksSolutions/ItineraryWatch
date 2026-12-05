@@ -606,9 +606,10 @@ checker's constants: 3 seconds to connect, 5 an attempt, at most 3 attempts, 15 
 by `workflow_dispatch`, with no `environment:`, the account id masked, and one synchronous
 invocation with the AWS CLI's retries off.
 
-- **Its one input is the run**: `day`, the day's run, which sends to every watch's recipients
-  exactly as the schedule's run does, or a rehearsal step, `1` to `4`, which sends to the owner
-  only and is run after `rehearsal-run.yml`'s same step. It is checked before any AWS step.
+- **Its one input is the run**: `day`, the day's run, which sends each v0.6 watch's recipients, and
+  each owned watch's owner, exactly as the schedule's run does, or a rehearsal step, `1` to `4`,
+  which sends to the owner only and is run after `rehearsal-run.yml`'s same step. It is checked
+  before any AWS step.
 - **It MUST NOT print an address, an email's body or a failure's detail anywhere** (D92): the
   answer is not printed to the log and no raw JSON is written to the job summary, unlike
   `rehearsal-run.yml`; an `error` field's text, which holds SES's or the store's words, is never
@@ -1551,6 +1552,10 @@ aws sesv2 create-email-identity --email-identity <address> --tags Key=project,Va
 - **The identity's status then reads Verified**, on its page in Identities. An address not verified
   makes that recipient's send fail, which `summary-run.yml` shows as failed for that recipient's
   position, and the other recipients still get theirs.
+- **Each invited user's address MUST be verified the same way** while SES is in its sandbox (D104),
+  before the user's first summary: an owned watch emails its owner at the address in the user's
+  item, and a send to an address SES has not verified fails. The steps are in "The second user"
+  below.
 - **The sandbox sends at most 200 emails a day and 1 a second**, ample for one watch.
 - **The first email landed in Gmail's Promotions tab**, not Primary, and the next three, minutes
   later, in Primary, by Gmail's own classification, which changes as it sees a new sending domain
@@ -1586,12 +1591,13 @@ git status --short
 
 **And `owner.json`** (`docs/history-table.md`, "The owner"): `email`, Terry's verified address, and
 `timeZone`, an IANA name, or `{ "NULL": true }`. **`userId` MUST be left out until Terry's user
-exists** (D104), and the example holds none: E0.7-T04-S02's steps add it, his user's UUID as
-`POST /login` returned it.
+exists** (D104), and the example holds none: step 7 of "Before and after the API's first deploy"
+added it on 2026-12-05, his user's UUID as `POST /login` returned it.
 
 **From v0.7 a watch is made through the API**, as an owned watch (`infra/owned-watch.example.json`
 shows its form, with a placeholder `id` and `owner`), and `watch.example.json` is the v0.6 form
-Terry puts by hand only for the one watch he already has.
+Terry put by hand only for the one watch he already had, which "Moving the v0.6 watch" below moves
+to his user. **A new watch MUST NOT be put from it.**
 
 **Then put each, on the condition that no item is there yet**, so that neither overwrites one:
 
@@ -1614,10 +1620,10 @@ that day's last check**, as "`summary-run.yml`" above says why.
 ## Before and after the API's first deploy, run by Terry
 
 **Terry MUST run these himself, in order** (D114, D115, D116): steps 1 to 4 before E0.7-T04-S02
-merges, and steps 5 to 7 after the deploy it starts. The AWS commands run from his laptop with his
-own AWS CLI and credentials, in a window with no `AWS_EC2_METADATA_DISABLED`, as in the bootstrap,
-in `us-east-2`. **No agent MAY run them** (D43, D45), and **no agent MAY hold, read or ask for the
-Cloudflare token** (D116).
+merges, and steps 5 to 7 after the deploy it starts. **Steps 5 to 7 were done on 2026-12-05.** The
+AWS commands run from his laptop with his own AWS CLI and credentials, in a window with no
+`AWS_EC2_METADATA_DISABLED`, as in the bootstrap, in `us-east-2`. **No agent MAY run them** (D43,
+D45), and **no agent MAY hold, read or ask for the Cloudflare token** (D116).
 
 **Steps 1 to 3 were done on 2026-12-04**: the certificate was issued at 9:02pm EST, and its id is
 `apiCertificateId` in `cdk.json`. They are kept here for a certificate made again and for a
@@ -1708,7 +1714,7 @@ right, and writes nothing.
 **After the deploy, and before anyone else is invited** (D106, D114): in Clerk's dashboard,
 ItineraryWatch's production instance, then Users, then Invite, Terry's own address. He accepts the
 invitation, then opens <https://api.itinerarywatch.com/>, the demo page, and signs in, with no one
-else signed up. **His dad's invitation is T05's** (D114).
+else signed up. **The second user's invitation is "The second user" below, in T05.**
 
 - **The page is served only once the CNAME is in place**, and its name has reached Terry's
   resolver. A name that does not resolve yet is DNS, not the API.
@@ -1717,12 +1723,13 @@ else signed up. **His dad's invitation is T05's** (D114).
 
 On the page, the **Log in** section's button calls `POST /login`. **Its answer is his user,
 `{"id", "email", "timeZone"}`**: `id` is his user's UUID, the `userId` step 7 puts. The answer MUST
-NOT be pasted into a card, a commit or a message, since it holds his address.
+NOT be pasted into a card, a commit or a message, since it holds his address. **Done on
+2026-12-05.**
 
 ### 7. Put the user's id on the owner item, and read it back
 
 **The owner item gets `userId`, his user's UUID from step 6, on the condition that the item is
-there** (D104), and is read back the same day (D108).
+there** (D104), and is read back the same day (D108). **Done, and read back, on 2026-12-05.**
 
 PowerShell, with the id in `$UserId`; the JSON goes through files in the folder of "After the
 notifier's first deploy", step 5, so that no quoting rule of PowerShell's can change it:
@@ -1745,6 +1752,83 @@ aws dynamodb get-item --table-name itinerarywatch-data --region us-east-2 --key 
   owner item unreadable (`docs/history-table.md`, "The owner"), and the update MUST then be run
   again with the right one. `ConditionalCheckFailedException` means there is no owner item yet,
   and nothing was written: "After the notifier's first deploy", step 5, puts it.
+
+## After the API's first deploy, run by Terry: the second user and the v0.6 watch's move
+
+**Terry MUST run these himself, in order, with the architect's walk-through one step at a time**
+(E0.7-T05-S01, D104, D114). The AWS commands run from his laptop as in the steps above, in
+PowerShell with no `AWS_EC2_METADATA_DISABLED`, in `us-east-2`, with the JSON in files in
+`$HOME\itinerarywatch-items`. **No address MAY be committed or pasted into a card or a message**
+(D92). The demo's record is `docs/runs/v0.7-accounts.md`.
+
+### The second user
+
+**SES is in its sandbox** (D104), at least until v1.0 (D119), so **each user invited after Terry
+MUST have their address verified in SES by Terry**, before the user's first summary.
+
+1. **Verify the address in SES**, tagged `project: itinerarywatch`, as step 4 of "After the
+   notifier's first deploy" does, with the address in `$Second`:
+
+   ```powershell
+   aws sesv2 create-email-identity --email-identity $Second --tags Key=project,Value=itinerarywatch --region us-east-2
+   ```
+
+   SES emails the address a link, which its owner MUST click within 24 hours.
+2. **Read it back**: it MUST print `true`, and SHOULD show the tag.
+
+   ```powershell
+   aws sesv2 get-email-identity --email-identity $Second --region us-east-2 --query "[VerifiedForSendingStatus, Tags]" --output json
+   ```
+
+3. **Invite the address in Clerk's dashboard**: ItineraryWatch's production instance, then Users,
+   then Invite. The invited user signs up **with a password**, verified by the code Clerk emails
+   (D114), and lands on the demo page. **Each user MUST have a browser window of their own**, a
+   second profile or a private window, so that the two sessions do not mix. **Chrome's Incognito
+   windows share one session**, so two Incognito windows are one user, not two.
+
+**A user's watches are theirs alone** (D104, D108, D113): another user's watch or user answers
+the one 404, and `GET /watches` lists the caller's own.
+
+### Moving the v0.6 watch
+
+**Terry's real watch moves to his user under a UUID** (D104, D108), in this order, and **the order
+MUST NOT change**. **Done on 2026-12-05** (`docs/runs/v0.7-accounts.md`): the watch was made at
+about 10:20pm UTC and the v0.6 item deleted by 10:34pm UTC. A self-hoster runs them in this
+order.
+
+1. **Make the watch again through the demo page**, signed in as Terry: a title of his choosing and
+   **the exact URLs the v0.6 item holds**, as `history-show.yml` shows them, so that the two watches
+   hold one URL for each search (when they differ, the least in byte order is the one kept, D108).
+   The searches keep their ids, since an id is the SHA-256 of the adapter's canonical form and not
+   of the URL, so **the history carries on**. **The v0.6 watch already holds both searches, so the
+   API queues nothing and no cruise line is read** (D113). **From 11:40pm UTC the API queues no new
+   search** (D113); it is checked the next day.
+2. **Read it back** from "List my watches" and "Read a watch by id".
+3. **Delete the v0.6 item, after the day's notifier run and before 10:00am UTC the next day**, so
+   that no UTC day decides both the old and the new watch, which would email the same searches'
+   changes twice (D104). **Between the new watch and this
+   delete, no run of the notifier MAY be made**, including `summary-run.yml`'s `day`. Key through a
+   file; the condition makes a wrong key delete nothing. PowerShell:
+
+   ```powershell
+   Set-Content -Encoding ascii "$HOME\itinerarywatch-items\old-watch-key.json" '{"pk":{"S":"WATCHES"},"sk":{"S":"WATCH#jan-2028-caribbean"}}'
+   aws dynamodb delete-item --table-name itinerarywatch-data --region us-east-2 --key "file://$HOME\itinerarywatch-items\old-watch-key.json" --condition-expression "attribute_exists(pk)"
+   ```
+
+4. **Read it back as gone**: a consistent `get-item` that prints nothing.
+
+   ```powershell
+   aws dynamodb get-item --table-name itinerarywatch-data --region us-east-2 --key "file://$HOME\itinerarywatch-items\old-watch-key.json" --consistent-read
+   ```
+
+- **`delete-item` prints nothing when it deleted the item.** `ConditionalCheckFailedException` means
+  no item has that key, and nothing was deleted.
+- **What stays**: every item under `SEARCH#<id>` and `SAILING#<key>`, the searches' checks,
+  listings, changes, versions and alert state. The old watch's own `WATCH#jan-2028-caribbean`,
+  `DAY#<date>` items stay, unread by anything; the new id's days start the next day.
+- **The v0.6 watch's recipients stop getting its summary**: an owned watch emails its owner only.
+- **The next day**, after 12:00pm UTC, one `history-show.yml` run and one `summary-run.yml` `day`
+  run show both searches read from 10:00am UTC and the notifier's decision for the new watch.
 
 ## Changing a policy later
 
