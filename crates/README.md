@@ -391,7 +391,9 @@ cargo lambda build --release --arm64 --locked
   answer, not claimed**, whose sentence is fixed and holds no address and no user id (never the
   store's error text, which names the item), and the other watches are decided. **A v0.6 watch's
   decision MUST NOT read any user item** (D110): it goes to the recipients it holds, as before,
-  and a test fails every user read to prove it. The user's time zone is not read, since a summary
+  and a test fails every user read to prove it. **Terry's own v0.6 watch is moved to his user by
+  E0.7-T05-S01** (`infra/README.md`, "Moving the v0.6 watch"); the v0.6 form is still read, and a
+  later epic MAY drop it. The user's time zone is not read, since a summary
   takes none (D99). The binary builds the account store over the same `DynamoStore` and data table
   as the owner is read from; `GetItem` is in the notifier's deployed role (D101), so **no role
   changes**.
@@ -526,7 +528,9 @@ cargo lambda build --release --arm64 --locked
 - **`GET /` is v0.7's demo page** (D106): one HTML document with one inline script, no other file
   and no build, which loads ClerkJS from the issuer and sends `getToken()`'s token before each
   call. Its Content-Security-Policy is Clerk's list with `'self'` and the inline script's SHA-256,
-  computed from the constant the page embeds. **It MUST be removed when v0.8's web app ships.**
+  computed from the constant the page embeds. **E0.7-T05-S01's demo is driven through it**: each
+  user logs in, makes, changes and removes a watch, and reads another's id as a 404
+  (`infra/README.md`, "The second user"). **It MUST be removed when v0.8's web app ships.**
 - **Every response the function returns MUST carry `Cache-Control: private, no-store`**, and every
   error is JSON, `{"error": "<code>", "message": "<a sentence>"}`. A store's error is a 500 with
   no detail. **No response other than the caller's own user MAY hold an address, and none MAY hold
