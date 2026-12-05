@@ -10,7 +10,7 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 
 | Stack | Holds |
 | --- | --- |
-| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51); and the checker (E0.4-T03-S01), which is the function `itinerarywatch-checker`, its log group, its execution role `itinerarywatch-checker-execution`, the schedules `itinerarywatch-checker-daily-<n>`, one for each configured search, that each run it once a day (E0.5-T03-S01), and the schedules' one role `itinerarywatch-checker-schedule`; and the rehearsal and the history function (E0.4-T03-S02), which are the functions `itinerarywatch-rehearsal` and `itinerarywatch-history`, their log groups, their execution roles `itinerarywatch-rehearsal-execution` and `itinerarywatch-history-execution`, and the role `itinerarywatch-github-history` that `rehearsal-run.yml`, `history-show.yml`, `check-run.yml` and `summary-run.yml` assume to invoke them, the checker and the notifier; and the notifier (E0.6-T03-S01), which is SES's domain identity `itinerarywatch.com` with Easy DKIM, whose three DKIM records are the stack's outputs, the function `itinerarywatch-notifier`, its log group, its execution role `itinerarywatch-notifier-execution`, the schedule `itinerarywatch-notifier-daily` that runs it once a day after the last search's, and that schedule's role `itinerarywatch-notifier-schedule` |
+| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51); and the checker (E0.4-T03-S01), which is the function `itinerarywatch-checker`, its log group, its execution role `itinerarywatch-checker-execution`, the schedules `itinerarywatch-checker-daily-<n>`, one for each configured search, that each run it once a day (E0.5-T03-S01), and the schedules' one role `itinerarywatch-checker-schedule`; and the rehearsal and the history function (E0.4-T03-S02), which are the functions `itinerarywatch-rehearsal` and `itinerarywatch-history`, their log groups, their execution roles `itinerarywatch-rehearsal-execution` and `itinerarywatch-history-execution`, and the role `itinerarywatch-github-history` that `rehearsal-run.yml`, `history-show.yml`, `check-run.yml` and `summary-run.yml` assume to invoke them, the checker and the notifier; and the notifier (E0.6-T03-S01), which is SES's domain identity `itinerarywatch.com` with Easy DKIM, whose three DKIM records are the stack's outputs, the function `itinerarywatch-notifier`, its log group, its execution role `itinerarywatch-notifier-execution`, the schedule `itinerarywatch-notifier-daily` that runs it once a day after the last search's, and that schedule's role `itinerarywatch-notifier-schedule`; and the API (E0.7-T04-S02), which is the HTTP API `itinerarywatch-api`, its `$default` stage and route, its custom domain `api.itinerarywatch.com` and that domain's API mapping when `apiCertificateId` is set, the function `itinerarywatch-api`, its log group and its execution role `itinerarywatch-api-execution` |
 | `itinerarywatch-deploy-role` | GitHub's OIDC provider for `token.actions.githubusercontent.com`, and the role `itinerarywatch-github-deploy`, which only this repository's `main` branch MAY assume |
 
 - **The deploy role's trust policy** has one statement: it accepts
@@ -614,6 +614,133 @@ call CloudFormation makes for the notifier's resources and the identity, and che
   tag condition it first had refused the notifier's first send, on the tagged domain identity
   (D102). The role's `SendFromTheSender` holds it to the sender.
 
+### The API (E0.7-T04-S02, D104, D106, D111, D113, D115, D116)
+
+**`itinerarywatch-api` is v0.7's API, behind an API Gateway HTTP API** (`itinerarywatch_infra/api.py`,
+which `app_stack.py` calls with the data table and the checks queue).
+
+- **The HTTP API, `itinerarywatch-api`**, uses payload format 2.0, with one route, `$default`, to
+  one Lambda integration: the function routes every path itself (`crates/api-lambda`). **It has no
+  authorizer**, since the function checks Clerk's token itself (D106), and **no CDN** (D104). Its
+  default `execute-api` endpoint is switched off (`DisableExecuteApiEndpoint`), so it is reached
+  only through its custom domain.
+- **Its one stage, `$default`, deploys every change itself and is throttled to 10 requests a
+  second, with bursts of 20**, for every route. That throttle is the API's guard on cost: a request
+  over it is API Gateway's 429, which invokes nothing.
+- **The custom domain is `api.itinerarywatch.com`** (context `apiDomainName`), **made only when
+  `apiCertificateId` is set** (D115): a regional domain name with TLS 1.2, the certificate Terry
+  made imported by the ARN the stack builds from its own account and `us-east-2`, and an API mapping
+  to `$default`. **The id MUST be the UUID after `certificate/` and never an ARN**, which holds the
+  account id (D92); synthesis refuses anything but a lowercase UUID. **Without it the stack makes
+  the API with no domain**, deployed and unreachable.
+- **With the domain, the stack has two outputs more**: `ApiDomainName`, the domain, and
+  `ApiDomainTarget`, its regional target, `d-<id>.execute-api.us-east-2.amazonaws.com`, which the
+  CNAME points at. **Neither holds the account id.** `deploy.yml` reads both to write the CNAME
+  (D116, "Deploys").
+- **`itinerarywatch-api` is a Rust Lambda function**, built from `crates/api-lambda` with
+  `cargo lambda build --release --arm64 --bin api-lambda --locked`, on `provided.al2023` on arm64,
+  with 256 MB and a 25-second timeout ("The API's timeout"). API Gateway invokes it synchronously,
+  so Lambda's asynchronous retries never apply.
+- **It has no reserved concurrency.** The stage's throttle bounds what reaches it, and a
+  reservation would take from the account's unreserved pool, which agentspace shares (D46), only to
+  turn requests the throttle lets through into 500s. The checker's and the notifier's reservations
+  are about a run's side effects; a request's are each conditioned writes (D108, D111).
+- **Its environment is six variables** (`crates/api-lambda`, `config_from`):
+  `ITINERARYWATCH_TABLE`, the data table; `ITINERARYWATCH_CLERK_ISSUER`,
+  `ITINERARYWATCH_CLERK_PUBLIC_KEY`, `ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES` and
+  `ITINERARYWATCH_CLERK_PUBLISHABLE_KEY`, from the context keys `clerkIssuer`, `clerkPublicKey`,
+  `clerkAuthorizedParties` and `clerkPublishableKey`, whose defaults are Terry's Clerk instance
+  (D114); and `ITINERARYWATCH_QUEUE_URL`, the checks queue's URL. **Each is configuration, not a
+  secret** (D3), and no Clerk secret key is set. **The public key is the PEM text itself, with its
+  newlines**, which `tests/test_api.py` checks byte for byte against D114 and
+  `fixtures/clerk/public-key.pem`, the file `crates/api-lambda`'s own test parses. **Synthesis
+  checks the six together against Lambda's 4 KB of variables**, with the queue's URL measured at
+  its deployed length, and refuses a value of the wrong shape, as the crate would at start.
+- **The authorized parties default to the custom domain's origin**, `https://api.itinerarywatch.com`,
+  the one origin the demo page is served from (D106).
+- **The checks queue is a stand-in until E0.7-T04-S01 merges**: `checks_queue_stand_in` names
+  `itinerarywatch-checks.fifo` in the stack's own account and region, and makes nothing. **S01's
+  queue MUST replace it** in `app_stack.py`'s call; `add_api` takes any `sqs.IQueue`. Until S01
+  deploys the queue, a search the API queues fails its send, which the API logs and answers as a
+  success (D104), and the next day's dispatcher queues it.
+- **Its log group, `/aws/lambda/itinerarywatch-api`, is made by the stack** with a 30-day retention,
+  and is deleted with the stack. A request's line holds its method, its route's pattern, its status
+  and counts, never an address, a token, a `sub` or a URL (D108).
+- **Its execution role, `itinerarywatch-api-execution`, MAY read and write the data table's items,
+  send to the checks queue and write its own log group, and nothing else**, in three inline
+  policies:
+  - **`ReadWriteUsersAndWatches`**: `dynamodb:DeleteItem`, `dynamodb:GetItem`, `dynamodb:PutItem`
+    and `dynamodb:Query`, the calls `store::DynamoStore` makes for the API's two stores, on
+    `itinerarywatch-data` only, never the rehearsal's table. **It scans and updates nothing**, which
+    `tests/test_api.py` checks in the store's source.
+  - **`SendToTheChecksQueue`**: `sqs:SendMessage` on the checks queue only.
+  - **`WriteOwnLogs`**: `logs:CreateLogStream` and `logs:PutLogEvents` on its log group.
+- **API Gateway MAY invoke the function** through a Lambda permission on the HTTP API's own ARN,
+  and nothing else MAY; `itinerarywatch-github-history` gets nothing new, so no workflow invokes it.
+- **The role carries `itinerarywatch-boundary`**, and every resource the tag `project:
+  itinerarywatch`.
+
+#### The API's timeout
+
+**API Gateway waits at most 29 seconds for the function** (the integration's `TimeoutInMillis`,
+29,000, set explicitly; an HTTP API allows 30 at most), **so a request's every call MUST end well
+inside it.** Each call to DynamoDB or SQS is bounded by the checker's constants, 15 seconds in all,
+and a login or a watch's write makes several, so two calls at their full bound already pass it.
+**So each request has one deadline instead** (`REQUEST_DEADLINE` in `crates/api-lambda`): no call
+starts after it, and one still running is cut off there.
+
+| Part | Seconds |
+| --- | --- |
+| The request's deadline, from its start, for all its calls | 20 |
+| Answering after it: the response and Lambda's own work | 5 |
+| The function's timeout, the two together | 25 |
+| Left of the integration's 29 for a cold start and API Gateway's hops | 4 |
+
+- **The constants are in `itinerarywatch_infra/api.py`**, and `tests/test_api.py` pins them: the
+  deadline against the crate's `REQUEST_DEADLINE`, the three `.with_deadline(deadline)` calls in
+  its handler, and the sums.
+- **What a cut costs**: a login cut before its identity item, the commit point, is a 500 with
+  nothing committed, and the next login starts again; a watch's write cut before its `PutItem` is a
+  500 with nothing written; a send cut after the write leaves the answer a success, its search
+  logged with the code `deadline`, and the next day's dispatcher queues it (D104, D113).
+- **A call within the region takes tens of milliseconds**, so 20 seconds is reached only when a
+  service hangs.
+
+#### The API's one policy change
+
+**The execution policy needed one statement more, `DomainCertificates`, in
+`itinerarywatch-cfn-exec-2`; the boundary needed none.** `tests/test_policies.py` lists every call
+CloudFormation makes for the API's resources, from CloudFormation's registry schemas for
+`us-east-2` (`aws-apigatewayv2-api.json`, `-integration`, `-route`, `-stage`, `-domainname`,
+`-apimapping` and `aws-lambda-permission.json` in
+<https://schema.cloudformation.us-east-2.amazonaws.com/CloudformationSchema.zip>), and checks each
+against the statement meant to allow it:
+
+- **The HTTP API and its domain name** are made by `apigateway:POST` under `ApiCreate`, with the
+  project tag in the request, since both schemas tag on create, and changed or deleted under
+  `ApiOwned`; **the integration, the route and the stage** under `HttpApiChildren` (the known gap,
+  above); **the API mapping** under `ApiOwned`, as a domain name's child; and every read under
+  `ApiRead`. The stage's schema lists `apigateway:TagResource` and `apigateway:UntagResource`,
+  which are not IAM actions, and its tags go through `ApiTags`.
+- **`DomainCertificates` allows `apigateway:AddCertificateToDomain` and
+  `apigateway:RemoveCertificateFromDomain`** on `/domainnames` and `/domainnames/*` in `us-east-2`,
+  which the domain name's create, update and delete handlers call besides its `POST`, `PATCH` and
+  `DELETE`. **It has no tag condition**: API Gateway's Service Authorization Reference gives the
+  two actions no condition key of their own, and the domain has no tag before it is made. They
+  are additional authorizations only: no domain is made or changed without the `POST` or `PATCH`
+  that `ApiCreate` and `ApiOwned` hold to the tag. A test records the gap.
+- **The schemas' `s3:GetObject` and `s3:GetObjectVersion`**, for a mutual TLS truststore or an
+  OpenAPI body in S3, **and the integration's `iam:PassRole`**, for an integration's credentials
+  role, are never called, since the stack uses neither, and are left out.
+- **The function, its permission, its log group and its role** are of the checker's types with the
+  checker's settings, less the reserved concurrency and the asynchronous invocation's settings,
+  named `itinerarywatch-api*`, so they are allowed under `Functions`, `LogGroups`,
+  `RolesWithBoundary`, `Roles` and `PassRoles`, and no statement lets CloudFormation invoke it.
+- **At run time** the boundary's `TableData` and `WriteLogs` allow what the role uses. **Its
+  `sqs:SendMessage` is the one thing the boundary does not yet allow**: E0.7-T04-S01 adds the
+  queue and SQS to the boundary, and until it merges the role's send is refused, as the queue's
+  absence would refuse it anyway.
+
 ## The execution policy and the boundary (D47)
 
 **Three customer-managed IAM policies, kept in `policies/`, hold ItineraryWatch to its own services
@@ -666,6 +793,7 @@ the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion`
 | `ApiOwned` | `POST`, `PUT`, `PATCH` and `DELETE` on an existing REST API or HTTP API, a domain name, and a REST API's or domain name's children, and REST API policies | Only when the resource, or the REST API or domain name it belongs to, is tagged `project: itinerarywatch` |
 | `HttpApiChildren` | `POST`, `PUT`, `PATCH` and `DELETE` on an HTTP API's children: its routes, integrations, stages, deployments and authorizers | Every HTTP API in `us-east-2`, with no tag condition (a known gap, below) |
 | `ApiTags` | `PUT` and `DELETE` on API Gateway's tags resource, tagging and untagging | `/tags/*` in `us-east-2`, which takes no tag condition |
+| `DomainCertificates` | Adding a certificate to a domain name and removing one, the additional authorizations a domain name's handlers call besides its `POST`, `PATCH` and `DELETE` | Every domain name in `us-east-2`, with no tag condition (a known gap, below) |
 | `Schedules` | EventBridge Scheduler's schedule and schedule-group actions and tags | Schedules named `itinerarywatch-*` in any group, every schedule in a group named `itinerarywatch-*`, and groups named `itinerarywatch-*` |
 | `LogGroups` | Creating, deleting and tagging log groups, setting their retention, and reading their data protection policy | Log groups `itinerarywatch-*` and `/aws/lambda/itinerarywatch-*` |
 | `EmailRead` | Reading an SES identity, a configuration set and their tags | Every identity in `us-east-2`, and configuration sets `itinerarywatch-*` |
@@ -724,6 +852,11 @@ the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion`
   whether those children inherit their API's tags.
 - **Known gap: API Gateway's tags resource takes no tag condition**, so `ApiTags` is open in
   `us-east-2`.
+- **Known gap: `DomainCertificates` takes no tag condition** (E0.7-T04-S02): the Service
+  Authorization Reference gives `apigateway:AddCertificateToDomain` and
+  `apigateway:RemoveCertificateFromDomain` no condition key, and a domain has no tag before it is
+  made. Neither makes or changes a domain without the `POST` or `PATCH` that `ApiCreate` and
+  `ApiOwned` hold to the tag.
 - **A tag condition stops a mistake, not a determined template.** A template that first tags
   another project's certificate, OIDC provider, API or SES identity `project: itinerarywatch` could
   then change or delete it. What stops that is that only this repository's `main` branch MAY deploy
@@ -733,7 +866,7 @@ the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion`
   bootstrap MUST NOT be given `--bootstrap-customer-key`, which would need one.
 - **Each policy MUST stay within IAM's 6,144 characters** (white space is not counted), which a
   test checks for every file in `policies/`. `itinerarywatch-cfn-exec` is about 4,100 and
-  `itinerarywatch-cfn-exec-2` about 3,400. A widening that fits neither SHOULD go into a third,
+  `itinerarywatch-cfn-exec-2` about 3,600. A widening that fits neither SHOULD go into a third,
   `itinerarywatch-cfn-exec-3`, which `DenyPolicyChanges` already covers, given to the bootstrap
   beside the others; the bootstrap MUST then be run again with all of them.
 
@@ -830,7 +963,13 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   from `infra/`:
 
   ```text
-  npx --yes aws-cdk@<pinned version> deploy itinerarywatch-app --exclusively --require-approval never --no-notices
+  npx --yes aws-cdk@<pinned version> deploy itinerarywatch-app --exclusively --require-approval never --no-notices --outputs-file "$RUNNER_TEMP/cdk-outputs.json"
+  ```
+
+  **Then, as its last step, it writes the API's CNAME** (below):
+
+  ```text
+  python3 -I ../scripts/api_cname.py "$RUNNER_TEMP/cdk-outputs.json"
   ```
 
 - **Only `itinerarywatch-app` is deployed.** The job MUST NOT use `--all` and MUST NOT name
@@ -845,7 +984,8 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   its own.
 - **The CDK CLI version is the one in `infra.yml` and in "Pinned versions"**; the three MUST agree.
 - **No credential is kept in GitHub.** The job reads one repository secret, `AWS_DEPLOY_ROLE_ARN`,
-  which is not a credential (D92, "The two repository secrets"); the role's credentials last at
+  which is not a credential (D92, "The repository's secrets and variable"), and its last step the
+  Cloudflare token (D116), which is one, limited to one zone's DNS; the role's credentials last at
   most one hour and exist only in the job.
 - **No account id is in the repository.** The CDK CLI reads the account from the role's
   credentials and gives it to the app as `CDK_DEFAULT_ACCOUNT` (`environment()` in `config.py`).
@@ -855,13 +995,38 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   `cargo-lambda-cdk` runs `cargo lambda build` for each `RustFunction`. So the job installs the
   toolchain from `crates/rust-toolchain.toml` and `cargo-lambda` with `ziglang`, as `rust.yml`
   installs them, before the deploy step, and fails if `cargo lambda --version` does.
+- **The deploy writes the API's CNAME itself** (D116), in its last step, `scripts/api_cname.py`:
+  it reads `ApiDomainName` and `ApiDomainTarget` from the outputs file the deploy wrote, which is
+  outside the checkout, never printed, and holds no account id, so it makes no AWS call of its own.
+  Through Cloudflare's API v4 it lists the zone's records of exactly that name, and **creates or
+  updates the one CNAME `api.itinerarywatch.com`** to the target, DNS only (`proxied: false`,
+  `ttl: 1`, Cloudflare's automatic TTL). **It MUST touch no other record**: when the name holds a
+  record of another type, or more than one CNAME, it writes nothing and fails the job.
+  - **It skips with a `::notice::`, and the job succeeds**, when the stack has no custom domain (no
+    `apiCertificateId`), or when the secret `CLOUDFLARE_API_TOKEN` or the variable
+    `CLOUDFLARE_ZONE_ID` is not set. **A failed Cloudflare call fails the job**: an HTTP error,
+    `success` not true, an answer that is not JSON, a connection error or a 30-second timeout.
+  - **It MUST NOT print the token or any of Cloudflare's answers**: its log names the record, its
+    target and whether it was created, updated or already right, and a failure only the call and its
+    HTTP status. The token reaches it through the step's environment only.
+  - **No agent MAY hold, read, print or ask for the token, and no request to Cloudflare MAY be made
+    from an agent's machine** (D116): `tests/test_api_cname.py` serves Cloudflare's answers from a
+    local server, and `tests/test_workflows.py` pins the step.
 
-### The two repository secrets
+### The repository's secrets and variable
 
-| Secret | Read by | Holds |
+| Secret or variable | Read by | Holds |
 | --- | --- | --- |
-| `AWS_DEPLOY_ROLE_ARN` | `deploy.yml` | The ARN of `itinerarywatch-github-deploy`, from the deploy-role stack's `DeployRoleArn` output |
-| `AWS_ACCOUNT_ID` | `probe-run.yml`, `check-run.yml`, `rehearsal-run.yml`, `history-show.yml` and `summary-run.yml` | The account's id |
+| `AWS_DEPLOY_ROLE_ARN`, a secret | `deploy.yml` | The ARN of `itinerarywatch-github-deploy`, from the deploy-role stack's `DeployRoleArn` output |
+| `AWS_ACCOUNT_ID`, a secret | `probe-run.yml`, `check-run.yml`, `rehearsal-run.yml`, `history-show.yml` and `summary-run.yml` | The account's id |
+| `CLOUDFLARE_API_TOKEN`, a secret | `deploy.yml`'s CNAME step only | A Cloudflare API token that MAY edit the DNS of the zone `itinerarywatch.com` and nothing else (D116) |
+| `CLOUDFLARE_ZONE_ID`, a variable | `deploy.yml`'s CNAME step only | The zone's id, 32 hexadecimal characters, which is not secret and holds no account id |
+
+- **`CLOUDFLARE_API_TOKEN` is the one credential GitHub keeps** (D116), and **it MUST be stored
+  there only**: not in a file, a card, a message or an agent's environment. `tests/test_workflows.py`
+  checks that no other workflow names it. **`CLOUDFLARE_ZONE_ID` is the one variable a workflow
+  that assumes a role MAY read**, since it holds nothing about the account; the test allows exactly
+  it, in `deploy.yml` alone. "Before and after the API's first deploy" says how Terry sets both.
 
 - **`AWS_ACCOUNT_ID` is not needed to deploy**: the role's ARN already holds the account, and the CDK
   CLI takes the account from the credentials. **Each workflow that invokes a function builds its
@@ -870,10 +1035,10 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   `itinerarywatch-github-history` for `check-run.yml`, `rehearsal-run.yml`, `history-show.yml` and
   `summary-run.yml`.
   It MUST NOT be used to put an account into the CDK app's environment.
-- **Both are secrets, not variables** (step 8, D92). Neither is a credential, but the repository is
-  public (D92), and a variable is printed in clear in every log that reads it, which would show the
-  account id to anyone. An empty `AWS_DEPLOY_ROLE_ARN` fails the job's check step, before any AWS
-  step, with a message that says so.
+- **The two AWS values are secrets, not variables** (step 8, D92). Neither is a credential, but
+  the repository is public (D92), and a variable is printed in clear in every log that reads it,
+  which would show the account id to anyone. An empty `AWS_DEPLOY_ROLE_ARN` fails the job's check
+  step, before any AWS step, with a message that says so.
 
 ### What a failed deploy means
 
@@ -909,8 +1074,8 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
 **Run these from `infra/`.** CI runs the same on each pull request (`.github/workflows/infra.yml`),
 and a finding MUST fail it (D30).
 
-**`cdk synth` builds the probe, the checker, the rehearsal, the history function and the
-notifier**, so it
+**`cdk synth` builds the probe, the checker, the rehearsal, the history function, the notifier
+and the API**, so it
 needs the Rust toolchain that `crates/rust-toolchain.toml` pins and `cargo-lambda` 1.9.2 on the
 `PATH` (`crates/README.md` says how to install them). **On the agentspace host it MUST run with
 the worktree's own `CARGO_TARGET_DIR`** (D73, AGENTS.md), such as
@@ -927,8 +1092,8 @@ Bash:
 ```bash
 NO_AWS="env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN -u AWS_PROFILE AWS_EC2_METADATA_DISABLED=true"
 $NO_AWS uv sync --locked
-$NO_AWS uv run ruff check
-$NO_AWS uv run ruff format --check
+$NO_AWS uv run ruff check . ../scripts/history_summary.py ../scripts/api_cname.py
+$NO_AWS uv run ruff format --check . ../scripts/history_summary.py ../scripts/api_cname.py
 $NO_AWS uv run mypy --strict
 $NO_AWS uv run pytest
 $NO_AWS npx --yes aws-cdk@2.1149.0 synth
@@ -940,8 +1105,8 @@ PowerShell:
 $env:AWS_EC2_METADATA_DISABLED = "true"
 Remove-Item Env:AWS_ACCESS_KEY_ID, Env:AWS_SECRET_ACCESS_KEY, Env:AWS_SESSION_TOKEN, Env:AWS_PROFILE -ErrorAction SilentlyContinue
 uv sync --locked
-uv run ruff check
-uv run ruff format --check
+uv run ruff check . ../scripts/history_summary.py ../scripts/api_cname.py
+uv run ruff format --check . ../scripts/history_summary.py ../scripts/api_cname.py
 uv run mypy --strict
 uv run pytest
 npx --yes aws-cdk@2.1149.0 synth
@@ -1168,7 +1333,7 @@ echo "$ROLE_ARN"
 **They MUST be GitHub Actions secrets, not variables** (D92): neither is a credential, but a
 variable is printed in clear in every workflow log that reads it, and a public repository's logs
 are public. The deploy workflow reads `AWS_DEPLOY_ROLE_ARN` only (see "Deploys"); the workflows
-that invoke a function read `AWS_ACCOUNT_ID` ("The two repository secrets").
+that invoke a function read `AWS_ACCOUNT_ID` ("The repository's secrets and variable").
 
 PowerShell:
 
@@ -1351,6 +1516,141 @@ of its searches changed that day.** `summary-run.yml`'s `day` run does the same 
 job summary shows the decision; **it MUST NOT be run between 12:00am UTC and that day's last
 check**, as "`summary-run.yml`" above says why.
 
+## Before and after the API's first deploy, run by Terry
+
+**Terry MUST run these himself, in order** (D114, D115, D116): steps 1 to 4 before E0.7-T04-S02
+merges, and steps 5 to 7 after the deploy it starts. The AWS commands run from his laptop with his
+own AWS CLI and credentials, in a window with no `AWS_EC2_METADATA_DISABLED`, as in the bootstrap,
+in `us-east-2`. **No agent MAY run them** (D43, D45), and **no agent MAY hold, read or ask for the
+Cloudflare token** (D116).
+
+**Steps 1 to 3 were done on 2026-12-04**: the certificate was issued at 9:02pm EST, and its id is
+`apiCertificateId` in `cdk.json`. They are kept here for a certificate made again and for a
+self-hoster.
+
+### 1. Request the certificate
+
+**The certificate MUST be in `us-east-2`**, for a regional domain name, with DNS validation and
+the tag `project: itinerarywatch`, which the execution policy needs to delete it or change it.
+
+PowerShell and bash:
+
+```bash
+aws acm request-certificate --domain-name api.itinerarywatch.com --validation-method DNS --region us-east-2 --tags Key=project,Value=itinerarywatch --query CertificateArn --output text
+```
+
+It prints the certificate's ARN, which holds the account id: **it MUST NOT be pasted into a card,
+a commit, a pull request or a message** (D92).
+
+### 2. Add its validation CNAME in Cloudflare, and wait for it to be issued
+
+PowerShell, with the ARN step 1 printed in `$CertArn`:
+
+```powershell
+aws acm describe-certificate --certificate-arn $CertArn --region us-east-2 --query "Certificate.DomainValidationOptions[0].ResourceRecord" --output table
+```
+
+Bash, with it in `CERT_ARN`:
+
+```bash
+aws acm describe-certificate --certificate-arn "$CERT_ARN" --region us-east-2 --query "Certificate.DomainValidationOptions[0].ResourceRecord" --output table
+```
+
+- **It prints the record's `Name` and `Value`**, a CNAME. In Cloudflare's dashboard: the
+  `itinerarywatch.com` zone, then DNS, then Records, then Add record, type `CNAME`, that name and
+  that target, **DNS only, the grey cloud**, TTL Auto. It MUST stay in place: ACM renews the
+  certificate through it.
+- **Then wait until the certificate is issued**, usually within minutes:
+
+  ```bash
+  aws acm describe-certificate --certificate-arn <the ARN> --region us-east-2 --query "Certificate.Status" --output text
+  ```
+
+  It MUST print `ISSUED` before step 3.
+
+### 3. Give the certificate's id
+
+**Terry gives the architect only the id, the UUID after `certificate/` in the ARN, never the
+ARN** (D115). It goes in `cdk.json`'s `context` as `apiCertificateId`, and the next deploy adds the
+domain `api.itinerarywatch.com`, its mapping and the outputs the CNAME step reads.
+
+### 4. Make the Cloudflare token, once
+
+**One Cloudflare API token lets `deploy.yml` write the CNAME `api` itself** (D116, "Deploys"):
+
+1. In Cloudflare's dashboard: My Profile, then API Tokens, then Create Token, then the **"Edit zone
+   DNS"** template. Under Zone Resources, Include, Specific zone, **`itinerarywatch.com` only**.
+   Nothing else is added. Continue to summary, then Create Token.
+2. **Store it only as the repository secret `CLOUDFLARE_API_TOKEN`**, and nowhere else: not in a
+   file, a card, a message or a password manager an agent can read. `gh` prompts for the value, so
+   that it is in no command line or shell history:
+
+   ```bash
+   gh secret set CLOUDFLARE_API_TOKEN --repo SixbucksSolutions/ItineraryWatch
+   ```
+
+3. **Store the zone's id as the repository variable `CLOUDFLARE_ZONE_ID`**: it is on the zone's
+   Overview page in Cloudflare's dashboard, under API, Zone ID, 32 hexadecimal characters, and is
+   not secret.
+
+   ```bash
+   gh variable set CLOUDFLARE_ZONE_ID --repo SixbucksSolutions/ItineraryWatch --body <the zone's id>
+   ```
+
+**If the token is not in place by E0.7-T04-S02's merge** (D116), the CNAME step skips with a
+notice, and Terry adds the CNAME by hand once, after the deploy: its name `api`, its target the
+stack's output `ApiDomainTarget`, DNS only, TTL Auto. PowerShell and bash:
+
+```bash
+aws cloudformation describe-stacks --stack-name itinerarywatch-app --region us-east-2 --query "Stacks[0].Outputs[?OutputKey=='ApiDomainTarget'].OutputValue" --output text
+```
+
+**Once the token is in place, the next deploy keeps that record**: it finds the one CNAME, already
+right, and writes nothing.
+
+### 5. Invite himself in Clerk, and sign in once alone
+
+**After the deploy, and before anyone else is invited** (D106, D114): in Clerk's dashboard,
+ItineraryWatch's production instance, then Users, then Invite, Terry's own address. He accepts the
+invitation, then opens <https://api.itinerarywatch.com/>, the demo page, and signs in, with no one
+else signed up. **His dad's invitation is T05's** (D114).
+
+- **The page is served only once the CNAME is in place**, and its name has reached Terry's
+  resolver. A name that does not resolve yet is DNS, not the API.
+
+### 6. Log in through the demo page
+
+On the page, the **Log in** section's button calls `POST /login`. **Its answer is his user,
+`{"id", "email", "timeZone"}`**: `id` is his user's UUID, the `userId` step 7 puts. The answer MUST
+NOT be pasted into a card, a commit or a message, since it holds his address.
+
+### 7. Put the user's id on the owner item, and read it back
+
+**The owner item gets `userId`, his user's UUID from step 6, on the condition that the item is
+there** (D104), and is read back the same day (D114).
+
+PowerShell, with the id in `$UserId`; the JSON goes through files in the folder of "After the
+notifier's first deploy", step 5, so that no quoting rule of PowerShell's can change it:
+
+```powershell
+Set-Content -Encoding ascii "$HOME\itinerarywatch-items\owner-key.json" '{"pk":{"S":"OWNER"},"sk":{"S":"META"}}'
+Set-Content -Encoding ascii "$HOME\itinerarywatch-items\user-id.json" ('{":u":{"S":"' + $UserId + '"}}')
+aws dynamodb update-item --table-name itinerarywatch-data --region us-east-2 --key "file://$HOME\itinerarywatch-items\owner-key.json" --update-expression "SET userId = :u" --expression-attribute-values "file://$HOME\itinerarywatch-items\user-id.json" --condition-expression "attribute_exists(pk)"
+aws dynamodb get-item --table-name itinerarywatch-data --region us-east-2 --key "file://$HOME\itinerarywatch-items\owner-key.json" --consistent-read --projection-expression userId
+```
+
+Bash, with it in `USER_ID`:
+
+```bash
+aws dynamodb update-item --table-name itinerarywatch-data --region us-east-2 --key '{"pk":{"S":"OWNER"},"sk":{"S":"META"}}' --update-expression "SET userId = :u" --expression-attribute-values "{\":u\":{\"S\":\"$USER_ID\"}}" --condition-expression "attribute_exists(pk)"
+aws dynamodb get-item --table-name itinerarywatch-data --region us-east-2 --key '{"pk":{"S":"OWNER"},"sk":{"S":"META"}}' --consistent-read --projection-expression userId
+```
+
+- **The read MUST print the same UUID**, in lowercase with hyphens: one of another shape makes the
+  owner item unreadable (`docs/history-table.md`, "The owner"), and the update MUST then be run
+  again with the right one. `ConditionalCheckFailedException` means there is no owner item yet,
+  and nothing was written: "After the notifier's first deploy", step 5, puts it.
+
 ## Changing a policy later
 
 **A later epic that adds a service MUST widen the execution policy and the boundary in the same
@@ -1403,6 +1703,12 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
 | `checkerScheduleTime` | `10:00` | The UTC time of day the first search's schedule runs the checker, as `HH:MM`, early enough that the notifier's slot, 15 minutes a search later, is before 24:00 UTC (D101) |
 | `emailDomain` | `itinerarywatch.com` | The domain the instance sends email from, which the stack makes SES's identity; its owner adds the DKIM records in its DNS ("After the notifier's first deploy") |
 | `emailSender` | `summaries@itinerarywatch.com` | The address every email is sent from, which MUST be at `emailDomain` |
+| `apiDomainName` | `api.itinerarywatch.com` | The API's custom domain, a lowercase name of two or more labels, which the certificate MUST name |
+| `apiCertificateId` | Terry's certificate's id, in `cdk.json`; with none, the API has no custom domain | The id, a lowercase UUID, of the instance's own ACM certificate for `apiDomainName` in `us-east-2`, never its ARN ("Before and after the API's first deploy") |
+| `clerkIssuer` | `https://clerk.itinerarywatch.com` | The instance's Clerk Frontend API URL, `https://` and a lowercase host with no path |
+| `clerkPublicKey` | Terry's instance's RSA public key, D114's PEM | The instance's Clerk public key, as PEM text with its newlines, which a JSON string in `cdk.json` writes as `\n` |
+| `clerkAuthorizedParties` | `["https://<apiDomainName>"]` | A JSON list of the origins a session token's `azp` MAY name |
+| `clerkPublishableKey` | `pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA` | The instance's Clerk publishable key |
 
 - **The self-hoster's repository MUST have GitHub's immutable OIDC subject switched on**
   (`use_immutable_subject: true` in that call), since the trust policy names that form only.
@@ -1419,4 +1725,11 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
 - **`emailDomain` and `emailSender` are checked at synthesis too**: a domain that is not a
   lowercase name of two or more labels, a sender that is not a plain lowercase address, or a
   sender at any other domain than `emailDomain`, a subdomain included, stops it.
+- **The API's values are checked at synthesis too**, against the rules `crates/api-lambda` applies
+  at start: a certificate id that is not a lowercase UUID, an issuer or origin not of its shape, a
+  key that is not a PEM public key or a publishable key that is not `pk_live_` or `pk_test_` and
+  base64 stops it, and so do the variables together over Lambda's 4 KB.
+- **A self-hoster's own repository holds its own `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ZONE_ID`**,
+  or neither, when its DNS is not on Cloudflare: the CNAME step then skips, and its owner points the
+  CNAME at `ApiDomainTarget` by hand.
 - **The region is not a setting**: it is `us-east-2` (D39).
