@@ -108,25 +108,28 @@ def test_the_stack_holds_the_probe_the_checker_and_nothing_else() -> None:
     """The probe's function, log group, role and invoker role, and no OIDC provider (D51).
 
     Beside them are the two tables (E0.4-T01-S03), which `test_tables.py` checks; the checker's
-    function, its asynchronous invocation's settings, its log group, its role, a schedule for each
-    of Terry's two searches (E0.5-T03-S01) and the schedules' one role (E0.4-T03-S01), which
-    `test_checker.py` checks; and the rehearsal's
-    function, its asynchronous invocation's settings, its log group and its role, the history
-    function, its log group and its role, and the role GitHub assumes to invoke them and the
-    checker (E0.4-T03-S02), which `test_rehearsal_and_history.py` checks; and SES's domain
-    identity, the notifier's function, its asynchronous invocation's settings, its log group, its
-    role, its schedule and that schedule's role (E0.6-T03-S01), which `test_notifier.py` checks.
+    function, its asynchronous invocation's settings, its log group and its role, the checks queue,
+    its dead-letter queue and the queue's trigger of the checker, and the dispatcher's function, its
+    asynchronous invocation's settings, its log group, its role, its schedule and that schedule's
+    role (E0.7-T04-S01), which `test_checker.py` checks; and the rehearsal's function, its
+    asynchronous invocation's settings, its log group and its role, the history function, its log
+    group and its role, and the role GitHub assumes to invoke them and the checker (E0.4-T03-S02),
+    which `test_rehearsal_and_history.py` checks; and SES's domain identity, the notifier's
+    function, its asynchronous invocation's settings, its log group, its role, its schedule and
+    that schedule's role (E0.6-T03-S01), which `test_notifier.py` checks.
     """
     resources = _template().to_json()["Resources"].values()
     assert sorted(resource["Type"] for resource in resources) == [
         "AWS::DynamoDB::Table",
         "AWS::DynamoDB::Table",
-        *["AWS::IAM::Role"] * 9,
-        *["AWS::Lambda::EventInvokeConfig"] * 3,
-        *["AWS::Lambda::Function"] * 5,
-        *["AWS::Logs::LogGroup"] * 5,
+        *["AWS::IAM::Role"] * 10,
+        *["AWS::Lambda::EventInvokeConfig"] * 4,
+        "AWS::Lambda::EventSourceMapping",
+        *["AWS::Lambda::Function"] * 6,
+        *["AWS::Logs::LogGroup"] * 6,
         "AWS::SES::EmailIdentity",
-        *["AWS::Scheduler::Schedule"] * 3,
+        *["AWS::SQS::Queue"] * 2,
+        *["AWS::Scheduler::Schedule"] * 2,
     ]
 
 

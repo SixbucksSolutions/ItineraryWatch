@@ -17,11 +17,13 @@ from aws_cdk.assertions import Template
 
 from app import build
 from itinerarywatch_infra.app_stack import (
-    CHECKER_MAX_SEARCHES,
     CHECKER_STORE_SECONDS_PER_SEARCH,
     CHECKER_TIMEOUT_SECONDS,
     DYNAMODB_CALL_TIMEOUT_SECONDS,
+    HISTORY_HEADROOM_SECONDS,
     HISTORY_MANIFEST,
+    HISTORY_PAGE_SECONDS,
+    HISTORY_PAGE_SIZE,
     HISTORY_READ_SECONDS_PER_SEARCH,
     HISTORY_TABLE_ACTIONS,
     HISTORY_TIMEOUT_SECONDS,
@@ -232,11 +234,14 @@ def test_the_rehearsals_timeout_is_its_store_budgets() -> None:
         assert part >= 2 * DYNAMODB_CALL_TIMEOUT_SECONDS
 
 
-def test_the_history_functions_timeout_covers_the_most_searches() -> None:
-    """29 searches at 30 s each and 30 s once: 900 s, however many are configured."""
-    assert CHECKER_MAX_SEARCHES * HISTORY_READ_SECONDS_PER_SEARCH + 30 == HISTORY_TIMEOUT_SECONDS
-    assert HISTORY_TIMEOUT_SECONDS == HISTORY_SECONDS
-    _, function = _function(_template({"checkerSearches": [TERRY]}), HISTORY)
+def test_the_history_functions_timeout_covers_a_page() -> None:
+    """A page's 10 searches at 30 s each and 30 s once, 330 s, fit 900 s, however many pages."""
+    assert HISTORY_PAGE_SIZE == 10  # noqa: PLR2004 - `history-lambda`'s `PAGE_SIZE`.
+    assert HISTORY_HEADROOM_SECONDS == 30  # noqa: PLR2004
+    assert HISTORY_PAGE_SECONDS == HISTORY_PAGE_SIZE * HISTORY_READ_SECONDS_PER_SEARCH + 30
+    assert HISTORY_PAGE_SECONDS == 330  # noqa: PLR2004
+    assert HISTORY_PAGE_SECONDS <= HISTORY_TIMEOUT_SECONDS == HISTORY_SECONDS
+    _, function = _function(_template(), HISTORY)
     assert function["Timeout"] == HISTORY_SECONDS
 
 
@@ -245,7 +250,7 @@ def test_the_history_functions_timeout_covers_the_most_searches() -> None:
     [
         ("rehearsal-run.yml", REHEARSAL_TIMEOUT_SECONDS),
         ("history-show.yml", HISTORY_TIMEOUT_SECONDS),
-        # The checker's timeout is Lambda's longest, whatever its searches (E0.5-T03-S01).
+        # The checker's timeout is Lambda's longest (E0.5-T03-S01).
         ("check-run.yml", CHECKER_TIMEOUT_SECONDS),
         ("summary-run.yml", NOTIFIER_TIMEOUT_SECONDS),
     ],
@@ -254,46 +259,66 @@ def test_each_workflow_waits_longer_than_its_function(workflow: str, timeout: in
     """The AWS CLI's read timeout passes the function's, so a slow call is never sent again."""
     text = _workflow(workflow)
     reads = [int(seconds) for seconds in re.findall(r"--cli-read-timeout (\d+)", text)]
-    assert len(reads) == 1, "One invocation a job"
+    assert len(set(reads)) == 1, "One read timeout"
+    assert len(reads) == text.count("aws lambda invoke")
     assert reads[0] > timeout
     assert 'AWS_MAX_ATTEMPTS: "1"' in text
-    assert text.count("aws lambda invoke") == 1
-    # The invoking job's own timeout, in minutes, outlasts the read timeout. check-run.yml's first
-    # job only reads the searches, and invokes nothing.
+    # Each invoking job's own timeout, in minutes, outlasts the read timeout. check-run.yml has two
+    # jobs, `searches` and `check`, and each invokes once.
     jobs = text.split("\n  check:\n") if workflow == "check-run.yml" else [text]
-    found = re.findall(r"^    timeout-minutes: (\d+)$", jobs[-1], re.MULTILINE)
-    minutes = [int(value) for value in found]
-    assert len(minutes) == 1
-    assert minutes[0] * 60 > reads[0]
+    for job in jobs:
+        found = re.findall(r"^    timeout-minutes: (\d+)$", job, re.MULTILINE)
+        minutes = [int(value) for value in found]
+        assert len(minutes) == 1
+        assert minutes[0] * 60 > reads[0]
+        assert job.count("aws lambda invoke") == 1
 
 
 def test_the_check_workflow_invokes_each_search_one_at_a_time_and_renders_each_answer() -> None:
-    """One matrix job a search, one at a time, none stopping the rest, each with its index."""
+    """One matrix job a search, one at a time, none stopping the rest, each with its id."""
     text = _workflow("check-run.yml")
+    check = text.split("\n  check:\n")[1]
     assert "CHECKER_FUNCTION: itinerarywatch-checker\n" in text
-    assert "python -m itinerarywatch_infra.checker_searches" in text
-    assert "      max-parallel: 1\n" in text
-    assert "      fail-fast: false\n" in text
-    assert "search: ${{ fromJSON(needs.searches.outputs.indexes) }}" in text
-    assert "SEARCH_INDEX: ${{ matrix.search }}" in text
-    assert '--payload "{\\"search\\":$SEARCH_INDEX}"' in text
+    assert "checker_searches" not in text
+    assert "      max-parallel: 1\n" in check
+    assert "      fail-fast: false\n" in check
+    assert "search: ${{ fromJSON(needs.searches.outputs.ids) }}" in check
+    assert "SEARCH_ID: ${{ matrix.search }}" in check
+    assert '[[ "$SEARCH_ID" =~ ^[0-9a-f]{64}$ ]]' in check
+    assert '--payload "{\\"searchId\\":\\"$SEARCH_ID\\"}"' in check
+    assert "'.searchId == $id and (.searches | length) == 1'" in check
     assert "--payload '{}'" not in text
-    assert "python3 -I scripts/history_summary.py check " in text
+    assert "python3 -I scripts/history_summary.py check " in check
+    # No check job runs on a day with no search: an empty matrix is an error to GitHub.
+    assert "needs.searches.outputs.count != '0'" in check
     # Each job assumes the role for itself, and none names an environment.
-    assert text.count("aws-actions/configure-aws-credentials@") == 1
-    assert "\n  check:\n" in text
-    assert text.index("aws-actions/configure-aws-credentials@") > text.index("\n  check:\n")
+    assert text.count("aws-actions/configure-aws-credentials@") == 2  # noqa: PLR2004
+    assert check.count("aws-actions/configure-aws-credentials@") == 1
+    assert "${{ strategy.job-index }}" in check, "An id is too long for a session's name"
     assert re.search(r"^\s+environment:", text, re.MULTILINE) is None
 
 
-def test_the_check_workflows_searches_job_reads_infras_config_without_aws() -> None:
-    """The first job runs infra/'s helper with the metadata service off, and assumes no role."""
+def test_the_check_workflows_searches_job_lists_them_through_the_checker() -> None:
+    """The first job invokes the checker with `{"list": "searches"}`: the role stays invoke-only."""
     text = _workflow("check-run.yml")
     searches = text.split("\n  searches:\n")[1].split("\n  check:\n")[0]
-    assert 'AWS_EC2_METADATA_DISABLED: "true"' in searches
-    assert "uv run --locked python -m itinerarywatch_infra.checker_searches" in searches
-    assert "configure-aws-credentials" not in searches
-    assert "working-directory: infra" in searches
+    assert '--payload \'{"list":"searches"}\'' in searches
+    assert "configure-aws-credentials@" in searches
+    assert 'test("^[0-9a-f]{64}$")' in searches
+    assert '[ "$count" -gt 256 ]' in searches, "GitHub's matrix holds 256 jobs at most"
+    assert "uv run" not in text, "No configuration is read from the commit"
+
+
+def test_the_history_workflow_pages_until_next_is_null() -> None:
+    """`{}`, then `{"after": next}` while `next` is an id after the last; each page shown."""
+    text = _workflow("history-show.yml")
+    assert "payload='{}'" in text
+    assert 'payload="{\\"after\\":\\"$after\\"}"' in text
+    assert 'if .next == null then "" else .next end' in text
+    assert '[[ "$next" =~ ^[0-9a-f]{64}$ ]]' in text
+    assert '[[ "$next" > "$after" ]]' in text, "A `next` that does not move forward stops the run"
+    assert "python3 -I scripts/history_summary.py history " in text
+    assert '--payload "$payload"' in text
 
 
 # The functions.
@@ -338,17 +363,14 @@ def test_the_rehearsal_has_no_environment() -> None:
     assert "Environment" not in function
 
 
-def test_the_history_function_is_told_what_the_checker_is() -> None:
-    """The same searches and the data table, from the same context, in the same variables."""
-    context = {"checkerSearches": [TERRY, TERRY.replace("nights:9~11,gte12", "nights:7")]}
-    template = _template(context)
+def test_the_history_function_is_told_the_checkers_table_alone() -> None:
+    """The data table, in the checker's variable; no searches, which are the watches' (D110)."""
+    template = _template()
     _, history = _function(template, HISTORY)
     _, checker = _function(template, CHECKER)
-    assert history["Environment"] == checker["Environment"]
     variables = history["Environment"]["Variables"]
-    assert sorted(variables) == ["ITINERARYWATCH_SEARCHES", "ITINERARYWATCH_TABLE"]
-    assert json.loads(variables["ITINERARYWATCH_SEARCHES"]) == context["checkerSearches"]
-    assert variables["ITINERARYWATCH_TABLE"] == DATA_TABLE
+    assert variables == {"ITINERARYWATCH_TABLE": DATA_TABLE}
+    assert checker["Environment"]["Variables"]["ITINERARYWATCH_TABLE"] == DATA_TABLE
 
 
 @pytest.mark.parametrize(("name", "role"), [(REHEARSAL, REHEARSAL_ROLE), (HISTORY, HISTORY_ROLE)])

@@ -1,33 +1,34 @@
 # RFC 2119 keywords; the capitals are load-bearing.
 #
-# Invokes the checker Lambda function, itinerarywatch-checker, once for each configured search, one
-# after another, and writes each answer to its job's summary and, as one line of JSON, to the log
-# (E0.4-T04-S01, E0.5-T03-S01, D66, D86). The checker checks one search an invocation, the one its
-# payload, `{"search": n}`, names by its 0-based index in the configured list, for the UTC day its
-# clock reads as it starts, into the data table, itinerarywatch-data: the same invocation that
-# search's daily schedule makes (crates/checker-lambda). A search already checked that UTC day, by
-# its schedule or by an earlier run, is refused with no request made to its cruise line. Each job's
-# summary shows the day, the search's index and its outcome, as scripts/history_summary.py writes
-# them: on a read, its count of sailings, its requests and a table of its changes; on a failed
-# read, its D9 reason and detail; on a refusal, that the day is already checked, or is not after
-# the last successful check, and that no request was made; on an error, its kind and sentence; and,
-# for a Norwegian search, a table of each response's cache values (D90). history-show.yml shows the
-# whole history.
+# Invokes the checker Lambda function, itinerarywatch-checker, by hand, once for each of the day's
+# searches, one after another, and writes each answer to its job's summary and, as one line of
+# JSON, to the log (E0.4-T04-S01, E0.5-T03-S01, E0.7-T04-S01, D66, D86, D108). The day's searches
+# are the watches' (D104): every distinct search the watches in the data table, itinerarywatch-data,
+# hold, by its id. A run by hand checks one search an invocation, the one its payload,
+# `{"searchId": "<id>"}`, names, by the URL the watches hold for it, for the UTC day the checker's
+# clock reads as it starts (crates/checker-lambda, `hand`). It does not claim the search's attempt,
+# and its check counts toward the day being done as any check does (D108); it never starts the
+# notifier, whose backstop schedule decides a day a run by hand completes. A search already
+# checked that UTC day, by the day's queue or by an earlier run, is refused with no request made to
+# its cruise line. Each job's summary shows the day, the search's id and its outcome, as
+# scripts/history_summary.py writes them: on a read, its count of sailings, its requests and a
+# table of its changes; on a failed read, its D9 reason and detail; on a refusal, that the day is
+# already checked, or is not after the last successful check, and that no request was made; on an
+# error, its kind and sentence; and, for a Norwegian search, a table of each response's cache
+# values (D90). history-show.yml shows the whole history.
 #
-# Its shape: a first job, `searches`, reads the configured searches of the commit the run is for,
-# from the same source `cdk deploy` synthesized the stack from (infra/cdk.json's context, else
-# infra/'s defaults, through `python -m itinerarywatch_infra.checker_searches`), and gives their
-# indexes to a matrix of one `check` job a search, `max-parallel: 1`, in index order. Each `check`
-# job assumes the role afresh, so no invocation outlives its one-hour session, and has its own
-# 25-minute timeout, so no run meets GitHub's 6-hour limit on one job however many searches are
-# configured. GitHub caps a matrix at 256 jobs, one of the limits the stack's maximum on the
-# searches is the smallest of (infra/README.md, "The checker"); that maximum is 29.
+# Its shape: a first job, `searches`, invokes the checker with `{"list": "searches"}`, which reads
+# the watches and answers each of the day's searches' id and cruise line, and no URL; it makes no
+# request to a cruise line and writes nothing. It gives the ids to a matrix of one `check` job a
+# search, `max-parallel: 1`, in the order of their ids. Each job assumes the role afresh, so no
+# invocation outlives its one-hour session, and has its own 25-minute timeout, so no run meets
+# GitHub's 6-hour limit on one job. GitHub caps a matrix at 256 jobs, so a run checks at most the
+# first 256 of the day's searches; the `searches` job fails, with nothing checked, when there are
+# more.
 #
-# The indexes come from the commit, not from the deployed stack. If the searches change and their
-# deploy fails or has not finished, an index MAY name a search the deployed checker does not have,
-# and that job then fails on the checker's refusal of the payload, with nothing checked; or a
-# deployed search MAY go unchecked by the run. A run SHOULD be made only once main's deploy is
-# green.
+# The ids are the watches' as the `searches` job read them. A watch changed after that MAY remove a
+# search before its job runs, and that job then fails on the checker's refusal of the payload, with
+# nothing checked; a search added after it goes unchecked by the run.
 #
 # Its rules:
 # - It MUST run only by hand (`workflow_dispatch`) and only on main (D26, D51). Each job's guard
@@ -38,10 +39,11 @@
 # - It assumes `itinerarywatch-github-history`, which MAY invoke the checker, the rehearsal, the
 #   history function and the notifier and nothing else, through OIDC. No AWS key is stored. It
 #   reads one repository secret, `AWS_ACCOUNT_ID`, which is not a credential (D92).
-# - It takes no input. Each payload is `{"search": n}` with `n` an index the first job read from the
-#   commit, and the checker refuses any other: no caller can make it read another search or write
+# - It takes no input. Its payloads are `{"list": "searches"}` and `{"searchId": "<id>"}`, with `<id>`
+#   64 lowercase hexadecimal digits the first job read, and the checker refuses any other and any
+#   id no watch holds: no caller can make it read a search the watches do not hold, or write
 #   another table.
-# - It MUST invoke the checker exactly once for each configured search a run, one search after
+# - It MUST invoke the checker exactly once for each of the day's searches a run, one search after
 #   another and never two at once, synchronously (`RequestResponse`, the CLI's default), with no
 #   retry, so that a search is never read twice by one run (D57): the AWS CLI's retries are off,
 #   and its read timeout, 960 seconds, is longer than the function's, 900, Lambda's longest, which
@@ -53,23 +55,26 @@
 #   check was written that UTC day: a read or a failed read (D9). A search whose outcome was `error`
 #   has no check, so a re-run reads it from its cruise line again, a second live read that day, and
 #   MUST be counted as a run against the story's limit.
-# - The function's reserved concurrency is 1, so an invocation while a schedule's check is running
-#   is refused by Lambda, and that search's job fails with nothing checked. It MAY be run again
-#   once that check is done; each search the schedules checked is then refused as already checked,
-#   and each that came back `error` is read again. A schedule's invocation, which is asynchronous,
-#   waits in Lambda's queue while a run's check is running, and then runs.
-# - It MUST NOT print the account id, the role's ARN or a credential itself. Each `check` job's first
-#   step's `env:` header, which GitHub prints before the step runs, shows the account id only as
-#   `***`, since it is a repository secret, which GitHub masks everywhere (D92); nothing else
-#   echoes it. The job summary and the log's one `Checker response:` line hold only the checker's
-#   answer, which holds no secret.
+# - The function's reserved concurrency is 3: the most the checks queue's trigger runs at once, 2,
+#   one a cruise line, and one more for this workflow (infra/README.md, "The checker"). This
+#   workflow MUST therefore never invoke the checker twice at once (`max-parallel: 1`, and the
+#   `concurrency` group below), and nothing else MAY invoke the checker by hand: a second
+#   invocation by hand could take a slot the queue's trigger needs, and Lambda's refusal of the
+#   trigger's invocation sends that search's message to the dead-letter queue, unchecked.
+# - It MUST NOT print the account id, the role's ARN or a credential itself. Each job's first step's
+#   `env:` header, which GitHub prints before the step runs, shows the account id only as `***`,
+#   since it is a repository secret, which GitHub masks everywhere (D92); nothing else echoes it.
+#   The job summary and the log's one `Checker response:` line hold only the checker's answer,
+#   which holds no secret; a check's answer holds the search's URL, as every run before
+#   E0.7-T04-S01 did.
 # - Every date and time in the job summary MUST follow D67: `2026-12-01`, `2026-12-01 10:00am UTC`.
 # - Two runs never overlap, and one in progress is never cancelled.
 #
 # A refused check (already checked, or not after the last successful check) and a failed read (D9)
 # are outcomes, not failures of the job: each is shown, and raises a warning. A search's job MUST
 # fail when the role cannot be assumed, the function errs, its answer is not the checker's, or the
-# search's outcome is `error`; the run MUST fail when the searches cannot be read or any job fails.
+# search's outcome is `error`; the run MUST fail when the searches cannot be listed or any job
+# fails. A day with no search is no failure: the `searches` job says so, and no `check` job runs.
 name: Check run
 
 on:
@@ -94,57 +99,83 @@ env:
   AWS_MAX_ATTEMPTS: "1"
 
 jobs:
-  # Reads the configured searches' indexes, `[0, 1]` for two, with infra/'s own Python and its
-  # locked dependencies, and no AWS credential: the metadata service is off and none is set.
+  # Lists the day's searches' ids, from the watches, through the checker: the role stays one that
+  # MAY only invoke functions, and nothing but the checker reads the table.
   searches:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    env:
-      AWS_EC2_METADATA_DISABLED: "true"
+    # Longer than the read timeout's 16 minutes, with room for the steps around the invocation.
+    timeout-minutes: 25
     outputs:
-      indexes: ${{ steps.read.outputs.indexes }}
-    defaults:
-      run:
-        working-directory: infra
+      ids: ${{ steps.read.outputs.ids }}
+      count: ${{ steps.read.outputs.count }}
     steps:
-      - name: Check out the repository
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      # infra/'s CDK library runs on jsii, which needs Node: the same version infra.yml and
-      # deploy.yml use.
-      - name: Set up Node
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v10.4.0
-        with:
-          version: 0.13.10
-          enable-cache: true
-          cache-dependency-glob: infra/uv.lock
-
-      # Fails, with synthesis's own sentence on stderr, when the stack would refuse the searches.
-      - name: Read the configured searches
-        id: read
+      # Masks the account id for the rest of the log, and fails before any AWS step, with the
+      # cause, when the secret is missing or is not an account id.
+      - name: Check that the account is configured
+        env:
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
         run: |
-          indexes="$(uv run --locked python -m itinerarywatch_infra.checker_searches)"
-          if ! jq -e 'type == "array" and length > 0 and all(.[]; type == "number" and . >= 0 and . == floor)' <<< "$indexes" > /dev/null; then
-            echo "::error::The configured searches could not be read."
+          if [ -z "$AWS_ACCOUNT_ID" ]; then
+            echo "::error::The repository secret AWS_ACCOUNT_ID is empty or not set. Terry sets it in step 8 of the bootstrap in infra/README.md."
             exit 1
           fi
-          echo "indexes=$(jq -c . <<< "$indexes")" >> "$GITHUB_OUTPUT"
-          echo "Configured searches: $(jq length <<< "$indexes")."
+          echo "::add-mask::$AWS_ACCOUNT_ID"
+          if ! [[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::The repository secret AWS_ACCOUNT_ID is not a 12-digit account id."
+            exit 1
+          fi
 
-  # One job a search, one at a time, in index order. Each assumes the role afresh.
+      # OIDC only: no access key is passed. The session name shows the run in CloudTrail. One
+      # attempt only: a trust policy's refusal does not change between attempts.
+      - name: Assume the history role
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/itinerarywatch-github-history
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: itinerarywatch-check-run-${{ github.run_id }}-${{ github.run_attempt }}-list
+          retry-max-attempts: 1
+          mask-aws-account-id: true
+
+      # The answer is `{"searches": [{"searchId": "<id>", "cruiseLine": "<line>"}]}`. Each id MUST
+      # be 64 lowercase hexadecimal digits, or nothing is checked. The response's metadata goes to
+      # one file and the function's answer to another.
+      - name: List the day's searches
+        id: read
+        run: |
+          aws lambda invoke \
+            --function-name "$CHECKER_FUNCTION" \
+            --region "$AWS_REGION" \
+            --cli-binary-format raw-in-base64-out \
+            --payload '{"list":"searches"}' \
+            --cli-connect-timeout 10 \
+            --cli-read-timeout 960 \
+            "$RUNNER_TEMP/searches-response.json" > "$RUNNER_TEMP/searches-invoke.json"
+          if [ -n "$(jq -r '.FunctionError // empty' "$RUNNER_TEMP/searches-invoke.json")" ]; then
+            echo "::error::The checker could not list the day's searches."
+            exit 1
+          fi
+          if ! jq -e '(.searches | type) == "array" and all(.searches[]; (.searchId | type) == "string" and (.searchId | test("^[0-9a-f]{64}$")))' "$RUNNER_TEMP/searches-response.json" > /dev/null; then
+            echo "::error::The checker's list of the day's searches is not one."
+            exit 1
+          fi
+          count="$(jq '.searches | length' "$RUNNER_TEMP/searches-response.json")"
+          if [ "$count" -gt 256 ]; then
+            echo "::error::The watches hold more searches than GitHub's matrix of 256 jobs, so none is checked."
+            exit 1
+          fi
+          echo "ids=$(jq -c '[.searches[].searchId]' "$RUNNER_TEMP/searches-response.json")" >> "$GITHUB_OUTPUT"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "The day's searches: $count."
+          jq -r '.searches[] | "\(.searchId) \(.cruiseLine)"' "$RUNNER_TEMP/searches-response.json"
+          if [ "$count" -eq 0 ]; then
+            echo "No watch holds a search, so no search is checked." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # One job a search, one at a time, in the order of their ids. Each assumes the role afresh.
   check:
     needs: searches
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.searches.outputs.count != '0'
     name: Check search ${{ matrix.search }}
     runs-on: ubuntu-latest
     # Longer than the read timeout's 16 minutes, with room for the steps around the invocation.
@@ -153,9 +184,9 @@ jobs:
       max-parallel: 1
       fail-fast: false
       matrix:
-        search: ${{ fromJSON(needs.searches.outputs.indexes) }}
+        search: ${{ fromJSON(needs.searches.outputs.ids) }}
     env:
-      SEARCH_INDEX: ${{ matrix.search }}
+      SEARCH_ID: ${{ matrix.search }}
     steps:
       # Masks the account id for the rest of the log, and fails before any AWS step, with the
       # cause, when the secret is missing or is not an account id.
@@ -179,35 +210,37 @@ jobs:
         with:
           persist-credentials: false
 
-      # OIDC only: no access key is passed. The session name shows the run in CloudTrail. One
-      # attempt only: a trust policy's refusal does not change between attempts.
+      # OIDC only: no access key is passed. The session name shows the run in CloudTrail, and the
+      # job's place in the matrix, since an id is too long for it. One attempt only: a trust
+      # policy's refusal does not change between attempts.
       - name: Assume the history role
         uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/itinerarywatch-github-history
           aws-region: ${{ env.AWS_REGION }}
-          role-session-name: itinerarywatch-check-run-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.search }}
+          role-session-name: itinerarywatch-check-run-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
           retry-max-attempts: 1
           mask-aws-account-id: true
 
-      # The payload names the search by its index, which MUST be a whole number. The response's
-      # metadata goes to one file and the function's answer to another, and neither is printed.
+      # The payload names the search by its id, which MUST be 64 lowercase hexadecimal digits. The
+      # response's metadata goes to one file and the function's answer to another, and neither is
+      # printed.
       - name: Invoke the checker for the search
         run: |
-          if ! [[ "$SEARCH_INDEX" =~ ^[0-9]+$ ]]; then
-            echo "::error::The search's index is not a whole number."
+          if ! [[ "$SEARCH_ID" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::The search's id is not 64 lowercase hexadecimal digits."
             exit 1
           fi
           aws lambda invoke \
             --function-name "$CHECKER_FUNCTION" \
             --region "$AWS_REGION" \
             --cli-binary-format raw-in-base64-out \
-            --payload "{\"search\":$SEARCH_INDEX}" \
+            --payload "{\"searchId\":\"$SEARCH_ID\"}" \
             --cli-connect-timeout 10 \
             --cli-read-timeout 960 \
             "$RUNNER_TEMP/checker-response.json" > "$RUNNER_TEMP/checker-invoke.json"
           status="$(jq -r '.StatusCode // "none"' "$RUNNER_TEMP/checker-invoke.json")"
-          echo "Invoked the checker for search $SEARCH_INDEX: status $status."
+          echo "Invoked the checker for search $SEARCH_ID: status $status."
 
       # Prints the function's answer to the log as one line of compact JSON, so that an agent can
       # read it with `gh run view --log`: GitHub's API does not serve a job summary. Command
@@ -225,9 +258,9 @@ jobs:
           printf 'Checker response: %s\n' "$answer"
           echo "::$token::"
 
-      # Writes the day, the search's index and its outcome as Markdown with
-      # scripts/history_summary.py, then the raw JSON, collapsed. Every check runs before the job fails, so that each warning is
-      # raised. Each error and warning message is fixed text: nothing from the answer is printed as
+      # Writes the day, the search's id and its outcome as Markdown with
+      # scripts/history_summary.py, then the raw JSON, collapsed. Every check runs before the job
+      # fails, so that each warning is raised. Each error and warning message is fixed text: nothing from the answer is printed as
       # a workflow command.
       - name: Write the outcomes to the job summary
         run: |
@@ -235,7 +268,7 @@ jobs:
           function_error="$(jq -r '.FunctionError // empty' "$RUNNER_TEMP/checker-invoke.json")"
           if [ -n "$function_error" ]; then
             {
-              echo "## Check run: search $SEARCH_INDEX"
+              echo "## Check run: search \`$SEARCH_ID\`"
               echo
               echo "The checker function failed ($function_error). Its answer:"
               echo
@@ -248,16 +281,16 @@ jobs:
           fi
           if ! python3 -I scripts/history_summary.py check "$response" > "$RUNNER_TEMP/summary.md"; then
             {
-              echo "## Check run: search $SEARCH_INDEX"
+              echo "## Check run: search \`$SEARCH_ID\`"
               echo
               echo "The checker's answer is not the checker's shape, so no outcome is shown."
             } >> "$GITHUB_STEP_SUMMARY"
             echo "::error::The checker's answer is not the checker's shape."
             exit 1
           fi
-          if ! jq -e --argjson index "$SEARCH_INDEX" '.searchIndex == $index and (.searches | length) == 1' "$response" > /dev/null; then
+          if ! jq -e --arg id "$SEARCH_ID" '.searchId == $id and (.searches | length) == 1' "$response" > /dev/null; then
             {
-              echo "## Check run: search $SEARCH_INDEX"
+              echo "## Check run: search \`$SEARCH_ID\`"
               echo
               echo "The checker's answer is not for this search alone, so no outcome is shown."
             } >> "$GITHUB_STEP_SUMMARY"

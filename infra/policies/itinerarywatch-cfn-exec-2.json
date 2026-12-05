@@ -137,6 +137,57 @@
       "Resource": "arn:aws:secretsmanager:us-east-2:*:secret:itinerarywatch-*"
     },
     {
+      "Sid": "Queues",
+      "Effect": "Allow",
+      "Action": [
+        "sqs:CreateQueue",
+        "sqs:DeleteQueue",
+        "sqs:GetQueueAttributes",
+        "sqs:GetQueueUrl",
+        "sqs:SetQueueAttributes",
+        "sqs:ListQueueTags",
+        "sqs:TagQueue",
+        "sqs:UntagQueue"
+      ],
+      "Resource": "arn:aws:sqs:us-east-2:*:itinerarywatch-*"
+    },
+    {
+      "Sid": "EventSourceMappingCreate",
+      "Effect": "Allow",
+      "Action": "lambda:CreateEventSourceMapping",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-east-2"
+        },
+        "ArnLike": {
+          "lambda:FunctionArn": "arn:aws:lambda:us-east-2:*:function:itinerarywatch-*"
+        }
+      }
+    },
+    {
+      "Sid": "EventSourceMappingsOwned",
+      "Effect": "Allow",
+      "Action": ["lambda:UpdateEventSourceMapping", "lambda:DeleteEventSourceMapping"],
+      "Resource": "arn:aws:lambda:us-east-2:*:event-source-mapping:*",
+      "Condition": {
+        "ArnLike": {
+          "lambda:FunctionArn": "arn:aws:lambda:us-east-2:*:function:itinerarywatch-*"
+        }
+      }
+    },
+    {
+      "Sid": "EventSourceMappings",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:GetEventSourceMapping",
+        "lambda:ListTags",
+        "lambda:TagResource",
+        "lambda:UntagResource"
+      ],
+      "Resource": "arn:aws:lambda:us-east-2:*:event-source-mapping:*"
+    },
+    {
       "Sid": "Certificates",
       "Effect": "Allow",
       "Action": [

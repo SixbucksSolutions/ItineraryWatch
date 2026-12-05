@@ -1,14 +1,11 @@
 """Settings an instance's owner MAY change, read from CDK context (D3)."""
 
-import json
 import os
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from aws_cdk import Environment
-
-from itinerarywatch_infra.searches import SearchUrlError, canonical_search
 
 if TYPE_CHECKING:
     from constructs import Construct
@@ -61,14 +58,22 @@ REHEARSAL_TABLE_NAME = f"{NAME_PREFIX}-rehearsal"
 TABLE_PARTITION_KEY = "pk"
 TABLE_SORT_KEY = "sk"
 
-# The checker (E0.4-T03-S01): its function, its execution role, and the daily schedules that invoke
-# it through one role of their own, which MAY invoke the checker and nothing else. Each configured
-# search has its own schedule (E0.5-T03-S01), named with this prefix and the search's 0-based index:
-# `itinerarywatch-checker-daily-0`, `itinerarywatch-checker-daily-1`, and so on.
+# The checker (E0.4-T03-S01): its function and its execution role. Since E0.7-T04-S01 it is the
+# checks queue's consumer, one message a search (D104), and has no schedule of its own.
 CHECKER_FUNCTION_NAME = f"{NAME_PREFIX}-checker"
 CHECKER_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-checker-execution"
-CHECKER_SCHEDULE_NAME = f"{NAME_PREFIX}-checker-daily"
-CHECKER_SCHEDULE_ROLE_NAME = f"{NAME_PREFIX}-checker-schedule"
+# The checks queue (E0.7-T04-S01, D104): a FIFO queue the dispatcher and the API send one message a
+# search to, grouped by cruise line, and its dead-letter queue, which a message that failed its one
+# receive moves to. SQS requires a FIFO queue's name to end in `.fifo`, and its dead-letter queue to
+# be FIFO too.
+CHECKS_QUEUE_NAME = f"{NAME_PREFIX}-checks.fifo"
+CHECKS_DEAD_LETTER_QUEUE_NAME = f"{NAME_PREFIX}-checks-dlq.fifo"
+# The dispatcher (E0.7-T04-S01): its function, its execution role, and its one daily schedule with
+# a role of its own, which MAY invoke the dispatcher and nothing else.
+DISPATCHER_FUNCTION_NAME = f"{NAME_PREFIX}-dispatcher"
+DISPATCHER_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-dispatcher-execution"
+DISPATCHER_SCHEDULE_NAME = f"{NAME_PREFIX}-dispatcher-daily"
+DISPATCHER_SCHEDULE_ROLE_NAME = f"{NAME_PREFIX}-dispatcher-schedule"
 # The rehearsal and the history function (E0.4-T03-S02), each with its own execution role, and the
 # role `rehearsal-run.yml`, `history-show.yml`, `check-run.yml` and `summary-run.yml` assume, which
 # MAY invoke the checker, the rehearsal, the history function and the notifier and nothing else
@@ -78,15 +83,19 @@ REHEARSAL_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-rehearsal-execution"
 HISTORY_FUNCTION_NAME = f"{NAME_PREFIX}-history"
 HISTORY_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-history-execution"
 HISTORY_INVOKER_ROLE_NAME = f"{NAME_PREFIX}-github-history"
-# The checker's, the history function's and the notifier's environment variables, which
-# `crates/checker-lambda` reads for all three: the searches as a JSON list of URLs, and the table's
-# name.
-CHECKER_SEARCHES_VARIABLE = "ITINERARYWATCH_SEARCHES"
+# The variable every function that reads the table is told its name by, which
+# `crates/checker-lambda` reads for the checker, the dispatcher, the notifier and the history
+# function alike.
 CHECKER_TABLE_VARIABLE = "ITINERARYWATCH_TABLE"
+# The checker's second variable, which `crates/checker-lambda` reads: the notifier's function name,
+# which the check that finds the day done invokes (D112). It MUST be the name, not the ARN.
+CHECKER_NOTIFIER_VARIABLE = "ITINERARYWATCH_NOTIFIER"
+# The dispatcher's second variable, which `crates/dispatcher-lambda` reads: the checks queue's URL.
+DISPATCHER_QUEUE_VARIABLE = "ITINERARYWATCH_QUEUE_URL"
 # The notifier (E0.6-T03-S01): its function, its execution role, and its one daily schedule with a
-# role of its own, which MAY invoke the notifier and nothing else. The schedule runs
-# `CHECKER_SCHEDULE_SPACING_MINUTES` after the last search's (D91, D96): the checker's configured
-# time plus that spacing for each configured search, 10:30 UTC with Terry's two.
+# role of its own, which MAY invoke the notifier and nothing else. Since E0.7-T04-S01 the schedule
+# is the backstop (D104): the check that finds the day done starts the notifier, and the schedule
+# runs it at `NOTIFIER_BACKSTOP_TIME` in case no check does.
 NOTIFIER_FUNCTION_NAME = f"{NAME_PREFIX}-notifier"
 NOTIFIER_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-notifier-execution"
 NOTIFIER_SCHEDULE_NAME = f"{NAME_PREFIX}-notifier-daily"
@@ -99,29 +108,18 @@ NOTIFIER_SENDER_VARIABLE = "ITINERARYWATCH_SENDER"
 # self-hoster sets both through context (`emailDomain`, `emailSender`).
 DEFAULT_EMAIL_DOMAIN = "itinerarywatch.com"
 DEFAULT_EMAIL_SENDER = "summaries@itinerarywatch.com"
-# The searches the checker reads are configuration until v0.7 (D3, D66). Terry's instance reads his
-# two searches for his Jan 2028 Caribbean trip (D2, docs/epics/v0.5.md): his Celebrity search, which
-# MUST keep index 0, and then his Norwegian search. Both MUST be moved to a later month before
-# January 2028. A search's index is its place in this list, which its schedule's payload names, so
-# a search added later MUST be appended.
-DEFAULT_CHECKER_SEARCHES = (
-    (
-        "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~"
-        "2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD"
-    ),
-    (
-        "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14"
-        "&sort=duration_desc"
-    ),
-)
-# When the first search's schedule runs the checker each day, as `HH:MM` in UTC (D66). Each later
-# search's runs `CHECKER_SCHEDULE_SPACING_MINUTES` after the one before it.
+# When the dispatcher queues the day's searches each day, as `HH:MM` in UTC (D66, D104). The
+# context key keeps its name, `checkerScheduleTime`, from when it timed the checker's own schedules.
 DEFAULT_CHECKER_SCHEDULE_TIME = "10:00"
-# The minutes between two searches' schedules (E0.5-T03-S01): the checker's timeout, 900 seconds,
-# so that two invocations never overlap under its reserved concurrency of 1 (infra/README.md).
-CHECKER_SCHEDULE_SPACING_MINUTES = 15
-# The minutes in a UTC day. Every search's schedule and the notifier's MUST fall before its end
-# (`checker_config`), so that none wraps into the next UTC day.
+# The notifier's backstop, 12:00 UTC (docs/epics/v0.7.md), in minutes after midnight UTC. It is not
+# a setting: every check and the notifier's run MUST fall in one UTC day (D101), and noon leaves
+# the dispatcher's morning and the checks well inside it.
+NOTIFIER_BACKSTOP_MINUTES = 12 * 60
+# The least time the dispatcher's run MUST leave before the backstop: one check's longest, the
+# checker's 900-second timeout, so that each line's first search can be checked before the notifier
+# decides the day (`checker_config`).
+CHECKS_BEFORE_BACKSTOP_MINUTES = 15
+# The minutes in a UTC day.
 MINUTES_A_DAY = 24 * 60
 
 CONTEXT_GITHUB_REPOSITORY = "githubRepository"
@@ -133,7 +131,6 @@ CONTEXT_BOOTSTRAP_QUALIFIER = "@aws-cdk/core:bootstrapQualifier"
 # CDK's own key too: each stack applies the boundary it names to every IAM role in it.
 CONTEXT_PERMISSIONS_BOUNDARY = "@aws-cdk/core:permissionsBoundary"
 CONTEXT_OIDC_PROVIDER_EXISTS = "githubOidcProviderExists"
-CONTEXT_CHECKER_SEARCHES = "checkerSearches"
 CONTEXT_CHECKER_SCHEDULE_TIME = "checkerScheduleTime"
 CONTEXT_EMAIL_DOMAIN = "emailDomain"
 CONTEXT_EMAIL_SENDER = "emailSender"
@@ -182,45 +179,37 @@ class DeployRoleConfig:
 
 @dataclass(frozen=True)
 class CheckerConfig:
-    """What the checker needs to know about an instance: its searches and when the first runs."""
+    """When the dispatcher queues the day's searches, and when the notifier's backstop runs."""
 
-    searches: tuple[str, ...]
     schedule_hour: int
     schedule_minute: int
 
-    def schedule_minutes(self, index: int) -> int:
-        """Return the minutes after midnight UTC of search `index`'s daily schedule.
+    @property
+    def dispatcher_minutes(self) -> int:
+        """Return the minutes after midnight UTC of the dispatcher's daily schedule."""
+        return self.schedule_hour * 60 + self.schedule_minute
 
-        The first search runs at the configured time, and each next one
-        `CHECKER_SCHEDULE_SPACING_MINUTES` later. `checker_config` refuses a time from which any
-        search's slot or the notifier's would reach 24:00 UTC, so every one is in the same UTC day.
-        """
-        start = self.schedule_hour * 60 + self.schedule_minute
-        return start + index * CHECKER_SCHEDULE_SPACING_MINUTES
-
-    def schedule_expression(self, index: int) -> str:
-        """Return EventBridge Scheduler's cron expression for search `index`, once a day.
+    @property
+    def dispatcher_expression(self) -> str:
+        """Return EventBridge Scheduler's cron expression for the dispatcher, once a day.
 
         Its fields are minutes, hours, day of month, month, day of week and year; the schedule's
         time zone, UTC, is set beside it.
         """
-        return daily_cron(self.schedule_minutes(index))
+        return daily_cron(self.dispatcher_minutes)
 
     @property
     def notifier_minutes(self) -> int:
-        """Return the minutes after midnight UTC of the notifier's daily schedule.
+        """Return the minutes after midnight UTC of the notifier's backstop, 12:00 (D104).
 
-        It is the slot after the last search's (D91, D96): the configured time plus
-        `CHECKER_SCHEDULE_SPACING_MINUTES` for each configured search, so 10:30 with two searches
-        from 10:00. It MUST be in the same UTC day as every search's (`checker_config`), since the
-        notifier decides the UTC day its clock reads, and would otherwise decide a day before any
-        of that day's checks.
+        It is in the same UTC day as the dispatcher's run (`checker_config`), since the notifier
+        decides the UTC day its clock reads, and would otherwise decide a day before its checks.
         """
-        return self.schedule_minutes(len(self.searches))
+        return NOTIFIER_BACKSTOP_MINUTES
 
     @property
     def notifier_expression(self) -> str:
-        """Return EventBridge Scheduler's cron expression for the notifier, once a day."""
+        """Return EventBridge Scheduler's cron expression for the notifier's backstop."""
         return daily_cron(self.notifier_minutes)
 
 
@@ -332,62 +321,30 @@ def _invalid(key: str, why: str) -> ValueError:
     return ValueError(f"Context value {key} is not valid: {why}")
 
 
-def _context_searches(scope: Construct) -> list[str]:
-    # cdk.json MAY give a JSON list; `-c checkerSearches='[...]'` on the command line gives a string
-    # holding one.
-    value = scope.node.try_get_context(CONTEXT_CHECKER_SEARCHES)
-    if value is None:
-        return list(DEFAULT_CHECKER_SEARCHES)
-    if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except json.JSONDecodeError:
-            raise _invalid(CONTEXT_CHECKER_SEARCHES, "it is not a JSON list.") from None
-    if not isinstance(value, list) or not all(isinstance(url, str) for url in value):
-        raise _invalid(CONTEXT_CHECKER_SEARCHES, "it MUST be a list of search URLs.")
-    return value
-
-
 def checker_config(scope: Construct) -> CheckerConfig:
-    """Read and check the checker's searches and schedule time from the app's context.
+    """Read and check the dispatcher's schedule time from the app's context.
 
-    Synthesis stops on an empty list, a URL of no line with URL rules (Celebrity's and
-    Norwegian's), a URL its line's rules would refuse, two URLs of one search, a time that is not
-    `HH:MM`, or a time from which the notifier's slot, after every search's, would reach 24:00 UTC
-    (D101): every search's check and the notifier's run MUST fall in one UTC day. The stack
-    refuses more searches than the checker's limits allow (`app_stack.check_search_count`).
+    Synthesis stops on a time that is not `HH:MM`, or one that leaves less than
+    `CHECKS_BEFORE_BACKSTOP_MINUTES` before the notifier's backstop at 12:00 UTC (D101, D104):
+    every check and the notifier's run MUST fall in one UTC day, and the checks MUST have time to
+    run before the backstop decides the day. The searches are the watches', read each day by the
+    dispatcher, and are no setting (D104).
     """
-    urls = _context_searches(scope)
-    if not urls:
-        raise _invalid(CONTEXT_CHECKER_SEARCHES, "it lists no search.")
-    canonical_forms: list[str] = []
-    for number, url in enumerate(urls, start=1):
-        try:
-            canonical = canonical_search(url)
-        except SearchUrlError as error:
-            raise _invalid(CONTEXT_CHECKER_SEARCHES, f"search {number}: {error}") from None
-        if canonical in canonical_forms:
-            first = canonical_forms.index(canonical) + 1
-            why = f"search {number} is the same search as search {first}."
-            raise _invalid(CONTEXT_CHECKER_SEARCHES, why)
-        canonical_forms.append(canonical)
     time = _context_text(scope, CONTEXT_CHECKER_SCHEDULE_TIME, DEFAULT_CHECKER_SCHEDULE_TIME)
     match = _SCHEDULE_TIME_PATTERN.fullmatch(time)
     if match is None:
         raise _invalid(
             CONTEXT_CHECKER_SCHEDULE_TIME, f"{time!r} is not HH:MM, from 00:00 to 23:59."
         )
-    config = CheckerConfig(
-        searches=tuple(urls),
-        schedule_hour=int(match["hour"]),
-        schedule_minute=int(match["minute"]),
-    )
-    if config.notifier_minutes >= MINUTES_A_DAY:
-        latest = MINUTES_A_DAY - 1 - len(urls) * CHECKER_SCHEDULE_SPACING_MINUTES
+    config = CheckerConfig(schedule_hour=int(match["hour"]), schedule_minute=int(match["minute"]))
+    if config.dispatcher_minutes + CHECKS_BEFORE_BACKSTOP_MINUTES > config.notifier_minutes:
+        latest = config.notifier_minutes - CHECKS_BEFORE_BACKSTOP_MINUTES
+        backstop = config.notifier_minutes
         why = (
-            f"{time!r} with {len(urls)} search(es) puts the notifier's run at or past 24:00 UTC, "
-            "in the next UTC day, before any of that day's checks; with these searches it MUST be "
-            f"{latest // 60:02}:{latest % 60:02} or earlier."
+            f"{time!r} leaves the day's checks less than {CHECKS_BEFORE_BACKSTOP_MINUTES} minutes"
+            f" before the notifier's backstop at {backstop // 60:02}:{backstop % 60:02} UTC, or"
+            " puts them after it; it MUST be"
+            f" {latest // 60:02}:{latest % 60:02} or earlier."
         )
         raise _invalid(CONTEXT_CHECKER_SCHEDULE_TIME, why)
     return config

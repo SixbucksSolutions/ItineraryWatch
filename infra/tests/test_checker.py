@@ -1,7 +1,8 @@
-"""Tests of the checker and its schedules in the application stack (E0.4-T03-S01, E0.5-T03-S01)."""
+"""Tests of the day's checks: the checks queue, the checker, the dispatcher and its schedule.
 
-import itertools
-import json
+E0.4-T03-S01, E0.5-T03-S01 and E0.7-T04-S01.
+"""
+
 import re
 import tomllib
 from typing import TYPE_CHECKING, Any
@@ -11,39 +12,40 @@ from aws_cdk import Stack
 from aws_cdk.assertions import Template
 
 from app import build
-from itinerarywatch_infra import checker_searches
 from itinerarywatch_infra.app_stack import (
     CELEBRITY_MAX_REQUESTS,
     CELEBRITY_READ_SECONDS,
+    CHECKER_HAND_INVOCATIONS,
     CHECKER_HEADROOM_SECONDS,
+    CHECKER_LINES,
     CHECKER_MANIFEST,
-    CHECKER_MAX_SEARCHES,
+    CHECKER_QUEUE_ACTIONS,
     CHECKER_READ_SECONDS,
     CHECKER_RESERVED_CONCURRENCY,
-    CHECKER_SEARCH_LIMITS,
     CHECKER_STORE_SECONDS_PER_SEARCH,
     CHECKER_TABLE_ACTIONS,
     CHECKER_TIMEOUT_SECONDS,
+    CHECKS_MAX_CONCURRENCY,
+    CHECKS_VISIBILITY_TIMEOUT_SECONDS,
+    DISPATCHER_BATCH_SIZE,
+    DISPATCHER_HEADROOM_SECONDS,
+    DISPATCHER_MANIFEST,
+    DISPATCHER_TIMEOUT_SECONDS,
+    DISPATCHER_WATCHES_CALLS,
     DYNAMODB_CALL_TIMEOUT_SECONDS,
-    GITHUB_MATRIX_MAX_JOBS,
-    HISTORY_HEADROOM_SECONDS,
-    HISTORY_READ_SECONDS_PER_SEARCH,
-    HISTORY_TIMEOUT_SECONDS,
+    HISTORY_PAGE_SIZE,
     LAMBDA_MAX_TIMEOUT_SECONDS,
     NORWEGIAN_READ_DEADLINE_SECONDS,
     READER_REQUEST_TIMEOUT_SECONDS,
     REQUEST_WINDOWS,
-    check_search_count,
 )
 from itinerarywatch_infra.config import (
-    CHECKER_SCHEDULE_SPACING_MINUTES,
-    DEFAULT_CHECKER_SEARCHES,
-    MINUTES_A_DAY,
+    CHECKS_BEFORE_BACKSTOP_MINUTES,
+    NOTIFIER_BACKSTOP_MINUTES,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
 
 CRATES = CHECKER_MANIFEST.parent.parent
 ACCOUNT = "123456789012"
@@ -51,29 +53,21 @@ APP = "itinerarywatch-app"
 BOUNDARY_ARN = f"arn:aws:iam::{ACCOUNT}:policy/itinerarywatch-boundary"
 FUNCTION = "itinerarywatch-checker"
 EXECUTION_ROLE = "itinerarywatch-checker-execution"
-SCHEDULE_PREFIX = "itinerarywatch-checker-daily-"
-SCHEDULE_ROLE = "itinerarywatch-checker-schedule"
 LOG_GROUP = f"/aws/lambda/{FUNCTION}"
+QUEUE = "itinerarywatch-checks.fifo"
+DEAD_LETTER_QUEUE = "itinerarywatch-checks-dlq.fifo"
+NOTIFIER = "itinerarywatch-notifier"
+DISPATCHER = "itinerarywatch-dispatcher"
+DISPATCHER_ROLE = "itinerarywatch-dispatcher-execution"
+DISPATCHER_SCHEDULE = "itinerarywatch-dispatcher-daily"
+DISPATCHER_SCHEDULE_ROLE = "itinerarywatch-dispatcher-schedule"
+DISPATCHER_LOG_GROUP = f"/aws/lambda/{DISPATCHER}"
 DATA_TABLE = "itinerarywatch-data"
 PROJECT_TAG = {"Key": "project", "Value": "itinerarywatch"}
-TERRY = (
-    "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~"
-    "2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD"
-)
-# Terry's Norwegian search for the same trip (docs/epics/v0.5.md).
-NORWEGIAN_TERRY = (
-    "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028"
-    "&durations=15,9-14&sort=duration_desc"
-)
-# The checker's timeout: Lambda's longest, whatever the searches configured.
+# The checker's timeout: Lambda's longest.
 TIMEOUT_SECONDS = 900
 MEMORY_MIB = 256
 RETENTION_DAYS = 30
-
-
-def _search(number: int) -> str:
-    """A Celebrity search of its own, which the adapter accepts."""
-    return f"https://www.celebritycruises.com/cruises?search=nights:{number}|visiting:CARI"
 
 
 @pytest.fixture(autouse=True)
@@ -107,18 +101,23 @@ def _role(template: Template, name: str) -> tuple[str, dict[str, Any]]:
     return _named(template, "AWS::IAM::Role", "RoleName", name)
 
 
-def _schedule(template: Template, index: int = 0) -> dict[str, Any]:
-    return _named(template, "AWS::Scheduler::Schedule", "Name", f"{SCHEDULE_PREFIX}{index}")[1]
+def _function_named(template: Template, name: str) -> tuple[str, dict[str, Any]]:
+    return _named(template, "AWS::Lambda::Function", "FunctionName", name)
 
 
-def _schedules(template: Template) -> list[dict[str, Any]]:
-    """Every checker schedule, by the index its name ends with; the notifier's is not one."""
-    found = [
-        resource["Properties"]
-        for resource in template.find_resources("AWS::Scheduler::Schedule").values()
-        if resource["Properties"]["Name"].startswith(SCHEDULE_PREFIX)
-    ]
-    return sorted(found, key=lambda schedule: int(schedule["Name"].removeprefix(SCHEDULE_PREFIX)))
+def _queue(template: Template, name: str) -> tuple[str, dict[str, Any]]:
+    return _named(template, "AWS::SQS::Queue", "QueueName", name)
+
+
+def _schedule(template: Template, name: str) -> dict[str, Any]:
+    return _named(template, "AWS::Scheduler::Schedule", "Name", name)[1]
+
+
+def _mapping(template: Template) -> dict[str, Any]:
+    mappings = template.find_resources("AWS::Lambda::EventSourceMapping")
+    assert len(mappings) == 1
+    properties: dict[str, Any] = next(iter(mappings.values()))["Properties"]
+    return properties
 
 
 def _table_id(template: Template) -> str:
@@ -161,8 +160,24 @@ def test_the_checker_crate_is_a_workspace_member_with_its_binary() -> None:
 def test_the_crate_reads_the_variables_the_stack_sets() -> None:
     """The variables' names in the crate are the ones the stack writes."""
     source = (CRATES / "checker-lambda" / "src" / "lib.rs").read_text(encoding="utf-8")
-    assert 'pub const SEARCHES_VARIABLE: &str = "ITINERARYWATCH_SEARCHES";' in source
     assert 'pub const TABLE_VARIABLE: &str = "ITINERARYWATCH_TABLE";' in source
+    queue = (CRATES / "checker-lambda" / "src" / "queue.rs").read_text(encoding="utf-8")
+    assert 'pub const NOTIFIER_VARIABLE: &str = "ITINERARYWATCH_NOTIFIER";' in queue
+    dispatcher = (CRATES / "dispatcher-lambda" / "src" / "lib.rs").read_text(encoding="utf-8")
+    assert 'pub const QUEUE_VARIABLE: &str = "ITINERARYWATCH_QUEUE_URL";' in dispatcher
+
+
+def test_no_crate_reads_the_searches_variable_any_more() -> None:
+    """`ITINERARYWATCH_SEARCHES` is gone from every crate's code (D110, E0.7-T04-S01)."""
+    for path in CRATES.glob("*/src/**/*.rs"):
+        text = path.read_text(encoding="utf-8")
+        code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("//"))
+        if path.name != "tests.rs":
+            assert "ITINERARYWATCH_SEARCHES" not in code, path
+    assert any(
+        "ITINERARYWATCH_TABLE" in path.read_text(encoding="utf-8")
+        for path in CRATES.glob("*/src/**/*.rs")
+    ), "The scan reads the crates"
 
 
 # The timeout.
@@ -212,77 +227,35 @@ def test_the_timeout_holds_the_slower_reads_the_stores_calls_and_headroom() -> N
     assert CHECKER_TIMEOUT_SECONDS == LAMBDA_MAX_TIMEOUT_SECONDS == TIMEOUT_SECONDS
 
 
-# The most searches.
-
-
-def test_each_limit_on_the_searches_is_what_it_says() -> None:
-    """96 schedules 15 minutes apart in a day, 29 history reads in 900 s, 256 matrix jobs."""
-    assert list(CHECKER_SEARCH_LIMITS.values()) == [96, 29, 256]
-    schedules, history, matrix = CHECKER_SEARCH_LIMITS.values()
-    assert schedules == MINUTES_A_DAY // CHECKER_SCHEDULE_SPACING_MINUTES
-    assert history == (
-        (LAMBDA_MAX_TIMEOUT_SECONDS - HISTORY_HEADROOM_SECONDS) // HISTORY_READ_SECONDS_PER_SEARCH
-    )
-    assert matrix == GITHUB_MATRIX_MAX_JOBS
-    # The history function's timeout covers the most, within Lambda's longest.
-    assert history * HISTORY_READ_SECONDS_PER_SEARCH + HISTORY_HEADROOM_SECONDS <= (
-        LAMBDA_MAX_TIMEOUT_SECONDS
-    )
-    assert (history + 1) * HISTORY_READ_SECONDS_PER_SEARCH + HISTORY_HEADROOM_SECONDS > (
-        LAMBDA_MAX_TIMEOUT_SECONDS
-    )
-
-
-def test_the_most_searches_is_the_smallest_limit_the_history_functions() -> None:
-    """29: the history function's reads bind first."""
-    assert CHECKER_MAX_SEARCHES == min(CHECKER_SEARCH_LIMITS.values()) == 29  # noqa: PLR2004
-    assert HISTORY_TIMEOUT_SECONDS == 900  # noqa: PLR2004 - 29 x 30 s + 30 s.
-    check_search_count(CHECKER_MAX_SEARCHES)
-    with pytest.raises(ValueError, match="at most 29 MAY be listed"):
-        check_search_count(CHECKER_MAX_SEARCHES + 1)
-
-
-@pytest.mark.parametrize(("what", "most"), list(CHECKER_SEARCH_LIMITS.items()))
-def test_each_limit_refuses_one_search_more(what: str, most: int) -> None:
-    """Each limit, on its own, refuses one search past it and names itself."""
-    check_search_count(most, {what: most})
-    with pytest.raises(ValueError, match=f"more than {re.escape(what)} allow; at most {most} MAY"):
-        check_search_count(most + 1, {what: most})
-
-
 # The function.
 
 
-def test_the_function_is_a_rust_function_on_arm64_with_one_invocation_at_a_time() -> None:
-    """The checker runs on `provided.al2023` on arm64, by its fixed name, one at a time (D66)."""
+def test_the_function_is_a_rust_function_on_arm64_held_to_its_reserved_concurrency() -> None:
+    """The checker runs on `provided.al2023` on arm64, by its fixed name, three at most."""
     _, function = _function(_template())
     assert function["Runtime"] == "provided.al2023"
     assert function["Architectures"] == ["arm64"]
     assert function["Handler"] == "bootstrap"
     assert function["Timeout"] == TIMEOUT_SECONDS
     assert function["MemorySize"] == MEMORY_MIB
-    assert function["ReservedConcurrentExecutions"] == 1
-    assert CHECKER_RESERVED_CONCURRENCY == 1
+    assert function["ReservedConcurrentExecutions"] == CHECKER_RESERVED_CONCURRENCY == 3  # noqa: PLR2004
     assert PROJECT_TAG in function["Tags"]
 
 
-def test_the_function_is_told_the_searches_and_the_table_and_nothing_else() -> None:
-    """Its environment holds the searches as a JSON list and the data table's name, and no more."""
+def test_the_function_is_told_the_table_and_the_notifiers_name_and_nothing_else() -> None:
+    """Its environment holds the data table's name and the notifier's function name, not ARN."""
     _, function = _function(_template())
-    variables = function["Environment"]["Variables"]
-    assert sorted(variables) == ["ITINERARYWATCH_SEARCHES", "ITINERARYWATCH_TABLE"]
-    assert json.loads(variables["ITINERARYWATCH_SEARCHES"]) == [TERRY, NORWEGIAN_TERRY]
-    # Terry's Celebrity search keeps index 0, and his Norwegian search follows it.
-    assert list(DEFAULT_CHECKER_SEARCHES) == [TERRY, NORWEGIAN_TERRY]
-    assert variables["ITINERARYWATCH_TABLE"] == DATA_TABLE
+    assert function["Environment"]["Variables"] == {
+        "ITINERARYWATCH_TABLE": DATA_TABLE,
+        "ITINERARYWATCH_NOTIFIER": NOTIFIER,
+    }
 
 
 def test_an_asynchronous_invocation_is_never_retried() -> None:
-    """The schedule invokes asynchronously; Lambda's own two retries are turned off (D57, D66)."""
+    """Nothing invokes it asynchronously; were anything to, Lambda's retries are off (D57)."""
     template = _template()
     function_id, _ = _function(template)
     configs = template.find_resources("AWS::Lambda::EventInvokeConfig")
-    # The rehearsal has one too (E0.4-T03-S02), which `test_rehearsal_and_history.py` checks.
     assert [
         config["Properties"]
         for config in configs.values()
@@ -321,11 +294,13 @@ def test_the_store_calls_only_the_actions_the_role_allows() -> None:
         assert "delete_every_item" not in path.read_text(encoding="utf-8"), path
 
 
-def test_the_execution_role_may_only_use_the_data_table_and_write_its_own_logs() -> None:
-    """Lambda's role, with two inline policies: the store's four calls on the data table, logs."""
+def test_the_execution_role_holds_the_table_the_queue_the_notifier_and_its_logs() -> None:
+    """Lambda's role, with four inline policies and nothing wider, and no separate policy."""
     template = _template()
     _, role = _role(template, EXECUTION_ROLE)
     log_group_id, _ = _named(template, "AWS::Logs::LogGroup", "LogGroupName", LOG_GROUP)
+    queue_id, _ = _queue(template, QUEUE)
+    notifier_id, _ = _function_named(template, NOTIFIER)
     assert role["AssumeRolePolicyDocument"]["Statement"] == [
         {
             "Action": "sts:AssumeRole",
@@ -335,6 +310,12 @@ def test_the_execution_role_may_only_use_the_data_table_and_write_its_own_logs()
     ]
     assert "ManagedPolicyArns" not in role
     policies = {policy["PolicyName"]: policy["PolicyDocument"] for policy in role["Policies"]}
+    assert sorted(policies) == [
+        "InvokeNotifier",
+        "ReadWriteHistory",
+        "ReceiveChecks",
+        "WriteOwnLogs",
+    ]
     assert policies["ReadWriteHistory"]["Statement"] == [
         {
             "Action": [
@@ -347,6 +328,27 @@ def test_the_execution_role_may_only_use_the_data_table_and_write_its_own_logs()
             "Resource": {"Fn::GetAtt": [_table_id(template), "Arn"]},
         },
     ]
+    assert policies["ReceiveChecks"]["Statement"] == [
+        {
+            "Action": [
+                "sqs:ChangeMessageVisibility",
+                "sqs:DeleteMessage",
+                "sqs:GetQueueAttributes",
+                "sqs:ReceiveMessage",
+            ],
+            "Effect": "Allow",
+            "Resource": {"Fn::GetAtt": [queue_id, "Arn"]},
+        },
+    ]
+    assert list(CHECKER_QUEUE_ACTIONS) == policies["ReceiveChecks"]["Statement"][0]["Action"]
+    # The notifier alone, by its ARN: not the dead-letter queue, not any other function (D112).
+    assert policies["InvokeNotifier"]["Statement"] == [
+        {
+            "Action": "lambda:InvokeFunction",
+            "Effect": "Allow",
+            "Resource": {"Fn::GetAtt": [notifier_id, "Arn"]},
+        },
+    ]
     assert policies["WriteOwnLogs"]["Statement"] == [
         {
             "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
@@ -354,108 +356,240 @@ def test_the_execution_role_may_only_use_the_data_table_and_write_its_own_logs()
             "Resource": {"Fn::GetAtt": [log_group_id, "Arn"]},
         },
     ]
-    assert sorted(policies) == ["ReadWriteHistory", "WriteOwnLogs"]
     template.resource_count_is("AWS::IAM::Policy", 0)
 
 
-@pytest.mark.parametrize("name", [EXECUTION_ROLE, SCHEDULE_ROLE])
-def test_both_roles_carry_the_boundary_and_the_tag(name: str) -> None:
-    """Each role the checker adds carries `itinerarywatch-boundary` (D47) and the tag (D46)."""
+@pytest.mark.parametrize(
+    "name",
+    [EXECUTION_ROLE, DISPATCHER_ROLE, DISPATCHER_SCHEDULE_ROLE],
+)
+def test_each_role_carries_the_boundary_and_the_tag(name: str) -> None:
+    """Each role of the day's checks carries `itinerarywatch-boundary` (D47) and the tag (D46)."""
     _, role = _role(_template(), name)
     assert _resolved(role["PermissionsBoundary"]) == BOUNDARY_ARN
     assert PROJECT_TAG in role["Tags"]
 
 
-# The schedules.
-
-
-def test_each_search_has_its_schedule_fifteen_minutes_after_the_one_before() -> None:
-    """Terry's two searches: 10:00 and 10:15 UTC, each with its index as its whole input."""
+def test_the_checkers_schedules_and_their_role_are_gone() -> None:
+    """No schedule invokes the checker, and its schedules' role is gone (E0.7-T04-S01)."""
     template = _template()
     function_id, _ = _function(template)
-    role_id, _ = _role(template, SCHEDULE_ROLE)
-    schedules = _schedules(template)
-    assert [schedule["Name"] for schedule in schedules] == [
-        "itinerarywatch-checker-daily-0",
-        "itinerarywatch-checker-daily-1",
+    for schedule in template.find_resources("AWS::Scheduler::Schedule").values():
+        assert schedule["Properties"]["Target"]["Arn"] != {"Fn::GetAtt": [function_id, "Arn"]}
+        assert not schedule["Properties"]["Name"].startswith("itinerarywatch-checker-daily")
+    names = [
+        r["Properties"]["RoleName"] for r in template.find_resources("AWS::IAM::Role").values()
     ]
-    assert [schedule["ScheduleExpression"] for schedule in schedules] == [
-        "cron(0 10 * * ? *)",
-        "cron(15 10 * * ? *)",
-    ]
-    for index, schedule in enumerate(schedules):
-        assert schedule["ScheduleExpressionTimezone"] == "UTC"
-        assert schedule["FlexibleTimeWindow"] == {"Mode": "OFF"}
-        assert schedule["State"] == "ENABLED"
-        assert schedule["Target"] == {
-            "Arn": {"Fn::GetAtt": [function_id, "Arn"]},
-            "RoleArn": {"Fn::GetAtt": [role_id, "Arn"]},
-            "Input": f'{{"search":{index}}}',
-            "RetryPolicy": {"MaximumRetryAttempts": 0},
-        }
-        assert json.loads(schedule["Target"]["Input"]) == {"search": index}
-        assert "GroupName" not in schedule
+    assert "itinerarywatch-checker-schedule" not in names
+    assert "itinerarywatch-dispatcher-schedule" in names, "The scan finds a schedule role"
 
 
-def test_the_spacing_is_no_shorter_than_the_checkers_timeout() -> None:
-    """With one invocation at a time, a schedule MUST NOT start while the one before can run."""
-    assert CHECKER_SCHEDULE_SPACING_MINUTES * 60 >= CHECKER_TIMEOUT_SECONDS
-    assert CHECKER_SCHEDULE_SPACING_MINUTES == 15  # noqa: PLR2004 - 900 s.
+# The checks queue.
 
 
-def _minutes(expression: str) -> int:
-    match = re.fullmatch(r"cron\((\d+) (\d+) \* \* \? \*\)", expression)
-    assert match is not None, expression
-    return int(match.group(2)) * 60 + int(match.group(1))
+def test_the_queue_is_fifo_named_tagged_and_encrypted_by_sqs() -> None:
+    """`itinerarywatch-checks.fifo`: FIFO, no content deduplication, SQS's own encryption."""
+    template = _template()
+    _, queue = _queue(template, QUEUE)
+    dead_letters_id, dead_letters = _queue(template, DEAD_LETTER_QUEUE)
+    for each in (queue, dead_letters):
+        assert each["FifoQueue"] is True
+        assert each["SqsManagedSseEnabled"] is True
+        assert "KmsMasterKeyId" not in each
+        assert PROJECT_TAG in each["Tags"]
+    assert queue["ContentBasedDeduplication"] is False
+    assert queue["RedrivePolicy"] == {
+        "deadLetterTargetArn": {"Fn::GetAtt": [dead_letters_id, "Arn"]},
+        "maxReceiveCount": 1,
+    }
+    assert "RedrivePolicy" not in dead_letters
+    template.resource_count_is("AWS::SQS::Queue", 2)
+    template.resource_count_is("AWS::SQS::QueuePolicy", 0)
 
 
-# The latest first time with the most searches: their 29 slots and the notifier's after them end
-# before 24:00 UTC (D101).
-LATEST_WITH_MOST = MINUTES_A_DAY - 1 - CHECKER_MAX_SEARCHES * CHECKER_SCHEDULE_SPACING_MINUTES
+def test_the_visibility_timeout_is_six_times_the_checkers_and_retention_a_day() -> None:
+    """5,400 s, as Lambda's SQS trigger asks; a day's retention; the dead letters for 14 days."""
+    template = _template()
+    _, queue = _queue(template, QUEUE)
+    _, dead_letters = _queue(template, DEAD_LETTER_QUEUE)
+    assert CHECKS_VISIBILITY_TIMEOUT_SECONDS == 6 * CHECKER_TIMEOUT_SECONDS == 5400  # noqa: PLR2004
+    assert queue["VisibilityTimeout"] == CHECKS_VISIBILITY_TIMEOUT_SECONDS
+    assert queue["MessageRetentionPeriod"] == 86_400  # noqa: PLR2004 - One day.
+    assert dead_letters["MessageRetentionPeriod"] == 14 * 86_400
 
 
-@pytest.mark.parametrize("time", ["10:00", "00:00", "16:44"])
-def test_the_most_searches_are_each_fifteen_minutes_apart_in_one_day(time: str) -> None:
-    """29 schedules, each 15 minutes after the one before, all in one UTC day, none twice."""
-    assert divmod(LATEST_WITH_MOST, 60) == (16, 44)
-    searches = [_search(n) for n in range(1, CHECKER_MAX_SEARCHES + 1)]
-    template = _template({"checkerSearches": searches, "checkerScheduleTime": time})
-    schedules = _schedules(template)
-    assert len(schedules) == CHECKER_MAX_SEARCHES
-    minutes = [_minutes(schedule["ScheduleExpression"]) for schedule in schedules]
-    hour, minute = (int(part) for part in time.split(":"))
-    assert minutes[0] == hour * 60 + minute
-    for before, after in itertools.pairwise(minutes):
-        assert after - before == CHECKER_SCHEDULE_SPACING_MINUTES
-        assert 0 <= after < MINUTES_A_DAY
-    assert len(set(minutes)) == len(minutes)
-    inputs = [json.loads(schedule["Target"]["Input"]) for schedule in schedules]
-    assert inputs == [{"search": index} for index in range(CHECKER_MAX_SEARCHES)]
+def test_the_stack_exposes_the_queue_for_the_api() -> None:
+    """E0.7-T04-S02 grants the API's role a send on `checks_queue`."""
+    app = build({"aws:cdk:bundling-stacks": []})
+    stack = app.node.find_child(APP)
+    assert stack.checks_queue.node.id == "ChecksQueue"  # type: ignore[attr-defined]
 
 
-@pytest.mark.parametrize(
-    ("time", "searches"),
-    [
-        ("16:45", CHECKER_MAX_SEARCHES),
-        ("23:30", 2),
-        ("23:59", 2),
-        ("23:45", 1),
-        ("23:31", 3),
-    ],
-)
-def test_synthesis_refuses_a_time_whose_slots_reach_the_next_day(time: str, searches: int) -> None:
-    """No search's schedule or the notifier's MAY wrap past midnight into the next day (D101)."""
-    urls = [_search(n) for n in range(1, searches + 1)]
-    context = {"checkerSearches": urls, "checkerScheduleTime": time}
-    with pytest.raises(ValueError, match=r"checkerScheduleTime is not valid: .* past 24:00 UTC"):
-        build({"aws:cdk:bundling-stacks": [], **context})
+# The queue's trigger, and the concurrency that never throttles it.
 
 
-def test_the_schedule_role_may_only_invoke_the_checker() -> None:
-    """Only EventBridge Scheduler in this account assumes it, and it MAY invoke the checker only."""
+def test_the_queue_triggers_the_checker_one_message_at_a_time() -> None:
+    """One mapping, batch size 1, from the checks queue to the checker, tagged, enabled."""
     template = _template()
     function_id, _ = _function(template)
-    _, role = _role(template, SCHEDULE_ROLE)
+    queue_id, _ = _queue(template, QUEUE)
+    mapping = _mapping(template)
+    assert mapping == {
+        "BatchSize": 1,
+        "Enabled": True,
+        "EventSourceArn": {"Fn::GetAtt": [queue_id, "Arn"]},
+        "FunctionName": {"Ref": function_id},
+        "ScalingConfig": {"MaximumConcurrency": CHECKS_MAX_CONCURRENCY},
+        "Tags": [PROJECT_TAG],
+    }
+
+
+def test_the_lines_are_the_cruise_line_enums_variants() -> None:
+    """`CHECKER_LINES` is the number of `report::CruiseLine`'s variants: a new line fails here."""
+    source = (CRATES / "report" / "src" / "lib.rs").read_text(encoding="utf-8")
+    match = re.search(r"pub enum CruiseLine \{(.*?)\n\}", source, re.DOTALL)
+    assert match is not None, "The pattern finds the enum"
+    variants = re.findall(r"^    ([A-Z][A-Za-z]+),$", match.group(1), re.MULTILINE)
+    assert variants == ["Celebrity", "Norwegian"]
+    assert len(variants) == CHECKER_LINES
+
+
+def test_no_invocation_the_mapping_makes_is_ever_throttled() -> None:
+    """The reserved concurrency is the mapping's maximum and one run by hand.
+
+    A throttled invocation's message is received once, so its next receive moves it to the
+    dead-letter queue unread (`maxReceiveCount` 1). The mapping makes at most its maximum at once,
+    one a line (each line is one message group), and `check-run.yml` one more, so the mapping's
+    invocations always have a slot.
+    """
+    assert max(2, CHECKER_LINES) <= CHECKS_MAX_CONCURRENCY, "One a line, and SQS's least is 2"
+    assert CHECKER_HAND_INVOCATIONS == 1
+    assert CHECKER_RESERVED_CONCURRENCY == CHECKS_MAX_CONCURRENCY + CHECKER_HAND_INVOCATIONS
+    template = _template()
+    _, function = _function(template)
+    assert (
+        _mapping(template)["ScalingConfig"]["MaximumConcurrency"]
+        < function["ReservedConcurrentExecutions"]
+    )
+
+
+# The dispatcher.
+
+
+def test_the_dispatcher_crate_is_a_workspace_member_with_its_binary() -> None:
+    """The dispatcher is built from `crates/dispatcher-lambda`, whose binary is its name."""
+    workspace = tomllib.loads((CRATES / "Cargo.toml").read_text(encoding="utf-8"))
+    assert "dispatcher-lambda" in workspace["workspace"]["members"]
+    manifest = tomllib.loads(DISPATCHER_MANIFEST.read_text(encoding="utf-8"))
+    assert manifest["package"]["name"] == "dispatcher-lambda"
+    assert (DISPATCHER_MANIFEST.parent / "src" / "main.rs").is_file()
+
+
+def test_the_dispatchers_timeout_holds_terrys_calls_and_its_batch_is_sqss_most() -> None:
+    """900 s, Lambda's longest; Terry's two calls at 15 s each and 30 s fit many times over."""
+    batch = r"pub const BATCH_SIZE: usize = (\d+);"
+    assert _crate_constant("dispatcher-lambda/src/lib.rs", batch) == DISPATCHER_BATCH_SIZE == 10  # noqa: PLR2004
+    terrys = (DISPATCHER_WATCHES_CALLS + 1) * DYNAMODB_CALL_TIMEOUT_SECONDS
+    assert terrys + DISPATCHER_HEADROOM_SECONDS == 60  # noqa: PLR2004
+    assert DISPATCHER_TIMEOUT_SECONDS == LAMBDA_MAX_TIMEOUT_SECONDS
+    calls = (
+        DISPATCHER_TIMEOUT_SECONDS - DISPATCHER_HEADROOM_SECONDS
+    ) // DYNAMODB_CALL_TIMEOUT_SECONDS
+    assert calls == 58  # noqa: PLR2004 - One page of watches and 57 batches.
+    assert (calls - DISPATCHER_WATCHES_CALLS) * DISPATCHER_BATCH_SIZE == 570  # noqa: PLR2004
+
+
+def test_the_dispatcher_is_a_rust_function_run_once_at_a_time_never_retried() -> None:
+    """`provided.al2023` on arm64, one at a time, no asynchronous retry, its own role and logs."""
+    template = _template()
+    function_id, function = _function_named(template, DISPATCHER)
+    role_id, _ = _role(template, DISPATCHER_ROLE)
+    log_group_id, log_group = _named(
+        template, "AWS::Logs::LogGroup", "LogGroupName", DISPATCHER_LOG_GROUP
+    )
+    queue_id, _ = _queue(template, QUEUE)
+    assert function["Runtime"] == "provided.al2023"
+    assert function["Architectures"] == ["arm64"]
+    assert function["Timeout"] == DISPATCHER_TIMEOUT_SECONDS
+    assert function["MemorySize"] == MEMORY_MIB
+    assert function["ReservedConcurrentExecutions"] == 1
+    assert function["Role"] == {"Fn::GetAtt": [role_id, "Arn"]}
+    assert function["LoggingConfig"] == {"LogGroup": {"Ref": log_group_id}}
+    assert log_group["RetentionInDays"] == RETENTION_DAYS
+    assert function["Environment"]["Variables"] == {
+        "ITINERARYWATCH_TABLE": DATA_TABLE,
+        "ITINERARYWATCH_QUEUE_URL": {"Ref": queue_id},
+    }
+    assert PROJECT_TAG in function["Tags"]
+    configs = [
+        config["Properties"]
+        for config in template.find_resources("AWS::Lambda::EventInvokeConfig").values()
+        if config["Properties"]["FunctionName"] == {"Ref": function_id}
+    ]
+    assert configs == [
+        {"FunctionName": {"Ref": function_id}, "MaximumRetryAttempts": 0, "Qualifier": "$LATEST"},
+    ]
+
+
+def test_the_dispatchers_role_queries_the_table_sends_to_the_queue_and_logs() -> None:
+    """Its role: one Query on the data table, a send to the checks queue alone, and its logs."""
+    template = _template()
+    _, role = _role(template, DISPATCHER_ROLE)
+    log_group_id, _ = _named(template, "AWS::Logs::LogGroup", "LogGroupName", DISPATCHER_LOG_GROUP)
+    queue_id, _ = _queue(template, QUEUE)
+    assert "ManagedPolicyArns" not in role
+    policies = {policy["PolicyName"]: policy["PolicyDocument"] for policy in role["Policies"]}
+    assert policies == {
+        "ReadWatches": {
+            "Statement": [
+                {
+                    "Action": "dynamodb:Query",
+                    "Effect": "Allow",
+                    "Resource": {"Fn::GetAtt": [_table_id(template), "Arn"]},
+                },
+            ],
+            "Version": "2012-10-17",
+        },
+        "SendChecks": {
+            "Statement": [
+                {
+                    "Action": "sqs:SendMessage",
+                    "Effect": "Allow",
+                    "Resource": {"Fn::GetAtt": [queue_id, "Arn"]},
+                },
+            ],
+            "Version": "2012-10-17",
+        },
+        "WriteOwnLogs": {
+            "Statement": [
+                {
+                    "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+                    "Effect": "Allow",
+                    "Resource": {"Fn::GetAtt": [log_group_id, "Arn"]},
+                },
+            ],
+            "Version": "2012-10-17",
+        },
+    }
+
+
+def test_the_dispatchers_schedule_runs_at_the_configured_time_with_no_retry() -> None:
+    """10:00 UTC by default, `{}`, no flexible window, no retry, its own role."""
+    template = _template()
+    function_id, _ = _function_named(template, DISPATCHER)
+    role_id, role = _role(template, DISPATCHER_SCHEDULE_ROLE)
+    schedule = _schedule(template, DISPATCHER_SCHEDULE)
+    assert schedule["ScheduleExpression"] == "cron(0 10 * * ? *)"
+    assert schedule["ScheduleExpressionTimezone"] == "UTC"
+    assert schedule["FlexibleTimeWindow"] == {"Mode": "OFF"}
+    assert schedule["State"] == "ENABLED"
+    assert schedule["Target"] == {
+        "Arn": {"Fn::GetAtt": [function_id, "Arn"]},
+        "RoleArn": {"Fn::GetAtt": [role_id, "Arn"]},
+        "Input": "{}",
+        "RetryPolicy": {"MaximumRetryAttempts": 0},
+    }
+    assert "GroupName" not in schedule
     assert role["AssumeRolePolicyDocument"]["Statement"] == [
         {
             "Action": "sts:AssumeRole",
@@ -464,8 +598,7 @@ def test_the_schedule_role_may_only_invoke_the_checker() -> None:
             "Principal": {"Service": "scheduler.amazonaws.com"},
         },
     ]
-    assert "ManagedPolicyArns" not in role
-    assert [policy["PolicyName"] for policy in role["Policies"]] == ["InvokeChecker"]
+    assert [policy["PolicyName"] for policy in role["Policies"]] == ["InvokeDispatcher"]
     assert role["Policies"][0]["PolicyDocument"]["Statement"] == [
         {
             "Action": "lambda:InvokeFunction",
@@ -480,34 +613,36 @@ def test_without_an_account_the_trust_names_cloudformations_account(
 ) -> None:
     """CI synthesizes with no account; the schedule role's condition then uses the pseudo one."""
     monkeypatch.delenv("CDK_DEFAULT_ACCOUNT")
-    _, role = _role(_template(), SCHEDULE_ROLE)
+    _, role = _role(_template(), DISPATCHER_SCHEDULE_ROLE)
     condition = role["AssumeRolePolicyDocument"]["Statement"][0]["Condition"]
     assert condition == {"StringEquals": {"aws:SourceAccount": {"Ref": "AWS::AccountId"}}}
 
 
-def test_every_name_the_checker_sets_has_the_project_prefix() -> None:
-    """The function, the log group, each schedule and both roles start with `itinerarywatch-`."""
-    template = _template()
+def test_every_name_the_days_checks_set_has_the_project_prefix() -> None:
+    """The functions, log groups, queues, schedule and roles start with `itinerarywatch-`."""
     names = [
-        _function(template)[1]["FunctionName"],
+        FUNCTION,
         LOG_GROUP.removeprefix("/aws/lambda/"),
-        *[schedule["Name"] for schedule in _schedules(template)],
-        _role(template, EXECUTION_ROLE)[1]["RoleName"],
-        _role(template, SCHEDULE_ROLE)[1]["RoleName"],
+        QUEUE,
+        DEAD_LETTER_QUEUE,
+        DISPATCHER,
+        DISPATCHER_LOG_GROUP.removeprefix("/aws/lambda/"),
+        DISPATCHER_SCHEDULE,
+        EXECUTION_ROLE,
+        DISPATCHER_ROLE,
+        DISPATCHER_SCHEDULE_ROLE,
     ]
-    assert len(names) == 6  # noqa: PLR2004 - Two schedules, for Terry's two searches.
+    template = _template()
+    _queue(template, QUEUE)
+    _queue(template, DEAD_LETTER_QUEUE)
+    _schedule(template, DISPATCHER_SCHEDULE)
     assert all(name.startswith("itinerarywatch-") for name in names)
 
 
-def test_one_schedule_role_serves_every_schedule() -> None:
-    """The schedules share one role, which carries the boundary, as every role does (D47)."""
-    template = _template()
-    role_id, role = _role(template, SCHEDULE_ROLE)
-    roles = {json.dumps(schedule["Target"]["RoleArn"]) for schedule in _schedules(template)}
-    assert roles == {json.dumps({"Fn::GetAtt": [role_id, "Arn"]})}
-    assert _resolved(role["PermissionsBoundary"]) == BOUNDARY_ARN
-    for resource in template.find_resources("AWS::IAM::Role").values():
-        assert _resolved(resource["Properties"]["PermissionsBoundary"]) == BOUNDARY_ARN
+def test_the_crates_history_page_is_the_one_the_history_timeout_is_sized_from() -> None:
+    """`history-lambda`'s page of 10 searches is the figure the stack sizes its timeout from."""
+    page = r"pub const PAGE_SIZE: usize = (\d+);"
+    assert _crate_constant("history-lambda/src/lib.rs", page) == HISTORY_PAGE_SIZE
 
 
 # The context.
@@ -518,133 +653,47 @@ def test_one_schedule_role_serves_every_schedule() -> None:
     [
         ("06:30", "cron(30 6 * * ? *)"),
         ("00:00", "cron(0 0 * * ? *)"),
-        ("23:29", "cron(29 23 * * ? *)"),
+        ("11:45", "cron(45 11 * * ? *)"),
     ],
 )
-def test_the_schedule_time_comes_from_context(time: str, expression: str) -> None:
-    """`checkerScheduleTime` sets the first search's UTC time of day, as `HH:MM`."""
-    schedule = _schedule(_template({"checkerScheduleTime": time}))
+def test_the_dispatchers_time_comes_from_context(time: str, expression: str) -> None:
+    """`checkerScheduleTime` sets the dispatcher's UTC time of day, as `HH:MM`."""
+    schedule = _schedule(_template({"checkerScheduleTime": time}), DISPATCHER_SCHEDULE)
     assert schedule["ScheduleExpression"] == expression
-    assert schedule["ScheduleExpressionTimezone"] == "UTC"
 
 
-@pytest.mark.parametrize(
-    "searches",
-    [
-        [_search(7), TERRY],
-        json.dumps([_search(7), TERRY]),
-    ],
-    ids=["a list, as cdk.json gives it", "a JSON string, as -c gives it"],
-)
-def test_the_searches_come_from_context(searches: object) -> None:
-    """`checkerSearches` lists the searches, in order; the timeout does not change with them."""
-    template = _template({"checkerSearches": searches})
-    _, function = _function(template)
-    variables = function["Environment"]["Variables"]
-    assert json.loads(variables["ITINERARYWATCH_SEARCHES"]) == [_search(7), TERRY]
-    assert function["Timeout"] == TIMEOUT_SECONDS
-    assert len(_schedules(template)) == 2  # noqa: PLR2004 - One a search.
+def test_the_backstop_leaves_the_checks_one_checkers_timeout() -> None:
+    """12:00 UTC, and the latest dispatch is 11:45: a check's 900 s before the backstop."""
+    assert NOTIFIER_BACKSTOP_MINUTES == 12 * 60
+    assert CHECKS_BEFORE_BACKSTOP_MINUTES * 60 == CHECKER_TIMEOUT_SECONDS
 
 
-def test_a_norwegian_search_is_accepted_alone_or_first() -> None:
-    """A Norwegian search the adapter accepts is configured, in any place in the list."""
-    for searches in ([NORWEGIAN_TERRY], [NORWEGIAN_TERRY, TERRY]):
-        _, function = _function(_template({"checkerSearches": searches}))
-        variables = function["Environment"]["Variables"]
-        assert json.loads(variables["ITINERARYWATCH_SEARCHES"]) == searches
-
-
-def test_the_most_searches_fit() -> None:
-    """29 searches synthesize, each with its schedule, and the timeout stays 900 s."""
-    template = _template(
-        {"checkerSearches": [_search(n) for n in range(1, CHECKER_MAX_SEARCHES + 1)]}
-    )
-    _, function = _function(template)
-    assert function["Timeout"] == TIMEOUT_SECONDS
-    assert len(_schedules(template)) == CHECKER_MAX_SEARCHES
+@pytest.mark.parametrize("time", ["11:46", "12:00", "23:59", "13:00"])
+def test_synthesis_refuses_a_time_too_close_to_or_after_the_backstop(time: str) -> None:
+    """Every check and the notifier's run MUST fall in one UTC day, checks first (D101, D104)."""
+    with pytest.raises(
+        ValueError, match=r"checkerScheduleTime is not valid: .* MUST be 11:45 or earlier"
+    ):
+        build({"aws:cdk:bundling-stacks": [], "checkerScheduleTime": time})
 
 
 @pytest.mark.parametrize(
     ("context", "words"),
     [
-        ({"checkerSearches": []}, "lists no search"),
-        ({"checkerSearches": "[]"}, "lists no search"),
-        ({"checkerSearches": "not json"}, "not a JSON list"),
-        ({"checkerSearches": {"url": TERRY}}, "list of search URLs"),
-        ({"checkerSearches": [1]}, "list of search URLs"),
-        (
-            {"checkerSearches": ["https://www.ncl.com/vacations?destinations=CARIBBEAN"]},
-            "has no `dates`",
-        ),
-        (
-            {"checkerSearches": [TERRY, NORWEGIAN_TERRY, NORWEGIAN_TERRY + "&utm_source=mail"]},
-            "search 3 is the same search as search 2",
-        ),
-        (
-            {"checkerSearches": [TERRY, NORWEGIAN_TERRY.replace("15,9-14", "10")]},
-            "search 2: .*duration",
-        ),
-        (
-            {"checkerSearches": [TERRY, "https://www.royalcaribbean.com/cruises?search=nights:7"]},
-            "search 2: .* only Celebrity's",
-        ),
-        ({"checkerSearches": [TERRY.replace("country=USA", "country=GBR")]}, "country"),
-        ({"checkerSearches": [_search(7) + "&sort=NIGHTS"]}, "sort"),
-        ({"checkerSearches": [_search(7) + "|nights:8"]}, "more than once"),
-        (
-            {"checkerSearches": [TERRY, TERRY + "&utm_source=mail"]},
-            "search 2 is the same search as search 1",
-        ),
-        (
-            {"checkerSearches": [_search(n) for n in range(1, CHECKER_MAX_SEARCHES + 2)]},
-            "30 searches are more than the history function's reads .* at most 29 MAY be listed",
-        ),
-        ({"checkerScheduleTime": "10"}, "not HH:MM"),
-        ({"checkerScheduleTime": "9:00"}, "not HH:MM"),
-        ({"checkerScheduleTime": "24:00"}, "not HH:MM"),
-        ({"checkerScheduleTime": "10:60"}, "not HH:MM"),
-        ({"checkerScheduleTime": "10:00Z"}, "not HH:MM"),
-        ({"checkerScheduleTime": ""}, "not HH:MM"),
+        ({"checkerScheduleTime": "10"}, "is not HH:MM"),
+        ({"checkerScheduleTime": "24:00"}, "is not HH:MM"),
+        ({"checkerScheduleTime": "9:00"}, "is not HH:MM"),
+        ({"checkerScheduleTime": 1000}, "MUST be a string"),
     ],
 )
 def test_synthesis_refuses_a_bad_checker_context(context: dict[str, object], words: str) -> None:
-    """A URL no adapter reads, an empty list, a duplicate, too many or a bad time stop synth."""
-    with pytest.raises(ValueError, match=f"is not valid: .*{words}"):
+    """A malformed time stops synthesis, naming what is wrong."""
+    with pytest.raises((ValueError, TypeError), match=words):
         build({"aws:cdk:bundling-stacks": [], **context})
 
 
-def test_synthesis_refuses_searches_past_lambdas_environment_limit() -> None:
-    """Searches whose JSON passes Lambda's 4 KB of variables stop synth before a deploy fails."""
-    long = [_search(n) + "|ship:" + "A" * 1100 for n in range(1, 5)]
-    assert len(long) <= CHECKER_MAX_SEARCHES
-    with pytest.raises(ValueError, match="past Lambda's 4096"):
-        build({"aws:cdk:bundling-stacks": [], "checkerSearches": long})
-
-
-# The searches check-run.yml invokes the checker for.
-
-
-def test_check_run_reads_the_searches_synthesis_reads() -> None:
-    """With cdk.json as committed, the searches are the defaults, Terry's two, in order."""
-    assert checker_searches.configured_searches() == DEFAULT_CHECKER_SEARCHES
-    settings = json.loads(checker_searches.CDK_JSON.read_text(encoding="utf-8"))
-    assert "checkerSearches" not in settings["context"], "cdk.json overrides no search"
-
-
-def test_check_run_reads_cdk_jsons_override_and_refuses_what_synthesis_refuses(
-    tmp_path: Path,
-) -> None:
-    """A `checkerSearches` in cdk.json's context is read, and too many are refused."""
-    cdk_json = tmp_path / "cdk.json"
-    cdk_json.write_text(json.dumps({"context": {"checkerSearches": [_search(7), TERRY]}}))
-    assert checker_searches.configured_searches(cdk_json) == (_search(7), TERRY)
-    too_many = [_search(n) for n in range(1, CHECKER_MAX_SEARCHES + 2)]
-    cdk_json.write_text(json.dumps({"context": {"checkerSearches": too_many}}))
-    with pytest.raises(ValueError, match="at most 29 MAY be listed"):
-        checker_searches.configured_searches(cdk_json)
-
-
-def test_check_run_prints_the_indexes_as_json(capsys: pytest.CaptureFixture[str]) -> None:
-    """The module prints `[0, 1]` for Terry's two searches, and exits 0."""
-    assert checker_searches.main() == 0
-    assert json.loads(capsys.readouterr().out) == [0, 1]
+def test_a_checker_searches_context_is_ignored() -> None:
+    """`checkerSearches` is no setting any more: the searches are the watches' (D104)."""
+    template = _template({"checkerSearches": ["not a URL"]})
+    _, function = _function(template)
+    assert "ITINERARYWATCH_SEARCHES" not in function["Environment"]["Variables"]
