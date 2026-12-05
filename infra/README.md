@@ -823,7 +823,7 @@ with the AWS CLI before the bootstrap (step 4 below).
 | Policy | Attached to | Holds |
 | --- | --- | --- |
 | `itinerarywatch-cfn-exec` | The bootstrap's CloudFormation execution role, `cdk-itinwatch-cfn-exec-role-<account>-us-east-2`, through `cdk bootstrap --cloudformation-execution-policies`, in place of `AdministratorAccess` | What CloudFormation needs for the bootstrap's assets, IAM, Lambda, DynamoDB and CloudWatch Logs, and the deny statements |
-| `itinerarywatch-cfn-exec-2` | The same role, through the same flag, beside the first | What CloudFormation needs for API Gateway, SES, EventBridge Scheduler, SQS, Lambda's event source mappings, Secrets Manager and ACM |
+| `itinerarywatch-cfn-exec-2` | The same role, through the same flag, beside the first | What CloudFormation needs for API Gateway, SES, EventBridge Scheduler, SQS, Lambda's event source mappings and Secrets Manager; none for ACM since D115 |
 | `itinerarywatch-boundary` | Every IAM role the CDK app creates, as its permissions boundary | The most any of those roles MAY ever do |
 
 - **The CDK app puts the boundary on every role.** `build()` in `app.py` sets CDK's own context
@@ -853,8 +853,8 @@ with the AWS CLI before the bootstrap (step 4 below).
 **The execution policy is split across two documents only because IAM refuses a managed policy
 over 6,144 characters**; the role holds both, and they act as one. `itinerarywatch-cfn-exec` holds
 the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion` to the denies, and
-`itinerarywatch-cfn-exec-2` holds the API, email, schedule, queue, event source mapping, secret and
-certificate statements.
+`itinerarywatch-cfn-exec-2` holds the API, email, schedule, queue, event source mapping and secret
+statements.
 
 | Statement | Allows | On |
 | --- | --- | --- |
@@ -879,8 +879,6 @@ certificate statements.
 | `EmailCreate` | Creating an identity or a configuration set, and tagging either | The same, only with `project: itinerarywatch` in the request's tags |
 | `EmailOwned` | Deleting or changing an identity's attributes, deleting or changing a configuration set and its event destinations, and untagging; not sending | The same, only when the identity or configuration set is tagged `project: itinerarywatch` |
 | `Secrets` | Creating, describing, updating, deleting and tagging secrets and their resource policies; not reading a secret's value | Secrets `itinerarywatch-*` |
-| `Certificates` | Describing, listing the tags of, and tagging ACM certificates | Every certificate in `us-east-2` |
-| `OwnCertificates` | Deleting a certificate, removing its tags, or changing its options | Certificates in `us-east-2` tagged `project: itinerarywatch` |
 | `UnscopedInRegion` | `acm:RequestCertificate`, `logs:DescribeLogGroups`, `logs:DescribeIndexPolicies`, `logs:DescribeResourcePolicies` and `secretsmanager:GetRandomPassword`, which take no resource ARN | `*`, in `us-east-2` only |
 | `RolesWithBoundary` | Creating a role, putting, attaching, detaching or deleting its policies, and setting its boundary | Roles `itinerarywatch-*`, only when the role's boundary is `itinerarywatch-boundary` |
 | `Roles` | Reading, tagging and updating a role, its trust policy and its description, and deleting it | Roles `itinerarywatch-*` |
@@ -905,15 +903,15 @@ certificate statements.
   adds a secret, a schedule, a schedule group or an SES configuration set MUST give it an explicit
   name starting with `itinerarywatch-`**, because CloudFormation's generated names for those do not
   reliably start with the stack's name.
-- **Three services' ARNs cannot carry an ItineraryWatch name, so they are held to `us-east-2` and
+- **Two services' ARNs cannot carry an ItineraryWatch name, so they are held to `us-east-2` and
   to the `project: itinerarywatch` tag instead.** An API Gateway ARN holds the API's generated id,
-  not its name; an ACM certificate's ARN holds a generated id; and an SES identity's ARN holds the
+  not its name; and an SES identity's ARN holds the
   instance's own domain or an address, which differs for each self-hosted instance (D3).
   - **AWS's Service Authorization Reference lists the keys used.** API Gateway's `POST`, `PUT`,
     `PATCH` and `DELETE` take `aws:RequestTag`, and every REST API, HTTP API, domain name and child
     resource type takes `aws:ResourceTag`. SES's `CreateEmailIdentity`, `CreateConfigurationSet` and
     `TagResource` take `aws:RequestTag`, and its identity and configuration-set resources take
-    `aws:ResourceTag`. ACM's certificates take `aws:ResourceTag`.
+    `aws:ResourceTag`.
   - **CloudFormation tags these resources as it creates them.** The registry schemas of
     `AWS::ApiGateway::RestApi`, `AWS::ApiGateway::DomainName`, `AWS::ApiGatewayV2::Api`,
     `AWS::ApiGatewayV2::DomainName`, `AWS::SES::EmailIdentity` and `AWS::SES::ConfigurationSet` all
@@ -937,15 +935,21 @@ certificate statements.
   made. Neither makes or changes a domain without the `POST` or `PATCH` that `ApiCreate` and
   `ApiOwned` hold to the tag.
 - **A tag condition stops a mistake, not a determined template.** A template that first tags
-  another project's certificate, OIDC provider, API or SES identity `project: itinerarywatch` could
+  another project's OIDC provider, API or SES identity `project: itinerarywatch` could
   then change or delete it. What stops that is that only this repository's `main` branch MAY deploy
   (D43).
+- **No ACM action is allowed but `acm:RequestCertificate`** (`UnscopedInRegion`, in
+  `itinerarywatch-cfn-exec`). Since D115 no stack makes, describes, tags or deletes a certificate:
+  the API's is Terry's, imported by its ARN, which makes no call, and no handler of
+  `AWS::ApiGatewayV2::DomainName` or `AWS::ApiGatewayV2::ApiMapping` lists an ACM action. **The
+  `Certificates` and `OwnCertificates` statements were dropped in E0.7-T04-S02 (D117)**, so that no
+  deploy can delete or retag the owner's certificate.
 - **No KMS permission is needed**: the bootstrap encrypts its assets bucket with the AWS-managed
   `aws/s3` key, whose key policy lets any principal in the account decrypt through S3. The
   bootstrap MUST NOT be given `--bootstrap-customer-key`, which would need one.
 - **Each policy MUST stay within IAM's 6,144 characters** (white space is not counted), which a
   test checks for every file in `policies/`. `itinerarywatch-cfn-exec` is about 4,100 and
-  `itinerarywatch-cfn-exec-2` about 4,800. A widening that fits neither SHOULD go into a third,
+  `itinerarywatch-cfn-exec-2` about 4,300. A widening that fits neither SHOULD go into a third,
   `itinerarywatch-cfn-exec-3`, which `DenyPolicyChanges` already covers, given to the bootstrap
   beside the others; the bootstrap MUST then be run again with all of them.
 

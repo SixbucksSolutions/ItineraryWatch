@@ -1596,3 +1596,33 @@ def test_the_execution_policy_cannot_invoke_the_api_or_use_the_table() -> None:
     """CloudFormation makes the API's function and never invokes it or reads the users."""
     assert not _allows(EXECUTION, "lambda:InvokeFunction", API_FUNCTION)
     assert not _allows(EXECUTION, "dynamodb:GetItem", DATA_TABLE)
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "acm:DescribeCertificate",
+        "acm:ListTagsForCertificate",
+        "acm:AddTagsToCertificate",
+        "acm:RemoveTagsFromCertificate",
+        "acm:DeleteCertificate",
+        "acm:UpdateCertificateOptions",
+        "acm:RenewCertificate",
+        "acm:ExportCertificate",
+        "acm:ImportCertificate",
+    ],
+)
+def test_no_deploy_can_read_change_or_delete_a_certificate(action: str) -> None:
+    """Since D115 the API's certificate is Terry's and only imported by its ARN (D117).
+
+    No stack makes a certificate, and no handler of `AWS::ApiGatewayV2::DomainName` or
+    `AWS::ApiGatewayV2::ApiMapping` lists an ACM action, so the deploy MUST NOT be able to retag or
+    delete the owner's certificate, whatever its tags.
+    """
+    certificate = (
+        f"arn:aws:acm:us-east-2:{ACCOUNT}:certificate/52d0e0c9-0000-4000-8000-000000000000"
+    )
+    assert not _allows(EXECUTION, action, certificate)
+    assert not [
+        s for s in _statements(EXECUTION) if s["Sid"] in {"Certificates", "OwnCertificates"}
+    ]
