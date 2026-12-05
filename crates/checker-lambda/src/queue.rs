@@ -1,6 +1,6 @@
-//! The checker taking one SQS message (E0.7-T02-S02, D104, D110): the queue's event, its one
-//! message's search id, the check of that search from the watches, and the notifier started when
-//! the day's last search is stored.
+//! The checker taking one SQS message (E0.7-T02-S02, E0.7-T04-S01, D104, D110, D113): the queue's
+//! event, its one message's search id, the check of that search from the watches, and the notifier
+//! started when the day's last search is stored, while the UTC day is still the one checked.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -9,11 +9,14 @@
 //!   message naming its search by its id only (the epic). Anything else is refused before any
 //!   read, with a sentence that repeats nothing the event holds. The envelope is read with
 //!   `serde_json`, not `aws_lambda_events`, so that the function takes no dependency for fields
-//!   it never reads. `{"search": n}` is not this path: [`is_queue_event`] tells them apart, and
-//!   [`search_index`](crate::search_index) still reads the schedules' payload (D110).
+//!   it never reads. A run by hand is not this path: [`is_queue_event`] tells them apart, and
+//!   [`hand_request`](crate::hand_request) reads a run by hand's payload.
 //! - **This path MUST need only [`crate::TABLE_VARIABLE`]** and, optionally, [`NOTIFIER_VARIABLE`]
-//!   ([`queue_config_from`]): the searches come from the watches, never from
-//!   [`SEARCHES_VARIABLE`](crate::SEARCHES_VARIABLE).
+//!   ([`queue_config_from`]): the searches come from the watches.
+//! - **A message SQS sent on an earlier UTC day than the one the clock reads MUST be dropped
+//!   unread and unclaimed** ([`QueuedOutcome::Stale`], [`check_queued_at`]), by the record's
+//!   `SentTimestamp` attribute ([`queued_sent_at`]): it was meant for a day that is over, and the
+//!   day's own dispatcher queues the search again. A record with no such attribute is handled.
 //! - **The order MUST be this one**, for the UTC day the clock reads as the invocation starts
 //!   ([`check_queued`]):
 //!   1. The day's searches are read from the watches (`checker::days_searches`).
@@ -29,10 +32,12 @@
 //!      searches read afresh from the watches, after the check is stored**, as its rustdoc
 //!      requires, so that a search added to a watch during the read keeps the day from being done
 //!      until its own check. When it is true, the notifier is invoked asynchronously
-//!      (`InvocationType::Event`) with `{}`, through an [`Invoker`]. **A failed invoke MUST NOT
-//!      fail the invocation**: it is logged and answered, and the notifier's backstop schedule
-//!      covers the day (D104). A check made by hand through `{"search": n}` counts toward
-//!      `all_checked` and never invokes the notifier.
+//!      (`InvocationType::Event`) with `{}`, through an [`Invoker`], **but only while the UTC day
+//!      the clock reads is still the one checked** (D113): a check that ends after midnight UTC
+//!      MUST NOT start the notifier, which would decide the new day before any of its checks.
+//!      **A failed invoke MUST NOT fail the invocation**: it is logged and answered, and the
+//!      notifier's backstop schedule covers the day (D104). A check made by hand
+//!      (`{"searchId": "<id>"}`) counts toward `all_checked` and never invokes the notifier.
 //! - **An invocation whose check ends in an error MUST fail**, so that its message goes to the
 //!   dead-letter queue: [`QueuedResponse::failed`] says so, and the binary returns an error. Every
 //!   other outcome is an answer.
@@ -54,12 +59,13 @@
 //! }
 //! ```
 //!
-//! - **`outcome` is `dropped`, `already_attempted`, `checked`, `already_checked`,
+//! - **`outcome` is `stale`, `dropped`, `already_attempted`, `checked`, `already_checked`,
 //!   `not_after_last_success` or `error`.** `search` is the search's outcome in the checker's own
 //!   JSON when a check ran, else `null`. `error` is `{"kind", "error"}` for an `error`, else `null`.
 //! - **`notifier` is `not_asked`** (this invocation stored no check), **`not_configured`**
 //!   ([`NOTIFIER_VARIABLE`] is not set), **`not_done`** (another search has no check yet),
-//!   **`invoked`**, **`invoke_failed`** or **`read_failed`**; `notifierError` holds a failed
+//!   **`day_over`** (the UTC day turned before the notifier was asked for), **`invoked`**,
+//!   **`invoke_failed`** or **`read_failed`**; `notifierError` holds a failed
 //!   call's AWS error code, never a message, and is absent otherwise.
 
 use std::fmt;
@@ -68,7 +74,7 @@ use aws_sdk_lambda::error::{ProvideErrorMetadata, SdkError};
 use aws_sdk_lambda::primitives::Blob;
 use aws_sdk_lambda::types::InvocationType;
 use checker::{Clock, DaySearch, all_checked, claim_attempt, days_searches};
-use history::{AttemptClaim, AttemptStore, SearchId};
+use history::{AttemptClaim, AttemptStore, SearchId, UtcSeconds};
 use sailing::{CruiseLine, Date, Fetch, FetchError};
 use serde::Serialize;
 use serde_json::Value;
@@ -89,6 +95,10 @@ const RECORDS_KEY: &str = "Records";
 
 /// The `eventSource` of a record SQS sends.
 const SQS_SOURCE: &str = "aws:sqs";
+
+/// The record's attributes, and the one that holds when SQS was sent the message.
+const ATTRIBUTES_KEY: &str = "attributes";
+const SENT_TIMESTAMP_KEY: &str = "SentTimestamp";
 
 /// The message body's one key.
 const SEARCH_ID_KEY: &str = "searchId";
@@ -132,7 +142,7 @@ pub fn queue_config_from(lookup: impl Fn(&str) -> Option<String>) -> Result<Queu
     Ok(QueueConfig { table, notifier })
 }
 
-/// Whether `payload` is an SQS event rather than a schedule's `{"search": n}`: an object with a
+/// Whether `payload` is an SQS event rather than a run by hand's payload: an object with a
 /// `Records` key. [`queued_search`] then judges the rest.
 #[must_use]
 pub fn is_queue_event(payload: &Value) -> bool {
@@ -193,6 +203,22 @@ pub fn queued_search(payload: &Value) -> Result<SearchId, Refused> {
         Some(Ok(id)) => Ok(id),
         _ => refuse("Its record's `searchId` is not 64 lowercase hexadecimal digits."),
     }
+}
+
+/// When SQS was sent the event's one message, from its record's `SentTimestamp` attribute,
+/// milliseconds since the epoch as a string, in whole seconds; `None` when the attribute is absent
+/// or is not such a number. The event is otherwise judged by [`queued_search`].
+#[must_use]
+pub fn queued_sent_at(payload: &Value) -> Option<UtcSeconds> {
+    let millis: i64 = payload
+        .get(RECORDS_KEY)?
+        .get(0)?
+        .get(ATTRIBUTES_KEY)?
+        .get(SENT_TIMESTAMP_KEY)?
+        .as_str()?
+        .parse()
+        .ok()?;
+    Some(UtcSeconds(millis.div_euclid(1000)))
 }
 
 /// Starts the notifier, asynchronously.
@@ -293,6 +319,8 @@ where
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QueuedOutcome {
+    /// SQS was sent the message on an earlier UTC day: nothing was read, claimed or written.
+    Stale,
     /// No watch holds the search any more: nothing was read, claimed or written.
     Dropped,
     /// The search's attempt for the day was claimed already: nothing more was read or written.
@@ -312,6 +340,7 @@ impl QueuedOutcome {
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
+            Self::Stale => "stale",
             Self::Dropped => "dropped",
             Self::AlreadyAttempted => "already_attempted",
             Self::Checked => "checked",
@@ -332,6 +361,9 @@ pub enum NotifierStep {
     NotConfigured,
     /// Another of the day's searches has no check yet.
     NotDone,
+    /// Every search was checked, but the UTC day turned before the notifier was asked for, so it
+    /// was not invoked (D113). The backstop schedule covers the day.
+    DayOver,
     /// The notifier was invoked.
     Invoked,
     /// The notifier's invoke failed. The backstop schedule covers the day.
@@ -348,6 +380,7 @@ impl NotifierStep {
             Self::NotAsked => "not_asked",
             Self::NotConfigured => "not_configured",
             Self::NotDone => "not_done",
+            Self::DayOver => "day_over",
             Self::Invoked => "invoked",
             Self::InvokeFailed => "invoke_failed",
             Self::ReadFailed => "read_failed",
@@ -493,7 +526,7 @@ where
         _ => None,
     };
     let (notifier, notifier_error) = if outcome == QueuedOutcome::Checked {
-        notifier_step(watches, store, day, notifier)
+        notifier_step(watches, store, day, clock, notifier)
     } else {
         (NotifierStep::NotAsked, None)
     };
@@ -513,13 +546,15 @@ where
     }
 }
 
-/// Asks whether the day's every search has its check stored, and, when so, starts the notifier.
-/// The day's searches are read afresh from `watches`, after this invocation's check is stored
-/// (`checker::all_checked`'s rule): a search added to a watch while the read ran is among them.
+/// Asks whether the day's every search has its check stored, and, when so and while `clock` still
+/// reads the UTC day `day` (D113), starts the notifier. The day's searches are read afresh from
+/// `watches`, after this invocation's check is stored (`checker::all_checked`'s rule): a search
+/// added to a watch while the read ran is among them.
 fn notifier_step<W: WatchStore, S: SearchStore>(
     watches: &W,
     store: &S,
     day: Date,
+    clock: &dyn Clock,
     notifier: Option<&dyn Invoker>,
 ) -> (NotifierStep, Option<String>) {
     let Some(notifier) = notifier else {
@@ -531,6 +566,7 @@ fn notifier_step<W: WatchStore, S: SearchStore>(
     match all_checked(store, day, &days.searches) {
         Err(_) => (NotifierStep::ReadFailed, None),
         Ok(false) => (NotifierStep::NotDone, None),
+        Ok(true) if utc_day(clock.now()) != Some(day) => (NotifierStep::DayOver, None),
         Ok(true) => match notifier.invoke_notifier() {
             Ok(()) => (NotifierStep::Invoked, None),
             Err(code) => (NotifierStep::InvokeFailed, Some(code)),
@@ -540,7 +576,9 @@ fn notifier_step<W: WatchStore, S: SearchStore>(
 
 /// Handles the message that names `search_id` for the UTC day the clock reads now, with
 /// [`check_queued`] on the blocking pool (D50): the stores, the HTTP client and the invoker are
-/// moved onto it. A check that panics becomes an [`ErrorKind::Stopped`] error.
+/// moved onto it. A check that panics becomes an [`ErrorKind::Stopped`] error. A message SQS was
+/// sent (`sent`, from [`queued_sent_at`]) on an earlier UTC day is [`QueuedOutcome::Stale`], and
+/// nothing is read.
 ///
 /// # Errors
 ///
@@ -549,6 +587,7 @@ pub async fn check_queued_at<W, S, F, M, C, I>(
     watches: W,
     store: S,
     search_id: SearchId,
+    sent: Option<UtcSeconds>,
     make_fetch: M,
     clock: C,
     notifier: Option<I>,
@@ -562,6 +601,13 @@ where
     I: Invoker + Send + 'static,
 {
     let day = utc_day(clock.now()).ok_or(Refused::Clock)?;
+    if sent.and_then(utc_day).is_some_and(|sent| sent < day) {
+        return Ok(QueuedResponse::without_check(
+            day,
+            search_id,
+            QueuedOutcome::Stale,
+        ));
+    }
     let task = {
         let search_id = search_id.clone();
         tokio::task::spawn_blocking(move || {

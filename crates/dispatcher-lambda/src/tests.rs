@@ -266,6 +266,7 @@ fn the_days_searches_go_in_batches_of_at_most_ten() {
         assert_eq!(response.searches, count);
         assert_eq!(response.queued, count);
         assert_eq!(response.failed, []);
+        assert!(!response.short(), "{count} searches, every one queued");
         // Each search once, in the order of its id.
         let ids: Vec<&str> = queue
             .batches
@@ -325,6 +326,10 @@ fn a_failed_entry_is_reported_by_its_search_and_the_rest_are_sent() {
     assert_eq!(queue.batches.len(), 3, "Every batch is still sent");
     assert_eq!(response.searches, 25);
     assert_eq!(response.queued, 23);
+    assert!(
+        response.short(),
+        "The invocation fails, after every batch is sent (D112)"
+    );
     assert_eq!(
         response.failed,
         [
@@ -353,6 +358,7 @@ fn a_failed_batch_fails_each_of_its_entries_and_the_other_batches_are_sent() {
     );
     assert_eq!(response.queued, 15);
     assert_eq!(response.failed.len(), 10);
+    assert!(response.short(), "The invocation fails (D112)");
     assert!(
         response
             .failed
@@ -379,21 +385,104 @@ fn an_entry_the_queue_does_not_answer_for_is_a_failure() {
     let response = dispatched(&store, &mut queue);
     assert_eq!(response.queued, 1);
     assert_eq!(response.failed.len(), 1);
+    assert!(
+        response.short(),
+        "An unanswered entry fails the invocation too (D112)"
+    );
     assert_eq!(response.failed[0].search_id.as_str(), first);
     assert_eq!(response.failed[0].code, "missing_result");
 }
 
 #[test]
-fn a_refused_url_and_an_unreadable_watch_are_counted_and_stop_nothing() {
-    let mut store = store_of(2);
-    store.put_watch(watch("refused", &[(CruiseLine::Celebrity, REFUSED)]));
+fn a_run_with_one_unreadable_watch_queues_every_other_search_and_then_fails() {
+    let mut store = store_of(12);
     store.put_unreadable_watch("broken", "Its title is missing");
     let mut queue = FakeQueue::default();
     let response = dispatched(&store, &mut queue);
-    assert_eq!(response.searches, 2);
-    assert_eq!(response.queued, 2);
-    assert_eq!(response.refused_urls, 1);
+    assert_eq!(response.searches, 12);
+    assert_eq!(
+        response.queued, 12,
+        "Every readable watch's search is queued"
+    );
+    assert_eq!(queue.batches.concat().len(), 12);
     assert_eq!(response.unreadable_watches, 1);
+    assert!(!response.short());
+    assert!(response.incomplete(), "The invocation fails (D117)");
+    let failure = response.failure().expect("The invocation fails (D117)");
+    assert_eq!(failure, "Day 2026-12-03: 1 watch items could not be read");
+    assert!(!failure.contains("broken"), "No watch's id: {failure}");
+}
+
+#[test]
+fn a_refused_url_queues_every_other_search_and_then_fails_by_its_count_alone() {
+    let mut store = store_of(2);
+    store.put_watch(watch("refused", &[(CruiseLine::Celebrity, REFUSED)]));
+    let mut queue = FakeQueue::default();
+    let response = dispatched(&store, &mut queue);
+    assert_eq!((response.searches, response.queued), (2, 2));
+    assert_eq!(response.refused_urls, 1);
+    assert!(!response.short(), "A refused URL is no search of the day's");
+    assert!(response.incomplete(), "The invocation fails (D117)");
+    let failure = response.failure().expect("The invocation fails (D117)");
+    assert_eq!(failure, "Day 2026-12-03: 1 watch search URLs were refused");
+    assert!(
+        !failure.contains("refused\"") && !failure.contains("https") && !failure.contains('@'),
+        "No watch's id, URL or address: {failure}"
+    );
+}
+
+#[test]
+fn a_clean_run_succeeds() {
+    let store = store_of(11);
+    let mut queue = FakeQueue::default();
+    let response = dispatched(&store, &mut queue);
+    assert_eq!((response.searches, response.queued), (11, 11));
+    assert!(!response.short());
+    assert!(!response.incomplete());
+    assert_eq!(response.failure(), None);
+}
+
+#[test]
+fn a_short_count_still_fails_and_every_reason_is_named() {
+    let mut store = store_of(2);
+    store.put_unreadable_watch("broken", "Its title is missing");
+    store.put_watch(watch("refused", &[(CruiseLine::Celebrity, REFUSED)]));
+    let mut probe = FakeQueue::default();
+    dispatched(&store, &mut probe);
+    let mut queue = FakeQueue::default();
+    queue.silent.push(probe.batches[0][0].id.clone());
+    let response = dispatched(&store, &mut queue);
+    assert_eq!(
+        response.failure().expect("The invocation fails"),
+        "Day 2026-12-03: 1 of the day's 2 searches were not queued; 1 watch items could not be \
+         read; 1 watch search URLs were refused"
+    );
+
+    let clean = store_of(2);
+    let mut queue = FakeQueue::default();
+    queue.silent.push(probe.batches[0][0].id.clone());
+    let response = dispatched(&clean, &mut queue);
+    assert!(response.short() && !response.incomplete());
+    assert_eq!(
+        response.failure().expect("A short count fails (D112)"),
+        "Day 2026-12-03: 1 of the day's 2 searches were not queued"
+    );
+}
+
+#[test]
+fn short_is_exactly_fewer_queued_than_searched() {
+    let answer = |searches, queued| DispatchResponse {
+        day: day(),
+        searches,
+        queued,
+        failed: Vec::new(),
+        refused_urls: 0,
+        unreadable_watches: 0,
+    };
+    assert!(!answer(0, 0).short());
+    assert!(!answer(2, 2).short());
+    assert!(answer(2, 1).short());
+    assert!(answer(2, 0).short());
 }
 
 // The answer.

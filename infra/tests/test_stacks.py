@@ -295,11 +295,11 @@ def test_every_role_in_every_stack_carries_the_boundary(exists: object) -> None:
             roles += 1
             boundary = _resolved(role["Properties"]["PermissionsBoundary"])
             assert boundary == BOUNDARY_ARN
-    # The deploy role and the application stack's ten roles are there in both cases, so the loop
-    # above has checked something: the probe's, the checker's and the notifier's two each
-    # (E0.6-T03-S01), the rehearsal's, the history function's and their GitHub role
-    # (E0.4-T03-S02), and the API function's (E0.7-T04-S02).
-    assert roles == 11  # noqa: PLR2004 - The deploy role and the application stack's ten.
+    # The deploy role and the application stack's eleven roles are there in both cases, so the loop
+    # above has checked something: the probe's, the notifier's (E0.6-T03-S01) and the
+    # dispatcher's (E0.7-T04-S01) two each, the checker's one, the rehearsal's, the history
+    # function's and their GitHub role (E0.4-T03-S02), and the API function's (E0.7-T04-S02).
+    assert roles == 12  # noqa: PLR2004 - The deploy role and the application stack's eleven.
 
 
 def test_a_role_a_later_story_adds_carries_the_boundary_too() -> None:

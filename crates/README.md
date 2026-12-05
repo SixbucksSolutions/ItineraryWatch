@@ -12,8 +12,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 | `api-lambda` | The API Lambda function (E0.7-T02-S01, E0.7-T03-S01, D104, D106, D108, D112), behind an API Gateway HTTP API with payload format 2.0 (`ApiRequest::from_event`, `ApiResponse::to_event`): `GET /`, v0.7's demo page, one HTML document with one inline script that signs in with ClerkJS loaded from Clerk's Frontend API and calls the routes, sent with a Content-Security-Policy holding that script's SHA-256; `POST /login`, the caller's user, found through its identity or made, its address brought up to the token's `email` claim; `GET` and `PATCH /users/{id}`, the caller's own user and its time zone, checked against jiff's compiled-in IANA database; and `GET` and `POST /watches` and `GET`, `PATCH` and `DELETE /watches/{id}`, the caller's own watches as `watch::OwnedWatchStore` keeps them, each URL checked by its line's adapter (`checker::line_search_id`), and a search no watch held before queued at once through `dispatcher-lambda`'s `Queue`. `Verifier` checks Clerk's session token from the `Authorization` header with no network call: RS256 by the configured PEM key through `jsonwebtoken` on aws-lc-rs, the issuer exactly, 5 seconds' leeway on `exp`, `nbf` and `iat`, `azp` one of the configured origins and `sts` `active`. Its configuration is `ITINERARYWATCH_TABLE`, four `ITINERARYWATCH_CLERK_` variables and `ITINERARYWATCH_QUEUE_URL` (`config_from`), its stores `store::DynamoStore` as the `account::AccountStore` and the `watch::OwnedWatchStore`, and its queue `dispatcher_lambda::SqsQueue`, all three held to one deadline a request, 20 seconds from its start (`REQUEST_DEADLINE`). The application stack deploys it as `itinerarywatch-api` (E0.7-T04-S02, `infra/README.md`) |
 | `celebrity` | The Celebrity adapter (E0.3-T02-S01): a Celebrity search URL in, its `cruiseSearch` GraphQL query (D24) asked one page of 24 cruises after another, at most 5 pages (D57), with the search's sort and the market stated in headers (D33, D50), and every sailing out as a `sailing::Sailing` with its days and their stops (D59), or a failure with its reason (D9), with the market checked on every sailing, each sailing's own itinerary code checked against its cruise's, and its cruise's `sailingNights` checked against its days less one, a day of several stops counting as one (D61, E0.5-T01-S03). A search of more than 120 cruises is `incomplete`. A search's canonical form (E0.4-T02-S02) is `celebrity:country=USA&currency=USD&search=` and the filters as sent, from the same parse as the read: the `sort`, ignored parameters such as `utm_*`, and an absent market's spelling are left out, and the filters are never reordered. `examples/read_once.rs` reads one search through the adapter with one real request per page, and MUST NOT be run in a loop |
 | `checker` | The check routine (E0.4-T02-S02): `check_search` checks one search for a given UTC day, with the time from a `Clock` (`SystemClock` for the Lambda function), through its line's adapter and a `Fetch`, and records it with `history::record_check` in any `history::Store`. It is refused before any request when the day is already checked or is not after the last successful check; a failed read is recorded as a check (D9). `search_id` is the search's id, the SHA-256 of its adapter's canonical form in lowercase hex (`docs/history-table.md`). Since E0.7-T01-S04 (D104) it also gives the day's searches from the watches: `days_searches` reads every watch through a `watch::WatchStore` and gives every distinct search, by id, with its line and URL, in the order of its id, the least URL in byte order kept where two watches hold one search, beside each URL its adapter refuses (named by its watch's id) and each unreadable watch, neither of which stops the rest; `claim_attempt` claims a search's attempt for a UTC day before its read, a claim lost being no error; and `all_checked` is true only when every one of the day's searches has its check for the day stored, attempts not counting, so that a check finishing while another line's read runs never starts the notifier early. `adapter_of` and `line_search_id` are the one place a URL is mapped to its adapter and id, which `checker-lambda` uses too. It makes no request of its own and reads no clock but the `Clock` it is given |
-| `checker-lambda` | The checker Lambda function (E0.4-T03-S01, E0.5-T03-S01, E0.7-T02-S02): each invocation checks one search, inside `spawn_blocking` (D50), through `checker::check_search` with the adapter of the search's line, `CelebrityAdapter` or, through `NorwegianAdapter::read_with_cache`, the Norwegian adapter, with that line's real `ReqwestFetch` (`LineFetch`), `checker::SystemClock` and `store::DynamoStore`, for the UTC day the clock reads as the invocation starts, after putting the search's `META` item. **Two payloads name the search.** `{"search": n}`, the schedules' (D110), names a configured search by its 0-based index, and returns `{"day": ..., "searchIndex": n, "searches": [...]}`, its one search `checked` with its check and changes, `already_checked`, `not_after_last_success` or an `error` with its kind and sentence, and, for a Norwegian read, each response's cache values as `responses` and `droppedOutsideMonths` (D90); its searches and the table come from its environment, set by the application stack. **An SQS event**, `{"Records": [one record]}` whose body is `{"searchId": "<64 hex>"}`, names a search of the watches by its id: the day's searches are read from the watches, **a message naming an id no watch holds is dropped unread and unclaimed**, else the search's attempt is claimed (a claim lost reads nothing more), its `META` item put and the check made with the check item last, and **only when that invocation stored the day's check**, `checker::all_checked` is asked and, when true and `ITINERARYWATCH_NOTIFIER` is set, the notifier is invoked asynchronously (`InvocationType::Event`, payload `{}`) through the `Invoker` trait and `aws-sdk-lambda`; a failed invoke is logged and answered, never an error. It returns `{"day", "searchId", "outcome", "search", "error", "notifier"}` and an `error` outcome fails the invocation, for the dead-letter queue. Any other payload is refused before any check. The stack deploys it as `itinerarywatch-checker`; a daily EventBridge Scheduler schedule for each search invokes it, and `.github/workflows/check-run.yml` invokes it by hand, once for each search; E0.7-T04-S01 replaces the schedules with the queue |
-| `dispatcher-lambda` | The dispatcher Lambda function (E0.7-T02-S02, D104), **not deployed until E0.7-T04-S01** (D110): its payload is exactly `{}`, and for the UTC day the clock reads it sends one FIFO message a distinct search of the watches (`checker::days_searches`), body `{"searchId":"<64 hex>"}`, `MessageGroupId` the cruise line's name (`celebrity`, `norwegian`) and `MessageDeduplicationId` `<YYYY-MM-DD>-<search id>`, in batches of at most 10 behind the `Queue` trait, which `api-lambda` shares with `queue_searches` and `is_fifo_queue_url` (E0.7-T03-S01); `SqsQueue` is the real one, SQS's `SendMessageBatch` through `aws-sdk-sqs`, bounded by the checker's constants, and by a deadline when it is given one (`with_deadline`, `DEADLINE_CODE`). A failed entry or batch is reported by search id and error code and the rest are sent. It needs `ITINERARYWATCH_TABLE` and `ITINERARYWATCH_QUEUE_URL`, and returns `{"day", "searches", "queued", "failed", "refusedUrls", "unreadableWatches"}` |
+| `checker-lambda` | The checker Lambda function (E0.4-T03-S01, E0.5-T03-S01, E0.7-T02-S02, E0.7-T04-S01): each invocation checks one search of the watches, inside `spawn_blocking` (D50), through `checker::check_search` with the adapter of the search's line, `CelebrityAdapter` or, through `NorwegianAdapter::read_with_cache`, the Norwegian adapter, with that line's real `ReqwestFetch` (`LineFetch`), `checker::SystemClock` and `store::DynamoStore`, for the UTC day the clock reads as the invocation starts, after putting the search's `META` item. **Three payloads.** **An SQS event**, `{"Records": [one record]}` whose body is `{"searchId": "<64 hex>"}`, from the checks queue: a message sent on an earlier UTC day is dropped unread (`stale`), the day's searches are read from the watches, **a message naming an id no watch holds is dropped unread and unclaimed**, else the search's attempt is claimed (a claim lost reads nothing more), its `META` item put and the check made with the check item last, and **only when that invocation stored the day's check**, `checker::all_checked` is asked and, when true, the notifier is invoked asynchronously (`InvocationType::Event`, payload `{}`) **only while the UTC day is still the one checked** (D113); a failed invoke is logged and answered, never an error. It returns `{"day", "searchId", "outcome", "search", "error", "notifier"}` and an `error` outcome fails the invocation, for the dead-letter queue, **after setting its message's visibility to 0** through `ITINERARYWATCH_QUEUE_URL` (D117), as a refused event or configuration does, so that its line's FIFO group is free at once. **`{"list": "searches"}`** returns the day's searches' ids and cruise lines, and no URL. **`{"searchId": "<64 hex>"}`**, a run by hand, checks that search of the watches with no claim and no notifier (D108), and returns `{"day", "searchId", "searches": [...]}`, its one search `checked` with its check and changes, `already_checked`, `not_after_last_success` or an `error` with its kind and sentence, and, for a Norwegian read, each response's cache values as `responses` and `droppedOutsideMonths` (D90). Any other payload is refused before any check. The stack deploys it as `itinerarywatch-checker`, triggered by the checks queue, and `.github/workflows/check-run.yml` invokes it by hand, once for each of the day's searches |
+| `dispatcher-lambda` | The dispatcher Lambda function (E0.7-T02-S02, E0.7-T04-S01, D104, D112), deployed as `itinerarywatch-dispatcher` and run once a day by its schedule: its payload is exactly `{}`, and for the UTC day the clock reads it sends one FIFO message a distinct search of the watches (`checker::days_searches`), body `{"searchId":"<64 hex>"}`, `MessageGroupId` the cruise line's name (`celebrity`, `norwegian`) and `MessageDeduplicationId` `<YYYY-MM-DD>-<search id>`, in batches of at most 10 behind the `Queue` trait, which `api-lambda` shares with `queue_searches` and `is_fifo_queue_url` (E0.7-T03-S01); `SqsQueue` is the real one, SQS's `SendMessageBatch` through `aws-sdk-sqs`, bounded by the checker's constants, and by a deadline when it is given one (`with_deadline`, `DEADLINE_CODE`). A failed entry or batch is reported by search id and error code and the rest are sent. It needs `ITINERARYWATCH_TABLE` and `ITINERARYWATCH_QUEUE_URL`, returns `{"day", "searches", "queued", "failed", "refusedUrls", "unreadableWatches"}`, and fails when it queued fewer than the day's searches (D112), or when a watch item could not be read or a watch's search URL was refused (D117), in either case after sending every one it can |
 | `history-lambda` | The history Lambda function (E0.4-T03-S02, E0.7-T02-S02): each invocation reads one page of the day's searches' history with `history_view::history_of` from `store::DynamoStore` over the data table, on the blocking pool, and returns it in `history-view`'s JSON with `"next"`. The searches are every distinct search the watches hold (`checker::days_searches`, in the order of their ids), at most 10 a page (`PAGE_SIZE`), from the payload `{}` (the first page) or `{"after": "<search id>"}` (the page after that id); `next` is the page's last id when more follow, else `null`. Its table comes from `ITINERARYWATCH_TABLE` alone, read by `checker_lambda::table_config`; `ITINERARYWATCH_SEARCHES` is no longer required. It writes nothing, and reads with `Query` only. The stack deploys it as `itinerarywatch-history`, and `.github/workflows/history-show.yml` invokes it |
 | `history-view` | The history as the rehearsal and the history function return it (E0.4-T03-S02): `history_of` reads, through four of `history::Store`'s methods only, each a `Query` over `DynamoDB`, each search's last successful day, checks, listings (with their first and last listed days, D76) and changes, and every sailing those searches listed, once, with its versions, in one JSON shape. It writes nothing, and its tests run over `history::MemoryStore` |
 | `history` | The sailing history and its comparison (E0.4-T01-S01, D10, D11, D66, D75): `compare`, a pure function from a search's state (the day of its last successful check and its listings, each with the version it last saw and the spans it was listed), the latest versions of the sailings a check read, the versions the search saw where they are not the latest, and the check's outcome, to the writes that record it: new versions, listings, changes `new`, `changed` or `removed`, and the check, last, which `check_record` builds for a caller that returns it. A sailing is `changed` for a search only when its record differs by content from the version that search saw (D75), and `compare` returns an error rather than guess when that version is missing. A search's first successful check is its baseline and reports nothing; a failed check stores only its check (D9). The `Store` trait holds the reads and writes, whose reads of a search's state and of versions MUST be strongly consistent; `MemoryStore` is the in-memory one, which a test can cut off after a given number of writes; and `record_check` refuses a day already checked, then writes in order, the check only if none exists for its day. `AttemptStore`, a `Store` that also claims a search's attempt for a UTC day once (`Attempt`, `AttemptClaim`, E0.7-T01-S04), is implemented by `MemoryStore`, where a claim counts as a write, and by `store::DynamoStore`. Its rustdoc says how the writes' order and keys let the next check finish one cut off halfway, on the same UTC day or a later one, with no duplicate version or change. It makes no request and reads no clock |
@@ -128,12 +128,10 @@ cargo lambda build --release --arm64 --locked
 
 ## `checker-lambda`
 
-- **Two payloads name the search to check** (E0.7-T02-S02, D110): `{"search": n}`, the schedules'
-  and `check-run.yml`'s, and an SQS event. **`{"search": n}` MUST keep working exactly as before
-  E0.7 until E0.7-T04-S01 removes the schedules and the searches' variable**: the same answer,
-  refusals and environment, and **it never claims an attempt and never invokes the notifier**; a
-  check made through it still counts toward the day's last (`checker::all_checked` counts checks,
-  not attempts). The rest of this list is `{"search": n}`'s, except where it says the queue.
+- **Three payloads, and nothing else** (E0.7-T04-S01, D110): an SQS event from the checks queue,
+  and `{"list": "searches"}` and `{"searchId": "<id>"}` from `check-run.yml`, a run by hand. An SQS
+  event is told apart by its `Records` key (`is_queue_event`). The schedules' `{"search": n}` and
+  `ITINERARYWATCH_SEARCHES` are gone: every payload's searches are the watches'.
 - **An SQS event MUST be exactly `{"Records": [one record]}`** (`queued_search`): the record's
   `eventSource` is `aws:sqs` and its `body` is exactly `{"searchId": "<64 lowercase hex>"}`, so a
   message names its search by its id only. Batch size 1: a list of two records, a body with
@@ -141,54 +139,80 @@ cargo lambda build --release --arm64 --locked
   any read, with a sentence that repeats nothing the event holds. The envelope is read with
   `serde_json`, not `aws_lambda_events`, since the function reads two fields of it.
   **The queue's path needs `ITINERARYWATCH_TABLE` only** (`queue_config_from`), and
-  `ITINERARYWATCH_NOTIFIER`, the notifier's function name, where it is set; **it MUST NOT need
-  `ITINERARYWATCH_SEARCHES`**, and ignores it.
+  `ITINERARYWATCH_NOTIFIER`, the notifier's function name, where it is set, as the stack sets it.
+- **A message sent on an earlier UTC day than the clock reads MUST be dropped unread and
+  unclaimed** (`stale`, E0.7-T04-S01), by the record's `attributes.SentTimestamp`, before the
+  watches are read: a day's message that was not handled within its day checks nothing on the
+  next, whose own message the dispatcher queues. A record with no `SentTimestamp` is checked.
 - **The queue's order, for the UTC day the clock reads as the invocation starts, MUST be**: the
   day's searches are read from the watches (`checker::days_searches`); **a message naming an id
   none holds is dropped unread and unclaimed** (`dropped`, no write at all); else the attempt is
   claimed (`checker::claim_attempt`), and **a lost claim reads nothing more**
   (`already_attempted`), so a message delivered twice never reads a line twice in a UTC day; else
-  the search's `META` item is put and the check made as `{"search": n}` makes it
-  (`check_one_reporting`), **the check item last, as the commit point** (D66). **Only when that
-  invocation stored the day's check**, whether a read or a failed read (D9), `checker::all_checked`
-  is asked, where `ITINERARYWATCH_NOTIFIER` is set, over **the day's searches read afresh from
-  the watches after the check is stored**, so that a search added to a watch during the read keeps
-  the day from being done; when it is true, the notifier is invoked **asynchronously**
+  the search's `META` item is put and the check made (`check_one_reporting`), **the check item
+  last, as the commit point** (D66). **Only when that invocation stored the day's check**,
+  whether a read or a failed read (D9), `checker::all_checked` is asked, where
+  `ITINERARYWATCH_NOTIFIER` is set, over **the day's searches read afresh from the watches after
+  the check is stored**, so that a search added to a watch during the read keeps
+  the day from being done; when it is true, **and the clock still reads the UTC day the check was
+  for** (D113, `day_over` otherwise, with nothing invoked: the day after's run would decide the
+  wrong day), the notifier is invoked **asynchronously**
   (`InvocationType::Event`, payload `{}`) through the `Invoker` trait, whose real one,
   `LambdaInvoker`, is Lambda's `Invoke` through `aws-sdk-lambda`, bounded by the same constants as
   the `DynamoDB` client and run from `spawn_blocking`. **Unset, it invokes nothing** and the answer
   says `not_configured` (D110). **A failed invoke MUST NOT fail the invocation**: it is logged and
-  answered with the AWS error code, and the notifier's backstop schedule covers the day (T04).
+  answered with the AWS error code, and the notifier's 12:00 UTC backstop schedule covers the day.
 - **The queue's answer is `{"day", "searchId", "outcome", "search", "error", "notifier"}`**:
-  `outcome` is `dropped`, `already_attempted`, `checked`, `already_checked`,
+  `outcome` is `stale`, `dropped`, `already_attempted`, `checked`, `already_checked`,
   `not_after_last_success` or `error`; `search` is the search's outcome in the checker's own JSON
   (above) when a check ran, else `null`; `error` is `{"kind", "error"}` for an `error`, else `null`;
-  `notifier` is `not_asked`, `not_configured`, `not_done`, `invoked`, `invoke_failed` or
-  `read_failed`, with `notifierError` (an AWS error code, never a message) after a failed call.
+  `notifier` is `not_asked`, `not_configured`, `not_done`, `day_over`, `invoked`, `invoke_failed`
+  or `read_failed`, with `notifierError` (an AWS error code, never a message) after a failed call.
   **An invocation whose outcome is `error` MUST return an error**, so that its message goes to the
   dead-letter queue (D104); every other outcome is an answer. Its log lines follow the rule below,
   and name the search by its id alone.
-- **Its role MUST NOT call an action it lacks** (D110): the queue's path reads the watches with
-  `Query`, and its attempt, `META` and check items with `GetItem` and `PutItem`, the actions the
-  checker's role holds today, and invokes the notifier only where `ITINERARYWATCH_NOTIFIER` is set,
-  which T04-S01 sets with `lambda:InvokeFunction`.
-- **Its searches and its table come from its environment only**: `ITINERARYWATCH_SEARCHES`, a
-  JSON list of search URLs, and `ITINERARYWATCH_TABLE`, the table's name, which the application
-  stack sets from CDK context (`infra/README.md`, "The checker"). **The schedules' payload MUST
-  be exactly `{"search": n}`** (`search_index`), `n` the 0-based index of a configured search, so
-  that no caller can make it read another URL or write another table (D66, D86).
+- **Before an SQS invocation returns any error, it MUST set its message's visibility to 0**
+  (D117, `release.rs`, `settle`): an `error` outcome, and a refused event or configuration alike.
+  The release is SQS's `ChangeMessageVisibility` with `VisibilityTimeout` 0 on the record's
+  `receiptHandle`, through the queue at `ITINERARYWATCH_QUEUE_URL` (an `https` URL whose path ends
+  in `.fifo`, checked; `queue_url_from`), with an `aws-sdk-sqs` client bounded by the same
+  constants as the others (`sqs_config`), behind the `Releaser` trait, whose real one is
+  `SqsReleaser`. SQS then hands the message out at its next poll and, with `maxReceiveCount` 1,
+  moves it to the dead-letter queue, so the line's FIFO group is free within seconds rather than
+  the queue's 5,400. **An answer that does not fail, `stale` and `dropped` included, never touches
+  the visibility**, and Lambda's trigger deletes its message. **A release that fails is logged by
+  its AWS error code alone, and the invocation still fails**; where the variable is unset or
+  malformed, or the event has no receipt handle, nothing is released and it still fails. **The
+  receipt handle and the queue's address MUST NOT be logged.** An invocation that dies without
+  returning, such as on its timeout, releases nothing: its message holds its line's group for the
+  visibility timeout, up to 90 minutes.
+- **Its role MUST NOT call an action it lacks** (D110): every path reads the watches with `Query`,
+  and its attempt, `META` and check items with `GetItem` and `PutItem`; the queue's path invokes
+  the notifier, by its function name, with `lambda:InvokeFunction` on the notifier alone, Lambda's
+  trigger receives and deletes its message with the role's SQS actions, and a failed invocation
+  releases its message with the role's `sqs:ChangeMessageVisibility` on the checks queue.
+- **`{"list": "searches"}` MUST only read the watches** (`list_searches`): it answers
+  `{"searches": [{"searchId", "cruiseLine"}]}`, the day's searches in the order of their ids, with
+  no URL, so that `check-run.yml` learns which searches to run with no right beyond invoking the
+  checker.
+- **`{"searchId": "<id>"}` MUST check that search of the watches, by the URL they hold for it, with
+  no claim and no notifier** (`check_by_hand`, D108): a run by hand is not the day's message, so
+  its claim would make that message read nothing, and only the notifier's schedule, the day's last
+  check and `summary-run.yml` MAY start the notifier. Its check counts toward the day being done
+  as any check does; a search checked that day already is refused by the check routine with no
+  request. **A search no watch holds is refused**, with nothing read but the watches, so that no
+  caller can make it read another URL or write another table (D66, D86). The answer is
+  `{"day", "searchId", "searches": [one outcome]}`, the shape `check-run.yml` renders.
 - **A missing or malformed configuration or payload refuses the whole invocation before any
-  check**: no item is written and no request made. The searches MUST be a non-empty JSON list of
-  URLs, each on Celebrity's site or Norwegian's and accepted by that line's adapter, with no two
-  of one search, and the table's name one DynamoDB allows. The payload is refused when it is not
-  an object, has no `search` or another key beside it, its `search` is not a whole number from 0
-  (a string, `1.0`, `true`, `null` or a negative number), or it names no configured search. The
-  DynamoDB client's region and credentials are Lambda's own variables, read for each invocation; a
-  missing one refuses it too.
+  check**: no item is written and no request made. The table's name MUST be one DynamoDB allows.
+  The DynamoDB client's region and credentials are Lambda's own variables, read for each
+  invocation; a missing one refuses it too.
 - **One search is checked an invocation**, on the blocking pool, where its line's HTTP client is
   built and dropped and `DynamoStore`'s calls run on the runtime's handle. A check that panics is
-  an `error` of kind `stopped`. The stack gives each search its own daily schedule, 15 minutes
-  apart, and the function a reserved concurrency of 1, so two invocations never overlap (D66, D91).
+  an `error` of kind `stopped`. The stack triggers it from a FIFO queue grouped by cruise line, so
+  each line's searches are checked one at a time and the lines in parallel, with a reserved
+  concurrency of 5: the trigger's 2, one run by hand and a margin of 2 against throttling
+  (`infra/README.md`, "The day's checks", D117).
 - **A Celebrity search is read by `CelebrityAdapter` exactly as before v0.5**: its id, line, URL,
   `META` item, stored check and answer are unchanged, and a test pins Terry's search's id,
   `3068bd77...`. **A Norwegian search is read through `NorwegianAdapter::read_with_cache`**, with
@@ -202,7 +226,7 @@ cargo lambda build --release --arm64 --locked
   5 s, and each call at most 15 s with at most 3 attempts, the SDK's standard retry
   (`DYNAMODB_CALL_TIMEOUT` and its neighbours in `src/lib.rs`). The stack sizes the function's
   timeout on them, and `infra/tests/test_checker.py` pins the call's timeout.
-- **A log line names the search by its index and id, its outcome, the check's result and reason,
+- **A log line names the search by its id, its outcome, the check's result and reason,
   and its counts of sailings, requests, changes and, for Norwegian, responses, or an error's
   kind**, and MUST NOT hold a secret, a credential, a response's headers or body, a line's failure
   detail, a cache value, the payload or an error's sentence; those are in the answer only.
@@ -212,12 +236,12 @@ cargo lambda build --release --arm64 --locked
   read with its cache values, in `infra/tests/data/checker-answer.json`, which
   `scripts/history_summary.py`'s tests render; `ITINERARYWATCH_WRITE_ANSWER=1` writes it again
   after a change to the answer's shape. **It MUST NOT be invoked from the host**, or in a loop: an
-  invocation is a live read of the search it names. Each search's schedule invokes it once a UTC
-  day, and `check-run.yml` by hand, once for each search a run; a search whose check was written
-  that day is refused as `already_checked`, with no request made, and a search that came back
-  `error` is read again.
+  invocation is a live read of the search it names. The checks queue triggers it once a UTC day for
+  each search, and `check-run.yml` invokes it by hand, once for each search a run; a search whose
+  check was written that day is refused as `already_checked`, with no request made, and a search
+  that came back `error` is read again.
 - **`check-run.yml`'s job summaries show its answers through `scripts/history_summary.py`'s `check`
-  mode**, one a search: the UTC day, the search's index, then its outcome, with its count of
+  mode**, one a search: the UTC day, the search's id, then its outcome, with its count of
   sailings, requests and a table of its changes on a read, its D9 reason and detail on a failed
   read, the refusal on `already_checked` or `not_after_last_success`, the kind and sentence on an
   `error`, and a table of each response's cache values for a Norwegian read. A search's job fails on
@@ -226,8 +250,8 @@ cargo lambda build --release --arm64 --locked
 
 ## `dispatcher-lambda`
 
-- **It is not deployed until E0.7-T04-S01** (D110): the application stack does not build it, grant
-  it a role or schedule it in T02, and nothing invokes it. It is built, linted and tested only.
+- **The application stack deploys it as `itinerarywatch-dispatcher`** (E0.7-T04-S01), run once a
+  UTC day by its schedule at `checkerScheduleTime` (`infra/README.md`, "The day's checks").
 - **Its payload MUST be exactly `{}`**, refused before anything is read otherwise, with a sentence
   that repeats nothing the payload holds. **Its configuration is `ITINERARYWATCH_TABLE` and
   `ITINERARYWATCH_QUEUE_URL`**, an `https` SQS queue URL whose path ends in `.fifo`, checked at
@@ -250,11 +274,21 @@ cargo lambda build --release --arm64 --locked
 - **Its answer is `{"day", "searches", "queued", "failed", "refusedUrls", "unreadableWatches"}`**:
   the number of the day's searches, the number SQS accepted, each failed entry as
   `{"searchId", "code"}` with its AWS error code, and the counts of watch URLs their adapter
-  refuses and of watch items that cannot be read, neither of which stops the rest. **No answer
-  and no log line MAY hold a URL, the queue's address, a body or an error's message**: one log line
-  gives the counts, and each failed search is a warning with its id and its code.
-- **Its role will need** `dynamodb:Query` on the data table and `sqs:SendMessage` on the queue,
-  which T04-S01 grants.
+  refuses and of watch items that cannot be read, neither of which stops the rest being queued.
+  **No answer and no log line MAY hold a URL, the queue's address, a body or an error's
+  message**: one log line gives the counts, and each failed search is a warning with its id and
+  its code.
+- **An invocation that queued fewer messages than the day's searches MUST fail, after sending
+  every one it can** (D112, `DispatchResponse::short`): the answer is logged first, then the
+  function returns an error naming the counts, so that a search left unqueued shows as the
+  function's error, never as a success.
+- **An invocation that found an unreadable watch item or a refused search URL MUST fail too, but
+  only after every readable watch's searches are queued** (D117, `DispatchResponse::incomplete`):
+  one bad item MUST NOT cost the other watches their day. `DispatchResponse::failure` gives the
+  error, which names how many were short, unreadable or refused, and **MUST NOT name a URL, a
+  watch's id or an address**.
+- **Its role holds** `dynamodb:Query` on the data table and `sqs:SendMessage` on the checks queue,
+  which `SendMessageBatch` is authorized by, and nothing else but its logs.
 - **Its tests run over `watch::MemoryWatchStore` and a fake `Queue`**, with 0, 1, 10, 11 and 25
   searches, and one `SqsQueue` test calls a local port nothing listens on, so that they reach no
   AWS. **It MUST NOT be invoked from the host.**
@@ -285,7 +319,8 @@ cargo lambda build --release --arm64 --locked
   and `infra/`'s tests check that synth's mirror accepts each.
 - **Each step is two checks on its own simulated UTC day**, fixed so that every run shows the same
   days and times: step `n` is checked for 2026-12-0`n`, Celebrity's search read at 10:00 UTC that
-  day and Norwegian's at 10:15 UTC, as the checker's schedules are 15 minutes apart (D91).
+  day and Norwegian's at 10:15 UTC, 15 minutes apart, as the checker's schedules were until
+  E0.7-T04-S01 (D91).
 - **Step 1 empties `itinerarywatch-rehearsal` first**, every item, with
   `store::DynamoStore::delete_every_item`, so the rehearsal MAY be run again from the start.
 - **A step is an ordinary check of each search, so the check routine decides each one run out of

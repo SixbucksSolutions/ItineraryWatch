@@ -1,5 +1,5 @@
-//! The dispatcher Lambda function's logic (E0.7-T02-S02, D104): the day's searches, read from the
-//! watches, sent to the checker's FIFO queue, one message a search.
+//! The dispatcher Lambda function's logic (E0.7-T02-S02, E0.7-T04-S01, D104, D112): the day's
+//! searches, read from the watches, sent to the checker's FIFO queue, one message a search.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -20,6 +20,13 @@
 //! - **Messages MUST be sent in batches of at most [`BATCH_SIZE`]**, SQS's most, behind the
 //!   [`Queue`] trait. **A failed entry, or a failed batch, MUST be reported and MUST NOT stop the
 //!   rest**: every other batch is still sent.
+//! - **An invocation that queued fewer messages than the day's searches MUST fail, after sending
+//!   every one it can** (D112, [`DispatchResponse::short`]), so that a search left unqueued shows as
+//!   the function's error, never as a success.
+//! - **An invocation MUST fail when any watch item could not be read, or any watch's search URL was
+//!   refused by its adapter, but only after every readable watch's searches are queued** (D117,
+//!   [`DispatchResponse::incomplete`]): one bad item MUST NOT cost the other watches their day.
+//!   Its error and its log name how many, never a URL, a watch's id or an address.
 //! - **No answer and no log line MAY hold a URL, a queue's address, a message's body or an error's
 //!   message.** A failure is its search's id and its error's code only.
 //!
@@ -37,7 +44,8 @@
 //! ```
 //!
 //! `searches` is the day's distinct searches, `queued` those SQS accepted, and `refusedUrls` and
-//! `unreadableWatches` the counts `checker::days_searches` reports beside them, which stop nothing.
+//! `unreadableWatches` the counts `checker::days_searches` reports beside them, which stop no other
+//! watch's searches being queued but fail the invocation (D117).
 
 use std::fmt;
 
@@ -267,6 +275,54 @@ pub struct DispatchResponse {
     pub refused_urls: usize,
     /// How many watch items could not be read.
     pub unreadable_watches: usize,
+}
+
+impl DispatchResponse {
+    /// Whether fewer messages were queued than the day's searches, so that the invocation MUST
+    /// fail (D112), once every one it could send is sent.
+    #[must_use]
+    pub const fn short(&self) -> bool {
+        self.queued < self.searches
+    }
+
+    /// Whether a watch item could not be read, or a watch's search URL was refused by its adapter,
+    /// so that the invocation MUST fail (D117), once every readable watch's searches are queued.
+    #[must_use]
+    pub const fn incomplete(&self) -> bool {
+        self.unreadable_watches > 0 || self.refused_urls > 0
+    }
+
+    /// Why the invocation MUST fail, as a sentence of counts that holds no URL, id or address, or
+    /// `None` when it succeeds: it is [`short`](Self::short) (D112) or
+    /// [`incomplete`](Self::incomplete) (D117), or both.
+    #[must_use]
+    pub fn failure(&self) -> Option<String> {
+        let mut reasons = Vec::new();
+        if self.short() {
+            reasons.push(format!(
+                "{} of the day's {} searches were not queued",
+                self.searches - self.queued,
+                self.searches
+            ));
+        }
+        if self.unreadable_watches > 0 {
+            reasons.push(format!(
+                "{} watch items could not be read",
+                self.unreadable_watches
+            ));
+        }
+        if self.refused_urls > 0 {
+            reasons.push(format!(
+                "{} watch search URLs were refused",
+                self.refused_urls
+            ));
+        }
+        if reasons.is_empty() {
+            None
+        } else {
+            Some(format!("Day {}: {}", self.day, reasons.join("; ")))
+        }
+    }
 }
 
 /// The watches could not be read at all, so nothing was queued. Its text is a sentence for a

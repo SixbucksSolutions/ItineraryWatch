@@ -15,7 +15,6 @@ from aws_cdk.assertions import Template
 
 from app import build
 from itinerarywatch_infra.app_stack import (
-    CHECKER_MAX_SEARCHES,
     DYNAMODB_CALL_TIMEOUT_SECONDS,
     LAMBDA_MAX_TIMEOUT_SECONDS,
     NOTIFIER_ALERT_CALLS_PER_SEARCH,
@@ -31,13 +30,13 @@ from itinerarywatch_infra.app_stack import (
     NOTIFIER_TABLE_ACTIONS,
     NOTIFIER_TIMEOUT_SECONDS,
     NOTIFIER_WATCHES_CALLS,
-    check_environment_size,
 )
 from itinerarywatch_infra.config import (
-    CHECKER_SCHEDULE_SPACING_MINUTES,
+    CHECKS_BEFORE_BACKSTOP_MINUTES,
     DEFAULT_EMAIL_DOMAIN,
     DEFAULT_EMAIL_SENDER,
     MINUTES_A_DAY,
+    NOTIFIER_BACKSTOP_MINUTES,
 )
 
 if TYPE_CHECKING:
@@ -56,23 +55,10 @@ LOG_GROUP = f"/aws/lambda/{FUNCTION}"
 DATA_TABLE = "itinerarywatch-data"
 REHEARSAL_TABLE = "itinerarywatch-rehearsal"
 PROJECT_TAG = {"Key": "project", "Value": "itinerarywatch"}
-TERRY = (
-    "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~"
-    "2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD"
-)
-NORWEGIAN_TERRY = (
-    "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028"
-    "&durations=15,9-14&sort=duration_desc"
-)
 TIMEOUT_SECONDS = 900
 MEMORY_MIB = 256
 RETENTION_DAYS = 30
 DKIM_RECORDS = 3
-
-
-def _search(number: int) -> str:
-    """A Celebrity search of its own, which the adapter accepts."""
-    return f"https://www.celebritycruises.com/cruises?search=nights:{number}|visiting:CARI"
 
 
 @pytest.fixture(autouse=True)
@@ -163,15 +149,15 @@ def test_the_notifier_crate_is_a_workspace_member_with_its_binary() -> None:
 def test_the_crate_reads_the_variables_the_stack_sets() -> None:
     """The sender's variable is the notifier's; the table's is the checker's.
 
-    Since E0.7-T02-S02 the notifier reads the day's searches from the watches, not the searches'
-    variable, which the stack still sets for the checker (D110).
+    Since E0.7-T02-S02 the notifier reads the day's searches from the watches, and since
+    E0.7-T04-S01 no function is told the searches (D110).
     """
     notifier = (CRATES / "notifier-lambda" / "src" / "lib.rs").read_text(encoding="utf-8")
     assert 'pub const SENDER_VARIABLE: &str = "ITINERARYWATCH_SENDER";' in notifier
     main = (CRATES / "notifier-lambda" / "src" / "main.rs").read_text(encoding="utf-8")
     assert "table_config(variable)" in main
     checker = (CRATES / "checker-lambda" / "src" / "lib.rs").read_text(encoding="utf-8")
-    assert 'pub const SEARCHES_VARIABLE: &str = "ITINERARYWATCH_SEARCHES";' in checker
+    assert "SEARCHES_VARIABLE" not in checker
     assert 'pub const TABLE_VARIABLE: &str = "ITINERARYWATCH_TABLE";' in checker
 
 
@@ -214,7 +200,10 @@ def test_the_calls_are_bounded_by_the_checkers_constants() -> None:
 
 
 def test_the_timeout_is_lambdas_longest_and_holds_terrys_instances_fixed_calls() -> None:
-    """900 s; Terry's 23 calls before sends and version reads take 375 s at their bound, or less."""
+    """900 s; Terry's 24 calls before sends and version reads take 390 s at their bound, or less.
+
+    The watches are listed twice (D112): once for the day's searches, once to decide each watch.
+    """
     assert NOTIFIER_TIMEOUT_SECONDS == LAMBDA_MAX_TIMEOUT_SECONDS == TIMEOUT_SECONDS
     searches, watches = 2, 1
     fixed = (
@@ -229,10 +218,11 @@ def test_the_timeout_is_lambdas_longest_and_holds_terrys_instances_fixed_calls()
             + NOTIFIER_RESULT_CALLS
         )
     )
-    assert fixed == 23  # noqa: PLR2004 - The sum the comment states.
+    assert NOTIFIER_WATCHES_CALLS == 2  # noqa: PLR2004 - Listed twice, a page each (D112).
+    assert fixed == 24  # noqa: PLR2004 - The sum the comment states.
     used = fixed * DYNAMODB_CALL_TIMEOUT_SECONDS + NOTIFIER_HEADROOM_SECONDS
-    assert used == 375  # noqa: PLR2004 - The sum the comment states.
-    assert (NOTIFIER_TIMEOUT_SECONDS - used) // DYNAMODB_CALL_TIMEOUT_SECONDS == 35  # noqa: PLR2004
+    assert used == 390  # noqa: PLR2004 - The sum the comment states.
+    assert (NOTIFIER_TIMEOUT_SECONDS - used) // DYNAMODB_CALL_TIMEOUT_SECONDS == 34  # noqa: PLR2004
     # A watch holds at most one search a line, and there are two lines (D2).
     lines = (CRATES / "report" / "src" / "lib.rs").read_text(encoding="utf-8")
     enum = lines.split("pub enum CruiseLine {")[1].split("}")[0]
@@ -256,20 +246,17 @@ def test_the_function_is_a_rust_function_on_arm64_with_one_invocation_at_a_time(
     assert PROJECT_TAG in function["Tags"]
 
 
-def test_the_function_is_told_the_checkers_searches_and_table_and_the_sender() -> None:
-    """Its environment is the checker's two variables, exactly, and the sender: nothing else."""
+def test_the_function_is_told_the_table_and_the_sender() -> None:
+    """Its environment is the checker's table and the sender: no searches (D110), nothing else."""
     template = _template()
     _, function = _function(template)
     _, checker = _function(template, "itinerarywatch-checker")
     variables = function["Environment"]["Variables"]
-    assert sorted(variables) == [
-        "ITINERARYWATCH_SEARCHES",
-        "ITINERARYWATCH_SENDER",
-        "ITINERARYWATCH_TABLE",
-    ]
-    for name, value in checker["Environment"]["Variables"].items():
-        assert variables[name] == value
-    assert json.loads(variables["ITINERARYWATCH_SEARCHES"]) == [TERRY, NORWEGIAN_TERRY]
+    assert sorted(variables) == ["ITINERARYWATCH_SENDER", "ITINERARYWATCH_TABLE"]
+    assert (
+        variables["ITINERARYWATCH_TABLE"]
+        == checker["Environment"]["Variables"]["ITINERARYWATCH_TABLE"]
+    )
     assert variables["ITINERARYWATCH_TABLE"] == DATA_TABLE
     assert variables["ITINERARYWATCH_SENDER"] == "summaries@itinerarywatch.com"
     assert DEFAULT_EMAIL_SENDER == "summaries@itinerarywatch.com"
@@ -368,42 +355,16 @@ def test_every_name_the_notifier_sets_has_the_project_prefix() -> None:
     assert all(name.startswith("itinerarywatch-") for name in names)
 
 
-def test_the_notifiers_environment_is_checked_with_the_sender() -> None:
-    """Searches that fit the checker's 4 KB of variables but not the notifier's stop synthesis."""
-
-    def checker_size(url: str) -> int:
-        searches = json.dumps([url], separators=(",", ":"))
-        return (
-            len("ITINERARYWATCH_SEARCHES")
-            + len(searches)
-            + len("ITINERARYWATCH_TABLE")
-            + len(DATA_TABLE)
-        )
-
-    base = _search(7) + "|ship:"
-    url = base + "A" * (4096 - checker_size(base))
-    assert checker_size(url) == 4096  # noqa: PLR2004 - Lambda's limit, exactly.
-    # The checker's own variables fit, exactly.
-    check_environment_size(
-        {
-            "ITINERARYWATCH_SEARCHES": json.dumps([url], separators=(",", ":")),
-            "ITINERARYWATCH_TABLE": DATA_TABLE,
-        },
-    )
-    with pytest.raises(ValueError, match="past Lambda's 4096"):
-        build({"aws:cdk:bundling-stacks": [], "checkerSearches": [url]})
-
-
 # The schedule.
 
 
-def test_the_schedule_runs_the_notifier_after_the_last_search_with_no_retry() -> None:
-    """10:30 UTC with Terry's two searches, `{}`, no retry, no flexible window, default group."""
+def test_the_schedule_runs_the_notifier_as_the_days_backstop_with_no_retry() -> None:
+    """12:00 UTC, `{}`, no retry, no flexible window, default group (E0.7-T04-S01)."""
     template = _template()
     function_id, _ = _function(template)
     role_id, _ = _role(template, SCHEDULE_ROLE)
     schedule = _schedule(template)
-    assert schedule["ScheduleExpression"] == "cron(30 10 * * ? *)"
+    assert schedule["ScheduleExpression"] == "cron(0 12 * * ? *)"
     assert schedule["ScheduleExpressionTimezone"] == "UTC"
     assert schedule["FlexibleTimeWindow"] == {"Mode": "OFF"}
     assert schedule["State"] == "ENABLED"
@@ -417,53 +378,26 @@ def test_the_schedule_runs_the_notifier_after_the_last_search_with_no_retry() ->
     assert "GroupName" not in schedule
 
 
-@pytest.mark.parametrize(
-    ("time", "searches", "expression"),
-    [
-        ("10:00", 1, "cron(15 10 * * ? *)"),
-        ("10:00", 3, "cron(45 10 * * ? *)"),
-        ("06:30", 2, "cron(0 7 * * ? *)"),
-        ("23:14", 2, "cron(44 23 * * ? *)"),
-        ("23:29", 2, "cron(59 23 * * ? *)"),
-        ("23:44", 1, "cron(59 23 * * ? *)"),
-        ("00:00", CHECKER_MAX_SEARCHES, "cron(15 7 * * ? *)"),
-    ],
-)
-def test_the_schedule_follows_the_checkers_time_and_searches(
-    time: str,
-    searches: int,
-    expression: str,
-) -> None:
-    """The checker's time plus 15 minutes a search, in the same UTC day as every search's."""
-    urls = [_search(n) for n in range(1, searches + 1)]
-    template = _template({"checkerSearches": urls, "checkerScheduleTime": time})
-    schedule = _schedule(template)
-    assert schedule["ScheduleExpression"] == expression
-    # It is one spacing after the last checker schedule, and none of theirs.
-    checker = [
-        _minutes(resource["Properties"]["ScheduleExpression"])
-        for resource in template.find_resources("AWS::Scheduler::Schedule").values()
-        if resource["Properties"]["Name"] != SCHEDULE
-    ]
-    assert len(checker) == searches
+@pytest.mark.parametrize("time", ["00:00", "06:30", "10:00", "11:45"])
+def test_the_backstop_is_fixed_whatever_the_dispatchers_time(time: str) -> None:
+    """12:00 UTC, after every dispatch time synthesis accepts, and a checker's timeout after it."""
+    template = _template({"checkerScheduleTime": time})
+    assert _schedule(template)["ScheduleExpression"] == "cron(0 12 * * ? *)"
+    dispatcher = _named(
+        template, "AWS::Scheduler::Schedule", "Name", "itinerarywatch-dispatcher-daily"
+    )[1]
     hour, minute = (int(part) for part in time.split(":"))
-    last = hour * 60 + minute + (searches - 1) * CHECKER_SCHEDULE_SPACING_MINUTES
-    notifier = _minutes(expression)
-    assert last in checker
-    assert notifier - last == CHECKER_SCHEDULE_SPACING_MINUTES
-    assert notifier < MINUTES_A_DAY
-    assert notifier not in checker
+    assert _minutes(dispatcher["ScheduleExpression"]) == hour * 60 + minute
+    backstop = _minutes(_schedule(template)["ScheduleExpression"])
+    assert backstop == NOTIFIER_BACKSTOP_MINUTES < MINUTES_A_DAY
+    assert backstop - (hour * 60 + minute) >= CHECKS_BEFORE_BACKSTOP_MINUTES
 
 
-@pytest.mark.parametrize(
-    ("time", "searches"),
-    [("23:30", 2), ("23:45", 1), ("23:59", 1), ("16:45", CHECKER_MAX_SEARCHES)],
-)
-def test_a_notifier_slot_past_midnight_is_refused(time: str, searches: int) -> None:
-    """At 24:00 UTC or later the notifier would decide the next day before its checks (D101)."""
-    urls = [_search(n) for n in range(1, searches + 1)]
+@pytest.mark.parametrize("time", ["11:46", "12:00", "23:59"])
+def test_a_dispatch_too_close_to_the_backstop_is_refused(time: str) -> None:
+    """A dispatch later than 11:45 would leave a check running past the backstop (D101)."""
     with pytest.raises(ValueError, match=r"checkerScheduleTime is not valid: .*MUST be"):
-        _template({"checkerSearches": urls, "checkerScheduleTime": time})
+        _template({"checkerScheduleTime": time})
 
 
 def test_the_schedule_role_may_only_invoke_the_notifier() -> None:

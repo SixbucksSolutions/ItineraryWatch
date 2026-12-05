@@ -1,10 +1,12 @@
 # RFC 2119 keywords; the capitals are load-bearing.
 #
-# Invokes the history Lambda function, itinerarywatch-history, once, and writes its answer to the job
-# summary and, as one line of JSON, to the log (E0.4-T03-S02, D66). The function reads each
-# configured search's history from the data table, itinerarywatch-data, and writes nothing
-# (crates/history-lambda). The summary shows each search's checks, listings and changes, and each
-# sailing's versions with their days and stops, as scripts/history_summary.py writes them.
+# Invokes the history Lambda function, itinerarywatch-history, once for each page of the day's
+# searches, and writes each page's answer to the job summary and, as one line of JSON, to the log
+# (E0.4-T03-S02, E0.7-T04-S01, D66, D104). The function reads the history of the searches the
+# watches hold, at most 10 a page, from the data table, itinerarywatch-data, and writes nothing
+# (crates/history-lambda). The summary shows, page by page, each search's checks, listings and
+# changes, and each sailing's versions with their days and stops, as scripts/history_summary.py
+# writes them.
 #
 # Its rules:
 # - It MUST run only by hand (`workflow_dispatch`) and only on main (D26, D51). The job's guard skips
@@ -15,14 +17,20 @@
 # - It assumes `itinerarywatch-github-history`, which MAY invoke the checker, the rehearsal, the
 #   history function and the notifier and nothing else, through OIDC. No AWS key is stored. It
 #   reads one repository secret, `AWS_ACCOUNT_ID`, which is not a credential (D92).
-# - It takes no input, and the payload, `{}`, is ignored by the function: no caller can make it read
-#   another search or another table.
-# - It MUST invoke the history function exactly once a run, synchronously (`RequestResponse`, the
-#   CLI's default), with no retry: the AWS CLI's retries are off, and its read timeout, 960
-#   seconds, is longer than the function's 900, which is sized for the most searches the stack
-#   allows, 29 (infra/README.md, "The checker"). The function makes no request to a cruise line.
-# - It shows every configured search, Celebrity's and Norwegian's alike (E0.5-T03-S01), in their
-#   configured order.
+# - It takes no input. Its first payload is `{}`, the first page, and each later one is
+#   `{"after": "<id>"}`, with `<id>` the previous answer's `next`, 64 lowercase hexadecimal digits:
+#   no caller can make it read another table.
+# - It MUST invoke the history function once a page, one page after another, while the answer's
+#   `next` is not `null`, synchronously (`RequestResponse`, the CLI's default), with no retry: the
+#   AWS CLI's retries are off, and its read timeout, 960 seconds, is longer than the function's
+#   900, which holds a page's 10 searches at 30 seconds each. The function makes no request to a
+#   cruise line.
+# - It MUST stop, and fail, when a `next` is not an id, or is not after the page's own `after`: the
+#   searches come in the order of their ids, so a `next` that does not move forward would never end.
+# - It shows every search the watches hold, Celebrity's and Norwegian's alike, in the order of their
+#   ids, page by page.
+# - Its one job's timeout, 60 minutes, is the role's one-hour session: a run whose pages take longer
+#   fails on the session's end. A page's reads take seconds, so that takes hundreds of pages.
 # - It MUST NOT print the account id, the role's ARN or a credential itself. The first step's `env:`
 #   header, which GitHub prints before the step runs, shows the account id only as `***`, since
 #   it is a repository secret, which GitHub masks everywhere (D92); nothing else echoes it. The
@@ -31,7 +39,8 @@
 # - Two runs never overlap, and one in progress is never cancelled.
 #
 # A failed check in the history is shown, not a failure of the job. The job MUST fail when the role
-# cannot be assumed, the function errs, or its answer is not a history.
+# cannot be assumed, the function errs on any page, or a page's answer is not a history; the pages
+# before it are shown.
 name: History show
 
 on:
@@ -58,8 +67,8 @@ jobs:
   history:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    # Longer than the read timeout's 16 minutes, with room for the steps around the invocation.
-    timeout-minutes: 25
+    # The role's one-hour session, longer than one page's read timeout of 16 minutes.
+    timeout-minutes: 60
     steps:
       # Masks the account id for the rest of the log, and fails before any AWS step, with the
       # cause, when the secret is missing or is not an account id.
@@ -94,74 +103,85 @@ jobs:
           retry-max-attempts: 1
           mask-aws-account-id: true
 
-      # The payload is ignored by the function; `{}` is sent so that it is valid JSON. The
-      # response's metadata goes to one file and the function's answer to another, and neither is
-      # printed.
-      - name: Invoke the history function once
+      # One invocation a page, `{}` and then `{"after": "<next>"}`, until `next` is `null`. Each
+      # page's metadata goes to one file and its answer to another, and neither is printed but as
+      # the steps below say. Each page is printed to the log as one line of compact JSON, so that
+      # an agent can read it with `gh run view --log` (GitHub's API does not serve a job summary),
+      # with command processing off while it is printed, as probe-run.yml says why:
+      # `stop-commands` with a token made for this run turns it off, and only that token turns it
+      # back on. Each page is then written to the job summary as Markdown, with
+      # scripts/history_summary.py, then its raw JSON, collapsed. Each error message is fixed text:
+      # nothing from an answer is printed as a workflow command.
+      - name: Show the history, page by page
         run: |
-          aws lambda invoke \
-            --function-name "$HISTORY_FUNCTION" \
-            --region "$AWS_REGION" \
-            --cli-binary-format raw-in-base64-out \
-            --payload '{}' \
-            --cli-connect-timeout 10 \
-            --cli-read-timeout 960 \
-            "$RUNNER_TEMP/history-response.json" > "$RUNNER_TEMP/history-invoke.json"
-          status="$(jq -r '.StatusCode // "none"' "$RUNNER_TEMP/history-invoke.json")"
-          echo "Invoked the history function: status $status."
-
-      # Prints the function's answer to the log as one line of compact JSON, so that an agent can
-      # read it with `gh run view --log`: GitHub's API does not serve a job summary. Command
-      # processing MUST be off while it is printed, as probe-run.yml says why: `stop-commands`
-      # with a token made for this run turns it off, and only that token turns it back on. An
-      # answer that is not JSON is not printed.
-      - name: Print the answer to the log
-        run: |
-          if ! answer="$(jq -c . "$RUNNER_TEMP/history-response.json")"; then
-            echo "The history's answer is not JSON, so it is not printed."
-            exit 0
-          fi
-          token="$(openssl rand -hex 16)"
-          echo "::stop-commands::$token"
-          printf 'History response: %s\n' "$answer"
-          echo "::$token::"
-
-      # Writes the history as Markdown with scripts/history_summary.py, then the raw JSON,
-      # collapsed. Each error message is fixed text: nothing from the answer is printed as a
-      # workflow command.
-      - name: Write the history to the job summary
-        run: |
-          response="$RUNNER_TEMP/history-response.json"
-          function_error="$(jq -r '.FunctionError // empty' "$RUNNER_TEMP/history-invoke.json")"
-          if [ -n "$function_error" ]; then
+          page=1
+          payload='{}'
+          after=""
+          while :; do
+            response="$RUNNER_TEMP/history-response-$page.json"
+            invoke="$RUNNER_TEMP/history-invoke-$page.json"
+            aws lambda invoke \
+              --function-name "$HISTORY_FUNCTION" \
+              --region "$AWS_REGION" \
+              --cli-binary-format raw-in-base64-out \
+              --payload "$payload" \
+              --cli-connect-timeout 10 \
+              --cli-read-timeout 960 \
+              "$response" > "$invoke"
+            status="$(jq -r '.StatusCode // "none"' "$invoke")"
+            echo "Invoked the history function for page $page: status $status."
+            if answer="$(jq -c . "$response")"; then
+              token="$(openssl rand -hex 16)"
+              echo "::stop-commands::$token"
+              printf 'History response, page %s: %s\n' "$page" "$answer"
+              echo "::$token::"
+            else
+              echo "The history's answer for page $page is not JSON, so it is not printed."
+            fi
+            function_error="$(jq -r '.FunctionError // empty' "$invoke")"
+            if [ -n "$function_error" ]; then
+              {
+                echo "## History show: page $page"
+                echo
+                echo "The history function failed ($function_error). Its answer:"
+                echo
+                echo '```json'
+                jq . "$response" || cat "$response"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::The history function failed on page $page: its answer is in the job summary."
+              exit 1
+            fi
+            if ! python3 -I scripts/history_summary.py history "$response" > "$RUNNER_TEMP/summary.md"; then
+              {
+                echo "## History show: page $page"
+                echo
+                echo "The history function's answer is not a history, so none is shown."
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::The history function's answer for page $page is not a history."
+              exit 1
+            fi
             {
-              echo "## History show"
-              echo
-              echo "The history function failed ($function_error). Its answer:"
+              sed "1s/^## History\$/## History, page $page/" "$RUNNER_TEMP/summary.md"
+              echo "<details><summary>The raw JSON of page $page</summary>"
               echo
               echo '```json'
-              jq . "$response" || cat "$response"
+              jq . "$response"
               echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::The history function failed: $function_error."
-            exit 1
-          fi
-          if ! python3 -I scripts/history_summary.py history "$response" > "$RUNNER_TEMP/summary.md"; then
-            {
-              echo "## History show"
               echo
-              echo "The history function's answer is not a history, so none is shown."
+              echo "</details>"
+              echo
             } >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::The history function's answer is not a history."
-            exit 1
-          fi
-          {
-            cat "$RUNNER_TEMP/summary.md"
-            echo "<details><summary>The raw JSON</summary>"
-            echo
-            echo '```json'
-            jq . "$response"
-            echo '```'
-            echo
-            echo "</details>"
-          } >> "$GITHUB_STEP_SUMMARY"
+            next="$(jq -r 'if .next == null then "" else .next end' "$response")"
+            if [ -z "$next" ]; then
+              echo "The history's last page is page $page."
+              break
+            fi
+            if ! [[ "$next" =~ ^[0-9a-f]{64}$ ]] || ! [[ "$next" > "$after" ]]; then
+              echo "::error::The history's next page after page $page is not an id after its own, so the run stops."
+              exit 1
+            fi
+            after="$next"
+            payload="{\"after\":\"$after\"}"
+            page=$((page + 1))
+          done

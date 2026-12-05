@@ -1,6 +1,5 @@
-"""The application stack: the tables, the functions with their schedules and roles, and SES."""
+"""The application stack: the tables, the queue, the functions, their schedules and roles, SES."""
 
-import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -11,25 +10,29 @@ from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_scheduler as scheduler
 from aws_cdk import aws_ses as ses
+from aws_cdk import aws_sqs as sqs
 from cargo_lambda_cdk import BundlingOptions, RustFunction
 
 from itinerarywatch_infra.api import add_api, checks_queue_stand_in
 from itinerarywatch_infra.config import (
     CHECKER_EXECUTION_ROLE_NAME,
     CHECKER_FUNCTION_NAME,
-    CHECKER_SCHEDULE_NAME,
-    CHECKER_SCHEDULE_ROLE_NAME,
-    CHECKER_SCHEDULE_SPACING_MINUTES,
-    CHECKER_SEARCHES_VARIABLE,
+    CHECKER_NOTIFIER_VARIABLE,
+    CHECKER_QUEUE_VARIABLE,
     CHECKER_TABLE_VARIABLE,
-    CONTEXT_CHECKER_SEARCHES,
+    CHECKS_DEAD_LETTER_QUEUE_NAME,
+    CHECKS_QUEUE_NAME,
     DATA_TABLE_NAME,
+    DISPATCHER_EXECUTION_ROLE_NAME,
+    DISPATCHER_FUNCTION_NAME,
+    DISPATCHER_QUEUE_VARIABLE,
+    DISPATCHER_SCHEDULE_NAME,
+    DISPATCHER_SCHEDULE_ROLE_NAME,
     GITHUB_OIDC_AUDIENCE,
     GITHUB_OIDC_HOST,
     HISTORY_EXECUTION_ROLE_NAME,
     HISTORY_FUNCTION_NAME,
     HISTORY_INVOKER_ROLE_NAME,
-    MINUTES_A_DAY,
     NOTIFIER_EXECUTION_ROLE_NAME,
     NOTIFIER_FUNCTION_NAME,
     NOTIFIER_SCHEDULE_NAME,
@@ -51,8 +54,6 @@ from itinerarywatch_infra.config import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from constructs import Construct
 
     from itinerarywatch_infra.config import CheckerConfig, EmailConfig
@@ -97,10 +98,10 @@ PROBE_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
 CHECKER_MANIFEST = Path(__file__).resolve().parents[2] / "crates" / "checker-lambda" / "Cargo.toml"
 CHECKER_BINARY = "checker-lambda"
 
-# The checker checks one search an invocation (E0.5-T03-S01, D86), so its timeout is the slower
-# line's read, the store's calls for that search and headroom, and does not grow with the searches
-# configured. It is Lambda's longest, 900 s, a constant, so that Lambda never cuts off a read before
-# its own adapter gives up:
+# The checker checks one search an invocation (E0.5-T03-S01, D86, D104), so its timeout is the
+# slower line's read, the store's calls for that search and headroom, and does not grow with the
+# number of searches. It is Lambda's longest, 900 s, a constant, so that Lambda never cuts off a
+# read before its own adapter gives up:
 #   Celebrity's read: at most 5 pages in turn (D57), each two 15 s windows, as the probe's
 #                                                                    5 x 2 x 15 s = 150 s
 #   Norwegian's read: its own deadline (D89, `norwegian::DEADLINE`); before each request the
@@ -131,11 +132,55 @@ CHECKER_HEADROOM_SECONDS = 30
 LAMBDA_MAX_TIMEOUT_SECONDS = 900
 CHECKER_TIMEOUT_SECONDS = LAMBDA_MAX_TIMEOUT_SECONDS
 CHECKER_MEMORY_MIB = 256
-# One invocation at a time, so that two checks never overlap (D66).
-CHECKER_RESERVED_CONCURRENCY = 1
 CHECKER_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
-# Lambda's limit on a function's environment variables, names and values together, in bytes.
-LAMBDA_ENVIRONMENT_LIMIT_BYTES = 4096
+# The checker is the checks queue's consumer (E0.7-T04-S01, D104): an SQS event source mapping
+# gives it one message an invocation. Each message's group is its cruise line, and SQS delivers no
+# message of a group while another of it is in flight, so each line is read by one check at a time
+# and the lines in parallel: at most one invocation a line.
+CHECKS_BATCH_SIZE = 1
+# The lines with an adapter, `sailing::CruiseLine`'s variants (`tests/test_checker.py` pins them).
+CHECKER_LINES = 2
+# The mapping's maximum concurrency: one invocation a line, and never below 2, the least Lambda's
+# maximum-concurrency setting allows.
+CHECKS_MAX_CONCURRENCY = max(2, CHECKER_LINES)
+# Invocations made by hand at once: `check-run.yml` invokes the checker one search at a time
+# (`max-parallel: 1`), and two runs never overlap (its `concurrency` group).
+CHECKER_HAND_INVOCATIONS = 1
+# Slots above those, as a margin against throttling (D117), as AWS's guide to Lambda's SQS trigger
+# recommends where a function's concurrency is reserved: the trigger's pollers MAY briefly invoke
+# more than its maximum concurrency while they scale.
+CHECKER_THROTTLE_MARGIN = 2
+# The checker's reserved concurrency, 5: the mapping's maximum, 2, one run by hand, and the margin
+# of 2, so that **no invocation the mapping makes is throttled**. A throttled invocation is retried
+# by the trigger until its message's visibility timeout runs out; the message then goes back to the
+# queue, and with `maxReceiveCount` 1 its next receive moves it to the dead-letter queue, unchecked.
+# A run by hand that finds no slot is throttled itself, synchronously, and its job fails with
+# nothing checked, to be run again.
+CHECKER_RESERVED_CONCURRENCY = (
+    CHECKS_MAX_CONCURRENCY + CHECKER_HAND_INVOCATIONS + CHECKER_THROTTLE_MARGIN
+)
+# The queue's visibility timeout: six times the checker's timeout, as Lambda's SQS trigger asks,
+# so that a message is never visible again while its check may still run.
+CHECKS_VISIBILITY_TIMEOUT_SECONDS = 6 * CHECKER_TIMEOUT_SECONDS
+# No retry (D57, D89, D104): a message is received once, and one whose invocation failed moves
+# to the dead-letter queue on its next receive.
+CHECKS_MAX_RECEIVE_COUNT = 1
+# How long the queue keeps a message: one day. A message MUST be handled within the UTC day it is
+# sent (D101), which is at most 24 hours, so none expires, unread and silently, on its own day; and
+# one left past that day is dropped by the checker as stale anyway (`crates/checker-lambda`,
+# `queue.rs`), so a longer retention only keeps waste.
+CHECKS_RETENTION = Duration.days(1)
+# How long the dead-letter queue keeps a failed message: 14 days, SQS's longest, so that a failed
+# check MAY be looked at long after it failed. A FIFO dead-letter queue counts from the move.
+CHECKS_DEAD_LETTER_RETENTION = Duration.days(14)
+# The SQS actions the checker's role holds on the queue, for the mapping to receive, delete and
+# hide its messages and read the queue's attributes, and nothing wider.
+CHECKER_QUEUE_ACTIONS = (
+    "sqs:ChangeMessageVisibility",
+    "sqs:DeleteMessage",
+    "sqs:GetQueueAttributes",
+    "sqs:ReceiveMessage",
+)
 # The DynamoDB actions `store::DynamoStore` calls, and no other: `GetItem` and `Query` to read,
 # `PutItem` and `DeleteItem` to write, each on the data table alone.
 CHECKER_TABLE_ACTIONS = (
@@ -193,39 +238,21 @@ REHEARSAL_TABLE_ACTIONS = (
 # The history function's crate (E0.4-T03-S02), built with `--bin history-lambda`.
 HISTORY_MANIFEST = Path(__file__).resolve().parents[2] / "crates" / "history-lambda" / "Cargo.toml"
 HISTORY_BINARY = "history-lambda"
-# The most searches the checker MAY be configured with (E0.5-T03-S01): the smallest of these
-# limits, each stated in infra/README.md ("The checker"). A search is checked by its own schedule,
-# and by its own job of check-run.yml, so each limit is a count of searches:
-#   The schedules: one a search, CHECKER_SCHEDULE_SPACING_MINUTES apart, so that two invocations
-#   never overlap; more than fit in a day would run into the next day's first: 1,440 / 15  96
-#   The history function: it reads every search, 30 s each, with 30 s once, within Lambda's
-#   900 s: (900 - 30) // 30                                                               29
-#   check-run.yml: one job a search in one matrix, which GitHub caps at 256 jobs           256
-# Lambda's 4,096 bytes of environment variables are a limit on the URLs' length too, which the
-# stack checks on the JSON it writes (`_search_environment`).
+# The history function reads one page of the watches' searches an invocation (E0.7-T02-S02,
+# `history_lambda::PAGE_SIZE`), each search's history 30 s at most, as the rehearsal's, and makes
+# no request: 10 x 30 s + 30 s for the start, the client and the answer = 330 s, however many
+# searches the watches hold. Its timeout stays Lambda's longest, 900 s, so that the workflow's read
+# timeout, which MUST be longer, is one constant.
+HISTORY_PAGE_SIZE = 10
 HISTORY_HEADROOM_SECONDS = 30
-GITHUB_MATRIX_MAX_JOBS = 256
-CHECKER_SEARCH_LIMITS = {
-    "the daily schedules, 15 minutes apart, that fit before the next day's first": (
-        MINUTES_A_DAY // CHECKER_SCHEDULE_SPACING_MINUTES
-    ),
-    "the history function's reads within Lambda's longest timeout": (
-        (LAMBDA_MAX_TIMEOUT_SECONDS - HISTORY_HEADROOM_SECONDS) // HISTORY_READ_SECONDS_PER_SEARCH
-    ),
-    "check-run.yml's one job a search, in a matrix GitHub caps at 256": GITHUB_MATRIX_MAX_JOBS,
-}
-CHECKER_MAX_SEARCHES = min(CHECKER_SEARCH_LIMITS.values())
-# The history function reads each configured search's history, one after another, and makes no
-# request: 30 s a search, as the rehearsal's history, for the most searches synthesis allows, and
-# 30 s for the start, the client and the answer: 29 x 30 s + 30 s = 900 s, whatever the number
-# configured, so that the workflow's read timeout, which MUST be longer, is one constant.
-HISTORY_TIMEOUT_SECONDS = (
-    CHECKER_MAX_SEARCHES * HISTORY_READ_SECONDS_PER_SEARCH + HISTORY_HEADROOM_SECONDS
+HISTORY_PAGE_SECONDS = (
+    HISTORY_PAGE_SIZE * HISTORY_READ_SECONDS_PER_SEARCH + HISTORY_HEADROOM_SECONDS
 )
+HISTORY_TIMEOUT_SECONDS = LAMBDA_MAX_TIMEOUT_SECONDS
 HISTORY_MEMORY_MIB = 256
 HISTORY_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
-# The one DynamoDB action the history function calls: each of `history_view::history_of`'s reads
-# is a Query, on the data table alone.
+# The one DynamoDB action the history function calls: each of `history_view::history_of`'s reads,
+# and the watches' read, is a Query, on the data table alone.
 HISTORY_TABLE_ACTIONS = ("dynamodb:Query",)
 
 # The notifier's crate (E0.6-T02-S01, E0.6-T03-S01), built as the checker is, with
@@ -239,7 +266,8 @@ NOTIFIER_BINARY = "notifier-lambda"
 # attempts, 15 s a call in all), SES's `SendEmail` too (`crates/notifier-lambda`, `ses.rs`). A run
 # makes, at most:
 #   The owner, read once                                                               1 call
-#   The watches, listed once: one Query, a call for each page of them             1 call a page
+#   The watches, listed twice (D112): once for the day's searches and once to decide each
+#   watch, each one Query, a call for each page of them                     2 x 1 call a page
 #   Each configured search's alert: its state and its check read, its new state put     3 calls
 #   The owner's day: its claim and the read of a lost one, the one email, and its result
 #   read, put and read again when the put's condition fails                            6 calls
@@ -250,16 +278,16 @@ NOTIFIER_BINARY = "notifier-lambda"
 #   recipient.
 # The watches, their recipients and the day's changes are not configuration, so no sum bounds every
 # run, and the timeout is Lambda's longest, 900 s, as the checker's and the history function's are.
-# Terry's instance, with its two searches and one watch, makes 1 + 1 + 2 x 3 + 6 + 9 = 23 calls
-# before its sends and version reads; at the full 15 s each that is 345 s, and with 30 s for the
-# start, the clients and the answer, 375 s, which leaves 525 s, 35 more calls at their full 15 s,
+# Terry's instance, with its two searches and one watch, makes 1 + 2 + 2 x 3 + 6 + 9 = 24 calls
+# before its sends and version reads; at the full 15 s each that is 360 s, and with 30 s for the
+# start, the clients and the answer, 390 s, which leaves 510 s, 34 more calls at their full 15 s,
 # for the sends and version reads. A call within the region takes tens of milliseconds, so 900 s
 # holds thousands. Running out costs a watch's day, never a duplicate: a watch is claimed before its
 # sends, so one cut off after its claim is reported as a claim with no result and never sent again
 # by itself (D96), and one never reached stays unclaimed, for a later run that day, such as
 # `summary-run.yml`'s. `tests/test_notifier.py` pins the sum.
 NOTIFIER_OWNER_CALLS = 1
-NOTIFIER_WATCHES_CALLS = 1
+NOTIFIER_WATCHES_CALLS = 2
 NOTIFIER_ALERT_CALLS_PER_SEARCH = 3
 NOTIFIER_OWNER_DAY_CALLS = 6
 NOTIFIER_SEARCHES_PER_WATCH = 2
@@ -294,35 +322,37 @@ DKIM_KEY_LENGTH = "RSA_2048_BIT"
 # (infra/README.md, "After the notifier's first deploy").
 DKIM_RECORDS = 3
 
-
-def check_search_count(searches: int, limits: Mapping[str, int] | None = None) -> None:
-    """Refuse more searches than any of the checker's limits allows (`CHECKER_SEARCH_LIMITS`).
-
-    Raises `ValueError`, naming the first limit passed, in `limits`' order.
-    """
-    for what, most in (CHECKER_SEARCH_LIMITS if limits is None else limits).items():
-        if searches > most:
-            message = (
-                f"Context value {CONTEXT_CHECKER_SEARCHES} is not valid: {searches} searches are"
-                f" more than {what} allow; at most {most} MAY be listed."
-            )
-            raise ValueError(message)
-
-
-def check_environment_size(environment: Mapping[str, str]) -> None:
-    """Refuse a function's environment past Lambda's 4,096 bytes, names and values together.
-
-    The searches are most of it, so the refusal names their context key. The notifier's
-    environment is the checker's with the sender added, and is checked again with it.
-    """
-    size = sum(len(name.encode()) + len(value.encode()) for name, value in environment.items())
-    if size > LAMBDA_ENVIRONMENT_LIMIT_BYTES:
-        message = (
-            f"Context value {CONTEXT_CHECKER_SEARCHES} is not valid: the searches take"
-            f" {size} bytes of the function's environment, past Lambda's"
-            f" {LAMBDA_ENVIRONMENT_LIMIT_BYTES}."
-        )
-        raise ValueError(message)
+# The dispatcher's crate (E0.7-T02-S02), built as the checker is, with `--bin dispatcher-lambda`.
+DISPATCHER_MANIFEST = (
+    Path(__file__).resolve().parents[2] / "crates" / "dispatcher-lambda" / "Cargo.toml"
+)
+DISPATCHER_BINARY = "dispatcher-lambda"
+# The dispatcher makes no request to a cruise line: its time is its calls, each bounded as the
+# checker's are (`DYNAMODB_CALL_TIMEOUT`, 15 s a call with its retries; its SQS client has the same
+# bounds, `dispatcher_lambda::sqs_config`). A run makes:
+#   The watches, listed once: one Query, a call for each page of them            1 call a page
+#   One SendMessageBatch for each 10 of the day's searches (`BATCH_SIZE`)       1 call a batch
+# The watches and their searches are not configuration, so no sum bounds every run, and the timeout
+# is Lambda's longest, 900 s, as the notifier's is. Terry's instance, with its one watch and two
+# searches, makes 1 + 1 = 2 calls: 30 s at their full 15 s each, and with 30 s for the start, the
+# clients and the answer, 60 s. 900 s holds 58 calls at their full 15 s, one page of watches and 57
+# batches, 570 searches; a call within the region takes tens of milliseconds, so it holds
+# thousands. A run cut off by the timeout has sent the batches before it, and fails, and the
+# searches it did not queue are checked the next day, or queued by the API as they are added.
+DISPATCHER_WATCHES_CALLS = 1
+DISPATCHER_BATCH_SIZE = 10
+DISPATCHER_HEADROOM_SECONDS = 30
+DISPATCHER_TIMEOUT_SECONDS = LAMBDA_MAX_TIMEOUT_SECONDS
+DISPATCHER_MEMORY_MIB = 256
+# One run at a time. A second run the same day queues nothing twice within SQS's five minutes of
+# deduplication, and an attempt is claimed before each read, so two runs are safe, but one is all
+# the schedule makes. Its schedule's invocation is asynchronous, so a throttle never loses it.
+DISPATCHER_RESERVED_CONCURRENCY = 1
+DISPATCHER_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
+# The one DynamoDB action the dispatcher calls: the watches' Query, on the data table alone.
+DISPATCHER_TABLE_ACTIONS = ("dynamodb:Query",)
+# The one SQS action it calls, for `SendMessageBatch`, on the checks queue alone.
+DISPATCHER_QUEUE_ACTIONS = ("sqs:SendMessage",)
 
 
 class AppStack(Stack):
@@ -333,26 +363,28 @@ class AppStack(Stack):
     stack. It holds the probe (E0.2-T04-S01) too: a Rust Lambda function that reads one fixed
     Celebrity search and one fixed Norwegian search, its log group, and the role `probe-run.yml`
     assumes to invoke it (D51). And it holds the checker (E0.4-T03-S01): a Rust Lambda function
-    that checks one configured search an invocation into the data table, its log group, and an
-    EventBridge Scheduler schedule for each search that runs it for that search once a day
-    (E0.5-T03-S01), with the schedules' one role. And it
+    that checks one search of the watches an invocation into the data table, and its log group;
+    since E0.7-T04-S01 it is triggered by the checks queue, a FIFO queue with a dead-letter queue,
+    which the dispatcher, a Rust Lambda function with its log group, role and daily schedule, fills
+    with the day's searches. And it
     holds the rehearsal and the history function (E0.4-T03-S02), each with its log group and its
     role, and the role `rehearsal-run.yml`, `history-show.yml` and `check-run.yml` assume to invoke
     them and the checker. And it holds the notifier (E0.6-T03-S01): SES's domain identity with Easy
     DKIM, whose three DKIM records are the stack's outputs, a Rust Lambda function that emails each
     watch's daily summary and the owner's alert through it, its log group and role, and one daily
-    EventBridge Scheduler schedule, after the last search's, with a role of its own; the same GitHub
-    role, assumed by `summary-run.yml`, MAY invoke it too. And it holds the API (E0.7-T04-S02,
-    `api.py`): an HTTP API whose one route sends every request to a Rust Lambda function, with its
-    log group and role, and, once the owner's certificate's id is configured, its custom domain.
-    Later stories add the rest of the backend (D34).
+    EventBridge Scheduler schedule, the backstop at 12:00 UTC, with a role of its own; the checker
+    MAY invoke it too, and the same GitHub role, assumed by `summary-run.yml`. And it holds the API
+    (E0.7-T04-S02, `api.py`): an HTTP API whose one route sends every request to a Rust Lambda
+    function, with its log group and role, and, once the owner's certificate's id is configured,
+    its custom domain. Later stories add the rest of the backend (D34).
 
-    `data_table` and `rehearsal_table` are the two tables, for the functions that later stories
-    grant access to them.
+    `data_table` and `rehearsal_table` are the two tables, and `checks_queue` the checks queue, for
+    the functions that later stories grant access to them: E0.7-T04-S02's API sends to the queue.
     """
 
     data_table: dynamodb.Table
     rehearsal_table: dynamodb.Table
+    checks_queue: sqs.Queue
 
     def __init__(
         self,
@@ -365,7 +397,7 @@ class AppStack(Stack):
     ) -> None:
         """Create the stack in `env`, with the probe role trusting `github_subject` only.
 
-        The checker's searches and schedule time are read from the app's context and checked
+        The dispatcher's schedule time is read from the app's context and checked
         (`config.checker_config`), so that synthesis stops on a bad one.
         """
         super().__init__(
@@ -387,15 +419,16 @@ class AppStack(Stack):
         probe = self._probe()
         self._probe_invoker(probe, provider, github_subject)
         config = checker_config(self)
-        environment = self._search_environment(config)
-        checker = self._checker(config, environment)
-        self._checker_schedules(checker, config)
+        self.checks_queue = self._checks_queue()
         rehearsal = self._rehearsal()
-        history = self._history(environment)
+        history = self._history()
         email = email_config(self)
         identity = self._email_identity(email)
-        notifier = self._notifier(environment, email, identity)
+        notifier = self._notifier(email, identity)
         self._notifier_schedule(notifier, config)
+        checker = self._checker(self.checks_queue, notifier)
+        dispatcher = self._dispatcher(self.checks_queue)
+        self._dispatcher_schedule(dispatcher, config)
         self._history_invoker([checker, rehearsal, history, notifier], provider, github_subject)
         # The API (E0.7-T04-S02), in `api.py`. The checks queue is a stand-in until E0.7-T04-S01's
         # queue is merged in, which MUST be passed here in its place.
@@ -530,18 +563,38 @@ class AppStack(Stack):
             },
         )
 
-    def _search_environment(self, config: CheckerConfig) -> dict[str, str]:
-        # The checker and the history function are told the same searches and the data table, the
-        # same way, so that the history shows what the checker checks.
-        environment = {
-            CHECKER_SEARCHES_VARIABLE: json.dumps(list(config.searches), separators=(",", ":")),
-            CHECKER_TABLE_VARIABLE: DATA_TABLE_NAME,
-        }
-        check_environment_size(environment)
-        return environment
+    def _checks_queue(self) -> sqs.Queue:
+        # The checks queue and its dead-letter queue (E0.7-T04-S01, D104): FIFO, named with the
+        # prefix, tagged by the stack, and encrypted with SQS's own keys, so that no role needs a
+        # KMS permission. The dispatcher sets each message's deduplication id, `<day>-<id>`, so the
+        # queue's content-based deduplication is off. Both go with the stack: a message is a day's
+        # request, not history.
+        dead_letters = sqs.Queue(
+            self,
+            "ChecksDeadLetterQueue",
+            queue_name=CHECKS_DEAD_LETTER_QUEUE_NAME,
+            fifo=True,
+            encryption=sqs.QueueEncryption.SQS_MANAGED,
+            retention_period=CHECKS_DEAD_LETTER_RETENTION,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        return sqs.Queue(
+            self,
+            "ChecksQueue",
+            queue_name=CHECKS_QUEUE_NAME,
+            fifo=True,
+            content_based_deduplication=False,
+            encryption=sqs.QueueEncryption.SQS_MANAGED,
+            visibility_timeout=Duration.seconds(CHECKS_VISIBILITY_TIMEOUT_SECONDS),
+            retention_period=CHECKS_RETENTION,
+            dead_letter_queue=sqs.DeadLetterQueue(
+                max_receive_count=CHECKS_MAX_RECEIVE_COUNT,
+                queue=dead_letters,
+            ),
+            removal_policy=RemovalPolicy.DESTROY,
+        )
 
-    def _checker(self, config: CheckerConfig, environment: dict[str, str]) -> lambda_.IFunction:
-        check_search_count(len(config.searches))
+    def _checker(self, queue: sqs.Queue, notifier: lambda_.IFunction) -> lambda_.IFunction:
         # Made here, as the probe's is, so that it has a retention and the role needs no right to
         # create one.
         log_group = logs.LogGroup(
@@ -552,12 +605,19 @@ class AppStack(Stack):
             removal_policy=RemovalPolicy.DESTROY,
         )
         # Its own role, with no AWS managed policy: it MAY read and write the data table's items
-        # with the four calls the store makes, write its own log group, and nothing else.
+        # with the four calls the store makes, receive the checks queue's messages as its mapping
+        # does, invoke the notifier at the day's last check (D112), write its own log group, and
+        # nothing else. The statements are written out, not granted, so that no
+        # `AWS::IAM::Policy` is made beside the role and the mapping's create, which checks that the
+        # role can receive from the queue, finds them in place.
         role = iam.Role(
             self,
             "CheckerExecutionRole",
             role_name=CHECKER_EXECUTION_ROLE_NAME,
-            description="The checker's execution role: the data table's items and its own logs.",
+            description=(
+                "The checker's execution role: the data table's items, the checks queue's"
+                " messages, the notifier's invoke and its own logs."
+            ),
             assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
             inline_policies={
                 "ReadWriteHistory": iam.PolicyDocument(
@@ -565,6 +625,114 @@ class AppStack(Stack):
                         iam.PolicyStatement(
                             actions=list(CHECKER_TABLE_ACTIONS),
                             resources=[self.data_table.table_arn],
+                        ),
+                    ],
+                ),
+                "ReceiveChecks": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=list(CHECKER_QUEUE_ACTIONS),
+                            resources=[queue.queue_arn],
+                        ),
+                    ],
+                ),
+                "InvokeNotifier": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=["lambda:InvokeFunction"],
+                            resources=[notifier.function_arn],
+                        ),
+                    ],
+                ),
+                "WriteOwnLogs": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=["logs:CreateLogStream", "logs:PutLogEvents"],
+                            resources=[log_group.log_group_arn],
+                        ),
+                    ],
+                ),
+            },
+        )
+        checker = RustFunction(
+            self,
+            "Checker",
+            manifest_path=str(CHECKER_MANIFEST),
+            binary_name=CHECKER_BINARY,
+            function_name=CHECKER_FUNCTION_NAME,
+            description=(
+                "Checks the one search of the watches its message or a run by hand names"
+                " (E0.7-T04-S01)."
+            ),
+            runtime="provided.al2023",
+            architecture=lambda_.Architecture.ARM_64,
+            bundling=BundlingOptions(
+                architecture=lambda_.Architecture.ARM_64,
+                cargo_lambda_flags=["--locked"],
+            ),
+            memory_size=CHECKER_MEMORY_MIB,
+            timeout=Duration.seconds(CHECKER_TIMEOUT_SECONDS),
+            reserved_concurrent_executions=CHECKER_RESERVED_CONCURRENCY,
+            # Nothing invokes it asynchronously now; were anything to, Lambda's own two retries are
+            # off, so that a check cut off by the timeout is not read again (D57).
+            retry_attempts=0,
+            # The table, the notifier by its function's name, not its ARN (D112), and the checks
+            # queue's URL, for a failed invocation's release of its message (D117).
+            environment={
+                CHECKER_TABLE_VARIABLE: DATA_TABLE_NAME,
+                CHECKER_NOTIFIER_VARIABLE: NOTIFIER_FUNCTION_NAME,
+                CHECKER_QUEUE_VARIABLE: queue.queue_url,
+            },
+            role=role,
+            log_group=log_group,
+        )
+        # The queue's trigger: one message an invocation, at most one invocation a line at once,
+        # held under the reserved concurrency with a slot for a run by hand and a margin of 2, so
+        # that the mapping is not throttled (`CHECKER_RESERVED_CONCURRENCY`).
+        lambda_.EventSourceMapping(
+            self,
+            "CheckerQueueTrigger",
+            target=checker,
+            event_source_arn=queue.queue_arn,
+            batch_size=CHECKS_BATCH_SIZE,
+            max_concurrency=CHECKS_MAX_CONCURRENCY,
+            enabled=True,
+        )
+        return checker
+
+    def _dispatcher(self, queue: sqs.Queue) -> lambda_.IFunction:
+        log_group = logs.LogGroup(
+            self,
+            "DispatcherLogGroup",
+            log_group_name=f"/aws/lambda/{DISPATCHER_FUNCTION_NAME}",
+            retention=DISPATCHER_LOG_RETENTION,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        # Its own role, with no AWS managed policy: it MAY query the data table for the watches,
+        # send to the checks queue, write its own log group, and nothing else.
+        role = iam.Role(
+            self,
+            "DispatcherExecutionRole",
+            role_name=DISPATCHER_EXECUTION_ROLE_NAME,
+            description=(
+                "The dispatcher's execution role: the watches' query, the checks queue's sends and"
+                " its own logs."
+            ),
+            assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
+            inline_policies={
+                "ReadWatches": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=list(DISPATCHER_TABLE_ACTIONS),
+                            resources=[self.data_table.table_arn],
+                        ),
+                    ],
+                ),
+                "SendChecks": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=list(DISPATCHER_QUEUE_ACTIONS),
+                            resources=[queue.queue_arn],
                         ),
                     ],
                 ),
@@ -580,79 +748,76 @@ class AppStack(Stack):
         )
         return RustFunction(
             self,
-            "Checker",
-            manifest_path=str(CHECKER_MANIFEST),
-            binary_name=CHECKER_BINARY,
-            function_name=CHECKER_FUNCTION_NAME,
-            description=(
-                "Checks the configured search its payload names once a UTC day (E0.5-T03-S01)."
-            ),
+            "Dispatcher",
+            manifest_path=str(DISPATCHER_MANIFEST),
+            binary_name=DISPATCHER_BINARY,
+            function_name=DISPATCHER_FUNCTION_NAME,
+            description="Queues each of the day's searches of the watches (E0.7-T04-S01).",
             runtime="provided.al2023",
             architecture=lambda_.Architecture.ARM_64,
             bundling=BundlingOptions(
                 architecture=lambda_.Architecture.ARM_64,
                 cargo_lambda_flags=["--locked"],
             ),
-            memory_size=CHECKER_MEMORY_MIB,
-            timeout=Duration.seconds(CHECKER_TIMEOUT_SECONDS),
-            reserved_concurrent_executions=CHECKER_RESERVED_CONCURRENCY,
-            # A schedule's invocation is asynchronous, and Lambda retries a failed one twice by
-            # default: none here, so that a check cut off by the timeout is not read again (D57).
+            memory_size=DISPATCHER_MEMORY_MIB,
+            timeout=Duration.seconds(DISPATCHER_TIMEOUT_SECONDS),
+            reserved_concurrent_executions=DISPATCHER_RESERVED_CONCURRENCY,
+            # The schedule invokes it asynchronously, and Lambda retries a failed one twice by
+            # default: none here, so that a run that failed is looked at, as the notifier's is.
             retry_attempts=0,
-            environment=environment,
+            environment={
+                CHECKER_TABLE_VARIABLE: DATA_TABLE_NAME,
+                DISPATCHER_QUEUE_VARIABLE: queue.queue_url,
+            },
             role=role,
             log_group=log_group,
         )
 
-    def _checker_schedules(self, checker: lambda_.IFunction, config: CheckerConfig) -> None:
-        # One role serves every schedule: it MAY invoke the checker and nothing else, and only
-        # EventBridge Scheduler in this account MAY assume it.
+    def _dispatcher_schedule(self, dispatcher: lambda_.IFunction, config: CheckerConfig) -> None:
+        # Its own role, as the notifier's schedule has: it MAY invoke the dispatcher and nothing
+        # else, and only EventBridge Scheduler in this account MAY assume it.
         role = iam.Role(
             self,
-            "CheckerScheduleRole",
-            role_name=CHECKER_SCHEDULE_ROLE_NAME,
-            description="Assumed by the checker's daily schedules to invoke the checker (D66).",
+            "DispatcherScheduleRole",
+            role_name=DISPATCHER_SCHEDULE_ROLE_NAME,
+            description="Assumed by the dispatcher's schedule to invoke the dispatcher (D104).",
             assumed_by=iam.ServicePrincipal(
                 "scheduler.amazonaws.com",
                 conditions={"StringEquals": {"aws:SourceAccount": self.account}},
             ),
             inline_policies={
-                "InvokeChecker": iam.PolicyDocument(
+                "InvokeDispatcher": iam.PolicyDocument(
                     statements=[
                         iam.PolicyStatement(
                             actions=["lambda:InvokeFunction"],
-                            resources=[checker.function_arn],
+                            resources=[dispatcher.function_arn],
                         ),
                     ],
                 ),
             },
         )
-        # One schedule a search (E0.5-T03-S01), each once a day, CHECKER_SCHEDULE_SPACING_MINUTES
-        # after the one before, with no retry and no flexible window (D66). Each input is the
-        # constant `{"search": n}`, the search's index, which is all the checker accepts.
-        for index in range(len(config.searches)):
-            minutes = config.schedule_minutes(index)
-            scheduler.CfnSchedule(
-                self,
-                f"CheckerSchedule{index}",
-                name=f"{CHECKER_SCHEDULE_NAME}-{index}",
-                description=(
-                    f"Runs the checker for search {index} once a day at"
-                    f" {minutes // 60:02d}:{minutes % 60:02d} UTC (E0.5-T03-S01)."
-                ),
-                schedule_expression=config.schedule_expression(index),
-                schedule_expression_timezone="UTC",
-                flexible_time_window=scheduler.CfnSchedule.FlexibleTimeWindowProperty(mode="OFF"),
-                state="ENABLED",
-                target=scheduler.CfnSchedule.TargetProperty(
-                    arn=checker.function_arn,
-                    role_arn=role.role_arn,
-                    input=json.dumps({"search": index}, separators=(",", ":")),
-                    retry_policy=scheduler.CfnSchedule.RetryPolicyProperty(
-                        maximum_retry_attempts=0
-                    ),
-                ),
-            )
+        # Once a day at `checkerScheduleTime`, with no retry and no flexible window (D66). Its
+        # input is the constant `{}`, the dispatcher's one payload.
+        minutes = config.dispatcher_minutes
+        scheduler.CfnSchedule(
+            self,
+            "DispatcherSchedule",
+            name=DISPATCHER_SCHEDULE_NAME,
+            description=(
+                "Queues the day's searches once a day at"
+                f" {minutes // 60:02d}:{minutes % 60:02d} UTC (E0.7-T04-S01)."
+            ),
+            schedule_expression=config.dispatcher_expression,
+            schedule_expression_timezone="UTC",
+            flexible_time_window=scheduler.CfnSchedule.FlexibleTimeWindowProperty(mode="OFF"),
+            state="ENABLED",
+            target=scheduler.CfnSchedule.TargetProperty(
+                arn=dispatcher.function_arn,
+                role_arn=role.role_arn,
+                input="{}",
+                retry_policy=scheduler.CfnSchedule.RetryPolicyProperty(maximum_retry_attempts=0),
+            ),
+        )
 
     def _rehearsal(self) -> lambda_.IFunction:
         # Made here, as the checker's is, so that it has a retention and the role needs no right to
@@ -718,7 +883,7 @@ class AppStack(Stack):
             log_group=log_group,
         )
 
-    def _history(self, environment: dict[str, str]) -> lambda_.IFunction:
+    def _history(self) -> lambda_.IFunction:
         log_group = logs.LogGroup(
             self,
             "HistoryLogGroup",
@@ -761,7 +926,7 @@ class AppStack(Stack):
             manifest_path=str(HISTORY_MANIFEST),
             binary_name=HISTORY_BINARY,
             function_name=HISTORY_FUNCTION_NAME,
-            description="Reads each configured search's history (E0.4-T03-S02).",
+            description="Reads a page of the watches' searches' history (E0.7-T02-S02).",
             runtime="provided.al2023",
             architecture=lambda_.Architecture.ARM_64,
             bundling=BundlingOptions(
@@ -770,7 +935,8 @@ class AppStack(Stack):
             ),
             memory_size=HISTORY_MEMORY_MIB,
             timeout=Duration.seconds(HISTORY_TIMEOUT_SECONDS),
-            environment=environment,
+            # The table alone: the searches are the watches' (D104).
+            environment={CHECKER_TABLE_VARIABLE: DATA_TABLE_NAME},
             role=role,
             log_group=log_group,
         )
@@ -806,7 +972,6 @@ class AppStack(Stack):
 
     def _notifier(
         self,
-        environment: dict[str, str],
         email: EmailConfig,
         identity: ses.CfnEmailIdentity,
     ) -> lambda_.IFunction:
@@ -841,8 +1006,6 @@ class AppStack(Stack):
             resource="identity",
             resource_name="*@*",
         )
-        notifier_environment = {**environment, NOTIFIER_SENDER_VARIABLE: email.sender}
-        check_environment_size(notifier_environment)
         # Its own role, with no AWS managed policy: it MAY read the tables' items and put them with
         # the three calls it makes, send email from the sender only, write its own log group, and
         # nothing else.
@@ -905,16 +1068,18 @@ class AppStack(Stack):
             # The schedule invokes it asynchronously, and Lambda retries a failed one twice by
             # default: none here, so that a run that failed is looked at before another sends.
             retry_attempts=0,
-            # The checker's searches and the data table, exactly as the checker is told them, so
-            # that a watch's URL is matched to the searches the checker checks (D66), and the
-            # sender.
-            environment=notifier_environment,
+            # The data table, as the checker is told it, and the sender. The searches are the
+            # watches' (D104).
+            environment={
+                CHECKER_TABLE_VARIABLE: DATA_TABLE_NAME,
+                NOTIFIER_SENDER_VARIABLE: email.sender,
+            },
             role=role,
             log_group=log_group,
         )
 
     def _notifier_schedule(self, notifier: lambda_.IFunction, config: CheckerConfig) -> None:
-        # Its own role, as the checker's schedules have: it MAY invoke the notifier and nothing
+        # Its own role, as the dispatcher's schedule has: it MAY invoke the notifier and nothing
         # else, and only EventBridge Scheduler in this account MAY assume it.
         role = iam.Role(
             self,
@@ -936,16 +1101,17 @@ class AppStack(Stack):
                 ),
             },
         )
-        # Once a day, in the slot after the last search's (D91, D96), with no retry and no
-        # flexible window, as the checker's are. Its input is the constant `{}`, the day's run.
+        # The backstop (D104): once a day at 12:00 UTC, in case no check starts the notifier, with
+        # no retry and no flexible window, as the dispatcher's is. Its input is the constant `{}`,
+        # the day's run, which sends nothing twice (D96).
         minutes = config.notifier_minutes
         scheduler.CfnSchedule(
             self,
             "NotifierSchedule",
             name=NOTIFIER_SCHEDULE_NAME,
             description=(
-                "Runs the notifier once a day at"
-                f" {minutes // 60:02d}:{minutes % 60:02d} UTC (E0.6-T03-S01)."
+                "Runs the notifier as the day's backstop at"
+                f" {minutes // 60:02d}:{minutes % 60:02d} UTC (E0.7-T04-S01)."
             ),
             schedule_expression=config.notifier_expression,
             schedule_expression_timezone="UTC",
