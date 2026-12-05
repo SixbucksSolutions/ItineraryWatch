@@ -332,12 +332,13 @@ def test_an_empty_history_says_so() -> None:
 # The checker's summary.
 
 
-def test_the_check_shows_the_day_the_search_index_and_every_search() -> None:
-    """The UTC day and the search's index, then the searches in the order the checker answered."""
+def test_the_check_shows_the_day_the_search_id_and_every_search() -> None:
+    """The UTC day and the search's id, then the searches in the order the checker answered."""
     text = _check(_checker_answer())
-    assert text.startswith("## Check run: search 0\n")
+    search_id = "3068bd7776131a9fe07cfb37be2865921697776327d1ca81d1fdc859016defd4"
+    assert text.startswith(f"## Check run: search `{search_id}`\n")
     assert "- UTC day checked: 2026-12-01" in text
-    assert "- Search index: 0, counted from 0 in the configured list" in text
+    assert "Search index" not in text
     assert "- Searches: 6" in text
     assert text.count("\n### Search: ") == 6  # noqa: PLR2004 - one for each outcome.
     assert _section(text, 1).startswith("https://www.celebritycruises.com/cruises?search=")
@@ -438,13 +439,12 @@ def test_a_norwegian_read_with_no_response_says_so() -> None:
     assert "| Response |" not in section
 
 
-def test_an_answer_with_no_search_index_is_still_shown() -> None:
-    """An answer from before E0.5-T03-S01 has no `searchIndex`: the heading names no search."""
+def test_an_answer_with_no_search_id_is_still_shown() -> None:
+    """An answer with no `searchId`: the heading names no search."""
     answer = _checker_answer()
-    del answer["searchIndex"]
+    del answer["searchId"]
     text = _check(answer)
     assert text.startswith("## Check run\n")
-    assert "- Search index:" not in text
 
 
 def test_an_errors_sentence_is_kept_safe_and_ends_with_one_full_stop() -> None:

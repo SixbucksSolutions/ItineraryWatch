@@ -38,6 +38,8 @@ ROLE_PERMISSION_ACTIONS = {
     "iam:detachrolepolicy",
 }
 ROLE_PATTERN = f"arn:aws:iam::*:role/{NAME_PREFIX}-*"
+# The project's functions, as a condition on `lambda:FunctionArn` names them (E0.7-T04-S01).
+PROJECT_FUNCTIONS = f"arn:aws:lambda:us-east-2:*:function:{NAME_PREFIX}-*"
 
 
 def _text(name: str) -> str:
@@ -162,10 +164,18 @@ def test_every_arn_is_in_us_east_2_or_global(name: str) -> None:
 
 @pytest.mark.parametrize("name", NAMES)
 def test_an_allow_on_every_resource_is_held_to_us_east_2(name: str) -> None:
-    """An action that takes no resource ARN is allowed only in us-east-2."""
+    """An action that takes no resource ARN is allowed only in us-east-2.
+
+    The one such statement with a second condition, an event source mapping's create, MAY add only
+    the function it maps to (E0.7-T04-S01).
+    """
     for statement in _statements(name, "Allow"):
         if "*" in _listed(statement["Resource"]):
-            assert statement["Condition"] == {"StringEquals": {"aws:RequestedRegion": REGION}}
+            condition = statement["Condition"]
+            assert condition["StringEquals"] == {"aws:RequestedRegion": REGION}
+            assert set(condition) <= {"StringEquals", "ArnLike"}
+            if "ArnLike" in condition:
+                assert condition["ArnLike"] == {"lambda:FunctionArn": PROJECT_FUNCTIONS}
 
 
 def test_role_permissions_need_the_boundary() -> None:
@@ -822,7 +832,9 @@ CHECKER_LOG_GROUP = f"arn:aws:logs:us-east-2:{ACCOUNT}:log-group:/aws/lambda/iti
 CHECKER_EXECUTION_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-checker-execution"
 CHECKER_SCHEDULE_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-checker-schedule"
 # A schedule with no group named is in the `default` group, and its ARN names the group. Each
-# search has its own schedule (E0.5-T03-S01), named with its index; the first is checked here.
+# search had its own schedule (E0.5-T03-S01), named with its index; the first is checked here.
+# E0.7-T04-S01's deploy deletes them and their role, so their delete handlers MUST still be
+# allowed; the dispatcher's schedule and role are of the same types.
 CHECKER_SCHEDULE = (
     f"arn:aws:scheduler:us-east-2:{ACCOUNT}:schedule/default/itinerarywatch-checker-daily-0"
 )
@@ -1106,3 +1118,255 @@ def test_the_execution_policy_cannot_send_email_or_invoke_the_notifier() -> None
     """CloudFormation creates the identity and the notifier, and never sends or invokes."""
     assert not _allows(EXECUTION, "lambda:InvokeFunction", NOTIFIER_FUNCTION)
     assert not _allows(EXECUTION, "ses:SendEmail", IDENTITY)
+
+
+# The day's checks on AWS (E0.7-T04-S01): the checks queue, its dead-letter queue, the trigger
+# from the queue to the checker, and the dispatcher.
+
+CHECKS_QUEUE = f"arn:aws:sqs:us-east-2:{ACCOUNT}:itinerarywatch-checks.fifo"
+CHECKS_DEAD_LETTER_QUEUE = f"arn:aws:sqs:us-east-2:{ACCOUNT}:itinerarywatch-checks-dlq.fifo"
+EVENT_SOURCE_MAPPING = (
+    f"arn:aws:lambda:us-east-2:{ACCOUNT}:event-source-mapping:a1b2c3d4-5678-4e90-8abc-def012345678"
+)
+DISPATCHER_FUNCTION = f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:itinerarywatch-dispatcher"
+DISPATCHER_LOG_GROUP = (
+    f"arn:aws:logs:us-east-2:{ACCOUNT}:log-group:/aws/lambda/itinerarywatch-dispatcher"
+)
+DISPATCHER_EXECUTION_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-dispatcher-execution"
+DISPATCHER_SCHEDULE_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-dispatcher-schedule"
+DISPATCHER_SCHEDULE = (
+    f"arn:aws:scheduler:us-east-2:{ACCOUNT}:schedule/default/itinerarywatch-dispatcher-daily"
+)
+
+# AWS::SQS::Queue's handlers, from CloudFormation's registry schema for us-east-2
+# (https://schema.cloudformation.us-east-2.amazonaws.com/CloudformationSchema.zip,
+# `aws-sqs-queue.json`, read 2026-12-04). The list handler's `sqs:ListQueues` is left out, as the
+# tables' `ListTables` is: a deploy never calls it. Create passes the tags in its request
+# (`tagOnCreate`), so no tag condition is put on the queues: SQS's `CreateQueue` reads none, and
+# the queues' names, which the prefix holds, are the scope.
+QUEUE_HANDLERS = {
+    "create": [
+        "sqs:CreateQueue",
+        "sqs:GetQueueUrl",
+        "sqs:GetQueueAttributes",
+        "sqs:ListQueueTags",
+        "sqs:TagQueue",
+    ],
+    "read": ["sqs:GetQueueAttributes", "sqs:ListQueueTags"],
+    "update": [
+        "sqs:SetQueueAttributes",
+        "sqs:GetQueueAttributes",
+        "sqs:ListQueueTags",
+        "sqs:TagQueue",
+        "sqs:UntagQueue",
+    ],
+    "delete": ["sqs:DeleteQueue", "sqs:GetQueueAttributes"],
+}
+
+# AWS::Lambda::EventSourceMapping's handlers, from the same schema (`aws-lambda-eventsourcemapping
+# .json`, read 2026-12-04). The list handler's `lambda:ListEventSourceMappings` is left out: a
+# deploy never calls it. Each handler's `kms:` actions are for a filter criteria's KMS key, which
+# the mapping does not use, and are not allowed.
+EVENT_SOURCE_MAPPING_HANDLERS = {
+    "create": [
+        "lambda:CreateEventSourceMapping",
+        "lambda:GetEventSourceMapping",
+        "lambda:TagResource",
+    ],
+    "read": ["lambda:GetEventSourceMapping", "lambda:ListTags"],
+    "update": [
+        "lambda:UpdateEventSourceMapping",
+        "lambda:GetEventSourceMapping",
+        "lambda:TagResource",
+        "lambda:UntagResource",
+    ],
+    "delete": ["lambda:DeleteEventSourceMapping", "lambda:GetEventSourceMapping"],
+}
+# The condition each mapping action is allowed on. Create takes no resource ARN, so it is held to
+# the region and to the project's functions; update and delete are held to the project's
+# functions. The read and the tagging calls are unconditioned on any mapping in the region: IAM
+# documents `lambda:FunctionArn` for them less clearly, and a refused read would fail every deploy
+# (a gap, recorded in infra/README.md: they change or show no function, and grant no invoke).
+OWN_FUNCTIONS = {"ArnLike": {"lambda:FunctionArn": PROJECT_FUNCTIONS}}
+EVENT_SOURCE_MAPPING_CONDITIONS: dict[str, object] = {
+    "lambda:CreateEventSourceMapping": {
+        "StringEquals": {"aws:RequestedRegion": REGION},
+        **OWN_FUNCTIONS,
+    },
+    "lambda:UpdateEventSourceMapping": OWN_FUNCTIONS,
+    "lambda:DeleteEventSourceMapping": OWN_FUNCTIONS,
+    "lambda:GetEventSourceMapping": None,
+    "lambda:ListTags": None,
+    "lambda:TagResource": None,
+    "lambda:UntagResource": None,
+}
+
+
+@pytest.mark.parametrize(
+    ("action", "queue"),
+    [
+        (action, queue)
+        for actions in QUEUE_HANDLERS.values()
+        for action in actions
+        for queue in (CHECKS_QUEUE, CHECKS_DEAD_LETTER_QUEUE)
+    ],
+)
+def test_the_execution_policy_allows_the_queues_handlers(action: str, queue: str) -> None:
+    """Each action of each queue handler is allowed on both queues, unconditioned, once."""
+    assert _conditions(EXECUTION, action, queue) == [None]
+
+
+@pytest.mark.parametrize(
+    ("action", "queue"),
+    [
+        ("sqs:CreateQueue", f"arn:aws:sqs:us-east-2:{ACCOUNT}:agentspace-queue"),
+        ("sqs:DeleteQueue", f"arn:aws:sqs:us-west-2:{ACCOUNT}:itinerarywatch-checks.fifo"),
+        ("sqs:SendMessage", CHECKS_QUEUE),
+        ("sqs:ReceiveMessage", CHECKS_QUEUE),
+        ("sqs:PurgeQueue", CHECKS_QUEUE),
+        ("sqs:SetQueueAttributes", f"arn:aws:sqs:us-east-2:{ACCOUNT}:other-itinerarywatch-x"),
+        ("sqs:AddPermission", CHECKS_QUEUE),
+        ("sqs:ListQueues", "*"),
+    ],
+)
+def test_the_execution_policy_reaches_no_other_queue_and_no_message(
+    action: str, queue: str
+) -> None:
+    """CloudFormation manages the project's queues in us-east-2, and never reads or sends."""
+    assert not _allows(EXECUTION, action, queue)
+
+
+@pytest.mark.parametrize(
+    "action",
+    sorted({action for actions in EVENT_SOURCE_MAPPING_HANDLERS.values() for action in actions}),
+)
+def test_the_execution_policy_allows_the_mappings_handlers(action: str) -> None:
+    """Each action of each mapping handler is allowed once, on the condition the test names."""
+    resource = "*" if action == "lambda:CreateEventSourceMapping" else EVENT_SOURCE_MAPPING
+    assert _conditions(EXECUTION, action, resource) == [EVENT_SOURCE_MAPPING_CONDITIONS[action]]
+
+
+def test_the_mapping_conditions_cover_exactly_the_handlers_actions() -> None:
+    """No condition is left for an action no handler calls, and none is missing."""
+    handlers = {action for actions in EVENT_SOURCE_MAPPING_HANDLERS.values() for action in actions}
+    assert set(EVENT_SOURCE_MAPPING_CONDITIONS) == handlers
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        ("lambda:ListEventSourceMappings", "*"),
+        (
+            "lambda:GetEventSourceMapping",
+            f"arn:aws:lambda:us-west-2:{ACCOUNT}:event-source-mapping:a1b2",
+        ),
+        ("kms:Decrypt", "*"),
+        ("kms:GenerateDataKey", "*"),
+    ],
+)
+def test_the_execution_policy_allows_no_other_mapping_action(action: str, resource: str) -> None:
+    """No listing, no other region and no KMS: the mapping uses no filter criteria's key.
+
+    A create in another region or for another function is refused by its condition, which
+    `test_the_execution_policy_allows_the_mappings_handlers` pins.
+    """
+    assert not _allows(EXECUTION, action, resource)
+
+
+# What CloudFormation calls for the dispatcher's function, log group, roles and schedule: the
+# checker's own resource types and settings, made the dispatcher's.
+DISPATCHER_DEPLOY = [
+    (
+        action,
+        re.sub(
+            r"itinerarywatch-checker(-daily-0)?",
+            lambda found: "itinerarywatch-dispatcher" + ("-daily" if found.group(1) else ""),
+            resource,
+        ),
+    )
+    for action, resource in CHECKER_DEPLOY
+]
+
+
+def test_the_dispatchers_deploy_is_the_checkers_made_the_dispatchers() -> None:
+    """The list the next test checks names the dispatcher's resources, and no checker's."""
+    resources = {resource for _, resource in DISPATCHER_DEPLOY}
+    assert {
+        DISPATCHER_FUNCTION,
+        DISPATCHER_EXECUTION_ROLE,
+        DISPATCHER_SCHEDULE_ROLE,
+        DISPATCHER_LOG_GROUP,
+        DISPATCHER_SCHEDULE,
+    } <= resources
+    assert not any("checker" in resource for resource in resources)
+
+
+@pytest.mark.parametrize(("action", "resource"), DISPATCHER_DEPLOY)
+def test_the_execution_policy_allows_the_dispatchers_deploy(action: str, resource: str) -> None:
+    """Each call CloudFormation makes for the dispatcher's resources is allowed: no widening."""
+    assert _allows(EXECUTION, action, resource)
+
+
+@pytest.mark.parametrize("role", [DISPATCHER_EXECUTION_ROLE, DISPATCHER_SCHEDULE_ROLE])
+def test_the_dispatchers_roles_are_created_only_with_the_boundary(role: str) -> None:
+    """Creating either dispatcher role, or putting its policy, needs the boundary (D47)."""
+    for action in ("iam:CreateRole", "iam:PutRolePolicy"):
+        assert _conditions(EXECUTION, action, role) == [
+            {"StringEquals": {"iam:PermissionsBoundary": BOUNDARY_ARN}},
+        ]
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        # The checker's role: the queue's four calls Lambda's trigger makes, and the notifier.
+        ("sqs:ReceiveMessage", CHECKS_QUEUE),
+        ("sqs:DeleteMessage", CHECKS_QUEUE),
+        ("sqs:ChangeMessageVisibility", CHECKS_QUEUE),
+        ("sqs:GetQueueAttributes", CHECKS_QUEUE),
+        ("lambda:InvokeFunction", NOTIFIER_FUNCTION),
+        # The dispatcher's role: the watches' Query, the send, and its logs.
+        ("dynamodb:Query", DATA_TABLE),
+        ("sqs:SendMessage", CHECKS_QUEUE),
+        ("logs:CreateLogStream", f"{DISPATCHER_LOG_GROUP}:log-stream:2026/12/04/[$LATEST]abc"),
+        ("logs:PutLogEvents", f"{DISPATCHER_LOG_GROUP}:log-stream:2026/12/04/[$LATEST]abc"),
+        # The dispatcher's schedule's role.
+        ("lambda:InvokeFunction", DISPATCHER_FUNCTION),
+    ],
+)
+def test_the_boundary_allows_what_the_days_checks_use(action: str, resource: str) -> None:
+    """The boundary does not cut down the checker's, the dispatcher's or its schedule's roles."""
+    assert _conditions(PERMISSIONS_BOUNDARY_NAME, action, resource) == [None]
+
+
+@pytest.mark.parametrize(
+    ("action", "resource"),
+    [
+        ("sqs:SendMessage", f"arn:aws:sqs:us-east-2:{ACCOUNT}:agentspace-queue"),
+        ("sqs:ReceiveMessage", f"arn:aws:sqs:us-west-2:{ACCOUNT}:itinerarywatch-checks.fifo"),
+        ("sqs:PurgeQueue", CHECKS_QUEUE),
+        ("sqs:DeleteQueue", CHECKS_QUEUE),
+        ("sqs:SetQueueAttributes", CHECKS_QUEUE),
+        ("sqs:CreateQueue", CHECKS_QUEUE),
+        ("sqs:AddPermission", CHECKS_QUEUE),
+        ("lambda:CreateEventSourceMapping", "*"),
+    ],
+)
+def test_the_boundary_allows_no_other_queue_and_no_queue_change(action: str, resource: str) -> None:
+    """A role under the boundary sends and receives on the project's queues, and changes none."""
+    assert not _allows(PERMISSIONS_BOUNDARY_NAME, action, resource)
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_every_queue_statement_names_the_projects_queues(name: str) -> None:
+    """Every statement that allows an `sqs:` action names `itinerarywatch-*` queues in us-east-2."""
+    found = 0
+    for statement in _statements(name, "Allow"):
+        actions = _listed(statement["Action"])
+        if any(action.startswith("sqs:") for action in actions):
+            found += 1
+            assert all(action.startswith("sqs:") for action in actions), statement["Sid"]
+            assert _listed(statement["Resource"]) == [
+                f"arn:aws:sqs:us-east-2:*:{NAME_PREFIX}-*",
+            ]
+    assert found == (0 if name == CFN_EXEC_POLICY_NAME else 1)

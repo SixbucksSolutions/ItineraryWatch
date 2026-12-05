@@ -386,8 +386,8 @@ def cache_table(search: dict[str, Any]) -> list[str]:
 def check(answer: object) -> list[str]:
     """Return the checker's answer: the UTC day, then each search's outcome and its changes.
 
-    The checker checks one search an invocation (E0.5-T03-S01), and its answer names it by
-    `searchIndex`; an answer with none, from before, is still shown.
+    The checker checks one search an invocation, and a run by hand's answer names it by its
+    `searchId` (E0.7-T04-S01); an answer with none is still shown.
     """
     response = _object(answer, "answer")
     if "day" not in response:
@@ -395,14 +395,12 @@ def check(answer: object) -> list[str]:
         raise ShapeError(message)
     day = date(response.get("day"))
     searches = _list(response.get("searches"), "searches")
-    index = response.get("searchIndex")
+    search_id = response.get("searchId")
     lines = [
-        "## Check run" if index is None else f"## Check run: search {cell(index)}",
+        "## Check run" if search_id is None else f"## Check run: search {code(search_id)}",
         "",
         f"- UTC day checked: {day}",
     ]
-    if index is not None:
-        lines.append(f"- Search index: {cell(index)}, counted from 0 in the configured list")
     lines += [f"- Searches: {len(searches)}", ""]
     if not searches:
         lines += ["No search was checked.", ""]

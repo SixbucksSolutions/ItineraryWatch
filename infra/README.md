@@ -10,7 +10,7 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 
 | Stack | Holds |
 | --- | --- |
-| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51); and the checker (E0.4-T03-S01), which is the function `itinerarywatch-checker`, its log group, its execution role `itinerarywatch-checker-execution`, the schedules `itinerarywatch-checker-daily-<n>`, one for each configured search, that each run it once a day (E0.5-T03-S01), and the schedules' one role `itinerarywatch-checker-schedule`; and the rehearsal and the history function (E0.4-T03-S02), which are the functions `itinerarywatch-rehearsal` and `itinerarywatch-history`, their log groups, their execution roles `itinerarywatch-rehearsal-execution` and `itinerarywatch-history-execution`, and the role `itinerarywatch-github-history` that `rehearsal-run.yml`, `history-show.yml`, `check-run.yml` and `summary-run.yml` assume to invoke them, the checker and the notifier; and the notifier (E0.6-T03-S01), which is SES's domain identity `itinerarywatch.com` with Easy DKIM, whose three DKIM records are the stack's outputs, the function `itinerarywatch-notifier`, its log group, its execution role `itinerarywatch-notifier-execution`, the schedule `itinerarywatch-notifier-daily` that runs it once a day after the last search's, and that schedule's role `itinerarywatch-notifier-schedule` |
+| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51); and the checker (E0.4-T03-S01), which is the function `itinerarywatch-checker`, its log group, its execution role `itinerarywatch-checker-execution`, the checks queue `itinerarywatch-checks.fifo` that triggers it, one search a message, and its dead-letter queue `itinerarywatch-checks-dlq.fifo`, and the dispatcher `itinerarywatch-dispatcher`, its log group, its execution role `itinerarywatch-dispatcher-execution`, the schedule `itinerarywatch-dispatcher-daily` that runs it once a day to queue the day's searches, and that schedule's role `itinerarywatch-dispatcher-schedule` (E0.7-T04-S01); and the rehearsal and the history function (E0.4-T03-S02), which are the functions `itinerarywatch-rehearsal` and `itinerarywatch-history`, their log groups, their execution roles `itinerarywatch-rehearsal-execution` and `itinerarywatch-history-execution`, and the role `itinerarywatch-github-history` that `rehearsal-run.yml`, `history-show.yml`, `check-run.yml` and `summary-run.yml` assume to invoke them, the checker and the notifier; and the notifier (E0.6-T03-S01), which is SES's domain identity `itinerarywatch.com` with Easy DKIM, whose three DKIM records are the stack's outputs, the function `itinerarywatch-notifier`, its log group, its execution role `itinerarywatch-notifier-execution`, the schedule `itinerarywatch-notifier-daily` that runs it once a day as the day's backstop, at 12:00 UTC, and that schedule's role `itinerarywatch-notifier-schedule` |
 | `itinerarywatch-deploy-role` | GitHub's OIDC provider for `token.actions.githubusercontent.com`, and the role `itinerarywatch-github-deploy`, which only this repository's `main` branch MAY assume |
 
 - **The deploy role's trust policy** has one statement: it accepts
@@ -143,86 +143,148 @@ the stories that read and write them.
   import from S3, and replicas, none of which the tables use. **A table that starts to use one MUST
   widen the policy and the boundary first** (D47).
 
-### The checker (E0.4-T03-S01, E0.5-T03-S01, D66, D86, D91)
+### The day's checks: the queue, the checker and the dispatcher (E0.4-T03-S01, E0.5-T03-S01, E0.7-T04-S01, D66, D86, D91, D104, D112, D113)
 
+**Since E0.7-T04-S01 the day's searches are the watches'** (D104): every distinct search the
+watches in `itinerarywatch-data` hold, by its id (`checker::days_searches`). No search is
+configuration any more, and no function is told the searches: `checkerSearches`, the checker's
+schedule for each search, their role and `ITINERARYWATCH_SEARCHES` are gone. **Once a day the
+dispatcher queues one message for each of the day's searches, and the queue triggers the checker
+once for each message.**
+
+- **`itinerarywatch-dispatcher` is a Rust Lambda function**, built from `crates/dispatcher-lambda`
+  with `--bin dispatcher-lambda`, on `provided.al2023` on arm64, with 256 MB. **Its payload MUST
+  be exactly `{}`.** For the UTC day it reads as it starts, it lists the watches, and sends each
+  distinct search's id to the checks queue, `{"searchId": "<id>"}`, never a URL, in batches of at
+  most 10, with the cruise line as the message group and `<day>-<id>` as the deduplication id.
+  **It fails when it queued fewer messages than the day's searches, after sending every one it
+  can** (D112), so that a search left unqueued shows as its error. **It fails too when a watch
+  item could not be read, or a watch's search URL was refused, after every readable watch's
+  searches are queued** (D117), so that one bad item costs the other watches nothing and still
+  shows as its error, whose log names how many and never a URL, an id or an address.
+  `crates/README.md` says what it returns.
+- **Its environment is the table and the queue, and nothing else**: `ITINERARYWATCH_TABLE`,
+  `itinerarywatch-data`, and `ITINERARYWATCH_QUEUE_URL`, the checks queue's URL.
+- **Its reserved concurrency is 1**, and its asynchronous invocation's retries are off
+  (`AWS::Lambda::EventInvokeConfig`, `MaximumRetryAttempts` 0): a failed run is looked at, never
+  repeated by Lambda, and the queue's deduplication id refuses a message a second run within five
+  minutes would queue twice.
+- **Its schedule, `itinerarywatch-dispatcher-daily`, runs it once a day at `checkerScheduleTime`**,
+  10:00 UTC by default, `cron(0 10 * * ? *)` in `UTC`, with no flexible window (`OFF`), no retry
+  (`MaximumRetryAttempts` 0), the constant input `{}`, in the `default` group. **Its one role,
+  `itinerarywatch-dispatcher-schedule`, MAY invoke the dispatcher and nothing else**, and only
+  `scheduler.amazonaws.com` MAY assume it, on the condition that `aws:SourceAccount` is the stack's
+  own account.
+- **Its execution role, `itinerarywatch-dispatcher-execution`, MAY query the data table, send to
+  the checks queue and write its own log group, and nothing else**, in three inline policies:
+  `ReadWatches`, `dynamodb:Query` on `itinerarywatch-data`, the watches' one `Query` a page;
+  `SendChecks`, `sqs:SendMessage` on `itinerarywatch-checks.fifo` alone, which
+  `SendMessageBatch` is authorized by; and `WriteOwnLogs`, `logs:CreateLogStream` and
+  `logs:PutLogEvents` on `/aws/lambda/itinerarywatch-dispatcher`, made by the stack with a 30-day
+  retention.
+- **`itinerarywatch-checks.fifo` is the checks queue**, an SQS FIFO queue with SQS's own
+  encryption (`SqsManagedSseEnabled`), no content-based deduplication, since the dispatcher gives
+  each message its id, and the tag `project: itinerarywatch`:
+  - **Its visibility timeout is 5,400 seconds**, six times the checker's 900, as Lambda's guide
+    for an SQS trigger asks, so that a message a running check holds is never handed out again.
+  - **It keeps a message for one day.** A message MUST be handled within its UTC day, which is
+    never longer, and the checker drops one sent on an earlier day unread (`stale`), so a longer
+    retention would only keep messages nothing reads.
+  - **Its dead-letter queue is `itinerarywatch-checks-dlq.fifo`, with `maxReceiveCount` 1**: a
+    message whose check failed, or that was not handled, goes there on its next receive, and is
+    never checked twice. **The dead-letter queue keeps a message for 14 days**, SQS's longest, so
+    that a failure can be looked at after a weekend.
+  - **The stack exposes the queue as `checks_queue`**, for E0.7-T04-S02, which lets the API's role
+    send to it. Nothing in this story depends on that.
 - **`itinerarywatch-checker` is a Rust Lambda function**, built from `crates/checker-lambda` by
   `RustFunction` with `cargo lambda build --release --arm64 --bin checker-lambda --locked`, on
-  `provided.al2023` on arm64, with 256 MB, as the probe is. **Each invocation checks one
-  configured search, the one its payload names**, into `itinerarywatch-data`, through the adapter
-  of its line, Celebrity's or Norwegian's; `crates/README.md` says what it returns. **Its payload
-  MUST be exactly `{"search": n}`**, `n` the search's 0-based index in `checkerSearches`, and the
-  function refuses any other before any check, so that no caller can make it read another URL. It
-  MUST NOT be invoked from the host.
-- **Its reserved concurrency is 1**, so that two checks never overlap (D66).
-  **The account's Lambda concurrency limit MUST leave room for it**: Lambda refuses a reservation
-  that would leave less than its minimum unreserved, so on an account whose limit is still the
-  new-account default of 10 the deploy fails. `aws lambda get-account-settings`, run with the
-  owner's own credentials, shows the limit in `AccountLimit.ConcurrentExecutions`; a low one is
-  raised through Service Quotas before the first deploy (D3).
-- **Its environment holds the searches and the table, and nothing else**: `ITINERARYWATCH_SEARCHES`,
-  the searches as a JSON list of URLs, and `ITINERARYWATCH_TABLE`, `itinerarywatch-data`. The
-  function refuses to check anything when either is missing or malformed.
+  `provided.al2023` on arm64, with 256 MB. **Each invocation checks one search** of the watches,
+  into `itinerarywatch-data`, through the adapter of its line, Celebrity's or Norwegian's;
+  `crates/README.md` says what it returns. **Its payload is one of three**, and it refuses any
+  other before any read:
+  - **An SQS event of one message**, `{"searchId": "<id>"}`, from the checks queue's trigger: the
+    search is claimed for the day, checked, and, when it is the day's last, the notifier invoked
+    (D104, D112), **only while the UTC day is still the one it checked** (D113). A message sent on
+    an earlier UTC day is dropped unread, as `stale`.
+  - **`{"list": "searches"}`, from `check-run.yml`**: the day's searches' ids and cruise lines, and
+    no URL, with nothing written.
+  - **`{"searchId": "<id>"}` directly, from `check-run.yml`**: that search checked with no claim,
+    as a run by hand (D108), counting toward the day being done, **and never the notifier
+    invoked**; a search no watch holds is refused.
+  It MUST NOT be invoked from the host.
+- **Its environment is the table, the notifier and the queue, and nothing else**:
+  `ITINERARYWATCH_TABLE`, `itinerarywatch-data`; `ITINERARYWATCH_NOTIFIER`, the notifier's function
+  name, `itinerarywatch-notifier`, not its ARN (D112); and `ITINERARYWATCH_QUEUE_URL`, the checks
+  queue's URL, through which a failed invocation releases its message (D117, below). The function
+  refuses to check anything when the table is missing or malformed.
 - **Its log group, `/aws/lambda/itinerarywatch-checker`, is made by the stack** with a 30-day
   retention, and is deleted with the stack.
 - **Its execution role, `itinerarywatch-checker-execution`, MAY read and write the data table's
-  items and write its own log group, and nothing else**: one inline policy allows
-  `dynamodb:GetItem`, `dynamodb:Query`, `dynamodb:PutItem` and `dynamodb:DeleteItem`, the four calls
-  `store::DynamoStore` makes, on `itinerarywatch-data` alone, and another
-  `logs:CreateLogStream` and `logs:PutLogEvents` on its log group. No AWS managed policy is
-  attached. `tests/test_checker.py` reads the store's source and checks that its calls are exactly
-  those four and the one `Scan`, which only the rehearsal makes, and that the checker's crate never
-  calls it.
-- **Each configured search has its own schedule, `itinerarywatch-checker-daily-<n>`**, `n` its
-  index, an EventBridge Scheduler schedule in the `default` group that invokes the checker once a
-  day, `cron(<minute> <hour> * * ? *)` in the time zone `UTC`. **The first runs at 10:00 UTC
-  unless `checkerScheduleTime` says otherwise, and each next one 15 minutes after the one before**,
-  all in one UTC day (D101): Terry's two run at 10:00am and 10:15am UTC.
-  **Each has no flexible window (`OFF`) and no retry (`MaximumRetryAttempts` 0)**, and its input is
-  the constant `{"search": n}`.
-- **The schedules MUST be at least 15 minutes apart**, because the function's timeout is 900
-  seconds, 15 minutes, and its reserved concurrency is 1. **The reserved concurrency is what keeps
-  two checks from overlapping**: Lambda queues an asynchronous invocation that arrives while
-  another runs, and retries it for up to its maximum event age, 6 hours, rather than run the two
-  at once. **The spacing keeps each search's check at its own time** instead of behind the one
-  before: a check that starts on time ends before the next schedule fires. One that starts late,
-  through the scheduler's delivery or Lambda's queue, MAY still be running then, and the next
-  search's check then waits in the queue. No schedule is configured past midnight UTC: synthesis
-  refuses a time from which a search's slot or the notifier's would reach 24:00 UTC (D101).
-- **The schedules invoke the function asynchronously, and Lambda retries a failed asynchronous
-  invocation twice by default, so the function's own retries are turned off too**
-  (`AWS::Lambda::EventInvokeConfig`, `MaximumRetryAttempts` 0): an invocation cut off by its
-  timeout MUST NOT read its search's cruise line again (D57, D89).
-- **The schedules' one role, `itinerarywatch-checker-schedule`, MAY invoke the checker and nothing
-  else**: one inline policy allows `lambda:InvokeFunction` on the checker function's ARN. Only
-  `scheduler.amazonaws.com` MAY assume it, on the condition that `aws:SourceAccount` is the stack's
-  own account.
-- **Both roles carry `itinerarywatch-boundary`**, which already allows what each uses (`TableData`,
-  `WriteLogs` and `InvokeFunctions`), and the tag `project: itinerarywatch`. A schedule takes no
-  tags, since `AWS::Scheduler::Schedule` has none; each one's name carries the prefix.
-- **`.github/workflows/check-run.yml` invokes the checker by hand (E0.4-T04-S01, E0.5-T03-S01)**,
-  the same invocations the schedules make, through `itinerarywatch-github-history` ("The rehearsal
-  and the history function"), and writes each search's outcome to its job's summary. **It invokes it
-  once for each configured search a run, one after another and never two at once, synchronously,
-  with the AWS CLI's retries off**, so that a search is never read twice by one run (D57). Its first
-  job reads the searches of the commit it runs on with
-  `python -m itinerarywatch_infra.checker_searches`, which reads `cdk.json`'s context as
-  `cdk deploy` does, else the defaults, and refuses what synthesis refuses; a matrix of one job a
-  search, `max-parallel: 1`, `fail-fast: false`, then invokes each in index order, each job assuming
-  the role afresh, so that no invocation outlives the role's one-hour session and no job meets
-  GitHub's 6-hour limit. **A failed search does not stop the later ones**: each is invoked, and the
-  run fails after every search was tried. A search already checked that UTC day, by its schedule or
-  an earlier run, is refused as `already_checked`, with no request made. **A re-run is refused only
-  for a search whose check was written that day**, a read or a failed read (D9): **a search whose
-  outcome was `error` has no check, so a re-run reads it from its cruise line again**, a second live
-  read that day, which MUST be counted as a run wherever runs are limited, as a story's are. **Since
-  the reserved concurrency is 1, an invocation while a schedule's check is running is refused by
-  Lambda**, and that search's job fails with nothing checked.
+  items, receive from the checks queue, invoke the notifier and write its own log group, and
+  nothing else**, in four inline policies: `ReadWriteHistory`, `dynamodb:GetItem`,
+  `dynamodb:Query`, `dynamodb:PutItem` and `dynamodb:DeleteItem`, the four calls
+  `store::DynamoStore` makes, on `itinerarywatch-data` alone; `ReceiveChecks`,
+  `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:ChangeMessageVisibility` and
+  `sqs:GetQueueAttributes`, the calls Lambda's trigger makes as the function's role, and the
+  checker's own `ChangeMessageVisibility` when it releases a failed invocation's message, on
+  `itinerarywatch-checks.fifo` alone; `InvokeNotifier`, `lambda:InvokeFunction` on the notifier
+  alone; and `WriteOwnLogs`. No AWS managed policy is attached. `tests/test_checker.py` reads the
+  store's source and checks that its calls are exactly those four and the one `Scan`, which only
+  the rehearsal makes, and that the checker's crate never calls it.
+- **Every role carries `itinerarywatch-boundary`** and the tag `project: itinerarywatch`. A schedule
+  takes no tags, since `AWS::Scheduler::Schedule` has none; its name carries the prefix.
+
+#### The queue's trigger, and why no message is lost to throttling
+
+**The checks queue triggers the checker through one event source mapping**, with a batch size of 1,
+so that each invocation is one search, and a maximum concurrency of 2. **The checker's reserved
+concurrency is 5: the trigger's 2, 1 for `check-run.yml`, and 2 more as a margin against
+throttling** (D117), as AWS's guide to Lambda's SQS trigger recommends where a function's
+concurrency is reserved.
+
+- **A FIFO queue hands out one message of a message group at a time**, and the group is the cruise
+  line, so the trigger runs at most one check a line at once: Celebrity's and Norwegian's in
+  parallel, and each line's searches one after another. **The trigger's maximum concurrency is
+  therefore one a line, 2**, which is also the least Lambda's maximum-concurrency setting allows.
+  `tests/test_checker.py` pins it to the number of `CruiseLine`'s variants, so a third line fails
+  the tests until it is raised.
+- **A throttled invocation can lose its check**: when Lambda refuses the trigger's invocation for
+  want of concurrency, the trigger retries it until the message's visibility timeout runs out, and
+  the message then goes back to the queue, where, with `maxReceiveCount` 1, its next receive moves
+  it to the dead-letter queue, unchecked. **So no invocation the trigger makes SHOULD ever be
+  throttled.**
+- **The trigger is held to its maximum concurrency, 2**, and **only `check-run.yml` invokes the
+  checker otherwise, and never two at once** (`max-parallel: 1` and its `concurrency` group), so
+  2 + 1 slots cover every invocation meant to run at once. **The 2 more are the margin**: the
+  trigger's pollers MAY briefly invoke past its maximum while they scale, and a throttle here costs
+  a check. 2 + 1 + 2 = 5. `tests/test_checker.py` checks the sum, that the trigger's maximum stays
+  2, and that it is below the reserved concurrency.
+- **No one MAY invoke the checker by hand any other way**, such as from the console or the CLI
+  while `check-run.yml` runs: a second invocation by hand could take the trigger's slot.
+- **The account's Lambda concurrency limit MUST leave room for the reservations**: Lambda refuses a
+  reservation that would leave less than its minimum unreserved, so on an account whose limit is
+  still the new-account default of 10 the deploy fails. This story reserves 5 more than before:
+  the checker's 4 more, from 1 to 5, and the dispatcher's 1. `aws lambda get-account-settings`,
+  run with the owner's own credentials, shows the limit in `AccountLimit.ConcurrentExecutions`; a
+  low one is raised through Service Quotas before the deploy (D3).
+- **A failed invocation releases its message at once** (D117): before it returns its error, a
+  check whose outcome is `error`, or a refusal of the event or the configuration, the checker sets
+  the message's visibility to 0 with `ChangeMessageVisibility` on its receipt handle. SQS then
+  hands it out at its next poll, and with `maxReceiveCount` 1 moves it to the dead-letter queue,
+  so the line's later messages wait seconds, not the 5,400 they would behind a message the
+  trigger left invisible, as a FIFO group does. **A release that fails is logged by its AWS error
+  code alone and the invocation still fails**; the receipt handle is never logged. An outcome the
+  checker reports, such as a failed read, is not a failure and releases nothing.
+- **An invocation that dies without returning, such as on its 900-second timeout, releases
+  nothing**: its message holds its line's group for the visibility timeout, up to 90 minutes, and
+  then goes to the dead-letter queue. The other line is not held. The 5,400 seconds stay, so that
+  a message is never handed out again while its check may still run.
 
 #### Its timeout
 
 **The function's timeout is 900 seconds, Lambda's longest, a constant**: it checks one search an
 invocation, so its timeout is the slower line's read, the store's calls for that search and
-headroom, and does not grow with the searches configured. Lambda then never cuts off a read before
+headroom, and does not grow with the number of searches. Lambda then never cuts off a read before
 the adapter itself gives up (`app_stack.py` shows the sum):
 
 | Part | Seconds |
@@ -250,98 +312,104 @@ the adapter itself gives up (`app_stack.py` shows the sum):
   each job's 25 minutes longer still. `tests/test_rehearsal_and_history.py` checks both in the
   workflow file.
 
-#### The most searches
+#### The dispatcher's timeout
 
-**The stack MUST refuse more searches than any of these limits allows, and the most it allows is
-the smallest of them, 29** (`CHECKER_SEARCH_LIMITS` in `app_stack.py`, each tested in
-`tests/test_checker.py`):
+**The dispatcher's timeout is 900 seconds, Lambda's longest**: it reads the watches, one `Query` a
+page, and sends a batch of 10 a call, each call bounded at 15 seconds as the checker's are, and
+the watches are not configuration, so no sum bounds every run. **Terry's instance makes 2 calls**,
+one page of watches and one batch of his two searches: 30 seconds at their full 15, and 60 with 30
+for the start, the clients and the answer. 900 seconds holds 58 calls at their full 15, one page
+of watches and 57 batches, 570 searches, and thousands at the tens of milliseconds a call takes
+within the region. `tests/test_checker.py` pins the figures against the crate's `BATCH_SIZE`.
 
-| Limit | Searches |
-| --- | --- |
-| The schedules, 15 minutes apart, that fit in a day before the next day's first: 1,440 minutes / 15 | 96 |
-| The history function's reads, 30 seconds a search and 30 once, within Lambda's 900 seconds: (900 - 30) / 30, rounded down | 29 |
-| `check-run.yml`'s one job a search, in one matrix, which GitHub caps at 256 jobs | 256 |
+#### The day's times
 
-- **The history function's limit binds**: its timeout is sized for the most searches, 29 × 30 +
-  30 = 900 seconds, Lambda's longest, so that `history-show.yml`'s read timeout is one constant.
-- **Lambda's 4,096 bytes of environment variables also limit the searches**, by the length of
-  their URLs rather than their number: synthesis refuses searches whose JSON would pass it. About
-  20 of Terry's longer Celebrity URLs fill it.
-- **The searches' order is part of the configuration**: a search's index names it in its
-  schedule's input and in `check-run.yml`, so a search added later SHOULD be appended, and Terry's
-  Celebrity search MUST keep index 0.
-
-#### Its searches, in context
-
-**The searches the checker reads are configuration until v0.7 (D3, D66)**, in two context keys,
-set in `cdk.json`'s `context` block or with `-c key=value`:
+**One context key sets the day's times**, in `cdk.json`'s `context` block or with `-c key=value`:
 
 | Context key | Default | Holds |
 | --- | --- | --- |
-| `checkerSearches` | Terry's two Jan 2028 Caribbean searches (D2): his Celebrity search, then his Norwegian search (E0.5-T03-S01) | The search URLs, as a JSON list; with `-c`, a string holding that list |
-| `checkerScheduleTime` | `10:00` | The UTC time of day the first search's schedule runs the checker, as `HH:MM`, from `00:00` to `23:59`; each next search's runs 15 minutes later, and the notifier's 15 minutes after the last, all before 24:00 UTC (D101) |
+| `checkerScheduleTime` | `10:00` | The UTC time of day the dispatcher runs, as `HH:MM`, from `00:00` to `11:45` |
 
-**Synthesis MUST refuse, by raising before any template is written**:
+- **The notifier's backstop runs at 12:00 UTC, fixed** ("The notifier and SES's identity"): it
+  decides the day when the last check did not, such as when a check failed or the day's queue was
+  left unfinished.
+- **Synthesis MUST refuse a `checkerScheduleTime` later than 11:45**, so that the dispatch is at
+  least 15 minutes, one checker's timeout, before the backstop, and every check and the backstop
+  fall in one UTC day (D101). Each line's checks run one after another, so a line with many
+  searches MAY still be checking at 12:00; the last check then finds the day decided, and its
+  changes reach the next day's summary.
+- **Synthesis MUST refuse a time that is not `HH:MM`**, such as `9:00`, `24:00` or `10:00Z`.
+- **A `checkerSearches` key is no setting any more**, and is ignored if set.
 
-- **An empty list**, or a value that is not a list of strings.
-- **A URL of no line with URL rules**: Celebrity and Norwegian have them (E0.5-T01-S02), so
-  any other site's URL is refused.
-- **A Celebrity URL the Celebrity adapter would refuse**: another scheme, host, port, user name or
-  path; `search`, `sort`, `country` or `currency` given twice; another market than `USA` and `USD`;
-  no `search` filters; a filter that is not `key:value` or is given twice; a `nights:` or
-  `startDate:` filter the adapter cannot check; or a `sort` it cannot map.
-- **A Norwegian URL the Norwegian crate would refuse**: another scheme, host than `www.ncl.com`,
-  port, user name or path than `/vacations`; a missing, empty or repeated `destinations`, `dates`
-  or `durations`; an empty or repeated `sort`; a duration other than `1-4`, `5-8`, `9-14` and `15`;
-  or any other parameter but a tracking one, such as `utm_source` or `gclid`, which is ignored.
-- **Two URLs of one search**, by the adapter's canonical form, such as one with a tracking
-  parameter and one without, since they share one id and one history.
-- **More than 29 searches** ("The most searches"), or searches whose JSON would pass Lambda's 4 KB
-  of environment variables.
-- **A `checkerScheduleTime` from which the notifier's slot reaches 24:00 UTC** (D101): the
-  configured time plus 15 minutes for each configured search MUST be 23:59 UTC or earlier, so that
-  every search's check and the notifier's run fall in one UTC day. The notifier decides the UTC day
-  its clock reads, and a run past midnight would decide the next day before any of its checks,
-  every search not checked. With Terry's two searches the latest time is `23:29`, the notifier
-  then at 11:59pm UTC; with 29 it is `16:44`.
-- **A time that is not `HH:MM`**, such as `9:00`, `24:00` or `10:00Z`.
+`itinerarywatch_infra/searches.py`, which mirrors each line's URL rules in Python, is no longer
+used by synthesis; its tests still run each line's table of cases, `fixtures/celebrity/search-urls.json`
+and `fixtures/norwegian/search-urls.json`, against it.
 
-**How synth knows what the Rust adapters refuse**: `itinerarywatch_infra/searches.py` mirrors each
-line's URL rules (`crates/celebrity/src/search.rs`, `crates/norwegian/src/search.rs`) in Python
-and gives the same canonical form. **Where the two could differ, the Python check MUST be the
-stricter**: a URL it accepts, the adapter MUST accept with the same form, so that a deploy never
-carries a search the function refuses. It refuses any character that MUST be percent-encoded, such
-as a raw space, and anything only the WHATWG URL parser the adapters use would make sense of, such
-as a dot segment in the path, a port written `0443` or a query that is not UTF-8 once
-percent-decoded. **One table of cases for each line, `fixtures/celebrity/search-urls.json` and
-`fixtures/norwegian/search-urls.json`, is run by both sides**: by the line's crate's test through
-its `canonical_search`, and by `tests/test_searches.py` through the Python check, so that the two
-cannot drift without a test failing. **The checker reads Norwegian from E0.5-T03-S01**, so
-`checker_config` accepts a Norwegian search the URL check accepts, as it accepts a Celebrity one;
-until then it refused one.
+#### `check-run.yml`
 
-#### No policy change
+**`.github/workflows/check-run.yml` invokes the checker by hand (E0.4-T04-S01, E0.5-T03-S01,
+E0.7-T04-S01)**, through `itinerarywatch-github-history` ("The rehearsal and the history
+function"), and writes each search's outcome to its job's summary.
 
-**The execution policy and the boundary needed no widening for the checker**, nor for one schedule
-a search (E0.5-T03-S01): each schedule's name starts with `itinerarywatch-`, which the policy's
-`schedule/*/itinerarywatch-*` already matches, and the schedules share the one role.
-`tests/test_policies.py` lists every call CloudFormation makes to create, update and delete the
-checker's resources and checks that the policy allows each one:
+- **Its first job lists the day's searches by invoking the checker with `{"list": "searches"}`**,
+  so that the role stays one that MAY only invoke functions, and the run makes no cruise line's
+  request and reads no configuration from the commit. Each id MUST be 64 lowercase hexadecimal
+  digits, or nothing is checked; more than 256 searches, GitHub's most jobs in a matrix, fails the
+  run with nothing checked; and a day with no search runs no `check` job.
+- **It invokes the checker once for each of the day's searches a run, `{"searchId": "<id>"}`, one
+  after another and never two at once, synchronously, with the AWS CLI's retries off**, so that a
+  search is never read twice by one run (D57). A matrix of one job a search, `max-parallel: 1`,
+  `fail-fast: false`, invokes each in the order of its id, each job assuming the role afresh, so
+  that no invocation outlives the role's one-hour session and no job meets GitHub's 6-hour limit.
+  **A failed search does not stop the later ones**: each is invoked, and the run fails after every
+  search was tried.
+- **A run by hand does not claim the search's attempt, counts toward the day being done, and never
+  invokes the notifier** (D108): the backstop decides a day a run by hand completes. A search
+  already checked that UTC day, by the queue or an earlier run, is refused as `already_checked`,
+  with no request made. **A re-run is refused only for a search whose check was written that day**,
+  a read or a failed read (D9): **a search whose outcome was `error` has no check, so a re-run
+  reads it from its cruise line again**, a second live read that day, which MUST be counted as a
+  run wherever runs are limited, as a story's are.
+- **Each check's answer holds its search's URL**, which the job summary and the log show, as every
+  run before E0.7-T04-S01 did; the listing holds none.
 
-- **The function**, as the probe's, with `lambda:PutFunctionConcurrency`,
-  `lambda:GetFunctionConcurrency` and `lambda:DeleteFunctionConcurrency` for its reserved
-  concurrency, all under `Functions`' `lambda:Put*`, `lambda:Get*` and `lambda:Delete*`. Its
-  environment variables are encrypted with Lambda's own key, so no KMS permission is needed.
-- **Its asynchronous invocation's settings**: `lambda:PutFunctionEventInvokeConfig`, and its `Get`,
-  `Update` and `Delete`, on the function, under `Functions` too.
-- **The log group and both roles with their inline policies**, under `LogGroups`,
-  `RolesWithBoundary` and `Roles`, as the probe's.
-- **The schedule**: `scheduler:CreateSchedule`, `scheduler:GetSchedule`,
-  `scheduler:UpdateSchedule` and `scheduler:DeleteSchedule` on
-  `schedule/default/itinerarywatch-checker-daily-0` and every other `itinerarywatch-*` schedule,
-  under `Schedules`, and `iam:PassRole` of its
-  role to `scheduler.amazonaws.com`, under `PassRoles`. Its list handler's `scheduler:ListSchedules`
-  is never called by a deploy, and is left out, as the tables' `ListTables` is.
+#### The policy widening (D47)
+
+**The execution policy and the boundary are widened for the queues and the trigger**, in this same
+change, and **Terry MUST apply both new versions before the deploy** ("Changing a policy later").
+The functions, log groups, roles and schedule are of kinds the checker and the notifier already
+have, so they needed no widening. `tests/test_policies.py` lists every call CloudFormation makes for
+them and checks each.
+
+- **`Queues`, in `itinerarywatch-cfn-exec-2`**: `sqs:CreateQueue`, `sqs:DeleteQueue`,
+  `sqs:GetQueueAttributes`, `sqs:GetQueueUrl`, `sqs:SetQueueAttributes`, `sqs:ListQueueTags`,
+  `sqs:TagQueue` and `sqs:UntagQueue` on `arn:aws:sqs:us-east-2:*:itinerarywatch-*`: every action
+  `AWS::SQS::Queue`'s create, read, update and delete handlers list in CloudFormation's registry
+  schema for `us-east-2` (`aws-sqs-queue.json` in
+  <https://schema.cloudformation.us-east-2.amazonaws.com/CloudformationSchema.zip>, read
+  2026-12-04). The list handler's `sqs:ListQueues` is left out, as the tables' `ListTables` is. No
+  message action is allowed: CloudFormation never sends or receives.
+- **`EventSourceMappingCreate`**: `lambda:CreateEventSourceMapping`, which takes no resource ARN, on
+  `*`, only in `us-east-2` and only when `lambda:FunctionArn` is an `itinerarywatch-*` function.
+- **`EventSourceMappingsOwned`**: `lambda:UpdateEventSourceMapping` and
+  `lambda:DeleteEventSourceMapping` on `event-source-mapping:*` in `us-east-2`, only when
+  `lambda:FunctionArn` is an `itinerarywatch-*` function.
+- **`EventSourceMappings`**: `lambda:GetEventSourceMapping`, `lambda:ListTags`,
+  `lambda:TagResource` and `lambda:UntagResource` on `event-source-mapping:*` in `us-east-2`, with
+  no condition. **A known gap, which SHOULD be narrowed after the first deploy**: the Service
+  Authorization Reference lists `lambda:FunctionArn` for `GetEventSourceMapping` too, and
+  `TagResource`, `UntagResource` and `ListTags` take tag keys, so these calls could be held to the
+  project's functions or tags. They are left unconditioned for this deploy because a wrong
+  condition fails the deploy, and they show or tag a mapping, change no function and invoke
+  nothing. `AWS::Lambda::EventSourceMapping`'s handlers list these and
+  `lambda:ListEventSourceMappings`, left out, and `kms:` actions for a filter criteria's key, which
+  the mapping does not use and which are not allowed.
+- **`QueueMessages`, in the boundary**: `sqs:SendMessage`, `sqs:ReceiveMessage`,
+  `sqs:DeleteMessage`, `sqs:ChangeMessageVisibility` and `sqs:GetQueueAttributes` on
+  `arn:aws:sqs:us-east-2:*:itinerarywatch-*`, what the dispatcher's and the checker's roles use;
+  no queue change.
+- **The checker's old schedules and their role are deleted by the deploy**, under `Schedules`,
+  `Roles` and `RolesWithBoundary`, which `tests/test_policies.py` still checks.
 
 ### The rehearsal and the history function (E0.4-T03-S02, D66)
 
@@ -368,10 +436,11 @@ checker's resources and checks that the policy allows each one:
 - **`itinerarywatch-history` is a Rust Lambda function**, built from `crates/history-lambda` with
   `--bin history-lambda`, with 256 MB and a 900-second timeout. **It only reads**: each configured
   search's checks, listings and changes, and each listed sailing's versions, from
-  `itinerarywatch-data`. **Its environment is the checker's**, the same `ITINERARYWATCH_SEARCHES`
-  and `ITINERARYWATCH_TABLE` from the same `checkerSearches` context, so that it shows what the
-  checker checks, and its payload is ignored. It has no reserved concurrency, since two reads
-  cannot race, and `history-show.yml` invokes it synchronously.
+  `itinerarywatch-data`. **Its environment is the checker's table, `ITINERARYWATCH_TABLE`, and
+  nothing else**: it reads the searches from the watches (E0.7-T02-S02), at most 10 a page. Its
+  payload is `{}`, the first page, or `{"after": "<id>"}`, the page after that search's id, and its
+  answer's `next` names the next page's `after`, or is `null`. It has no reserved concurrency,
+  since two reads cannot race, and `history-show.yml` invokes it synchronously, a page at a time.
 - **Its execution role, `itinerarywatch-history-execution`, MAY call `dynamodb:Query` on the data
   table and write its own log group, and nothing else**: every read it makes is a `Query`, which
   the `history-view` crate's test pins.
@@ -397,10 +466,10 @@ checker's resources and checks that the policy allows each one:
 | --- | --- | --- |
 | Step 1 empties the table: one `Scan` page and a `DeleteItem` for each of its about 34 items | 30 | Not done |
 | Each search's check, as the checker's store budget for one search | 60 for each of its 2 searches | Not done |
-| A search's history: 3 queries and one for each sailing it listed | 30 for each of its 2 searches | 30 for each of at most 29 searches |
+| A search's history: 3 queries and one for each sailing it listed | 30 for each of its 2 searches | 30 for each of a page's at most 10 searches |
 | Once: the start, the client and the answer | 30 | 30 |
 | A margin above that sizing, the architect's call | 60 | None |
-| In all | 300 | 900 |
+| In all | 300 | 330, inside 900 |
 
 - **Each 30 seconds holds two calls at their full 15**, and hundreds at the tens of milliseconds a
   call takes within the region. Running out costs a step its answer, never the history: a check cut
@@ -410,11 +479,15 @@ checker's resources and checks that the policy allows each one:
   checks, 1 listing, 1 change and 2 versions). Sized for two searches, a step is
   30 + 2 × 60 + 2 × 30 + 30 = 240 seconds, and **the architect set the timeout to 300 seconds**, a
   60-second margin above that sizing. `tests/test_rehearsal_and_history.py` pins the figures.
-- **The history function's timeout is sized for the most searches synthesis allows**, so that it is
-  one constant whatever the context lists, and **each workflow's read timeout MUST be longer than
-  its function's**: `rehearsal-run.yml`'s is 330 seconds and `history-show.yml`'s 960, which
-  `tests/test_rehearsal_and_history.py` checks in the workflow files, with `check-run.yml`'s ("The
-  checker"). `history-show.yml` shows every configured search, Norwegian's included.
+- **The history function's timeout is Lambda's longest, 900 seconds**, a page's 330 seconds with
+  room to spare, so that it is one constant however many searches the watches hold (E0.7-T04-S01),
+  and **each workflow's read timeout MUST be longer than its function's**: `rehearsal-run.yml`'s
+  is 330 seconds and `history-show.yml`'s 960, which `tests/test_rehearsal_and_history.py` checks
+  in the workflow files, with `check-run.yml`'s ("The day's checks"). **`history-show.yml` invokes
+  it once a page, `{}` and then `{"after": "<next>"}`, while `next` is not `null`**, and stops,
+  failing, when a `next` is not an id after its page's own `after`. It shows every search the
+  watches hold, Norwegian's included, page by page; its one job's 60 minutes are the role's
+  one-hour session.
 - **Each of the three workflows writes its function's answer to its job summary through
   `scripts/history_summary.py`**, in its `check`, `rehearsal` or `history` mode, with every date
   and time in D67's format, such as `2026-12-01 10:00am UTC`, and fails when the answer is not
@@ -446,11 +519,9 @@ the boundary (`RolesWithBoundary`, `Roles`), all named `itinerarywatch-*`. At ru
   arm64, with 256 MB and a 900-second timeout. **Its payload MUST be exactly `{}`, the day's run,
   or `{"rehearsal": n}`, `n` from 1 to 4**, and it refuses any other before anything is read or
   sent; `crates/README.md` says what each does and what it returns.
-- **Its environment is the checker's two variables, exactly, and the sender**:
-  `ITINERARYWATCH_SEARCHES` and `ITINERARYWATCH_TABLE`, from the same `checkerSearches` context, so
-  that a watch's URL is matched to the searches the checker checks (D66), and
-  `ITINERARYWATCH_SENDER`, `summaries@itinerarywatch.com`. Synthesis checks the three together
-  against Lambda's 4 KB of variables.
+- **Its environment is the checker's table and the sender**: `ITINERARYWATCH_TABLE`,
+  `itinerarywatch-data`, and `ITINERARYWATCH_SENDER`, `summaries@itinerarywatch.com`. It reads the
+  day's searches from the watches (E0.7-T02-S02).
 - **Its reserved concurrency is 1.** Two runs at once are safe, since every watch's day and the
   owner's are claimed with a conditional write, but SES's sandbox sends at most one email a
   second, and a run sends its emails one after another. **So `summary-run.yml` invoked while the
@@ -483,16 +554,17 @@ the boundary (`RolesWithBoundary`, `Roles`), all named `itinerarywatch-*`. At ru
     **The condition holds it to the sender as the From**, so it sends from no other identity. It
     MAY be cut to the domain's identity once the account leaves the sandbox, in v1.0.
   - **`WriteOwnLogs`**: `logs:CreateLogStream` and `logs:PutLogEvents` on its log group.
-- **Its schedule, `itinerarywatch-notifier-daily`, runs it once a day in the slot after the last
-  search's** (D91, D96): the checker's configured time plus 15 minutes for each configured search,
-  `cron(30 10 * * ? *)` in `UTC` with Terry's two searches from 10:00, so 10:30am UTC, and
-  always in the same UTC day as every search's (D101). **It has no flexible window (`OFF`) and
+- **Its schedule, `itinerarywatch-notifier-daily`, runs it once a day as the day's backstop, at
+  12:00 UTC, fixed** (D112, E0.7-T04-S01): `cron(0 12 * * ? *)` in `UTC`, at least 15 minutes
+  after the dispatcher, whose time synthesis holds to 11:45 or earlier, and in the same UTC day as
+  every check (D101). The day's last check invokes the notifier as soon as the day is done; the
+  backstop decides the day when no check did. **It has no flexible window (`OFF`) and
   no retry (`MaximumRetryAttempts` 0)**, its input is the constant `{}`, and it is in the `default`
   group. It does not depend on any check having run: a search with no check that day counts as
   not checked (D96).
 - **Its one role, `itinerarywatch-notifier-schedule`, MAY invoke the notifier and nothing else**,
   and only `scheduler.amazonaws.com` MAY assume it, on the condition that `aws:SourceAccount` is the
-  stack's own account, as the checker's schedules' role.
+  stack's own account, as the dispatcher's schedule's role.
 - **Both roles carry `itinerarywatch-boundary`** and the tag `project: itinerarywatch`.
 - **`itinerarywatch-github-history` MAY invoke the notifier too**, for `summary-run.yml` ("The
   rehearsal and the history function").
@@ -506,7 +578,7 @@ checker's constants: 3 seconds to connect, 5 an attempt, at most 3 attempts, 15 
 | Part | Calls |
 | --- | --- |
 | The owner, read once | 1 |
-| The watches, listed once: one `Query`, a call for each page of them | 1 a page |
+| The watches, listed twice (D112): once for the day's searches and once to decide each watch, one `Query` a call for each page of them | 2 × 1 a page |
 | Each configured search's alert: its state and its check read, its new state put | 3 a search |
 | The owner's day: its claim and the read of a lost one, the one email, and its result read, put and read again | 6 |
 | Each watch: for each of its searches, at most one a line (D2), its check and its day's changes read; its claim and the read of a lost one; its result read, put and read again | 2 × 2 + 2 + 3 = 9 a watch |
@@ -515,9 +587,9 @@ checker's constants: 3 seconds to connect, 5 an attempt, at most 3 attempts, 15 
 
 - **The watches, their recipients and the day's changes are not configuration**, so no sum bounds
   every run, and **the timeout is Lambda's longest, 900 seconds**, as the checker's and the history
-  function's are. Terry's instance, with two searches and one watch, makes 1 + 1 + 2 × 3 + 6 + 9 =
-  23 calls before its sends and version reads: 345 seconds at the full 15 each, and 375 with 30 for
-  the start, the clients and the answer, which leaves 525, 35 more calls at their full 15, for the
+  function's are. Terry's instance, with two searches and one watch, makes 1 + 2 + 2 × 3 + 6 + 9 =
+  24 calls before its sends and version reads: 360 seconds at the full 15 each, and 390 with 30 for
+  the start, the clients and the answer, which leaves 510, 34 more calls at their full 15, for the
   sends and version reads. A call within the region takes tens of milliseconds, so 900 seconds
   holds thousands. `tests/test_notifier.py` pins the sum.
 - **Running out costs a watch's day, never a duplicate**: a watch is claimed before its sends, so
@@ -558,11 +630,12 @@ invocation with the AWS CLI's retries off.
   that failed**: the watch's day stays `sent` with its failed sends.
 - **A day run MUST NOT be made between 12:00am UTC and that day's last check**: it decides a day
   with no checks, alerts the owner for every search as not checked, and claims the day, so the
-  scheduled 10:30am UTC run decides nothing new (`docs/runs/v0.6-summaries.md`, "Surprises").
+  day's last check and the 12:00pm UTC backstop decide nothing new (`docs/runs/v0.6-summaries.md`, "Surprises").
 
 #### The notifier's first run
 
-**The schedule's first run after the deploy is the next 10:30am UTC.** With no watch item and no
+**The schedule's first run after the notifier's first deploy was the next 10:30am UTC**, its time
+until E0.7-T04-S01 moved it to 12:00pm UTC. With no watch item and no
 owner item in `itinerarywatch-data` yet, it answers, exactly:
 
 - **No watch**: `watches` is empty, since the `Query` of `WATCHES` finds none, and nothing is
@@ -623,7 +696,7 @@ with the AWS CLI before the bootstrap (step 4 below).
 | Policy | Attached to | Holds |
 | --- | --- | --- |
 | `itinerarywatch-cfn-exec` | The bootstrap's CloudFormation execution role, `cdk-itinwatch-cfn-exec-role-<account>-us-east-2`, through `cdk bootstrap --cloudformation-execution-policies`, in place of `AdministratorAccess` | What CloudFormation needs for the bootstrap's assets, IAM, Lambda, DynamoDB and CloudWatch Logs, and the deny statements |
-| `itinerarywatch-cfn-exec-2` | The same role, through the same flag, beside the first | What CloudFormation needs for API Gateway, SES, EventBridge Scheduler, Secrets Manager and ACM |
+| `itinerarywatch-cfn-exec-2` | The same role, through the same flag, beside the first | What CloudFormation needs for API Gateway, SES, EventBridge Scheduler, SQS, Lambda's event source mappings, Secrets Manager and ACM |
 | `itinerarywatch-boundary` | Every IAM role the CDK app creates, as its permissions boundary | The most any of those roles MAY ever do |
 
 - **The CDK app puts the boundary on every role.** `build()` in `app.py` sets CDK's own context
@@ -653,7 +726,8 @@ with the AWS CLI before the bootstrap (step 4 below).
 **The execution policy is split across two documents only because IAM refuses a managed policy
 over 6,144 characters**; the role holds both, and they act as one. `itinerarywatch-cfn-exec` holds
 the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion` to the denies, and
-`itinerarywatch-cfn-exec-2` holds the API, email, schedule, secret and certificate statements.
+`itinerarywatch-cfn-exec-2` holds the API, email, schedule, queue, event source mapping, secret and
+certificate statements.
 
 | Statement | Allows | On |
 | --- | --- | --- |
@@ -667,6 +741,10 @@ the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion`
 | `HttpApiChildren` | `POST`, `PUT`, `PATCH` and `DELETE` on an HTTP API's children: its routes, integrations, stages, deployments and authorizers | Every HTTP API in `us-east-2`, with no tag condition (a known gap, below) |
 | `ApiTags` | `PUT` and `DELETE` on API Gateway's tags resource, tagging and untagging | `/tags/*` in `us-east-2`, which takes no tag condition |
 | `Schedules` | EventBridge Scheduler's schedule and schedule-group actions and tags | Schedules named `itinerarywatch-*` in any group, every schedule in a group named `itinerarywatch-*`, and groups named `itinerarywatch-*` |
+| `Queues` | SQS's queue actions: creating, reading, changing, tagging and deleting a queue; not sending, receiving or purging | Queues `itinerarywatch-*` in `us-east-2` |
+| `EventSourceMappingCreate` | `lambda:CreateEventSourceMapping`, which takes no resource ARN | `*`, in `us-east-2` only, and only for a function `itinerarywatch-*` (`lambda:FunctionArn`) |
+| `EventSourceMappingsOwned` | Updating and deleting an event source mapping | Every mapping in `us-east-2`, only for a function `itinerarywatch-*` (`lambda:FunctionArn`) |
+| `EventSourceMappings` | Reading, tagging and untagging an event source mapping, and listing its tags | Every mapping in `us-east-2`, with no condition (a known gap, "The day's checks") |
 | `LogGroups` | Creating, deleting and tagging log groups, setting their retention, and reading their data protection policy | Log groups `itinerarywatch-*` and `/aws/lambda/itinerarywatch-*` |
 | `EmailRead` | Reading an SES identity, a configuration set and their tags | Every identity in `us-east-2`, and configuration sets `itinerarywatch-*` |
 | `EmailCreate` | Creating an identity or a configuration set, and tagging either | The same, only with `project: itinerarywatch` in the request's tags |
@@ -687,7 +765,7 @@ the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion`
 
 - **Nothing else is allowed**: no other service, no other region, no `iam:*`, no whole-service
   wildcard, and no IAM user, group or managed policy. A resource of a kind not listed, such as a
-  queue, a bucket, a nested stack or a service-linked role, fails to deploy until the policy is
+  bucket, a nested stack or a service-linked role, fails to deploy until the policy is
   widened (D47).
 - **The deny statements hold even if another policy is ever attached to the execution role.**
   The boundary condition on `RolesWithBoundary` already stops a role being created without it; the
@@ -733,7 +811,7 @@ the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion`
   bootstrap MUST NOT be given `--bootstrap-customer-key`, which would need one.
 - **Each policy MUST stay within IAM's 6,144 characters** (white space is not counted), which a
   test checks for every file in `policies/`. `itinerarywatch-cfn-exec` is about 4,100 and
-  `itinerarywatch-cfn-exec-2` about 3,400. A widening that fits neither SHOULD go into a third,
+  `itinerarywatch-cfn-exec-2` about 4,400. A widening that fits neither SHOULD go into a third,
   `itinerarywatch-cfn-exec-3`, which `DenyPolicyChanges` already covers, given to the bootstrap
   beside the others; the bootstrap MUST then be run again with all of them.
 
@@ -745,6 +823,7 @@ the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion`
 | `InvokeFunctions` | `lambda:InvokeFunction` | Functions `itinerarywatch-*` |
 | `TableData` | Reading and writing items, querying, scanning, describing the table and reading its stream | Tables `itinerarywatch-*`, with their indexes and streams |
 | `WriteLogs` | Creating log groups and streams and writing log events | Log groups `itinerarywatch-*` and `/aws/lambda/itinerarywatch-*` |
+| `QueueMessages` | Sending, receiving and deleting messages, changing their visibility, and reading a queue's attributes; not changing a queue | Queues `itinerarywatch-*` in `us-east-2` |
 | `SendEmail` | `ses:SendEmail` and `ses:SendRawEmail` | Identities in `us-east-2` and configuration sets `itinerarywatch-*`, with no tag condition (D102) |
 | `ReadSecrets` | Reading a secret's value and description | Secrets `itinerarywatch-*` |
 | `ManageSchedules` | Creating, updating, deleting and reading schedules | Schedules named `itinerarywatch-*`, or in a group named `itinerarywatch-*` |
@@ -877,6 +956,11 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
 
 ### What a failed deploy means
 
+- **The first deploy of E0.7-T04-S01 MAY fail creating the checks queue's trigger**, with
+  `The provided execution role does not have permissions to call ReceiveMessage on SQS`: IAM had
+  not yet propagated the checker role's new `ReceiveChecks` policy when Lambda checked it.
+  CloudFormation then rolls the stack back cleanly, and **one re-run of the newest deploy run is
+  expected to succeed**. A second such failure is not propagation, and Terry checks the role.
 - **`AccessDenied` from CloudFormation**, naming an action and a resource, means the CloudFormation
   execution role's policy lacks that action (D47). The fix is a reviewed change that widens
   `policies/` and its tests, as "Changing a policy later" says, and **Terry then applies the new
@@ -1318,9 +1402,8 @@ git status --short
 - **`sk` MUST be `WATCH#` and then `id`**, and `id` a slug Terry picks of `a-z`, `0-9` and `-`,
   such as the example's `jan-2028-caribbean`.
 - **`title`** is the summaries' title.
-- **`searches`** holds at most one URL a line. The example's two are Terry's configured searches
-  (`checkerSearches`), so the checker checks them; a URL the checker does not check is noted in
-  each summary as not checked.
+- **`searches`** holds at most one URL a line. The example's two are Terry's searches, and since
+  E0.7-T04-S01 the watches' searches are the ones the dispatcher queues and the checker checks.
 - **`recipients`** lists each recipient in the order the emails go: `email`, an address verified in
   step 4, and `timeZone`, an IANA name, or `{ "NULL": true }` for UTC.
 
@@ -1346,10 +1429,10 @@ aws dynamodb put-item --table-name itinerarywatch-data --region us-east-2 --item
 - **A malformed item is not fatal**: the notifier reports that watch as an error by its id, and
   decides the others (D99, D100). `summary-run.yml` for the day then shows it.
 
-**The next scheduled run, at 10:30am UTC, then decides the watch and emails its recipients, if any
-of its searches changed that day.** `summary-run.yml`'s `day` run does the same at once, and its
-job summary shows the decision; **it MUST NOT be run between 12:00am UTC and that day's last
-check**, as "`summary-run.yml`" above says why.
+**The day's last check, or the 12:00pm UTC backstop, then decides the watch and emails its
+recipients, if any of its searches changed that day.** `summary-run.yml`'s `day` run does the same
+at once, and its job summary shows the decision; **it MUST NOT be run between 12:00am UTC and
+that day's last check**, as "`summary-run.yml`" above says why.
 
 ## Changing a policy later
 
@@ -1399,8 +1482,7 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
 | `githubBranch` | `main` | The one branch allowed to deploy |
 | `@aws-cdk/core:bootstrapQualifier` | `itinwatch` | The qualifier given to `cdk bootstrap --qualifier`, if it was another one |
 | `githubOidcProviderExists` | `false` | `true` if the account already has GitHub's OIDC provider: an account holds one provider per URL, so the stack then uses it instead of creating a second |
-| `checkerSearches` | Terry's two Jan 2028 Caribbean searches (D2), Celebrity's then Norwegian's | The instance's own Celebrity and Norwegian search URLs, at most 29 ("The checker") |
-| `checkerScheduleTime` | `10:00` | The UTC time of day the first search's schedule runs the checker, as `HH:MM`, early enough that the notifier's slot, 15 minutes a search later, is before 24:00 UTC (D101) |
+| `checkerScheduleTime` | `10:00` | The UTC time of day the dispatcher queues the day's checks, as `HH:MM`, at 11:45 or earlier, so that it is at least 15 minutes before the notifier's 12:00 UTC backstop (D101, "The day's times") |
 | `emailDomain` | `itinerarywatch.com` | The domain the instance sends email from, which the stack makes SES's identity; its owner adds the DKIM records in its DNS ("After the notifier's first deploy") |
 | `emailSender` | `summaries@itinerarywatch.com` | The address every email is sent from, which MUST be at `emailDomain` |
 

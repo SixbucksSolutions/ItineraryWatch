@@ -1,29 +1,22 @@
-//! The checker Lambda function's logic (E0.4-T03-S01, E0.5-T03-S01, E0.7-T02-S02): one search
-//! checked an invocation, the one its payload names, through [`checker::check_search`] into the
-//! history's store, and its outcome returned.
+//! The checker Lambda function's logic (E0.4-T03-S01, E0.5-T03-S01, E0.7-T02-S02, E0.7-T04-S01):
+//! one search checked an invocation, through [`checker::check_search`] into the history's store,
+//! and its outcome returned.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
-//! - **Two payloads name the search** (D110). **`{"search": n}`, the schedules', is the one the
-//!   rest of this page describes, and MUST keep working exactly as before E0.7** until
-//!   E0.7-T04-S01 replaces the schedules. **An SQS event names a search of the watches by its id**
-//!   (the rules of `queue.rs`: [`queued_search`], [`check_queued`]): it needs only
-//!   [`TABLE_VARIABLE`] and the optional [`NOTIFIER_VARIABLE`], claims the search's attempt, and
-//!   invokes the notifier through an [`Invoker`] when its check is the day's last stored.
-//!
-//! - **The searches and the table MUST come from the function's configuration only**:
-//!   [`SEARCHES_VARIABLE`], a JSON list of search URLs, and [`TABLE_VARIABLE`], the table's name,
-//!   both set by the application stack. **The payload MUST be exactly `{"search": n}`**, where `n`
-//!   is the 0-based index of a configured search ([`search_index`]), so that no caller can make the
-//!   checker read another URL or write another table (D66, D86): it names a search only by its
-//!   place in the configuration.
+//! - **The searches MUST come from the watches** (D104, D110), every distinct search they hold by
+//!   its id (`checker::days_searches`), and **the table from [`TABLE_VARIABLE`] alone**
+//!   ([`table_config`]). The schedules' `{"search": n}` and `ITINERARYWATCH_SEARCHES` are gone
+//!   (E0.7-T04-S01): no payload names a search but by its id, and no caller can make the checker
+//!   read another URL or write another table (D66, D86).
+//! - **Three payloads are taken, and nothing else:** an SQS event of one message
+//!   (`queue.rs`: [`queued_search`], [`check_queued`]), which claims the search's attempt and MAY
+//!   start the notifier; and a run by hand (`hand.rs`: [`hand_request`]), `{"searchId": "<id>"}`,
+//!   which checks one search with no claim and never starts the notifier (D108), or
+//!   `{"list": "searches"}`, which answers the day's searches' ids and lines and checks nothing.
 //! - **A configuration or a payload that is missing or malformed MUST refuse the whole invocation
 //!   before any check starts** ([`Refused`]): no search is checked, no item is written and no
-//!   request is made. A search URL is malformed when the adapter of the line whose site it is on,
-//!   Celebrity's or Norwegian's, refuses it, or when it is on neither site; two URLs an adapter
-//!   reads as one search are a duplicate. A payload is malformed when it is not an object, has no
-//!   `search` or any other key, its `search` is not a whole number from 0, or names no configured
-//!   search.
+//!   request is made.
 //! - **The UTC day MUST be read once, from the clock, as the invocation starts** ([`utc_day`]),
 //!   and the search is checked for that day.
 //! - **The search MUST be checked inside `tokio::task::spawn_blocking`** (D50), since the adapters
@@ -42,26 +35,20 @@
 //! - **Every `DynamoDB` call MUST be bounded** by [`dynamodb_config`]'s timeouts and retries, so
 //!   that the stack's timeout for the function is sized on real limits (`infra/README.md`).
 //!
-//! The answer is one JSON object: the UTC day, the index of the search checked, and a list of its
-//! one outcome, the shape `scripts/history_summary.py` renders:
+//! A search's outcome ([`SearchOutcome`]) is one JSON object, the shape
+//! `scripts/history_summary.py` renders:
 //!
 //! ```json
-//! {
-//!   "day": "2026-12-01",
-//!   "searchIndex": 1,
-//!   "searches": [
-//!     { "searchUrl": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&...",
-//!       "searchId": "...",
-//!       "outcome": "checked",
-//!       "check": { "day": "2026-12-01", "readAt": 1796119200, "requests": 27,
-//!                  "result": { "outcome": "read", "sailings": 13 } },
-//!       "changes": [ { "day": "2026-12-01", "key": "...", "kind": "new",
-//!                      "before": null, "after": 1 } ],
-//!       "responses": [ { "url": "https://www.ncl.com/api/v2/vacations/search?...",
-//!                        "cdnCache": "HIT", "upstreamServiceTime": "156" } ],
-//!       "droppedOutsideMonths": 0 }
-//!   ]
-//! }
+//! { "searchUrl": "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&...",
+//!   "searchId": "...",
+//!   "outcome": "checked",
+//!   "check": { "day": "2026-12-01", "readAt": 1796119200, "requests": 27,
+//!              "result": { "outcome": "read", "sailings": 13 } },
+//!   "changes": [ { "day": "2026-12-01", "key": "...", "kind": "new",
+//!                  "before": null, "after": 1 } ],
+//!   "responses": [ { "url": "https://www.ncl.com/api/v2/vacations/search?...",
+//!                    "cdnCache": "HIT", "upstreamServiceTime": "156" } ],
+//!   "droppedOutsideMonths": 0 }
 //! ```
 //!
 //! - **`outcome` is `checked`** with `check`, the check as stored (`history::CheckRecord`, whose
@@ -74,7 +61,7 @@
 //!   ([`CacheReport`]): each response's URL, its `cdn-cache` (`cdnCache`) and its
 //!   `x-envoy-upstream-service-time` (`upstreamServiceTime`), each `null` when absent, in request
 //!   order, and the sailings dropped for departing outside the search's months. A Celebrity
-//!   search's outcome has neither, so its answer is as it was before v0.5.
+//!   search's outcome has neither.
 
 use std::cell::RefCell;
 use std::fmt;
@@ -84,26 +71,32 @@ use aws_sdk_dynamodb::config::retry::RetryConfig;
 use aws_sdk_dynamodb::config::timeout::TimeoutConfig;
 use aws_sdk_dynamodb::config::{BehaviorVersion, Credentials, Region};
 use celebrity::CelebrityAdapter;
-use checker::{CheckError, Clock, check_search, line_name, line_search_id};
+use checker::{CheckError, Clock, check_search};
 use history::{Change, CheckRecord, SearchId, Store, UtcSeconds};
 use norwegian::{MonotonicClock, NorwegianAdapter};
 use sailing::{
     Adapter, CruiseLine, Date, Fetch, FetchError, HttpRequest, HttpResponse, ReadError, Sailing,
 };
 use serde::Serialize;
-use serde_json::Value;
 use store::{DynamoStore, StoreError};
 
+mod hand;
 mod queue;
+mod release;
 
-pub use queue::{
-    Invoker, LambdaInvoker, NOTIFIER_VARIABLE, NotifierStep, QueueConfig, QueuedOutcome,
-    QueuedResponse, aws_error_code, check_queued, check_queued_at, is_queue_event, lambda_config,
-    queue_config_from, queued_search,
+pub use hand::{
+    HandRequest, HandResponse, ListedSearch, NotChecked, SearchList, check_by_hand,
+    check_by_hand_at, hand_request, list_searches, list_searches_at,
 };
-
-/// The environment variable that holds the searches: a JSON list of search URLs.
-pub const SEARCHES_VARIABLE: &str = "ITINERARYWATCH_SEARCHES";
+pub use queue::{
+    Invoker, LambdaInvoker, NOTIFIER_VARIABLE, NotifierStep, QueueConfig, QueuedError,
+    QueuedOutcome, QueuedResponse, aws_error_code, check_queued, check_queued_at, is_queue_event,
+    lambda_config, queue_config_from, queued_search, queued_sent_at,
+};
+pub use release::{
+    QUEUE_URL_VARIABLE, QueuedFailure, Release, Releaser, SqsReleaser, queue_url_from,
+    queued_receipt_handle, settle, sqs_config,
+};
 
 /// The environment variable that holds the name of the table the history is kept in.
 pub const TABLE_VARIABLE: &str = "ITINERARYWATCH_TABLE";
@@ -128,24 +121,15 @@ pub const DYNAMODB_CALL_TIMEOUT: Duration = Duration::from_secs(15);
 /// transient errors only, with its own backoff.
 pub const DYNAMODB_MAX_ATTEMPTS: u32 = 3;
 
-/// One configured search, checked by its URL and known by its id.
+/// One search, checked by its URL and known by its id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Search {
-    /// The search URL, as configured.
+    /// The search URL, the one the watches hold (`checker::DaySearch`).
     pub url: String,
     /// The search's id: [`checker::search_id`] of its adapter's canonical form.
     pub id: SearchId,
     /// The search's cruise line, for its `META` item.
     pub cruise_line: CruiseLine,
-}
-
-/// The function's configuration, read and checked.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Config {
-    /// The searches, in the order configured, none a duplicate of another.
-    pub searches: Vec<Search>,
-    /// The name of the table the history is kept in.
-    pub table: String,
 }
 
 /// Why an invocation checked nothing at all. Its text is a sentence for a person, which names a
@@ -161,7 +145,7 @@ pub enum Refused {
         /// Why, as a sentence.
         why: String,
     },
-    /// The invocation's payload is not `{"search": n}` with `n` a configured search's index.
+    /// The invocation's payload is not one the checker takes.
     Payload(String),
     /// The clock reads before 1970-01-01, which a working clock never does.
     Clock,
@@ -190,110 +174,6 @@ impl fmt::Display for Refused {
 }
 
 impl std::error::Error for Refused {}
-
-/// Reads the configuration through `lookup`, which gives an environment variable's value.
-///
-/// # Errors
-///
-/// [`Refused::Missing`] when [`SEARCHES_VARIABLE`] or [`TABLE_VARIABLE`] is not set, and
-/// [`Refused::Malformed`] when the searches are not a non-empty JSON list of distinct searches,
-/// each accepted by the adapter of the line whose site it is on, Celebrity's or Norwegian's, or the
-/// table's name is not one `DynamoDB` allows.
-pub fn config_from(lookup: impl Fn(&str) -> Option<String>) -> Result<Config, Refused> {
-    let searches = lookup(SEARCHES_VARIABLE).ok_or(Refused::Missing(SEARCHES_VARIABLE))?;
-    let table = lookup(TABLE_VARIABLE).ok_or(Refused::Missing(TABLE_VARIABLE))?;
-    let searches = searches_from(&searches).map_err(|why| Refused::Malformed {
-        variable: SEARCHES_VARIABLE,
-        why,
-    })?;
-    let table = table_from(table).map_err(|why| Refused::Malformed {
-        variable: TABLE_VARIABLE,
-        why,
-    })?;
-    Ok(Config { searches, table })
-}
-
-/// The searches in `text`, a JSON list of search URLs, each read by its line's adapter.
-fn searches_from(text: &str) -> Result<Vec<Search>, String> {
-    let urls: Vec<String> = serde_json::from_str(text)
-        .map_err(|_| "It is not a JSON list of search URLs.".to_owned())?;
-    if urls.is_empty() {
-        return Err("It lists no search.".to_owned());
-    }
-    let mut searches: Vec<Search> = Vec::with_capacity(urls.len());
-    for (index, url) in urls.into_iter().enumerate() {
-        let number = index + 1;
-        let Some(line) = line_of(&url) else {
-            return Err(format!(
-                "Search {number} is not on a cruise line's site with an adapter: only \
-                 Celebrity's and Norwegian's."
-            ));
-        };
-        let id = line_search_id(line, &url).map_err(|sentence| {
-            format!(
-                "Search {number} is not one the {} adapter can read: {sentence}",
-                line_name(line)
-            )
-        })?;
-        if let Some(first) = searches.iter().position(|search| search.id == id) {
-            return Err(format!(
-                "Search {number} is the same search as search {}.",
-                first + 1
-            ));
-        }
-        searches.push(Search {
-            url,
-            id,
-            cruise_line: line,
-        });
-    }
-    Ok(searches)
-}
-
-/// The line whose site `url` is on, by its host alone, or `None` for a site with no adapter or
-/// text that is not a URL. The line's adapter then judges the rest, so that it alone says what it
-/// reads.
-fn line_of(url: &str) -> Option<CruiseLine> {
-    let parsed = url::Url::parse(url).ok()?;
-    match parsed.host_str()? {
-        "www.celebritycruises.com" => Some(CruiseLine::Celebrity),
-        "www.ncl.com" | "ncl.com" => Some(CruiseLine::Norwegian),
-        _ => None,
-    }
-}
-
-/// The index of the search the payload names, out of `configured` searches.
-///
-/// The payload MUST be a JSON object with one key, `search`, whose value is a whole number from 0
-/// below `configured`. A float, even `1.0`, a string, a boolean, `null` and a negative number are
-/// refused. No sentence repeats what the payload holds but a number, so that the log line a refusal
-/// writes holds nothing a caller chose.
-///
-/// # Errors
-///
-/// [`Refused::Payload`] with why, for any other payload.
-pub fn search_index(payload: &Value, configured: usize) -> Result<usize, Refused> {
-    let refuse = |why: &str| Err(Refused::Payload(why.to_owned()));
-    let Value::Object(fields) = payload else {
-        return refuse("It is not a JSON object.");
-    };
-    let Some(search) = fields.get("search") else {
-        return refuse("It has no `search`.");
-    };
-    if fields.len() != 1 {
-        return refuse("It holds a key other than `search`.");
-    }
-    let Some(index) = search.as_u64() else {
-        return refuse("Its `search` is not a whole number from 0.");
-    };
-    match usize::try_from(index) {
-        Ok(index) if index < configured => Ok(index),
-        _ => Err(Refused::Payload(format!(
-            "Its `search`, {index}, is not a configured search's index: {configured} are \
-             configured, numbered from 0."
-        ))),
-    }
-}
 
 /// The table's name, if it is one `DynamoDB` allows: 3 to 255 letters, digits, `_`, `-` and `.`.
 fn table_from(name: String) -> Result<String, String> {
@@ -417,24 +297,11 @@ impl SearchStore for DynamoStore {
     }
 }
 
-/// What one invocation returns: the UTC day, the index of the search checked, and its outcome.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct CheckerResponse {
-    /// The UTC day the search was checked for.
-    pub day: Date,
-    /// The 0-based index of the search checked, as the payload named it.
-    #[serde(rename = "searchIndex")]
-    pub search_index: usize,
-    /// The search's outcome, the list's one entry: a list, so that the answer keeps the shape it
-    /// had when every search was checked in one invocation.
-    pub searches: Vec<SearchOutcome>,
-}
-
 /// One search's outcome.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchOutcome {
-    /// The search URL, as configured.
+    /// The search URL.
     pub search_url: String,
     /// The search's id.
     pub search_id: SearchId,
@@ -532,7 +399,7 @@ impl SearchResult {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorKind {
-    /// The adapter refused the URL. The configuration is checked first, so it SHOULD NOT happen.
+    /// The adapter refused the URL. The watches' URLs are checked first, so it SHOULD NOT happen.
     NotASearch,
     /// The HTTP client could not be built. Nothing was fetched.
     Client,
@@ -685,67 +552,6 @@ where
         }
     };
     (result, norwegian.report.into_inner())
-}
-
-/// Checks the search at `index` of `searches` for the UTC day the clock reads now, with
-/// [`check_one_reporting`] on the blocking pool and a client from `make_fetch` for the search's
-/// line. A check that panics becomes an [`ErrorKind::Stopped`] error.
-///
-/// # Errors
-///
-/// [`Refused::Payload`] when `index` is not a search's index, and [`Refused::Clock`] when the clock
-/// reads before 1970-01-01; then nothing is checked.
-pub async fn check_search_at<S, F, M, C>(
-    searches: Vec<Search>,
-    index: usize,
-    store: S,
-    make_fetch: M,
-    clock: C,
-) -> Result<CheckerResponse, Refused>
-where
-    S: SearchStore + Send + 'static,
-    F: Fetch,
-    M: FnOnce(CruiseLine) -> Result<F, FetchError> + Send + 'static,
-    C: Clock + Send + 'static,
-{
-    let configured = searches.len();
-    let Some(search) = searches.into_iter().nth(index) else {
-        return Err(Refused::Payload(format!(
-            "Its `search`, {index}, is not a configured search's index: {configured} are \
-             configured, numbered from 0."
-        )));
-    };
-    let day = utc_day(clock.now()).ok_or(Refused::Clock)?;
-    let task = {
-        let search = search.clone();
-        tokio::task::spawn_blocking(move || {
-            let mut store = store;
-            check_one_reporting(
-                &mut store,
-                &search,
-                make_fetch(search.cruise_line),
-                day,
-                &clock,
-            )
-        })
-    };
-    let (result, cache) = task.await.unwrap_or_else(|error| {
-        let stopped = SearchResult::error(
-            ErrorKind::Stopped,
-            format!("The check stopped before it returned: {error}"),
-        );
-        (stopped, None)
-    });
-    Ok(CheckerResponse {
-        day,
-        search_index: index,
-        searches: vec![SearchOutcome {
-            search_url: search.url,
-            search_id: search.id,
-            result,
-            cache,
-        }],
-    })
 }
 
 #[cfg(test)]

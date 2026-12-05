@@ -38,6 +38,18 @@
       "Resource": "arn:aws:dynamodb:us-east-2:*:table/itinerarywatch-*"
     },
     {
+      "Sid": "QueueMessages",
+      "Effect": "Allow",
+      "Action": [
+        "sqs:SendMessage",
+        "sqs:ReceiveMessage",
+        "sqs:DeleteMessage",
+        "sqs:ChangeMessageVisibility",
+        "sqs:GetQueueAttributes"
+      ],
+      "Resource": "arn:aws:sqs:us-east-2:*:itinerarywatch-*"
+    },
+    {
       "Sid": "WriteLogs",
       "Effect": "Allow",
       "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],

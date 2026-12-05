@@ -17,10 +17,12 @@ use watch::{Audience, EmailAddress, MemoryWatchStore, Recipient, Search, Watch, 
 use super::{
     Invoker, LambdaInvoker, NOTIFIER_VARIABLE, NotifierStep, QueuedOutcome, QueuedResponse,
     check_queued, check_queued_at, is_queue_event, lambda_config, queue_config_from, queued_search,
+    queued_sent_at,
 };
-use crate::{
-    ErrorKind, Refused, SEARCHES_VARIABLE, SearchResult, SearchStore, TABLE_VARIABLE, check_one,
-};
+use crate::{ErrorKind, Refused, SearchResult, SearchStore, TABLE_VARIABLE, check_one};
+
+/// The searches' variable the checker read before E0.7-T04-S01, which no path reads now.
+const SEARCHES_VARIABLE: &str = "ITINERARYWATCH_SEARCHES";
 
 /// Terry's search (D2), and its id.
 const TERRY: &str = "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~2028-01-31|visiting:CARI&sort=by:NIGHTS|order:DESC&country=USA&currency=USD";
@@ -308,10 +310,12 @@ fn body_of(id: &str) -> String {
 // The event.
 
 #[test]
-fn an_sqs_event_is_told_from_a_schedules_payload() {
+fn an_sqs_event_is_told_from_a_run_by_hands_payload() {
     assert!(is_queue_event(&event(&body_of(TERRY_ID))));
     assert!(is_queue_event(&json!({ "Records": [] })));
     assert!(!is_queue_event(&json!({ "search": 0 })));
+    assert!(!is_queue_event(&json!({ "searchId": TERRY_ID })));
+    assert!(!is_queue_event(&json!({ "list": "searches" })));
     assert!(!is_queue_event(&json!({})));
     assert!(!is_queue_event(&json!([])));
     assert!(!is_queue_event(&json!(null)));
@@ -560,7 +564,7 @@ fn the_attempt_is_claimed_then_the_meta_item_put_and_the_check_item_written_last
 }
 
 #[test]
-fn the_search_is_checked_as_the_schedules_path_checks_it() {
+fn the_search_is_checked_as_a_run_by_hand_checks_it() {
     let watches = two_searches();
     let mut queued = Memory::default();
     let response = deliver(&watches, &mut queued, TERRY, &Fake::serving(), None);
@@ -653,7 +657,7 @@ fn the_notifier_is_not_invoked_when_its_variable_is_unset() {
 fn a_check_made_by_hand_counts_toward_the_days_last_and_never_invokes_the_notifier() {
     let watches = two_searches();
     let mut store = Memory::default();
-    // The schedules' path: no claim, no notifier, and it counts as a check.
+    // A run by hand's check: no claim, no notifier, and it counts as a check.
     let by_hand = crate::Search {
         url: OTHER.to_owned(),
         id: id_of(OTHER),
@@ -669,11 +673,7 @@ fn a_check_made_by_hand_counts_toward_the_days_last_and_never_invokes_the_notifi
     assert!(matches!(result, SearchResult::Checked { .. }));
     assert_eq!(store.attempt(&id_of(OTHER), day()), Ok(None), "No claim");
     let invoker = FakeInvoker::default();
-    assert_eq!(
-        invoker.calls(),
-        0,
-        "The schedules' path has no invoker at all"
-    );
+    assert_eq!(invoker.calls(), 0, "A run by hand has no invoker at all");
     let last = deliver(
         &watches,
         &mut store,
@@ -999,6 +999,7 @@ fn deliver_dropped() -> QueuedResponse {
 #[test]
 fn each_name_is_as_on_the_wire() {
     for (outcome, name) in [
+        (QueuedOutcome::Stale, "stale"),
         (QueuedOutcome::Dropped, "dropped"),
         (QueuedOutcome::AlreadyAttempted, "already_attempted"),
         (QueuedOutcome::Checked, "checked"),
@@ -1013,6 +1014,7 @@ fn each_name_is_as_on_the_wire() {
         (NotifierStep::NotAsked, "not_asked"),
         (NotifierStep::NotConfigured, "not_configured"),
         (NotifierStep::NotDone, "not_done"),
+        (NotifierStep::DayOver, "day_over"),
         (NotifierStep::Invoked, "invoked"),
         (NotifierStep::InvokeFailed, "invoke_failed"),
         (NotifierStep::ReadFailed, "read_failed"),
@@ -1032,6 +1034,7 @@ async fn the_invocation_runs_on_the_blocking_pool_for_the_day_the_clock_reads() 
         two_searches(),
         Memory::default(),
         id_of(TERRY),
+        None,
         {
             let fake = fake.clone();
             move |line| {
@@ -1056,6 +1059,7 @@ async fn a_check_that_panics_is_a_stopped_error() {
         two_searches(),
         Memory::default(),
         id_of(TERRY),
+        None,
         |_| -> Result<Fake, FetchError> { panic!("A panic in the check") },
         clock,
         None::<FakeInvoker>,
@@ -1080,6 +1084,7 @@ async fn a_clock_before_1970_reads_and_writes_nothing() {
         two_searches(),
         Memory::default(),
         id_of(TERRY),
+        None,
         {
             let never = never.clone();
             move |_| Ok::<_, FetchError>(never)
@@ -1157,4 +1162,153 @@ fn an_invoke_that_cannot_reach_lambda_fails_with_a_code_and_no_message() {
         invoker.invoke_notifier(),
         Err("dispatch_failure".to_owned())
     );
+}
+
+// The UTC day (D113), and a message sent on an earlier one.
+
+/// 2026-12-04 00:00:01 UTC: one second into the day after `day()`.
+const FOURTH_JUST_AFTER_MIDNIGHT: i64 = 1_796_083_200 + 3 * 86_400 + 1;
+
+#[test]
+fn the_notifier_is_not_invoked_once_the_utc_day_has_turned() {
+    let watches = two_searches();
+    let mut store = Memory::default();
+    let invoker = FakeInvoker::default();
+    deliver(
+        &watches,
+        &mut store,
+        TERRY,
+        &Fake::serving(),
+        Some(&invoker),
+    );
+    // The last check starts on the day, and the clock reads the next one when it is asked again.
+    let reads = AtomicUsize::new(0);
+    let turning = || {
+        if reads.fetch_add(1, Ordering::SeqCst) == 0 {
+            UtcSeconds(THIRD_AT_TEN)
+        } else {
+            UtcSeconds(FOURTH_JUST_AFTER_MIDNIGHT)
+        }
+    };
+    let fetch = Fake::serving();
+    let last = check_queued(
+        &watches,
+        &mut store,
+        &id_of(OTHER),
+        day(),
+        move |_| Ok::<_, FetchError>(fetch),
+        &turning,
+        Some(&invoker as &dyn Invoker),
+    );
+    assert_eq!(last.outcome, QueuedOutcome::Checked);
+    assert_eq!(last.notifier, NotifierStep::DayOver);
+    assert_eq!(last.notifier_error, None);
+    assert_eq!(
+        invoker.calls(),
+        0,
+        "The new day is not decided before its checks"
+    );
+    assert_eq!(
+        serde_json::to_value(&last).expect("JSON")["notifier"],
+        "day_over"
+    );
+}
+
+#[test]
+fn the_notifier_is_invoked_on_the_last_second_of_the_day() {
+    let watches = two_searches();
+    let mut store = Memory::default();
+    let invoker = FakeInvoker::default();
+    deliver(
+        &watches,
+        &mut store,
+        TERRY,
+        &Fake::serving(),
+        Some(&invoker),
+    );
+    let last_second = || UtcSeconds(FOURTH_JUST_AFTER_MIDNIGHT - 2);
+    let fetch = Fake::serving();
+    let last = check_queued(
+        &watches,
+        &mut store,
+        &id_of(OTHER),
+        day(),
+        move |_| Ok::<_, FetchError>(fetch),
+        &last_second,
+        Some(&invoker as &dyn Invoker),
+    );
+    assert_eq!(last.notifier, NotifierStep::Invoked);
+    assert_eq!(invoker.calls(), 1);
+}
+
+/// An SQS event of one record whose body names `id`, sent at `sent_millis`.
+fn event_sent_at(id: &str, sent_millis: &str) -> Value {
+    let mut event = event(&body_of(id));
+    event["Records"][0]["attributes"]["SentTimestamp"] = json!(sent_millis);
+    event
+}
+
+#[test]
+fn the_time_a_message_was_sent_is_read_from_its_record() {
+    assert_eq!(
+        queued_sent_at(&event_sent_at(TERRY_ID, "1796292000123")),
+        Some(UtcSeconds(1_796_292_000))
+    );
+    assert_eq!(queued_sent_at(&event(&body_of(TERRY_ID))), None);
+    assert_eq!(queued_sent_at(&event_sent_at(TERRY_ID, "soon")), None);
+    assert_eq!(queued_sent_at(&json!({ "searchId": TERRY_ID })), None);
+}
+
+#[tokio::test]
+async fn a_message_sent_on_an_earlier_utc_day_is_dropped_unread_and_unclaimed() {
+    let never = Fake::new(Answer::Never);
+    let yesterday_late = UtcSeconds(THIRD_AT_TEN - 36_000 - 60);
+    let response = check_queued_at(
+        two_searches(),
+        Memory::default(),
+        id_of(TERRY),
+        Some(yesterday_late),
+        {
+            let never = never.clone();
+            move |_| Ok::<_, FetchError>(never)
+        },
+        clock,
+        None::<FakeInvoker>,
+    )
+    .await
+    .expect("The clock reads a day");
+    assert_eq!(response.outcome, QueuedOutcome::Stale);
+    assert_eq!(response.search, None);
+    assert_eq!(response.notifier, NotifierStep::NotAsked);
+    assert!(
+        !response.failed(),
+        "Its message is deleted, not sent to the dead-letter queue"
+    );
+    assert_eq!(never.calls(), 0);
+    assert_eq!(
+        serde_json::to_value(&response).expect("JSON")["outcome"],
+        "stale"
+    );
+}
+
+#[tokio::test]
+async fn a_message_sent_earlier_the_same_utc_day_is_checked() {
+    let fake = Fake::serving();
+    let midnight = UtcSeconds(THIRD_AT_TEN - 36_000);
+    let response = check_queued_at(
+        two_searches(),
+        Memory::default(),
+        id_of(TERRY),
+        Some(midnight),
+        {
+            let fake = fake.clone();
+            move |_| Ok::<_, FetchError>(fake)
+        },
+        clock,
+        None::<FakeInvoker>,
+    )
+    .await
+    .expect("The clock reads a day");
+    assert_eq!(response.outcome, QueuedOutcome::Checked);
+    assert_eq!(fake.calls(), 1);
 }
