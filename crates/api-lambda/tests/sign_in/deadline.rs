@@ -1,0 +1,153 @@
+//! The request's deadline (E0.7-T04-S02, D111, D113): a store or a queue whose calls never end is
+//! cut off at its deadline, so that the API answers before API Gateway's 29 seconds; and the
+//! configuration the stack sets for Terry's instance (D114) is the one the function accepts.
+
+use std::time::{Duration, Instant};
+
+use api_lambda::{Api, REQUEST_DEADLINE, config_from};
+use dispatcher_lambda::{DEADLINE_CODE, SqsQueue, sqs_config};
+use sailing::CruiseLine;
+use store::DynamoStore;
+use watch::MemoryWatchStore;
+
+use crate::common::{FakeQueue, Harness, NOW, PUBLISHABLE_KEY, Token, request, settings};
+use crate::watches::{CELEBRITY, body, id_of, search};
+
+/// How long the tests' deadline is.
+const SHORT: Duration = Duration::from_millis(300);
+
+/// The variables Lambda sets, with no real credential.
+fn lambda_variables(name: &str) -> Option<String> {
+    match name {
+        "AWS_REGION" => Some("us-east-2".to_owned()),
+        "AWS_ACCESS_KEY_ID" => Some("AKIDEXAMPLE".to_owned()),
+        "AWS_SECRET_ACCESS_KEY" => Some("not-a-real-secret".to_owned()),
+        _ => None,
+    }
+}
+
+/// A runtime for the SDKs, and a local listener that takes a connection and never answers.
+fn runtime_and_silence() -> (tokio::runtime::Runtime, std::net::TcpListener, String) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("A local port");
+    let port = listener.local_addr().expect("Its address").port();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .expect("A runtime");
+    (runtime, listener, format!("http://127.0.0.1:{port}"))
+}
+
+#[test]
+fn the_deadline_is_20_seconds() {
+    assert_eq!(REQUEST_DEADLINE, Duration::from_secs(20));
+}
+
+#[test]
+fn a_login_whose_dynamodb_never_answers_is_a_500_at_the_deadline() {
+    let (runtime, _listener, endpoint) = runtime_and_silence();
+    // The function's own client, bounded at 15 s a call, pointed at the silent listener.
+    let config = checker_lambda::dynamodb_config(lambda_variables)
+        .expect("A configuration")
+        .to_builder()
+        .endpoint_url(endpoint)
+        .build();
+    let started = Instant::now();
+    let mut accounts = DynamoStore::new(
+        aws_sdk_dynamodb::Client::from_conf(config),
+        "itinerarywatch-data",
+        runtime.handle().clone(),
+    )
+    .with_deadline(started + SHORT);
+    let api = Api::new(&settings(), PUBLISHABLE_KEY).expect("The settings are good");
+
+    let handled = api.respond(
+        &mut accounts,
+        &mut MemoryWatchStore::new(),
+        &mut FakeQueue::default(),
+        &request("POST", "/login", Some(&Token::alice()), None),
+        NOW,
+    );
+
+    assert_eq!(handled.response.status, 500);
+    let took = started.elapsed();
+    assert!(took >= SHORT, "{took:?}");
+    assert!(took < Duration::from_secs(5), "{took:?}");
+}
+
+#[test]
+fn a_watch_whose_queue_never_answers_is_made_and_its_search_not_queued() {
+    let mut harness = Harness::new();
+    harness.login_as(&Token::alice());
+    let (runtime, _listener, endpoint) = runtime_and_silence();
+    let config = sqs_config(lambda_variables)
+        .expect("A configuration")
+        .to_builder()
+        .endpoint_url(endpoint)
+        .build();
+    let started = Instant::now();
+    let mut queue = SqsQueue::new(
+        aws_sdk_sqs::Client::from_conf(config),
+        "https://sqs.us-east-2.amazonaws.com/example-account/itinerarywatch-checks.fifo",
+        runtime.handle().clone(),
+    )
+    .with_deadline(started + SHORT);
+    let made = body("One", &[search("celebrity", CELEBRITY)]);
+
+    let handled = harness.api.respond(
+        &mut harness.store,
+        &mut harness.watches,
+        &mut queue,
+        &request("POST", "/watches", Some(&Token::alice()), Some(&made)),
+        NOW,
+    );
+
+    // The write is the commit point (D113): the answer stands, and the log names the search.
+    assert_eq!(handled.response.status, 201);
+    assert_eq!(handled.queued, 0);
+    assert_eq!(handled.unqueued.len(), 1);
+    assert_eq!(
+        handled.unqueued[0].search_id,
+        id_of(CruiseLine::Celebrity, CELEBRITY)
+    );
+    assert_eq!(handled.unqueued[0].code, DEADLINE_CODE);
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(5), "{took:?}");
+}
+
+/// Terry's Clerk settings as the stack sets them (D106, D114), from `infra/itinerarywatch_infra`'s
+/// defaults, with the public key from the fixture `infra/tests/test_api.py` checks the stack
+/// against.
+#[test]
+fn the_stacks_clerk_settings_for_terrys_instance_are_accepted() {
+    let pem = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/clerk/public-key.pem"),
+    )
+    .expect("The fixture");
+    assert!(pem.ends_with("-----END PUBLIC KEY-----\n"));
+    assert_eq!(pem.lines().count(), 11);
+    let variables = |name: &str| {
+        Some(
+            match name {
+                "ITINERARYWATCH_TABLE" => "itinerarywatch-data",
+                "ITINERARYWATCH_CLERK_ISSUER" => "https://clerk.itinerarywatch.com",
+                "ITINERARYWATCH_CLERK_PUBLIC_KEY" => pem.as_str(),
+                "ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES" => {
+                    r#"["https://api.itinerarywatch.com"]"#
+                }
+                "ITINERARYWATCH_CLERK_PUBLISHABLE_KEY" => {
+                    "pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA"
+                }
+                "ITINERARYWATCH_QUEUE_URL" => {
+                    "https://sqs.us-east-2.amazonaws.com/example-account/itinerarywatch-checks.fifo"
+                }
+                _ => return None,
+            }
+            .to_owned(),
+        )
+    };
+    let config = config_from(variables).expect("The stack's configuration");
+    assert_eq!(config.token.public_key_pem, pem);
+    Api::new(&config.token, &config.publishable_key).expect("The key and settings are accepted");
+}

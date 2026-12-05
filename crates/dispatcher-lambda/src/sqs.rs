@@ -1,5 +1,7 @@
 //! The real [`Queue`]: SQS's `SendMessageBatch`, through the AWS SDK for Rust.
 
+use std::time::Instant;
+
 use aws_sdk_sqs::types::SendMessageBatchRequestEntry;
 use checker_lambda::{aws_error_code, aws_identity, bounded_retry, bounded_timeouts};
 
@@ -33,7 +35,11 @@ pub struct SqsQueue {
     client: aws_sdk_sqs::Client,
     queue_url: String,
     runtime: tokio::runtime::Handle,
+    deadline: Option<Instant>,
 }
+
+/// The error code of a send the queue's deadline stopped ([`SqsQueue::with_deadline`]).
+pub const DEADLINE_CODE: &str = "deadline";
 
 impl SqsQueue {
     /// The queue at `queue_url`, through `client`, on `runtime`.
@@ -47,7 +53,18 @@ impl SqsQueue {
             client,
             queue_url: queue_url.into(),
             runtime,
+            deadline: None,
         }
+    }
+
+    /// The same queue, whose sends MUST end by `deadline` (E0.7-T04-S02): a send is not started
+    /// once it has passed, and one still running when it passes is cut off, each failing with the
+    /// code [`DEADLINE_CODE`]. A send cut off MAY still have been taken by SQS, as with any
+    /// timeout.
+    #[must_use]
+    pub const fn with_deadline(mut self, deadline: Instant) -> Self {
+        self.deadline = Some(deadline);
+        self
     }
 }
 
@@ -74,10 +91,17 @@ impl Queue for SqsQueue {
             .queue_url(&self.queue_url)
             .set_entries(Some(entries))
             .send();
-        let output = self
-            .runtime
-            .block_on(call)
-            .map_err(|error| aws_error_code(&error))?;
+        let output = match self.deadline {
+            None => self.runtime.block_on(call),
+            Some(deadline) if Instant::now() >= deadline => return Err(DEADLINE_CODE.to_owned()),
+            Some(deadline) => self
+                .runtime
+                .block_on(async move {
+                    tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), call).await
+                })
+                .map_err(|_| DEADLINE_CODE.to_owned())?,
+        }
+        .map_err(|error| aws_error_code(&error))?;
         let accepted = output.successful().iter().map(|entry| Delivery {
             id: entry.id().to_owned(),
             result: Ok(()),

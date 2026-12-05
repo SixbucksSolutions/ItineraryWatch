@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use watch::{Audience, EmailAddress, MemoryWatchStore, Recipient, Search, Watch, WatchId};
 
 use crate::{
-    BATCH_SIZE, Config, Delivery, DispatchResponse, Failed, Message, QUEUE_VARIABLE, Queue,
-    Refused, SqsQueue, TABLE_VARIABLE, check_payload, config_from, dispatch, sqs_config,
+    BATCH_SIZE, Config, DEADLINE_CODE, Delivery, DispatchResponse, Failed, Message, QUEUE_VARIABLE,
+    Queue, Refused, SqsQueue, TABLE_VARIABLE, check_payload, config_from, dispatch, sqs_config,
 };
 
 /// Terry's Celebrity search (D2), as `docs/history-table.md` gives it, and its id.
@@ -503,4 +503,64 @@ fn a_send_that_cannot_reach_sqs_fails_with_a_code_that_holds_no_address() {
         queue.send_batch(&too_many).expect_err("Too large"),
         "batch_too_large"
     );
+}
+
+/// An `SqsQueue` whose client points at a local listener that takes the connection and never
+/// answers, bounded by the checker's constants (15 s a call), with `deadline`.
+fn queue_that_hangs(
+    deadline: std::time::Instant,
+) -> (SqsQueue, tokio::runtime::Runtime, std::net::TcpListener) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("A local port");
+    let port = listener.local_addr().expect("Its address").port();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .expect("A runtime");
+    let config = sqs_config(lambda_variables)
+        .expect("A configuration")
+        .to_builder()
+        .endpoint_url(format!("http://127.0.0.1:{port}"))
+        .build();
+    let queue = SqsQueue::new(
+        aws_sdk_sqs::Client::from_conf(config),
+        "https://sqs.eu-central-1.amazonaws.com/example-account/itinerarywatch-checks.fifo",
+        runtime.handle().clone(),
+    )
+    .with_deadline(deadline);
+    (queue, runtime, listener)
+}
+
+fn one_message() -> Message {
+    Message {
+        id: "a".repeat(64),
+        body: format!("{{\"searchId\":\"{}\"}}", "a".repeat(64)),
+        group: "celebrity".to_owned(),
+        deduplication: format!("2027-01-15-{}", "a".repeat(64)),
+    }
+}
+
+#[test]
+fn a_queue_whose_deadline_passed_sends_nothing() {
+    let started = std::time::Instant::now();
+    let (mut queue, _runtime, _listener) = queue_that_hangs(started);
+    assert_eq!(
+        queue.send_batch(&[one_message()]),
+        Err(DEADLINE_CODE.to_owned())
+    );
+    assert!(started.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
+fn a_send_still_running_at_the_deadline_is_cut_off_there() {
+    let started = std::time::Instant::now();
+    let deadline = started + Duration::from_millis(300);
+    let (mut queue, _runtime, _listener) = queue_that_hangs(deadline);
+    assert_eq!(
+        queue.send_batch(&[one_message()]),
+        Err(DEADLINE_CODE.to_owned())
+    );
+    let took = started.elapsed();
+    assert!(took >= Duration::from_millis(300), "{took:?}");
+    assert!(took < Duration::from_secs(5), "{took:?}");
 }
