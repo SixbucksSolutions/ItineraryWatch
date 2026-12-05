@@ -393,10 +393,10 @@ cargo lambda build --release --arm64 --locked
   decision MUST NOT read any user item** (D110): it goes to the recipients it holds, as before,
   and a test fails every user read to prove it. **Terry's own v0.6 watch was moved to his user on
   2026-12-05, in E0.7-T05-S01** (`infra/README.md`, "Moving the v0.6 watch"), and no v0.6 watch is
-  left; the v0.6 form is still read, and a later epic MAY drop it. The user's time zone is not read, since a summary
-  takes none (D99). The binary builds the account store over the same `DynamoStore` and data table
-  as the owner is read from; `GetItem` is in the notifier's deployed role (D101), so **no role
-  changes**.
+  left; the v0.6 form is still read, and a later epic MAY drop it. The user's time zone is not
+  read, since a summary takes none (D99). The binary builds the account store over the same
+  `DynamoStore` and data table as the owner is read from; `GetItem` is in the notifier's deployed
+  role (D101), so **no role changes**.
 - **A watch's day is `sent` when at least one send worked and `send_failed` when a summary was
   tried and no send worked** (E0.7-T03-S02, D103), with its sends as before. One recipient of two
   failing is `sent`; the answer and the stored day say the same.

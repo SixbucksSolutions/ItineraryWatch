@@ -310,10 +310,11 @@ with one more.
 | `userId` | `S`, `NULL` or absent | From v0.7, the UUID of the owner's own user (`USER#<uuid>`), a UUIDv4 in lowercase with hyphens, which Terry puts by hand once the user exists (D104) |
 
 - **`userId` is optional on read**: Terry's item had none until v0.7's demo put it on
-  2026-12-05, and the notifier reads the item every day, so its absence MUST NOT break a read. **One that is there and is not a
-  UUIDv4 (version 4, RFC 9562's variant) in lowercase with hyphens makes the item unreadable.**
-  `infra/owner.example.json` holds none, so that no placeholder is ever copied into the table. A
-  write of the item leaves `userId` out when there is none.
+  2026-12-05, and the notifier reads the item every day, so its absence MUST NOT break a read.
+  **One that is there and is not a UUIDv4 (version 4, RFC 9562's variant) in lowercase with
+  hyphens makes the item unreadable.** `infra/owner.example.json` holds none, so that no
+  placeholder is ever copied into the table. A write of the item leaves `userId` out when there is
+  none.
 
 ### A watch's day
 
