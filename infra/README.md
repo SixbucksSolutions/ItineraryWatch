@@ -930,6 +930,9 @@ statements.
 - **Known gap: API Gateway's tags resource takes no tag condition**, so `ApiTags` is open in
   `us-east-2`. Its `POST` is how API Gateway authorizes the tags of an HTTP API it is making, which
   no registry schema lists: E0.7-T04-S02's first deploy was refused it and rolled back.
+  **`ApiTagActions`** allows `apigateway:TagResource` and `UntagResource` on `/apis/*` and on
+  domains, also unconditioned: its second deploy was refused `TagResource` on a stage as it was
+  made, which has no tag yet.
 - **Known gap: `DomainCertificatesAdd` and `DomainCertificatesRemove` take no tag condition**
   (E0.7-T04-S02): the Service Authorization Reference gives `apigateway:AddCertificateToDomain` and
   `apigateway:RemoveCertificateFromDomain` no condition key, and a domain has no tag before it is

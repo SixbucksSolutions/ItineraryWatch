@@ -498,6 +498,20 @@ def test_api_tags_are_changed_without_a_condition() -> None:
         assert _conditions(EXECUTION, action, f"{API}/tags/arn%3Aaws%3Aapigateway") == [None]
 
 
+@pytest.mark.parametrize(
+    "path",
+    ["/apis/ych8bs1p2b/stages", "/apis/a1/stages/$default", "/domainnames", "/domainnames/d1"],
+)
+def test_api_gateway_tag_actions_are_allowed(path: str) -> None:
+    """`TagResource` and `UntagResource` are checked on a stage as it is made (#78's deploy).
+
+    No tag condition: a stage has no tag before it is made, the same gap as `ApiTags`. Domains are
+    included so that a domain's tags are not the next refused deploy.
+    """
+    for action in ("apigateway:TagResource", "apigateway:UntagResource"):
+        assert [s["Sid"] for s in _allows(EXECUTION, action, f"{API}{path}")] == ["ApiTagActions"]
+
+
 def test_an_http_api_is_tagged_on_create() -> None:
     """Making a tagged HTTP API is authorized as `POST` on its tags (E0.7-T04-S02's first deploy).
 
@@ -1410,10 +1424,10 @@ API_HANDLERS: dict[str, dict[str, str | None]] = {
         "apigateway:PATCH": f"{HTTP_API}/stages/$default",
         "apigateway:DELETE": f"{HTTP_API}/stages/$default",
         "apigateway:GET": f"{HTTP_API}/stages/$default",
-        # Not IAM actions: API Gateway's Service Authorization Reference lists none by these names,
-        # and a stage is tagged through `PUT` and `DELETE` on `/tags/*` (`ApiTags`).
-        "apigateway:TagResource": None,
-        "apigateway:UntagResource": None,
+        # IAM actions after all: #78's deploy was refused `apigateway:TagResource` on
+        # `/apis/<id>/stages` while making the stage (`ApiTagActions`).
+        "apigateway:TagResource": f"{HTTP_API}/stages",
+        "apigateway:UntagResource": f"{HTTP_API}/stages/$default",
     },
     "AWS::ApiGatewayV2::Integration": {
         "apigateway:POST": f"{HTTP_API}/integrations",
@@ -1510,8 +1524,6 @@ def test_every_api_handler_permission_is_allowed_or_never_called() -> None:
         ("AWS::ApiGatewayV2::DomainName", "s3:GetObject"),
         ("AWS::ApiGatewayV2::DomainName", "s3:GetObjectVersion"),
         ("AWS::ApiGatewayV2::Integration", "iam:PassRole"),
-        ("AWS::ApiGatewayV2::Stage", "apigateway:TagResource"),
-        ("AWS::ApiGatewayV2::Stage", "apigateway:UntagResource"),
     ]
     for _, action in never:
         if action.startswith("s3:"):
