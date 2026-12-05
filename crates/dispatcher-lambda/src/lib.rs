@@ -1,5 +1,5 @@
-//! The dispatcher Lambda function's logic (E0.7-T02-S02, E0.7-T04-S01, D104, D112): the day's searches, read from the
-//! watches, sent to the checker's FIFO queue, one message a search.
+//! The dispatcher Lambda function's logic (E0.7-T02-S02, E0.7-T04-S01, D104, D112): the day's
+//! searches, read from the watches, sent to the checker's FIFO queue, one message a search.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
