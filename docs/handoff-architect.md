@@ -138,20 +138,19 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   CNAME written by the deploy (D116). Policy versions: `itinerarywatch-boundary` v3 and
   `itinerarywatch-cfn-exec-2` v5, **at IAM's limit of five** (D117). Its dev lead is archived and
   `v0.7-T04` removed from the milestone file; cards #71 and #72 go to Ready For Review.
-- **Next is T05, on Terry's word.** Terry's D114 steps are done: on 2026-12-05 about 10:20am EST
-  he invited himself in Clerk's production instance, accepted it, and his first log-in on the page
-  at `/` answered 200 with `userId`, `email` and `timeZone`. He is Clerk's one user. **T05's
-  brief MUST have Terry read the owner item back the day he puts its `userId`, and add his dad's
-  Google account to Google's test users** (D114); his dad is invited the same way.
-- **v0.7's T05 is paused for lunch** on Terry's word at about 11:15am EST on 2026-12-05, with
-  every lease released. Its dev lead, "ItineraryWatch v0.7 T05 dev lead (EC2)", is kept, not
-  archived; its branch and draft PR hold the demo's notes so far. **Done:** the owner item's
-  `userId`, read back the same day (D108); the second user's address verified in SES, invited in
-  Clerk and signed up with a password; both users logged in, read themselves and set time zones;
-  the second user's throwaway watch made (d4). **Next:** d5 (read and list), then d6 to d8, then
-  Terry's real watch moved (e). **The throwaway watch MUST be removed (d8), and the v0.6 item
-  deleted after the new watch reads back (e), before 10:00am UTC on 2026-12-06**; no API write
-  from 11:40pm UTC (D113). Terry's dad waits for v1.0 (D119).
+- **v0.7's T05 is done but for step f** (D118, D119): it started on Terry's word at 10:25am EST on
+  2026-12-05, paused for lunch, and PR #80 (the demo's record, `docs/runs/v0.7-accounts.md`, and
+  the READMEs) merged at about 6:05pm EST. **Terry's real watch is now owned by his user**, titled
+  `2028-01 (Caribbean)` (his choice), id `3843e8bf...`, with both searches, and the v0.6 item
+  `jan-2028-caribbean` is deleted (by 10:34pm UTC). Both users made, changed and removed a watch,
+  and each read the other's as 404 (steps d and g); the second user has no watch. Its dev lead is
+  archived and `v0.7-T05` removed from the milestone file. **Step f is the architect's, after
+  12:00pm UTC on 2026-12-06**: one `history-show.yml` and one `summary-run.yml` `day` run, read in
+  Terry's Chrome, written into the record's "Step f" section in a PR of the architect's own (a
+  record, not code, D118); a Sent outcome asks Terry whether one email arrived. **Card #73 stays In
+  Progress until then**, and then goes to Ready For Review; v0.7's acceptance is Terry's.
+- **New cards in Ready For Work, outside v0.7** (2026-12-05): #74, keeping the API's Lambdas warm,
+  measured first (Terry saw a slow first list); #75, `summary-run.yml`'s stale input description.
 - **The first queued day, 2026-12-05, worked** (D117): `history-show.yml` run 47534755208 shows
   both searches read at 10:00am UTC from the queue, Celebrity's in 1 request with 6 sailings and
   Norwegian's in 27 with 13, both lines at once, and no changes. Each later day is checked the same
