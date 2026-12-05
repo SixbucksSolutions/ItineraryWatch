@@ -1782,8 +1782,9 @@ address verified in SES by Terry**, before the user's first summary.
 
 3. **Invite the address in Clerk's dashboard**: ItineraryWatch's production instance, then Users,
    then Invite. The invited user signs up **with a password**, verified by the code Clerk emails
-   (D114), and lands on the demo page. **The second user MUST use a second browser profile or a
-   private window**, so that the two sessions do not mix.
+   (D114), and lands on the demo page. **Each user MUST have a browser window of their own**, a
+   second profile or a private window, so that the two sessions do not mix. **Chrome's Incognito
+   windows share one session**, so two Incognito windows are one user, not two.
 
 **A user's watches are theirs alone** (D108, D113): another user's watch or user answers the one
 404, and `GET /watches` lists the caller's own.
