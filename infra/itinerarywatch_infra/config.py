@@ -92,6 +92,9 @@ CHECKER_TABLE_VARIABLE = "ITINERARYWATCH_TABLE"
 CHECKER_NOTIFIER_VARIABLE = "ITINERARYWATCH_NOTIFIER"
 # The dispatcher's second variable, which `crates/dispatcher-lambda` reads: the checks queue's URL.
 DISPATCHER_QUEUE_VARIABLE = "ITINERARYWATCH_QUEUE_URL"
+# The checker's third variable, the same queue's URL, through which a failed invocation sets its
+# message's visibility to 0 (D117), so that its line's FIFO group is free at once.
+CHECKER_QUEUE_VARIABLE = DISPATCHER_QUEUE_VARIABLE
 # The notifier (E0.6-T03-S01): its function, its execution role, and its one daily schedule with a
 # role of its own, which MAY invoke the notifier and nothing else. Since E0.7-T04-S01 the schedule
 # is the backstop (D104): the check that finds the day done starts the notifier, and the schedule

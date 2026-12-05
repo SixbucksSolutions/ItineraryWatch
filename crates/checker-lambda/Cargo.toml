@@ -14,6 +14,8 @@ repository.workspace = true
 aws-sdk-dynamodb.workspace = true
 # The Lambda client that starts the notifier at the day's last check (E0.7-T02-S02).
 aws-sdk-lambda.workspace = true
+# The SQS client that releases a failed invocation's message at once (E0.7-T04-S01, D117).
+aws-sdk-sqs.workspace = true
 celebrity = { path = "../celebrity" }
 checker = { path = "../checker" }
 history = { path = "../history" }

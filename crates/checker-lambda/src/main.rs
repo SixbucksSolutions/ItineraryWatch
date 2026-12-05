@@ -14,7 +14,11 @@
 //! - **Every path needs `ITINERARYWATCH_TABLE`**; an SQS event also reads the notifier's name,
 //!   optionally (`ITINERARYWATCH_NOTIFIER`). A run by hand never reads it.
 //! - **An SQS invocation whose check ends in an error MUST return an error**, so that its message
-//!   goes to the dead-letter queue (D104); every other outcome is an answer.
+//!   goes to the dead-letter queue (D104); every other outcome is an answer. **Before it returns
+//!   any error, a refusal of the event or the configuration included, it MUST set its message's
+//!   visibility to 0** through `ITINERARYWATCH_QUEUE_URL` (D117, [`checker_lambda::settle`]), so
+//!   that its line's FIFO group is free within seconds; a release that fails is logged by its
+//!   code and the invocation still fails. **The receipt handle MUST NOT be logged.**
 //! - **A log line MUST NOT hold a secret, a credential, a response's headers or body, a line's
 //!   failure detail, or the payload**: it names the search by its id, its outcome, the check's
 //!   result and reason, and its counts of sailings, requests, changes and, for Norwegian,
@@ -24,10 +28,11 @@
 
 use checker::SystemClock;
 use checker_lambda::{
-    HandRequest, HandResponse, LambdaInvoker, LineFetch, NotifierStep, QueuedResponse, SearchList,
-    SearchOutcome, SearchResult, check_by_hand_at, check_queued_at, dynamodb_config, hand_request,
-    is_queue_event, lambda_config, list_searches_at, queue_config_from, queued_search,
-    queued_sent_at, table_config,
+    HandRequest, HandResponse, LambdaInvoker, LineFetch, NotifierStep, QueuedResponse, Release,
+    SearchList, SearchOutcome, SearchResult, SqsReleaser, check_by_hand_at, check_queued_at,
+    dynamodb_config, hand_request, is_queue_event, lambda_config, list_searches_at,
+    queue_config_from, queue_url_from, queued_receipt_handle, queued_search, queued_sent_at,
+    settle, sqs_config, table_config,
 };
 use history::CheckResult;
 use lambda_runtime::{Error, LambdaEvent, service_fn, tracing};
@@ -106,8 +111,56 @@ async fn handle_by_hand(payload: &Value) -> Result<Answer, Error> {
     }
 }
 
-/// Handles one SQS message: one search, named by its id, checked from the watches.
+/// Handles one SQS message: one search, named by its id, checked from the watches. Any error,
+/// a refusal included, releases the message first (D117).
 async fn handle_queued(payload: &Value) -> Result<QueuedResponse, Error> {
+    let receipt = queued_receipt_handle(payload);
+    let releaser = releaser();
+    let outcome = check_queued_message(payload)
+        .await
+        .map_err(|error| error.to_string());
+    let settled =
+        tokio::task::spawn_blocking(move || settle(outcome, releaser.as_ref(), receipt.as_deref()))
+            .await
+            .map_err(|error| {
+                Error::from(format!("The release stopped before it returned: {error}"))
+            })?;
+    match settled {
+        Ok(response) => Ok(response),
+        Err(failure) => {
+            match &failure.release {
+                Release::Failed(code) => {
+                    tracing::warn!("Message: {}, code {code}", failure.release.name());
+                }
+                release => tracing::info!("Message: {}", release.name()),
+            }
+            Err(Error::from(failure.sentence))
+        }
+    }
+}
+
+/// The releaser of the checks queue, where `ITINERARYWATCH_QUEUE_URL` and the client's variables
+/// are set and well formed; else `None`, logged by the variable's sentence, never its value.
+fn releaser() -> Option<SqsReleaser> {
+    let url = match queue_url_from(variable) {
+        Ok(url) => url?,
+        Err(refusal) => {
+            tracing::error!("{refusal}");
+            return None;
+        }
+    };
+    let config = sqs_config(variable)
+        .map_err(|refusal| tracing::error!("{refusal}"))
+        .ok()?;
+    Some(SqsReleaser::new(
+        aws_sdk_sqs::Client::from_conf(config),
+        url,
+        tokio::runtime::Handle::current(),
+    ))
+}
+
+/// Checks the one search the SQS event names: the configuration and the event, then the check.
+async fn check_queued_message(payload: &Value) -> Result<QueuedResponse, Error> {
     let config = queue_config_from(variable).map_err(refused)?;
     let search = queued_search(payload).map_err(refused)?;
     let sent = queued_sent_at(payload);
@@ -135,12 +188,6 @@ async fn handle_queued(payload: &Value) -> Result<QueuedResponse, Error> {
     .await
     .map_err(refused)?;
     log_queued(&response);
-    if response.failed() {
-        return Err(Error::from(format!(
-            "The check of search {} ended in an error, so its message is not handled",
-            response.search_id
-        )));
-    }
     Ok(response)
 }
 

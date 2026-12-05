@@ -651,6 +651,7 @@ version = "0.2.0"
 dependencies = [
  "aws-sdk-dynamodb",
  "aws-sdk-lambda",
+ "aws-sdk-sqs",
  "celebrity",
  "checker",
  "history",

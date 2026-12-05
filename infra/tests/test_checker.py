@@ -3,6 +3,7 @@
 E0.4-T03-S01, E0.5-T03-S01 and E0.7-T04-S01.
 """
 
+import json
 import re
 import tomllib
 from typing import TYPE_CHECKING, Any
@@ -242,13 +243,36 @@ def test_the_function_is_a_rust_function_on_arm64_held_to_its_reserved_concurren
     assert PROJECT_TAG in function["Tags"]
 
 
-def test_the_function_is_told_the_table_and_the_notifiers_name_and_nothing_else() -> None:
-    """Its environment holds the data table's name and the notifier's function name, not ARN."""
-    _, function = _function(_template())
+def test_the_function_is_told_the_table_the_notifiers_name_and_the_queue_and_nothing_else() -> None:
+    """The data table's name, the notifier's function name, not ARN, and the checks queue's URL."""
+    template = _template()
+    _, function = _function(template)
+    queue_id, _ = _queue(template, QUEUE)
     assert function["Environment"]["Variables"] == {
         "ITINERARYWATCH_TABLE": DATA_TABLE,
         "ITINERARYWATCH_NOTIFIER": NOTIFIER,
+        "ITINERARYWATCH_QUEUE_URL": {"Ref": queue_id},
     }
+
+
+def test_a_failed_invocations_release_is_allowed_by_the_role_and_the_boundary() -> None:
+    """`sqs:ChangeMessageVisibility` on the checks queue: the role's and the boundary's (D117).
+
+    The checker sets a failed invocation's message's visibility to 0, so no policy is widened.
+    """
+    assert "sqs:ChangeMessageVisibility" in CHECKER_QUEUE_ACTIONS
+    boundary = json.loads(
+        (CRATES.parent / "infra" / "policies" / "itinerarywatch-boundary.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    (statement,) = [s for s in boundary["Statement"] if s["Sid"] == "QueueMessages"]
+    assert "sqs:ChangeMessageVisibility" in statement["Action"]
+    assert statement["Resource"] == "arn:aws:sqs:us-east-2:*:itinerarywatch-*"
+    source = (CRATES / "checker-lambda" / "src" / "release.rs").read_text(encoding="utf-8")
+    assert ".change_message_visibility()" in source
+    assert ".visibility_timeout(0)" in source
+    assert 'pub const QUEUE_URL_VARIABLE: &str = "ITINERARYWATCH_QUEUE_URL";' in source
 
 
 def test_an_asynchronous_invocation_is_never_retried() -> None:
@@ -462,7 +486,7 @@ def test_no_invocation_the_mapping_makes_is_ever_throttled() -> None:
     one a line (each line is one message group), and `check-run.yml` one more, so the mapping's
     invocations always have a slot.
     """
-    assert max(2, CHECKER_LINES) <= CHECKS_MAX_CONCURRENCY, "One a line, and SQS's least is 2"
+    assert max(2, CHECKER_LINES) <= CHECKS_MAX_CONCURRENCY, "One a line, and Lambda's least is 2"
     assert CHECKER_HAND_INVOCATIONS == 1
     assert CHECKER_RESERVED_CONCURRENCY == CHECKS_MAX_CONCURRENCY + CHECKER_HAND_INVOCATIONS
     template = _template()

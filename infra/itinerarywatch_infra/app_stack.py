@@ -17,6 +17,7 @@ from itinerarywatch_infra.config import (
     CHECKER_EXECUTION_ROLE_NAME,
     CHECKER_FUNCTION_NAME,
     CHECKER_NOTIFIER_VARIABLE,
+    CHECKER_QUEUE_VARIABLE,
     CHECKER_TABLE_VARIABLE,
     CHECKS_DEAD_LETTER_QUEUE_NAME,
     CHECKS_QUEUE_NAME,
@@ -137,7 +138,8 @@ CHECKER_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
 CHECKS_BATCH_SIZE = 1
 # The lines with an adapter, `sailing::CruiseLine`'s variants (`tests/test_checker.py` pins them).
 CHECKER_LINES = 2
-# The mapping's maximum concurrency: one invocation a line, and never below 2, SQS's least.
+# The mapping's maximum concurrency: one invocation a line, and never below 2, the least Lambda's
+# maximum-concurrency setting allows.
 CHECKS_MAX_CONCURRENCY = max(2, CHECKER_LINES)
 # Invocations made by hand at once: `check-run.yml` invokes the checker one search at a time
 # (`max-parallel: 1`), and two runs never overlap (its `concurrency` group).
@@ -656,10 +658,12 @@ class AppStack(Stack):
             # Nothing invokes it asynchronously now; were anything to, Lambda's own two retries are
             # off, so that a check cut off by the timeout is not read again (D57).
             retry_attempts=0,
-            # The table, and the notifier by its function's name, not its ARN (D112).
+            # The table, the notifier by its function's name, not its ARN (D112), and the checks
+            # queue's URL, for a failed invocation's release of its message (D117).
             environment={
                 CHECKER_TABLE_VARIABLE: DATA_TABLE_NAME,
                 CHECKER_NOTIFIER_VARIABLE: NOTIFIER_FUNCTION_NAME,
+                CHECKER_QUEUE_VARIABLE: queue.queue_url,
             },
             role=role,
             log_group=log_group,

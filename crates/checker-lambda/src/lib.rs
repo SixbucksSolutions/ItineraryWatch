@@ -82,15 +82,20 @@ use store::{DynamoStore, StoreError};
 
 mod hand;
 mod queue;
+mod release;
 
 pub use hand::{
     HandRequest, HandResponse, ListedSearch, NotChecked, SearchList, check_by_hand,
     check_by_hand_at, hand_request, list_searches, list_searches_at,
 };
 pub use queue::{
-    Invoker, LambdaInvoker, NOTIFIER_VARIABLE, NotifierStep, QueueConfig, QueuedOutcome,
-    QueuedResponse, aws_error_code, check_queued, check_queued_at, is_queue_event, lambda_config,
-    queue_config_from, queued_search, queued_sent_at,
+    Invoker, LambdaInvoker, NOTIFIER_VARIABLE, NotifierStep, QueueConfig, QueuedError,
+    QueuedOutcome, QueuedResponse, aws_error_code, check_queued, check_queued_at, is_queue_event,
+    lambda_config, queue_config_from, queued_search, queued_sent_at,
+};
+pub use release::{
+    QUEUE_URL_VARIABLE, QueuedFailure, Release, Releaser, SqsReleaser, queue_url_from,
+    queued_receipt_handle, settle, sqs_config,
 };
 
 /// The environment variable that holds the name of the table the history is kept in.

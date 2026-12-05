@@ -209,10 +209,11 @@ once for each message.**
     as a run by hand (D108), counting toward the day being done, **and never the notifier
     invoked**; a search no watch holds is refused.
   It MUST NOT be invoked from the host.
-- **Its environment is the table and the notifier, and nothing else**: `ITINERARYWATCH_TABLE`,
-  `itinerarywatch-data`, and `ITINERARYWATCH_NOTIFIER`, the notifier's function name,
-  `itinerarywatch-notifier`, not its ARN (D112). The function refuses to check anything when the
-  table is missing or malformed.
+- **Its environment is the table, the notifier and the queue, and nothing else**:
+  `ITINERARYWATCH_TABLE`, `itinerarywatch-data`; `ITINERARYWATCH_NOTIFIER`, the notifier's function
+  name, `itinerarywatch-notifier`, not its ARN (D112); and `ITINERARYWATCH_QUEUE_URL`, the checks
+  queue's URL, through which a failed invocation releases its message (D117, below). The function
+  refuses to check anything when the table is missing or malformed.
 - **Its log group, `/aws/lambda/itinerarywatch-checker`, is made by the stack** with a 30-day
   retention, and is deleted with the stack.
 - **Its execution role, `itinerarywatch-checker-execution`, MAY read and write the data table's
@@ -221,7 +222,8 @@ once for each message.**
   `dynamodb:Query`, `dynamodb:PutItem` and `dynamodb:DeleteItem`, the four calls
   `store::DynamoStore` makes, on `itinerarywatch-data` alone; `ReceiveChecks`,
   `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:ChangeMessageVisibility` and
-  `sqs:GetQueueAttributes`, the calls Lambda's trigger makes as the function's role, on
+  `sqs:GetQueueAttributes`, the calls Lambda's trigger makes as the function's role, and the
+  checker's own `ChangeMessageVisibility` when it releases a failed invocation's message, on
   `itinerarywatch-checks.fifo` alone; `InvokeNotifier`, `lambda:InvokeFunction` on the notifier
   alone; and `WriteOwnLogs`. No AWS managed policy is attached. `tests/test_checker.py` reads the
   store's source and checks that its calls are exactly those four and the one `Scan`, which only
@@ -238,12 +240,14 @@ concurrency is 3: the trigger's 2, and 1 for `check-run.yml`.**
 - **A FIFO queue hands out one message of a message group at a time**, and the group is the cruise
   line, so the trigger runs at most one check a line at once: Celebrity's and Norwegian's in
   parallel, and each line's searches one after another. **The trigger's maximum concurrency is
-  therefore one a line, 2**, which is also the least SQS allows. `tests/test_checker.py` pins it to
-  the number of `CruiseLine`'s variants, so a third line fails the tests until it is raised.
-- **A throttled invocation would lose its message**: when Lambda refuses the trigger's invocation
-  for want of concurrency, the message is returned to the queue, and with `maxReceiveCount` 1 its
-  next receive moves it to the dead-letter queue, unchecked. **So no invocation the trigger makes
-  MAY ever be throttled.**
+  therefore one a line, 2**, which is also the least Lambda's maximum-concurrency setting allows.
+  `tests/test_checker.py` pins it to the number of `CruiseLine`'s variants, so a third line fails
+  the tests until it is raised.
+- **A throttled invocation can lose its check**: when Lambda refuses the trigger's invocation for
+  want of concurrency, the trigger retries it until the message's visibility timeout runs out, and
+  the message then goes back to the queue, where, with `maxReceiveCount` 1, its next receive moves
+  it to the dead-letter queue, unchecked. **So no invocation the trigger makes SHOULD ever be
+  throttled.**
 - **The trigger never makes more invocations than its maximum concurrency, 2**, and the reserved
   concurrency is one more than that: **only `check-run.yml` invokes the checker otherwise, and
   never two at once** (`max-parallel: 1` and its `concurrency` group). 2 + 1 = 3,
@@ -258,10 +262,18 @@ concurrency is 3: the trigger's 2, and 1 for `check-run.yml`.**
   the checker's 2 more, and the dispatcher's 1. `aws lambda get-account-settings`, run with the
   owner's own credentials, shows the limit in `AccountLimit.ConcurrentExecutions`; a low one is
   raised through Service Quotas before the deploy (D3).
-- **A failed check holds its line for the visibility timeout**: the trigger leaves a message whose
-  invocation failed in the queue until its 5,400 seconds pass, and the line's later messages wait
-  behind it, as a FIFO group does. The other line is not held. Such a failure is a function error,
-  such as a timeout; an outcome the checker reports, such as a failed read, is not one.
+- **A failed invocation releases its message at once** (D117): before it returns its error, a
+  check whose outcome is `error`, or a refusal of the event or the configuration, the checker sets
+  the message's visibility to 0 with `ChangeMessageVisibility` on its receipt handle. SQS then
+  hands it out at its next poll, and with `maxReceiveCount` 1 moves it to the dead-letter queue,
+  so the line's later messages wait seconds, not the 5,400 they would behind a message the
+  trigger left invisible, as a FIFO group does. **A release that fails is logged by its AWS error
+  code alone and the invocation still fails**; the receipt handle is never logged. An outcome the
+  checker reports, such as a failed read, is not a failure and releases nothing.
+- **An invocation that dies without returning, such as on its 900-second timeout, releases
+  nothing**: its message holds its line's group for the visibility timeout, up to 90 minutes, and
+  then goes to the dead-letter queue. The other line is not held. The 5,400 seconds stay, so that
+  a message is never handed out again while its check may still run.
 
 #### Its timeout
 
@@ -379,10 +391,12 @@ them and checks each.
   `lambda:FunctionArn` is an `itinerarywatch-*` function.
 - **`EventSourceMappings`**: `lambda:GetEventSourceMapping`, `lambda:ListTags`,
   `lambda:TagResource` and `lambda:UntagResource` on `event-source-mapping:*` in `us-east-2`, with
-  no condition. **A known gap**: a mapping's ARN holds a generated id, not a name, and IAM documents
-  `lambda:FunctionArn` for the read and the tagging calls less clearly than for the changes, so a
-  condition on them could refuse every deploy. They show or tag a mapping, and change no function
-  and invoke nothing. `AWS::Lambda::EventSourceMapping`'s handlers list these and
+  no condition. **A known gap, which SHOULD be narrowed after the first deploy**: the Service
+  Authorization Reference lists `lambda:FunctionArn` for `GetEventSourceMapping` too, and
+  `TagResource`, `UntagResource` and `ListTags` take tag keys, so these calls could be held to the
+  project's functions or tags. They are left unconditioned for this deploy because a wrong
+  condition fails the deploy, and they show or tag a mapping, change no function and invoke
+  nothing. `AWS::Lambda::EventSourceMapping`'s handlers list these and
   `lambda:ListEventSourceMappings`, left out, and `kms:` actions for a filter criteria's key, which
   the mapping does not use and which are not allowed.
 - **`QueueMessages`, in the boundary**: `sqs:SendMessage`, `sqs:ReceiveMessage`,
@@ -937,6 +951,11 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
 
 ### What a failed deploy means
 
+- **The first deploy of E0.7-T04-S01 MAY fail creating the checks queue's trigger**, with
+  `The provided execution role does not have permissions to call ReceiveMessage on SQS`: IAM had
+  not yet propagated the checker role's new `ReceiveChecks` policy when Lambda checked it.
+  CloudFormation then rolls the stack back cleanly, and **one re-run of the newest deploy run is
+  expected to succeed**. A second such failure is not propagation, and Terry checks the role.
 - **`AccessDenied` from CloudFormation**, naming an action and a resource, means the CloudFormation
   execution role's policy lacks that action (D47). The fix is a reviewed change that widens
   `policies/` and its tests, as "Changing a policy later" says, and **Terry then applies the new
