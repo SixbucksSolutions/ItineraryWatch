@@ -866,7 +866,7 @@ statements.
 | `ApiCreate` | `POST` on the `/restapis`, `/apis` and `/domainnames` collections, creating an API or a domain name | Only with `project: itinerarywatch` in the request's tags |
 | `ApiOwned` | `POST`, `PUT`, `PATCH` and `DELETE` on an existing REST API or HTTP API, a domain name, and a REST API's or domain name's children, and REST API policies | Only when the resource, or the REST API or domain name it belongs to, is tagged `project: itinerarywatch` |
 | `HttpApiChildren` | `POST`, `PUT`, `PATCH` and `DELETE` on an HTTP API's children: its routes, integrations, stages, deployments and authorizers | Every HTTP API in `us-east-2`, with no tag condition (a known gap, below) |
-| `ApiTags` | `PUT` and `DELETE` on API Gateway's tags resource, tagging and untagging | `/tags/*` in `us-east-2`, which takes no tag condition |
+| `ApiTags` | `POST`, `PUT` and `DELETE` on API Gateway's tags resource: tagging on create, tagging and untagging | `/tags/*` in `us-east-2`, which takes no tag condition |
 | `DomainCertificatesAdd` | Adding a certificate to a domain name, the additional authorization a domain name's create and update handlers call besides its `POST` and `PATCH` | The domain names collection and every domain name in `us-east-2`, with no tag condition (a known gap, below) |
 | `DomainCertificatesRemove` | Removing a certificate from a domain name, which its update and delete handlers call besides its `PATCH` and `DELETE` | Every domain name in `us-east-2`, not the collection, with no tag condition (a known gap, below) |
 | `Schedules` | EventBridge Scheduler's schedule and schedule-group actions and tags | Schedules named `itinerarywatch-*` in any group, every schedule in a group named `itinerarywatch-*`, and groups named `itinerarywatch-*` |
@@ -928,7 +928,8 @@ statements.
   which `ApiOwned` holds to the tag. A test records the gap. It SHOULD be closed once a deploy shows
   whether those children inherit their API's tags.
 - **Known gap: API Gateway's tags resource takes no tag condition**, so `ApiTags` is open in
-  `us-east-2`.
+  `us-east-2`. Its `POST` is how API Gateway authorizes the tags of an HTTP API it is making, which
+  no registry schema lists: E0.7-T04-S02's first deploy was refused it and rolled back.
 - **Known gap: `DomainCertificatesAdd` and `DomainCertificatesRemove` take no tag condition**
   (E0.7-T04-S02): the Service Authorization Reference gives `apigateway:AddCertificateToDomain` and
   `apigateway:RemoveCertificateFromDomain` no condition key, and a domain has no tag before it is

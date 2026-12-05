@@ -57,7 +57,7 @@
     {
       "Sid": "ApiTags",
       "Effect": "Allow",
-      "Action": ["apigateway:PUT", "apigateway:DELETE"],
+      "Action": ["apigateway:POST", "apigateway:PUT", "apigateway:DELETE"],
       "Resource": "arn:aws:apigateway:us-east-2::/tags/*"
     },
     {
