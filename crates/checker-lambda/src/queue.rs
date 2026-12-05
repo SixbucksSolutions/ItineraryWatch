@@ -142,7 +142,7 @@ pub fn queue_config_from(lookup: impl Fn(&str) -> Option<String>) -> Result<Queu
     Ok(QueueConfig { table, notifier })
 }
 
-/// Whether `payload` is an SQS event rather than a schedule's `{"search": n}`: an object with a
+/// Whether `payload` is an SQS event rather than a run by hand's payload: an object with a
 /// `Records` key. [`queued_search`] then judges the rest.
 #[must_use]
 pub fn is_queue_event(payload: &Value) -> bool {

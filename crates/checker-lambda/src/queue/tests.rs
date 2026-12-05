@@ -310,7 +310,7 @@ fn body_of(id: &str) -> String {
 // The event.
 
 #[test]
-fn an_sqs_event_is_told_from_a_schedules_payload() {
+fn an_sqs_event_is_told_from_a_run_by_hands_payload() {
     assert!(is_queue_event(&event(&body_of(TERRY_ID))));
     assert!(is_queue_event(&json!({ "Records": [] })));
     assert!(!is_queue_event(&json!({ "search": 0 })));
@@ -564,7 +564,7 @@ fn the_attempt_is_claimed_then_the_meta_item_put_and_the_check_item_written_last
 }
 
 #[test]
-fn the_search_is_checked_as_the_schedules_path_checks_it() {
+fn the_search_is_checked_as_a_run_by_hand_checks_it() {
     let watches = two_searches();
     let mut queued = Memory::default();
     let response = deliver(&watches, &mut queued, TERRY, &Fake::serving(), None);
@@ -657,7 +657,7 @@ fn the_notifier_is_not_invoked_when_its_variable_is_unset() {
 fn a_check_made_by_hand_counts_toward_the_days_last_and_never_invokes_the_notifier() {
     let watches = two_searches();
     let mut store = Memory::default();
-    // The schedules' path: no claim, no notifier, and it counts as a check.
+    // A run by hand's check: no claim, no notifier, and it counts as a check.
     let by_hand = crate::Search {
         url: OTHER.to_owned(),
         id: id_of(OTHER),
@@ -673,11 +673,7 @@ fn a_check_made_by_hand_counts_toward_the_days_last_and_never_invokes_the_notifi
     assert!(matches!(result, SearchResult::Checked { .. }));
     assert_eq!(store.attempt(&id_of(OTHER), day()), Ok(None), "No claim");
     let invoker = FakeInvoker::default();
-    assert_eq!(
-        invoker.calls(),
-        0,
-        "The schedules' path has no invoker at all"
-    );
+    assert_eq!(invoker.calls(), 0, "A run by hand has no invoker at all");
     let last = deliver(
         &watches,
         &mut store,

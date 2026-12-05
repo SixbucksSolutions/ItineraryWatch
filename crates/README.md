@@ -296,7 +296,8 @@ cargo lambda build --release --arm64 --locked
   and `infra/`'s tests check that synth's mirror accepts each.
 - **Each step is two checks on its own simulated UTC day**, fixed so that every run shows the same
   days and times: step `n` is checked for 2026-12-0`n`, Celebrity's search read at 10:00 UTC that
-  day and Norwegian's at 10:15 UTC, as the checker's schedules are 15 minutes apart (D91).
+  day and Norwegian's at 10:15 UTC, 15 minutes apart, as the checker's schedules were until
+  E0.7-T04-S01 (D91).
 - **Step 1 empties `itinerarywatch-rehearsal` first**, every item, with
   `store::DynamoStore::delete_every_item`, so the rehearsal MAY be run again from the start.
 - **A step is an ordinary check of each search, so the check routine decides each one run out of
