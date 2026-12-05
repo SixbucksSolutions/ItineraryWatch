@@ -1630,7 +1630,7 @@ NOT be pasted into a card, a commit or a message, since it holds his address.
 ### 7. Put the user's id on the owner item, and read it back
 
 **The owner item gets `userId`, his user's UUID from step 6, on the condition that the item is
-there** (D104), and is read back the same day (D114).
+there** (D104), and is read back the same day (D108).
 
 PowerShell, with the id in `$UserId`; the JSON goes through files in the folder of "After the
 notifier's first deploy", step 5, so that no quoting rule of PowerShell's can change it:
