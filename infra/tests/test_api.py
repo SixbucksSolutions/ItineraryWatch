@@ -55,6 +55,7 @@ PROJECT_TAG_MAP = {"project": "itinerarywatch"}
 CERTIFICATE_ID = "0b7c4a7e-1f2d-4c3b-9a8e-123456789abc"
 WITH_DOMAIN = {CONTEXT_API_CERTIFICATE_ID: CERTIFICATE_ID}
 PEM_FIXTURE = ROOT / "fixtures" / "clerk" / "public-key.pem"
+SETTINGS_FIXTURE = ROOT / "fixtures" / "clerk" / "settings.json"
 QUEUE_NAME = "itinerarywatch-checks.fifo"
 
 
@@ -312,6 +313,24 @@ def test_the_environment_holds_terrys_clerk_settings_the_table_and_the_queue() -
     )
 
 
+def test_the_clerk_fixture_is_what_the_stack_sets_by_default() -> None:
+    """`fixtures/clerk/settings.json` is the stack's own defaults, as the function receives them.
+
+    `crates/api-lambda`'s test reads the same file, so the function's configuration is checked
+    against the settings the stack really sets, not a copy of them.
+    """
+    environment = _function(_template())[1]["Environment"]["Variables"]
+    settings = json.loads(SETTINGS_FIXTURE.read_text(encoding="utf-8"))
+    assert set(settings) == {"issuer", "authorizedParties", "publishableKey"}
+    assert environment["ITINERARYWATCH_CLERK_ISSUER"] == settings["issuer"]
+    assert (
+        json.loads(environment["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"])
+        == settings["authorizedParties"]
+    )
+    assert environment["ITINERARYWATCH_CLERK_PUBLISHABLE_KEY"] == settings["publishableKey"]
+    assert environment["ITINERARYWATCH_CLERK_PUBLIC_KEY"].encode() == PEM_FIXTURE.read_bytes()
+
+
 def test_the_environment_fits_lambdas_4_kb() -> None:
     """Names and values, with the queue's URL at its longest, inside 4,096 bytes."""
     assert LAMBDA_ENVIRONMENT_LIMIT_BYTES == CHECKER_ENVIRONMENT_LIMIT_BYTES == 4096  # noqa: PLR2004
@@ -459,6 +478,19 @@ def test_with_a_certificate_id_the_domains_root_maps_to_the_default_stage() -> N
     assert mapping["DomainName"] == {"Ref": domain_id}
     assert mapping["Stage"] == "$default"
     assert "ApiMappingKey" not in mapping
+
+
+def test_with_a_certificate_id_the_mapping_is_made_after_the_stage() -> None:
+    """The mapping names its stage as the literal `$default`, not a reference to it.
+
+    So only `DependsOn` keeps CloudFormation from making the mapping before the stage exists, which
+    API Gateway refuses on the first deploy.
+    """
+    template = _template(WITH_DOMAIN)
+    stage_id, _ = _only(template, "AWS::ApiGatewayV2::Stage")
+    mapping_id, _ = _only(template, "AWS::ApiGatewayV2::ApiMapping")
+    depends_on = template.to_json()["Resources"][mapping_id].get("DependsOn", [])
+    assert stage_id in ([depends_on] if isinstance(depends_on, str) else depends_on)
 
 
 def test_with_a_certificate_id_the_output_names_the_regional_target_alone() -> None:

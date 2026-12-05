@@ -115,37 +115,41 @@ fn a_watch_whose_queue_never_answers_is_made_and_its_search_not_queued() {
     assert!(took < Duration::from_secs(5), "{took:?}");
 }
 
-/// Terry's Clerk settings as the stack sets them (D106, D114), from `infra/itinerarywatch_infra`'s
-/// defaults, with the public key from the fixture `infra/tests/test_api.py` checks the stack
-/// against.
+/// Terry's Clerk settings as the stack sets them (D106, D114): `fixtures/clerk/settings.json` and
+/// `public-key.pem`, which `infra/tests/test_api.py` checks are the stack's own defaults, as the
+/// function receives them.
 #[test]
 fn the_stacks_clerk_settings_for_terrys_instance_are_accepted() {
-    let pem = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../fixtures/clerk/public-key.pem"),
-    )
-    .expect("The fixture");
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/clerk");
+    let pem = std::fs::read_to_string(fixtures.join("public-key.pem")).expect("The key's fixture");
     assert!(pem.ends_with("-----END PUBLIC KEY-----\n"));
     assert_eq!(pem.lines().count(), 11);
+    let settings: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(fixtures.join("settings.json")).expect("The settings' fixture"),
+    )
+    .expect("The settings' fixture is JSON");
+    let text = |key: &str| {
+        settings[key]
+            .as_str()
+            .unwrap_or_else(|| panic!("The fixture's {key}"))
+            .to_owned()
+    };
+    let issuer = text("issuer");
+    let publishable_key = text("publishableKey");
+    let parties = settings["authorizedParties"].to_string();
     let variables = |name: &str| {
-        Some(
-            match name {
-                "ITINERARYWATCH_TABLE" => "itinerarywatch-data",
-                "ITINERARYWATCH_CLERK_ISSUER" => "https://clerk.itinerarywatch.com",
-                "ITINERARYWATCH_CLERK_PUBLIC_KEY" => pem.as_str(),
-                "ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES" => {
-                    r#"["https://api.itinerarywatch.com"]"#
-                }
-                "ITINERARYWATCH_CLERK_PUBLISHABLE_KEY" => {
-                    "pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA"
-                }
-                "ITINERARYWATCH_QUEUE_URL" => {
-                    "https://sqs.us-east-2.amazonaws.com/example-account/itinerarywatch-checks.fifo"
-                }
-                _ => return None,
+        Some(match name {
+            "ITINERARYWATCH_TABLE" => "itinerarywatch-data".to_owned(),
+            "ITINERARYWATCH_CLERK_ISSUER" => issuer.clone(),
+            "ITINERARYWATCH_CLERK_PUBLIC_KEY" => pem.clone(),
+            "ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES" => parties.clone(),
+            "ITINERARYWATCH_CLERK_PUBLISHABLE_KEY" => publishable_key.clone(),
+            "ITINERARYWATCH_QUEUE_URL" => {
+                "https://sqs.us-east-2.amazonaws.com/example-account/itinerarywatch-checks.fifo"
+                    .to_owned()
             }
-            .to_owned(),
-        )
+            _ => return None,
+        })
     };
     let config = config_from(variables).expect("The stack's configuration");
     assert_eq!(config.token.public_key_pem, pem);
