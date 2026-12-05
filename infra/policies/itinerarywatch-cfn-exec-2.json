@@ -61,6 +61,16 @@
       "Resource": "arn:aws:apigateway:us-east-2::/tags/*"
     },
     {
+      "Sid": "ApiTagActions",
+      "Effect": "Allow",
+      "Action": ["apigateway:TagResource", "apigateway:UntagResource"],
+      "Resource": [
+        "arn:aws:apigateway:us-east-2::/apis/*",
+        "arn:aws:apigateway:us-east-2::/domainnames",
+        "arn:aws:apigateway:us-east-2::/domainnames/*"
+      ]
+    },
+    {
       "Sid": "DomainCertificatesAdd",
       "Effect": "Allow",
       "Action": "apigateway:AddCertificateToDomain",
