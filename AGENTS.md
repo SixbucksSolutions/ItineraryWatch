@@ -96,6 +96,8 @@ stay opus/high"** (D94, and his global instructions' "Models by role in agentspa
 - **No document MAY hold the host's public address**; write "the host's address" instead.
 - **Every commit on the host MUST carry Terry's identity** (D54), from the checkout's git config;
   an agent MUST NOT commit without it.
+- **The architect MUST NOT write code** (D118, Terry's standing order): every change to code, tests,
+  infrastructure or workflows is a dev lead's, on the host, in a PR the architect reviews.
 - **No agent MAY push to `main` except the architect** (D50): every push to `main` deploys, and the
   repository's plan offers no branch protection to stop it.
 

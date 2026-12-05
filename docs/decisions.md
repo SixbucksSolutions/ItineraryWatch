@@ -2438,3 +2438,18 @@ the architect's #78 and #79), their reviews and their deploys. Terry MAY overrul
   target, DNS only (D116). **For a minute or two after the domain was made, it served API
   Gateway's default certificate**, and then Terry's. Read once from the host: `GET /` answered 200
   with the page, `GET /watches` 401, an unknown path 404, and `DELETE /` 405 with `Allow: GET`.
+
+## D118: The architect writes no code; a dev lead on the host does
+
+**Terry, 2026-12-05, a standing order: "Use a dev lead on EC2, don't code direct in an architect
+session."** It follows T04, where the architect wrote #78 and #79 itself.
+
+- **The architect MUST NOT write or change code, tests, infrastructure or workflows itself**,
+  however small or urgent the change, a fix to a failed deploy included. **Each such change MUST be
+  made by a dev lead on the agentspace host** and its subagents, on a branch and a PR the architect
+  reviews and merges (D50).
+- **When no dev lead is running, the architect starts one for the change**, on the keeper's lease
+  as for a turn, with a brief. A dev lead kept running until its turn's deploy is green SHOULD be
+  the default, so that a failed deploy has someone to fix it.
+- **The architect still writes `docs/decisions.md`, the handoffs, `scripts/milestones.json` and
+  the briefs**, and merges and records, as before.
