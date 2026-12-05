@@ -61,7 +61,10 @@ def test_the_cname_step_runs_after_the_deploy_with_its_outputs() -> None:
     assert cname == deploy + 1 == len(steps) - 1
     outputs = '--outputs-file "$RUNNER_TEMP/cdk-outputs.json"'
     assert outputs in steps[deploy]
-    assert 'python3 -I ../scripts/api_cname.py "$RUNNER_TEMP/cdk-outputs.json"' in steps[cname]
+    # infra/'s pinned Python, never the runner's `python3`, which MAY be older than the script's
+    # syntax allows.
+    run = 'uv run --locked python -I ../scripts/api_cname.py "$RUNNER_TEMP/cdk-outputs.json"'
+    assert f"run: {run}" in steps[cname]
 
 
 def test_the_cname_step_reads_the_token_from_its_environment_only() -> None:

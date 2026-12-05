@@ -2,9 +2,11 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-Run by `deploy.yml` after `cdk deploy`, with the runner's own Python and its standard library only:
+Run by `deploy.yml` after `cdk deploy`, from `infra/`, with its standard library only, on infra/'s
+pinned Python, which `uv sync` installed: its syntax needs Python 3.14 or later, so it MUST NOT be
+run by the runner's own `python3`, which MAY be older:
 
-    python3 -I scripts/api_cname.py <outputs.json>
+    uv run --locked python -I ../scripts/api_cname.py <outputs.json>
 
 `<outputs.json>` is the file `cdk deploy --outputs-file` writes. The Cloudflare API token is read
 from `CLOUDFLARE_API_TOKEN` and the zone's id from `CLOUDFLARE_ZONE_ID`, both from the environment
@@ -214,7 +216,7 @@ def run(outputs_path: Path, environment: dict[str, str], api: str = CLOUDFLARE_A
 def main(arguments: list[str]) -> int:
     """Read the outputs file named by the one argument, and the environment."""
     if len(arguments) != 1:
-        _say("::error::Usage: python3 -I scripts/api_cname.py <outputs.json>")
+        _say("::error::Usage: python -I scripts/api_cname.py <outputs.json>")
         return 1
     return run(Path(arguments[0]), dict(os.environ))
 

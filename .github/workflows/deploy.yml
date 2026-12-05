@@ -157,8 +157,11 @@ jobs:
 
       # D116: the one CNAME the output ApiDomainName names, created or updated to the output
       # ApiDomainTarget, DNS only. The token reaches the script through its environment only.
+      # It runs on infra/'s pinned Python through uv, which `uv sync` installed: its syntax needs
+      # Python 3.14 or later, and `python3` here is the runner's own, first on the PATH through the
+      # cargo-lambda venv, which MAY be older.
       - name: Point the API's CNAME at its domain
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
-        run: python3 -I ../scripts/api_cname.py "$RUNNER_TEMP/cdk-outputs.json"
+        run: uv run --locked python -I ../scripts/api_cname.py "$RUNNER_TEMP/cdk-outputs.json"

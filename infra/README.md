@@ -969,8 +969,11 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   **Then, as its last step, it writes the API's CNAME** (below):
 
   ```text
-  python3 -I ../scripts/api_cname.py "$RUNNER_TEMP/cdk-outputs.json"
+  uv run --locked python -I ../scripts/api_cname.py "$RUNNER_TEMP/cdk-outputs.json"
   ```
+
+  **It MUST run on `infra/`'s pinned Python, through `uv`**, never the runner's `python3`, which
+  MAY be older than the script's syntax allows.
 
 - **Only `itinerarywatch-app` is deployed.** The job MUST NOT use `--all` and MUST NOT name
   `itinerarywatch-deploy-role`: that stack holds the role the job assumes, and CI MUST NOT change
