@@ -2333,3 +2333,23 @@ secrets (D3, D106).
 - **No invitation is sent before E0.7-T04-S02's deploy**: production refuses `localhost`, and an
   invitation lapses after a month. **T04-S02's steps for Terry MUST start with inviting himself**
   and signing in once alone (D106); his dad's invitation comes in T05.
+
+## D115: The API's certificate is Terry's, made before the deploy, and the stack imports it
+
+**The architect, 2026-12-04**, on E0.7-T04-S02's dev lead's plan. This changes what v0.7's "What
+Terry provides" puts after T04's deploy; Terry MAY overrule it.
+
+- **Why:** CloudFormation waits for a DNS-validated certificate it makes, while the validation's
+  CNAME is Terry's to add in Cloudflare, and `deploy.yml`'s job stops at 30 minutes with the
+  stack still updating. A deploy MUST NOT wait on a step of Terry's.
+- **Terry requests the certificate for `api.itinerarywatch.com` in `us-east-2` from his laptop**,
+  with DNS validation, adds its validation CNAME in Cloudflare, DNS only, and waits for it to be
+  issued. It is outside CloudFormation, and his to keep. **He gives the architect only its id**,
+  the UUID after `certificate/`, never its ARN, which holds the account id (D92).
+- **The id is context, `apiCertificateId`, in `infra/cdk.json`.** The stack builds the ARN from its
+  own account and region and imports it. **With no id, the stack makes the HTTP API with no custom
+  domain**, deployed and unreachable, its default endpoint off; with one, it adds the domain, its
+  mapping and an output naming the domain's regional target. A malformed id fails synthesis.
+- **After the deploy with the id, Terry adds the CNAME `api`** pointing at that target, DNS only.
+  The validation CNAME moves from T05's row to before E0.7-T04-S02's merge; the `api` CNAME stays
+  after T04's deploy.
