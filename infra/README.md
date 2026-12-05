@@ -731,11 +731,10 @@ which `app_stack.py` calls with the data table and the checks queue).
   its deployed length, and refuses a value of the wrong shape, as the crate would at start.
 - **The authorized parties default to the custom domain's origin**, `https://api.itinerarywatch.com`,
   the one origin the demo page is served from (D106).
-- **The checks queue is a stand-in until E0.7-T04-S01 merges**: `checks_queue_stand_in` names
-  `itinerarywatch-checks.fifo` in the stack's own account and region, and makes nothing. **S01's
-  queue MUST replace it** in `app_stack.py`'s call; `add_api` takes any `sqs.IQueue`. Until S01
-  deploys the queue, a search the API queues fails its send, which the API logs and answers as a
-  success (D104), and the next day's dispatcher queues it.
+- **`ITINERARYWATCH_QUEUE_URL` is the checks queue's URL**, `itinerarywatch-checks.fifo`, which
+  the stack makes for the day's checks ("The day's checks") and passes to `add_api`. A search the
+  API fails to queue is logged and answered as a success (D113), and the next day's dispatcher
+  queues it.
 - **Its log group, `/aws/lambda/itinerarywatch-api`, is made by the stack** with a 30-day retention,
   and is deleted with the stack. A request's line holds its method, its route's pattern, its status
   and counts, never an address, a token, a `sub` or a URL (D108).
@@ -812,10 +811,8 @@ against the statement meant to allow it:
   checker's settings, less the reserved concurrency and the asynchronous invocation's settings,
   named `itinerarywatch-api*`, so they are allowed under `Functions`, `LogGroups`,
   `RolesWithBoundary`, `Roles` and `PassRoles`, and no statement lets CloudFormation invoke it.
-- **At run time** the boundary's `TableData` and `WriteLogs` allow what the role uses. **Its
-  `sqs:SendMessage` is the one thing the boundary does not yet allow**: E0.7-T04-S01 adds the
-  queue and SQS to the boundary, and until it merges the role's send is refused, as the queue's
-  absence would refuse it anyway.
+- **At run time** the boundary's `TableData`, `WriteLogs` and `QueueMessages` (E0.7-T04-S01)
+  allow what the role uses.
 
 ## The execution policy and the boundary (D47)
 

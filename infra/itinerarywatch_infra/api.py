@@ -35,9 +35,9 @@ from itinerarywatch_infra.config import (
     API_PUBLISHABLE_KEY_VARIABLE,
     API_QUEUE_VARIABLE,
     CHECKER_TABLE_VARIABLE,
+    CHECKS_QUEUE_NAME,
     CONTEXT_CLERK_PUBLIC_KEY,
     DATA_TABLE_NAME,
-    NAME_PREFIX,
     REGION,
 )
 
@@ -95,11 +95,6 @@ API_TABLE_ACTIONS = (
 # `sqs:SendMessage` for each message.
 API_QUEUE_ACTIONS = ("sqs:SendMessage",)
 
-# The checks queue, which E0.7-T04-S01 creates in the same stack. **Until S01 is merged in, the API
-# is given a stand-in for it** (`checks_queue_stand_in`), referenced by this fixed name in the
-# stack's own account and region, so that the API's role and environment can be synthesized and
-# tested. S01's queue MUST replace it, passed to `add_api` in its place.
-CHECKS_QUEUE_NAME = f"{NAME_PREFIX}-checks.fifo"
 # The longest queue URL the environment holds: SQS's in `us-east-2`, a 12-digit account id and the
 # queue's name. The stack's value is a token until deploy, so its size is checked as this one's.
 QUEUE_URL_SIZE_SAMPLE = f"https://sqs.{REGION}.amazonaws.com/{'0' * 12}/{CHECKS_QUEUE_NAME}"
@@ -115,21 +110,6 @@ class ApiResources:
     http_api: apigateway.HttpApi
     stage: apigateway.HttpStage
     domain: apigateway.DomainName | None
-
-
-def checks_queue_stand_in(stack: Stack) -> sqs.IQueue:
-    """Return a reference to `itinerarywatch-checks.fifo` in the stack's account, by its name.
-
-    **A stand-in, to be replaced by E0.7-T04-S01's queue** once S01 is merged in: it creates no
-    queue, and only lets the API's role and environment be synthesized now.
-    """
-    return sqs.Queue.from_queue_attributes(
-        stack,
-        "ChecksQueueStandIn",
-        queue_arn=f"arn:aws:sqs:{REGION}:{Aws.ACCOUNT_ID}:{CHECKS_QUEUE_NAME}",
-        queue_url=f"https://sqs.{REGION}.amazonaws.com/{Aws.ACCOUNT_ID}/{CHECKS_QUEUE_NAME}",
-        fifo=True,
-    )
 
 
 def environment_size(environment: Mapping[str, str]) -> int:

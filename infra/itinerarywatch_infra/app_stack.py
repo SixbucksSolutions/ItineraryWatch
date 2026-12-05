@@ -13,7 +13,7 @@ from aws_cdk import aws_ses as ses
 from aws_cdk import aws_sqs as sqs
 from cargo_lambda_cdk import BundlingOptions, RustFunction
 
-from itinerarywatch_infra.api import add_api, checks_queue_stand_in
+from itinerarywatch_infra.api import add_api
 from itinerarywatch_infra.config import (
     CHECKER_EXECUTION_ROLE_NAME,
     CHECKER_FUNCTION_NAME,
@@ -430,12 +430,12 @@ class AppStack(Stack):
         dispatcher = self._dispatcher(self.checks_queue)
         self._dispatcher_schedule(dispatcher, config)
         self._history_invoker([checker, rehearsal, history, notifier], provider, github_subject)
-        # The API (E0.7-T04-S02), in `api.py`. The checks queue is a stand-in until E0.7-T04-S01's
-        # queue is merged in, which MUST be passed here in its place.
+        # The API (E0.7-T04-S02), in `api.py`, which queues a search no watch held before on the
+        # checks queue (D113).
         add_api(
             self,
             table=self.data_table,
-            queue=checks_queue_stand_in(self),
+            queue=self.checks_queue,
             config=api_config(self),
         )
 

@@ -1,5 +1,6 @@
 """Settings an instance's owner MAY change, read from CDK context (D3)."""
 
+import json
 import os
 import re
 from dataclasses import dataclass

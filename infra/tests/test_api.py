@@ -11,7 +11,6 @@ from aws_cdk import Stack
 from aws_cdk.assertions import Template
 
 from app import build
-from itinerarywatch_infra import checker_searches
 from itinerarywatch_infra.api import (
     API_ANSWER_SECONDS,
     API_INTEGRATION_TIMEOUT_SECONDS,
@@ -28,9 +27,6 @@ from itinerarywatch_infra.api import (
 )
 from itinerarywatch_infra.app_stack import (
     DYNAMODB_CALL_TIMEOUT_SECONDS,
-)
-from itinerarywatch_infra.app_stack import (
-    LAMBDA_ENVIRONMENT_LIMIT_BYTES as CHECKER_ENVIRONMENT_LIMIT_BYTES,
 )
 from itinerarywatch_infra.config import (
     CONTEXT_API_CERTIFICATE_ID,
@@ -57,6 +53,7 @@ WITH_DOMAIN = {CONTEXT_API_CERTIFICATE_ID: CERTIFICATE_ID}
 PEM_FIXTURE = ROOT / "fixtures" / "clerk" / "public-key.pem"
 SETTINGS_FIXTURE = ROOT / "fixtures" / "clerk" / "settings.json"
 QUEUE_NAME = "itinerarywatch-checks.fifo"
+CDK_JSON = Path(__file__).resolve().parents[1] / "cdk.json"
 
 
 @pytest.fixture(autouse=True)
@@ -92,6 +89,14 @@ def _only(template: Template, kind: str) -> tuple[str, dict[str, Any]]:
     assert len(found) == 1, kind
     ((logical_id, resource),) = found.items()
     return logical_id, resource["Properties"]
+
+
+def _checks_queue(template: Template) -> str:
+    # The logical id of the checks queue E0.7-T04-S01 makes, which the API sends to.
+    (logical_id,) = template.find_resources(
+        "AWS::SQS::Queue", {"Properties": {"QueueName": QUEUE_NAME}}
+    )
+    return str(logical_id)
 
 
 def _resolved(value: object) -> str:
@@ -263,7 +268,7 @@ def test_the_execution_role_holds_the_tables_calls_the_queues_send_and_its_logs(
     ]
     (send,) = policies["SendToTheChecksQueue"]["Statement"]
     assert (send["Action"], send["Effect"]) == ("sqs:SendMessage", "Allow")
-    assert _resolved(send["Resource"]) == f"arn:aws:sqs:us-east-2:<account>:{QUEUE_NAME}"
+    assert send["Resource"] == {"Fn::GetAtt": [_checks_queue(template), "Arn"]}
     assert policies["WriteOwnLogs"]["Statement"] == [
         {
             "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
@@ -297,7 +302,8 @@ def test_the_public_key_reaches_the_function_byte_for_byte_with_its_newlines() -
 
 def test_the_environment_holds_terrys_clerk_settings_the_table_and_the_queue() -> None:
     """D114's issuer and publishable key, D106's one authorized party, and S01's queue's URL."""
-    environment = _function(_template())[1]["Environment"]["Variables"]
+    template = _template()
+    environment = _function(template)[1]["Environment"]["Variables"]
     assert environment["ITINERARYWATCH_TABLE"] == DATA_TABLE
     assert environment["ITINERARYWATCH_CLERK_ISSUER"] == "https://clerk.itinerarywatch.com"
     assert (
@@ -308,9 +314,7 @@ def test_the_environment_holds_terrys_clerk_settings_the_table_and_the_queue() -
         environment["ITINERARYWATCH_CLERK_PUBLISHABLE_KEY"]
         == "pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA"
     )
-    assert _resolved(environment["ITINERARYWATCH_QUEUE_URL"]) == (
-        f"https://sqs.us-east-2.amazonaws.com/<account>/{QUEUE_NAME}"
-    )
+    assert environment["ITINERARYWATCH_QUEUE_URL"] == {"Ref": _checks_queue(template)}
 
 
 def test_the_clerk_fixture_is_what_the_stack_sets_by_default() -> None:
@@ -333,7 +337,7 @@ def test_the_clerk_fixture_is_what_the_stack_sets_by_default() -> None:
 
 def test_the_environment_fits_lambdas_4_kb() -> None:
     """Names and values, with the queue's URL at its longest, inside 4,096 bytes."""
-    assert LAMBDA_ENVIRONMENT_LIMIT_BYTES == CHECKER_ENVIRONMENT_LIMIT_BYTES == 4096  # noqa: PLR2004
+    assert LAMBDA_ENVIRONMENT_LIMIT_BYTES == 4096  # noqa: PLR2004
     environment = _function(_template())[1]["Environment"]["Variables"]
     size = environment_size(environment)
     assert 1000 < size < LAMBDA_ENVIRONMENT_LIMIT_BYTES  # noqa: PLR2004 - The key is most of it.
@@ -528,7 +532,7 @@ def test_a_malformed_certificate_id_fails_synthesis(value: object) -> None:
 
 def test_cdk_jsons_certificate_id_if_any_is_a_lowercase_uuid_alone() -> None:
     """The committed id, when there is one, is the UUID alone: never an ARN or an account id."""
-    context = json.loads(Path(checker_searches.CDK_JSON).read_text(encoding="utf-8"))["context"]
+    context = json.loads(CDK_JSON.read_text(encoding="utf-8"))["context"]
     value = context.get(CONTEXT_API_CERTIFICATE_ID)
     if value is not None:
         assert re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", value)

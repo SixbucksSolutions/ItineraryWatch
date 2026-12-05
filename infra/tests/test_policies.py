@@ -1584,12 +1584,11 @@ def test_the_apis_role_is_created_only_with_the_boundary_and_passed_only_to_lamb
         ("dynamodb:DeleteItem", DATA_TABLE),
         ("logs:CreateLogStream", f"{API_LOG_GROUP}:log-stream:2026/12/04/[$LATEST]abc"),
         ("logs:PutLogEvents", f"{API_LOG_GROUP}:log-stream:2026/12/04/[$LATEST]abc"),
+        ("sqs:SendMessage", CHECKS_QUEUE),
     ],
 )
-def test_the_boundary_allows_what_the_apis_role_uses_of_the_table_and_logs(
-    action: str, resource: str
-) -> None:
-    """The boundary's `TableData` and `WriteLogs` cover the API's role; its SQS send is S01's."""
+def test_the_boundary_allows_what_the_apis_role_uses(action: str, resource: str) -> None:
+    """The boundary's `TableData`, `WriteLogs` and `QueueMessages` cover the API's role."""
     assert _allows(PERMISSIONS_BOUNDARY_NAME, action, resource)
 
 
