@@ -662,7 +662,6 @@ dependencies = [
  "serde_json",
  "store",
  "tokio",
- "url",
  "utc",
  "watch",
 ]

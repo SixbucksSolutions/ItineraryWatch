@@ -1,6 +1,6 @@
 [package]
 name = "checker-lambda"
-description = "The checker Lambda function: checks the one search its payload or SQS message names, through its line's adapter and the check routine into the DynamoDB store (E0.4-T03-S01, E0.5-T03-S01, E0.7-T02-S02)."
+description = "The checker Lambda function: checks the one search its SQS message or a run by hand names, from the watches, through its line's adapter and the check routine into the DynamoDB store (E0.4-T03-S01, E0.5-T03-S01, E0.7-T02-S02, E0.7-T04-S01)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -29,8 +29,6 @@ store = { path = "../store" }
 # The runtime lambda_runtime runs on; each check runs on its blocking pool (D50), and the store's
 # calls run on its handle.
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
-# A search URL's host, which picks the adapter that reads it.
-url.workspace = true
 utc = { path = "../utc" }
 # The watches the day's searches are read from (E0.7-T02-S02).
 watch = { path = "../watch" }

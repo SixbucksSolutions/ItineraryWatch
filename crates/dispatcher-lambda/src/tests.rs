@@ -266,6 +266,7 @@ fn the_days_searches_go_in_batches_of_at_most_ten() {
         assert_eq!(response.searches, count);
         assert_eq!(response.queued, count);
         assert_eq!(response.failed, []);
+        assert!(!response.short(), "{count} searches, every one queued");
         // Each search once, in the order of its id.
         let ids: Vec<&str> = queue
             .batches
@@ -325,6 +326,10 @@ fn a_failed_entry_is_reported_by_its_search_and_the_rest_are_sent() {
     assert_eq!(queue.batches.len(), 3, "Every batch is still sent");
     assert_eq!(response.searches, 25);
     assert_eq!(response.queued, 23);
+    assert!(
+        response.short(),
+        "The invocation fails, after every batch is sent (D112)"
+    );
     assert_eq!(
         response.failed,
         [
@@ -353,6 +358,7 @@ fn a_failed_batch_fails_each_of_its_entries_and_the_other_batches_are_sent() {
     );
     assert_eq!(response.queued, 15);
     assert_eq!(response.failed.len(), 10);
+    assert!(response.short(), "The invocation fails (D112)");
     assert!(
         response
             .failed
@@ -379,6 +385,10 @@ fn an_entry_the_queue_does_not_answer_for_is_a_failure() {
     let response = dispatched(&store, &mut queue);
     assert_eq!(response.queued, 1);
     assert_eq!(response.failed.len(), 1);
+    assert!(
+        response.short(),
+        "An unanswered entry fails the invocation too (D112)"
+    );
     assert_eq!(response.failed[0].search_id.as_str(), first);
     assert_eq!(response.failed[0].code, "missing_result");
 }
@@ -394,6 +404,26 @@ fn a_refused_url_and_an_unreadable_watch_are_counted_and_stop_nothing() {
     assert_eq!(response.queued, 2);
     assert_eq!(response.refused_urls, 1);
     assert_eq!(response.unreadable_watches, 1);
+    assert!(
+        !response.short(),
+        "A refused URL is no search of the day's, so the invocation succeeds"
+    );
+}
+
+#[test]
+fn short_is_exactly_fewer_queued_than_searched() {
+    let answer = |searches, queued| DispatchResponse {
+        day: day(),
+        searches,
+        queued,
+        failed: Vec::new(),
+        refused_urls: 0,
+        unreadable_watches: 0,
+    };
+    assert!(!answer(0, 0).short());
+    assert!(!answer(2, 2).short());
+    assert!(answer(2, 1).short());
+    assert!(answer(2, 0).short());
 }
 
 // The answer.

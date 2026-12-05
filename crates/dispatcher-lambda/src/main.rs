@@ -1,5 +1,5 @@
-//! The dispatcher Lambda function (E0.7-T02-S02), for the `provided.al2023` runtime on arm64. It is
-//! not deployed until E0.7-T04-S01.
+//! The dispatcher Lambda function (E0.7-T02-S02, E0.7-T04-S01), for the `provided.al2023` runtime
+//! on arm64. Its daily schedule invokes it at `checkerScheduleTime` (`infra/README.md`).
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -10,6 +10,9 @@
 //! - **The dispatch MUST run inside `tokio::task::spawn_blocking`** (D50): `store::DynamoStore` and
 //!   [`dispatcher_lambda::SqsQueue`] run the SDKs' futures on the runtime's handle, and MUST be
 //!   called from outside its async context. Every call is bounded by the checker's constants.
+//! - **An invocation that queued fewer messages than the day's searches MUST return an error**
+//!   (D112), after its counts and each failed search are logged, so that it shows as a failed
+//!   invocation in Lambda's metrics and log.
 //! - **A log line MUST NOT hold a URL, a queue's address, a body or an error's message**: one line
 //!   gives the counts, and each failed search is a warning with its id and its error's code.
 
@@ -64,6 +67,19 @@ async fn handle(event: LambdaEvent<Value>) -> Result<DispatchResponse, Error> {
             Error::from(error)
         })?;
     log(&response);
+    if response.short() {
+        tracing::error!(
+            "Day {}: {} of {} searches were not queued",
+            response.day,
+            response.searches - response.queued,
+            response.searches
+        );
+        return Err(Error::from(format!(
+            "{} of the day's {} searches were not queued",
+            response.searches - response.queued,
+            response.searches
+        )));
+    }
     Ok(response)
 }
 

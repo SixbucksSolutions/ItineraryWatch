@@ -1,4 +1,4 @@
-//! The dispatcher Lambda function's logic (E0.7-T02-S02, D104): the day's searches, read from the
+//! The dispatcher Lambda function's logic (E0.7-T02-S02, E0.7-T04-S01, D104, D112): the day's searches, read from the
 //! watches, sent to the checker's FIFO queue, one message a search.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
@@ -20,6 +20,9 @@
 //! - **Messages MUST be sent in batches of at most [`BATCH_SIZE`]**, SQS's most, behind the
 //!   [`Queue`] trait. **A failed entry, or a failed batch, MUST be reported and MUST NOT stop the
 //!   rest**: every other batch is still sent.
+//! - **An invocation that queued fewer messages than the day's searches MUST fail, after sending
+//!   every one it can** (D112, [`DispatchResponse::short`]), so that a search left unqueued shows as
+//!   the function's error, never as a success.
 //! - **No answer and no log line MAY hold a URL, a queue's address, a message's body or an error's
 //!   message.** A failure is its search's id and its error's code only.
 //!
@@ -267,6 +270,15 @@ pub struct DispatchResponse {
     pub refused_urls: usize,
     /// How many watch items could not be read.
     pub unreadable_watches: usize,
+}
+
+impl DispatchResponse {
+    /// Whether fewer messages were queued than the day's searches, so that the invocation MUST
+    /// fail (D112), once every one it could send is sent.
+    #[must_use]
+    pub const fn short(&self) -> bool {
+        self.queued < self.searches
+    }
 }
 
 /// The watches could not be read at all, so nothing was queued. Its text is a sentence for a

@@ -17,11 +17,10 @@ use sailing::{
 use serde_json::json;
 
 use crate::{
-    CacheReport, CheckerResponse, DYNAMODB_ATTEMPT_TIMEOUT, DYNAMODB_CALL_TIMEOUT,
-    DYNAMODB_CONNECT_TIMEOUT, DYNAMODB_MAX_ATTEMPTS, ErrorKind, LineFetch, Refused, ResponseCache,
-    SEARCHES_VARIABLE, Search, SearchOutcome, SearchResult, SearchStore, TABLE_VARIABLE, check_one,
-    check_one_reporting, check_search_at, config_from, dynamodb_config, search_index, table_config,
-    utc_day,
+    CacheReport, DYNAMODB_ATTEMPT_TIMEOUT, DYNAMODB_CALL_TIMEOUT, DYNAMODB_CONNECT_TIMEOUT,
+    DYNAMODB_MAX_ATTEMPTS, ErrorKind, HandResponse, LineFetch, Refused, ResponseCache, Search,
+    SearchOutcome, SearchResult, SearchStore, TABLE_VARIABLE, check_one, check_one_reporting,
+    dynamodb_config, table_config, utc_day,
 };
 
 /// Terry's search (D2), the default the stack configures.
@@ -32,10 +31,6 @@ const TERRY_ID: &str = "3068bd7776131a9fe07cfb37be2865921697776327d1ca81d1fdc859
 
 /// Terry's Norwegian search for the same trip (docs/epics/v0.5.md), the stack's second default.
 const NORWEGIAN: &str = "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14&sort=duration_desc";
-
-/// Its canonical form, as the Norwegian adapter gives it.
-const NORWEGIAN_CANONICAL: &str =
-    "norwegian:destinations=CARIBBEAN&dates=Jan-2028&durations=15,9-14";
 
 /// Another Celebrity search, with filters of its own.
 const OTHER: &str = "https://www.celebritycruises.com/cruises?search=nights:7|visiting:ALAS";
@@ -76,274 +71,26 @@ fn variables(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
     move |name| map.get(name).cloned()
 }
 
-/// The searches variable for these URLs, as the stack writes it.
-fn listed(urls: &[&str]) -> String {
-    serde_json::to_string(urls).expect("A list of strings is JSON")
-}
-
-/// The configuration of these searches in the table `itinerarywatch-data`.
-fn configured(urls: &[&str]) -> Result<crate::Config, Refused> {
-    let searches = listed(urls);
-    config_from(variables(&[
-        (SEARCHES_VARIABLE, &searches),
-        (TABLE_VARIABLE, "itinerarywatch-data"),
-    ]))
-}
-
-/// The one search of a configuration of `url`.
+/// The search at `url`, on Celebrity's site or Norwegian's, with its id and line, as
+/// `checker::days_searches` gives it from a watch.
 fn search(url: &str) -> Search {
-    configured(&[url])
-        .unwrap_or_else(|refusal| panic!("{url} is configured: {refusal}"))
-        .searches
-        .remove(0)
-}
-
-/// The reason a configuration of these searches is refused.
-fn refusal(searches: &str) -> String {
-    match config_from(variables(&[
-        (SEARCHES_VARIABLE, searches),
-        (TABLE_VARIABLE, "itinerarywatch-data"),
-    ])) {
-        Ok(config) => panic!("{searches} is refused, not {config:?}"),
-        Err(Refused::Malformed { variable, why }) => {
-            assert_eq!(variable, SEARCHES_VARIABLE);
-            why
-        }
-        Err(other) => panic!("{searches} is malformed, not {other:?}"),
+    let line = if url.starts_with("https://www.ncl.com/") {
+        CruiseLine::Norwegian
+    } else {
+        CruiseLine::Celebrity
+    };
+    Search {
+        url: url.to_owned(),
+        id: checker::line_search_id(line, url)
+            .unwrap_or_else(|why| panic!("{url} is a search: {why}")),
+        cruise_line: line,
     }
-}
-
-// The configuration.
-
-#[test]
-fn terrys_search_is_configured_with_its_id_and_line() {
-    let config = configured(&[TERRY]).expect("Terry's search is configured");
-    assert_eq!(config.table, "itinerarywatch-data");
-    assert_eq!(
-        config.searches,
-        [Search {
-            url: TERRY.to_owned(),
-            id: SearchId::new(TERRY_ID).expect("An id"),
-            cruise_line: CruiseLine::Celebrity,
-        }]
-    );
-}
-
-#[test]
-fn searches_keep_their_configured_order() {
-    let config = configured(&[OTHER, TERRY]).expect("Two searches are configured");
-    let urls: Vec<&str> = config.searches.iter().map(|s| s.url.as_str()).collect();
-    assert_eq!(urls, [OTHER, TERRY]);
-}
-
-#[test]
-fn a_missing_variable_refuses_everything() {
-    assert_eq!(
-        config_from(variables(&[(TABLE_VARIABLE, "itinerarywatch-data")])),
-        Err(Refused::Missing(SEARCHES_VARIABLE))
-    );
-    assert_eq!(
-        config_from(variables(&[(SEARCHES_VARIABLE, &listed(&[TERRY]))])),
-        Err(Refused::Missing(TABLE_VARIABLE))
-    );
-    assert_eq!(
-        Refused::Missing(SEARCHES_VARIABLE).to_string(),
-        "The function's configuration has no ITINERARYWATCH_SEARCHES, so no search was checked."
-    );
-}
-
-#[test]
-fn searches_that_are_not_a_list_of_urls_are_refused() {
-    for text in [
-        "",
-        "not json",
-        "{}",
-        "\"https://x\"",
-        "[1]",
-        "[null]",
-        "[[]]",
-    ] {
-        assert_eq!(
-            refusal(text),
-            "It is not a JSON list of search URLs.",
-            "{text}"
-        );
-    }
-    assert_eq!(refusal("[]"), "It lists no search.");
-}
-
-#[test]
-fn terrys_celebrity_search_keeps_its_id_line_and_url_beside_his_norwegian_search() {
-    // The id is the one `docs/history-table.md` gives and the history already holds: adding
-    // Norwegian MUST NOT change a Celebrity search's id, line or URL, and so its META item.
-    let config = configured(&[TERRY, NORWEGIAN]).expect("Both of Terry's searches");
-    assert_eq!(
-        config.searches,
-        [
-            Search {
-                url: TERRY.to_owned(),
-                id: SearchId::new(TERRY_ID).expect("An id"),
-                cruise_line: CruiseLine::Celebrity,
-            },
-            Search {
-                url: NORWEGIAN.to_owned(),
-                id: checker::search_id(NORWEGIAN_CANONICAL),
-                cruise_line: CruiseLine::Norwegian,
-            },
-        ]
-    );
-}
-
-#[test]
-fn a_url_its_lines_adapter_refuses_is_refused() {
-    for (url, line) in [
-        // Celebrity URLs the adapter refuses.
-        (
-            "http://www.celebritycruises.com/cruises?search=nights:7",
-            "Celebrity",
-        ),
-        (
-            "https://www.celebritycruises.com/cruises?search=nights:7&country=GBR",
-            "Celebrity",
-        ),
-        (
-            "https://www.celebritycruises.com/cruises?search=nights:7&sort=bogus",
-            "Celebrity",
-        ),
-        ("https://www.celebritycruises.com/cruises", "Celebrity"),
-        // Norwegian URLs the adapter refuses.
-        (
-            "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028",
-            "Norwegian",
-        ),
-        (
-            "http://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15",
-            "Norwegian",
-        ),
-        (
-            "https://ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=15",
-            "Norwegian",
-        ),
-        (
-            "https://www.ncl.com/vacations?destinations=CARIBBEAN&dates=Jan-2028&durations=10",
-            "Norwegian",
-        ),
-    ] {
-        let why = refusal(&listed(&[TERRY, url]));
-        let lead = format!("Search 2 is not one the {line} adapter can read: ");
-        assert!(why.starts_with(&lead), "{url}: {why}");
-        assert!(
-            why.len() > lead.len(),
-            "The adapter's sentence follows: {why}"
-        );
-    }
-}
-
-#[test]
-fn a_url_on_no_adapters_site_is_refused() {
-    for url in [
-        "https://www.royalcaribbean.com/cruises?search=nights:7",
-        "https://celebritycruises.com/cruises?search=nights:7",
-        "not a url",
-        "",
-    ] {
-        assert_eq!(
-            refusal(&listed(&[TERRY, url])),
-            "Search 2 is not on a cruise line's site with an adapter: only Celebrity's and \
-             Norwegian's.",
-            "{url}"
-        );
-    }
-}
-
-#[test]
-fn two_urls_of_one_search_are_a_duplicate() {
-    let tracked = format!("{TERRY}&utm_source=mail");
-    assert_eq!(
-        refusal(&listed(&[OTHER, TERRY, &tracked])),
-        "Search 3 is the same search as search 2."
-    );
-    assert_eq!(
-        refusal(&listed(&[TERRY, TERRY])),
-        "Search 2 is the same search as search 1."
-    );
-    // Norwegian's tracking parameters and `sort` are not part of its search, so these are one.
-    let resorted = NORWEGIAN.replace("duration_desc", "price_asc");
-    assert_eq!(
-        refusal(&listed(&[TERRY, NORWEGIAN, &resorted])),
-        "Search 3 is the same search as search 2."
-    );
-    let tracked = format!("{NORWEGIAN}&utm_source=mail");
-    assert_eq!(
-        refusal(&listed(&[NORWEGIAN, TERRY, &tracked])),
-        "Search 3 is the same search as search 1."
-    );
-}
-
-// The payload.
-
-#[test]
-fn the_payload_names_a_configured_search_by_its_index() {
-    assert_eq!(search_index(&json!({"search": 0}), 2), Ok(0));
-    assert_eq!(search_index(&json!({"search": 1}), 2), Ok(1));
-}
-
-#[test]
-fn any_other_payload_is_refused() {
-    let refused = |why: &str| Err(Refused::Payload(why.to_owned()));
-    let not_an_object = "It is not a JSON object.";
-    let no_search = "It has no `search`.";
-    let another_key = "It holds a key other than `search`.";
-    let not_whole = "Its `search` is not a whole number from 0.";
-    for (payload, why) in [
-        (json!(null), not_an_object),
-        (json!(0), not_an_object),
-        (json!("search"), not_an_object),
-        (json!([0]), not_an_object),
-        (json!(true), not_an_object),
-        (json!({}), no_search),
-        (json!({"Search": 0}), no_search),
-        (json!({"url": NORWEGIAN}), no_search),
-        (json!({"search": 0, "url": NORWEGIAN}), another_key),
-        (
-            json!({"search": 0, "table": "itinerarywatch-rehearsal"}),
-            another_key,
-        ),
-        (json!({"search": "0"}), not_whole),
-        (json!({"search": 0.0}), not_whole),
-        (json!({"search": 1.5}), not_whole),
-        (json!({"search": -1}), not_whole),
-        (json!({"search": true}), not_whole),
-        (json!({"search": null}), not_whole),
-        (json!({"search": [0]}), not_whole),
-        (json!({"search": {"index": 0}}), not_whole),
-        (json!({"search": NORWEGIAN}), not_whole),
-    ] {
-        assert_eq!(search_index(&payload, 2), refused(why), "{payload}");
-    }
-    for index in [2_u64, 3, u64::MAX] {
-        assert_eq!(
-            search_index(&json!({ "search": index }), 2),
-            refused(&format!(
-                "Its `search`, {index}, is not a configured search's index: 2 are configured, \
-                 numbered from 0."
-            ))
-        );
-    }
-    assert_eq!(
-        Refused::Payload(not_whole.to_owned()).to_string(),
-        "The invocation's payload is refused, so no search was checked: Its `search` is not a \
-         whole number from 0."
-    );
 }
 
 #[test]
 fn a_table_name_dynamodb_refuses_is_refused() {
     for table in ["", "ab", "has space", "itinerarywatch/data", "é-table"] {
-        let refused = config_from(variables(&[
-            (SEARCHES_VARIABLE, &listed(&[TERRY])),
-            (TABLE_VARIABLE, table),
-        ]));
+        let refused = table_config(variables(&[(TABLE_VARIABLE, table)]));
         assert_eq!(
             refused,
             Err(Refused::Malformed {
@@ -867,136 +614,6 @@ fn each_lines_real_client_builds() {
     }
 }
 
-// One search an invocation.
-
-#[tokio::test]
-async fn only_the_search_the_index_names_is_checked() {
-    let lines = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let make = {
-        let lines = Arc::clone(&lines);
-        move |line: CruiseLine| {
-            lines.lock().expect("Not poisoned").push(line);
-            Ok::<_, FetchError>(joy())
-        }
-    };
-    let searches = configured(&[TERRY, NORWEGIAN])
-        .expect("Two searches")
-        .searches;
-    let response = check_search_at(searches, 1, Memory::default(), make, || ten_am(1))
-        .await
-        .expect("The clock reads a day");
-    assert_eq!(response.day, day(1));
-    assert_eq!(response.search_index, 1);
-    assert_eq!(response.searches.len(), 1, "One search an invocation");
-    let outcome = &response.searches[0];
-    assert_eq!(outcome.search_url, NORWEGIAN);
-    assert!(matches!(
-        &outcome.result,
-        SearchResult::Checked { check, .. } if check.result == CheckResult::Read { sailings: 1 }
-    ));
-    assert_eq!(
-        outcome.cache.as_ref().map(|cache| cache.responses.clone()),
-        Some(joy_responses())
-    );
-    assert_eq!(
-        *lines.lock().expect("Not poisoned"),
-        [CruiseLine::Norwegian],
-        "One client, Norwegian's"
-    );
-}
-
-#[tokio::test]
-async fn the_first_search_is_celebritys_and_its_answer_has_no_cache_values() {
-    let fake = Fake::serving(STEP_1);
-    let make = {
-        let fake = fake.clone();
-        move |line: CruiseLine| {
-            assert_eq!(line, CruiseLine::Celebrity);
-            Ok::<_, FetchError>(fake.clone())
-        }
-    };
-    let searches = configured(&[TERRY, NORWEGIAN])
-        .expect("Two searches")
-        .searches;
-    let response = check_search_at(searches, 0, Memory::default(), make, || ten_am(1))
-        .await
-        .expect("The clock reads a day");
-    assert_eq!(response.search_index, 0);
-    let outcome = &response.searches[0];
-    assert_eq!(outcome.search_url, TERRY);
-    assert_eq!(outcome.search_id.as_str(), TERRY_ID);
-    assert_eq!(outcome.cache, None);
-    let answer = serde_json::to_value(&response).expect("JSON");
-    let keys: Vec<&String> = answer["searches"][0]
-        .as_object()
-        .expect("An object")
-        .keys()
-        .collect();
-    assert_eq!(
-        keys,
-        ["changes", "check", "outcome", "searchId", "searchUrl"],
-        "Celebrity's outcome is as it was before v0.5"
-    );
-    assert_eq!(fake.calls(), 1);
-}
-
-#[tokio::test]
-async fn an_index_out_of_range_checks_nothing() {
-    let never = Fake::new(Answer::Never);
-    let make = {
-        let never = never.clone();
-        move |_: CruiseLine| Ok::<_, FetchError>(never.clone())
-    };
-    let refused = check_search_at(
-        configured(&[TERRY]).expect("A search").searches,
-        1,
-        Memory::default(),
-        make,
-        || ten_am(1),
-    )
-    .await;
-    assert!(matches!(refused, Err(Refused::Payload(_))), "{refused:?}");
-    assert_eq!(never.calls(), 0);
-}
-
-#[tokio::test]
-async fn a_check_that_panics_is_a_stopped_error() {
-    let make = |_: CruiseLine| -> Result<Fake, FetchError> { panic!("A panic in the check") };
-    let response = check_search_at(
-        configured(&[TERRY]).expect("A search").searches,
-        0,
-        Memory::default(),
-        make,
-        || ten_am(1),
-    )
-    .await
-    .expect("The clock reads a day");
-    assert!(matches!(
-        &response.searches[0].result,
-        SearchResult::Error { kind: ErrorKind::Stopped, error }
-            if error.starts_with("The check stopped before it returned: ")
-    ));
-}
-
-#[tokio::test]
-async fn a_clock_before_1970_checks_nothing() {
-    let never = Fake::new(Answer::Never);
-    let make = {
-        let never = never.clone();
-        move |_: CruiseLine| Ok::<_, FetchError>(never.clone())
-    };
-    let refused = check_search_at(
-        configured(&[TERRY]).expect("A search").searches,
-        0,
-        Memory::default(),
-        make,
-        || UtcSeconds(-1),
-    )
-    .await;
-    assert_eq!(refused, Err(Refused::Clock));
-    assert_eq!(never.calls(), 0);
-}
-
 // The answer's JSON.
 
 /// Where `infra/tests/test_history_summary.py` and `infra.yml` read the checker's answer from.
@@ -1025,17 +642,16 @@ fn eclipse_change(
 /// An answer of six outcomes, one for each the checker's JSON has: a read with its changes, a
 /// failed read (D9), each refusal, an error, and a Norwegian failed read with its cache values. An
 /// invocation's answer holds one; the renderer is tested on every kind at once.
-fn every_outcome() -> CheckerResponse {
-    let searches = configured(&[
+fn every_outcome() -> HandResponse {
+    let searches = [
         TERRY,
         OTHER,
         "https://www.celebritycruises.com/cruises?search=nights:7|visiting:CARI",
         "https://www.celebritycruises.com/cruises?search=nights:8|visiting:CARI",
         "https://www.celebritycruises.com/cruises?search=nights:9|visiting:CARI",
         NORWEGIAN,
-    ])
-    .expect("Six searches")
-    .searches;
+    ]
+    .map(search);
     let january = |of_month| Date::new(2028, 1, of_month).expect("A real date");
     let results = [
         SearchResult::Checked {
@@ -1100,9 +716,9 @@ fn every_outcome() -> CheckerResponse {
         ],
         dropped_outside_months: 2,
     }));
-    CheckerResponse {
+    HandResponse {
         day: day(1),
-        search_index: 0,
+        search_id: SearchId::new(TERRY_ID).expect("An id"),
         searches: searches
             .into_iter()
             .zip(results)
@@ -1125,7 +741,7 @@ fn every_outcome() -> CheckerResponse {
 fn the_answer_is_written_as_the_crate_documents_it() {
     let answer = serde_json::to_value(every_outcome()).expect("The answer is JSON");
     assert_eq!(answer["day"], "2026-12-01");
-    assert_eq!(answer["searchIndex"], 0);
+    assert_eq!(answer["searchId"], TERRY_ID);
     let outcomes: Vec<&str> = answer["searches"]
         .as_array()
         .expect("A list")
@@ -1222,16 +838,16 @@ fn the_table_alone_is_the_configuration_of_a_function_that_reads_the_watches() {
         table_config(variables(&[(TABLE_VARIABLE, "itinerarywatch-data")])),
         Ok("itinerarywatch-data".to_owned())
     );
-    // The searches' variable is neither needed nor read, even when it is nonsense.
+    // The searches' old variable is neither needed nor read, even when it is nonsense.
     assert_eq!(
         table_config(variables(&[
             (TABLE_VARIABLE, "itinerarywatch-data"),
-            (SEARCHES_VARIABLE, "not json"),
+            ("ITINERARYWATCH_SEARCHES", "not json"),
         ])),
         Ok("itinerarywatch-data".to_owned())
     );
     assert_eq!(
-        table_config(variables(&[(SEARCHES_VARIABLE, &listed(&[TERRY]))])),
+        table_config(variables(&[("ITINERARYWATCH_SEARCHES", "[]")])),
         Err(Refused::Missing(TABLE_VARIABLE))
     );
     let refused = table_config(variables(&[(TABLE_VARIABLE, "no")])).expect_err("Refused");
