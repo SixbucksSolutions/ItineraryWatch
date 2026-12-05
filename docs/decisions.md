@@ -2541,7 +2541,7 @@ zone. [docs/epics/v0.8.md](epics/v0.8.md), "The design calls", says each in full
 
 **The architect, 2026-12-05**, after D120.
 
-- **v0.8's description is in [docs/epics/v0.8.md](epics/v0.8.md)**: ten stories in five turns, one
+- **v0.8's description is in [docs/epics/v0.8.md](epics/v0.8.md)**: eleven stories in five turns, one
   of them dropped if Terry chooses no fix for #74, with its plan block, proposed and awaiting
   Terry's approval.
 - **The architect's design calls in it**, within the roadmap Terry approved (D42) and D120, each of
@@ -2561,7 +2561,7 @@ zone. [docs/epics/v0.8.md](epics/v0.8.md), "The design calls", says each in full
 plan block as D121 proposed them, with every design call in it.
 
 - **v0.8's epic card MUST be in In Progress with the epic's description and its one
-  `agentspace-plan` block, and its ten stories MUST have cards in Ready For Work**, made by the
+  `agentspace-plan` block, and its eleven stories MUST have cards in Ready For Work**, made by the
   keeper as Bot (D21). **The `v0.8` milestone starts when the epic card enters In Progress** (D84),
   with a cap of 20.5 hours (D107): the architect adds it to `scripts/milestones.json` once the
   keeper gives the cards' numbers.
@@ -2571,3 +2571,8 @@ plan block as D121 proposed them, with every design call in it.
 - **No turn starts until Terry says so.** T01's dev lead starts once the keeper has made T01's plan
   lease and told agentspace's architect (D1); its milestone is added, and its cards move to In
   Progress, only once the dev lead is running and its model and effort are checked (D82, D94).
+- **Correction, 2026-12-05**: D121 and this decision first said ten stories; the epic's rows and its
+  plan block hold eleven, as the keeper found when it made their cards. **v0.8's cards are epic
+  card #76, in In Progress from 6:45pm EST, and story cards #77 to #87 in Ready For Work**: T01
+  #77 to #80, T02 #81 to #83, T03 #84 and #85, T04 #86, T05 #87. The `v0.8` milestone is added
+  with them.
