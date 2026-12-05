@@ -2353,3 +2353,23 @@ Terry provides" puts after T04's deploy; Terry MAY overrule it.
 - **After the deploy with the id, Terry adds the CNAME `api`** pointing at that target, DNS only.
   The validation CNAME moves from T05's row to before E0.7-T04-S02's merge; the `api` CNAME stays
   after T04's deploy.
+
+## D116: The deploy writes the `api` CNAME itself, with a Cloudflare token only it holds
+
+**Terry, 2026-12-04: "I hate being in the loop."** The architect's call on it; Terry MAY overrule
+it. It replaces D115's last step, where Terry added the CNAME `api` by hand after T04's deploy.
+
+- **Terry makes one Cloudflare API token, once**, from the "Edit zone DNS" template, limited to the
+  zone `itinerarywatch.com`. **It MUST be stored only as the repository secret
+  `CLOUDFLARE_API_TOKEN`**, and the zone's id, which is not secret, as the repository variable
+  `CLOUDFLARE_ZONE_ID`.
+- **No agent MAY hold, read, print or ask for the token**, on the host or anywhere else, as D43
+  holds for AWS. Only `deploy.yml`, which runs for pushes to `main` alone, reads it.
+- **After the stack deploys, `deploy.yml` reads the stack's output naming the custom domain's
+  regional target, and creates or updates the one CNAME `api.itinerarywatch.com`** to point at it,
+  DNS only. It MUST NOT touch any other record. It MUST NOT print the token, and the step's log
+  names only the record and its target.
+- **With no `apiCertificateId`, or no token, the step is skipped with a notice**, and the deploy
+  succeeds. A failed Cloudflare call MUST fail the job, so a wrong record is never silent.
+- **It is built in E0.7-T04-S02.** If the token is not in place by S02's merge, Terry adds the
+  CNAME by hand once, as D115 said, and the next deploy keeps it.

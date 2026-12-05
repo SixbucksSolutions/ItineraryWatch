@@ -134,6 +134,9 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   **T04 started on Terry's word at 8:52pm EST on 2026-12-04**: its cap is 3.75 hours by D107
   (150 minutes plus 50%). Terry's first "What Terry provides" row, Clerk's application, was done on
   2026-12-04, and D114 holds its issuer, publishable key and public key for E0.7-T04-S02.
+  The API's certificate (D115), id `52d0e0c9-f28a-4bed-b2cf-9bccc130a61d`, was issued at 9:02pm
+  EST on 2026-12-04, its validation CNAME in Cloudflare; E0.7-T04-S02 carries the id as
+  `apiCertificateId`, and the `api` CNAME is Terry's after its deploy.
   **T04's brief MUST carry** D113's guard (the checker invokes the notifier only while the UTC day
   is still the one it checked) and its API timeouts, and: D111's API timeout against API
   Gateway's 29 seconds and the PEM's newlines; D112's `ITINERARYWATCH_NOTIFIER` set to a name,
