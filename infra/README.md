@@ -1795,7 +1795,7 @@ address verified in SES by Terry**, before the user's first summary.
 MUST NOT change**. **Done on 2026-12-05** (`docs/runs/v0.7-accounts.md`): the watch was made at
 10:20pm UTC and the v0.6 item deleted by 10:34pm UTC. These steps are kept for a self-hoster.
 
-1. **Make the watch again through the demo page**, signed in as Terry: the same title and **the
+1. **Make the watch again through the demo page**, signed in as Terry: a title of his choosing and **the
    exact URLs the v0.6 item holds**, as `history-show.yml` shows them, so that the two watches hold
    one URL for each search (when they differ, the least in byte order is the one kept, D108). The
    searches keep their ids, since an id is the SHA-256 of the adapter's canonical form and not of
