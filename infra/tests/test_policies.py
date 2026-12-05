@@ -1108,7 +1108,8 @@ def test_the_execution_policy_cannot_send_email_or_invoke_the_notifier() -> None
     assert not _allows(EXECUTION, "ses:SendEmail", IDENTITY)
 
 
-# The API (E0.7-T04-S02): one statement more, `DomainCertificates`.
+# The API (E0.7-T04-S02): two statements more, `DomainCertificatesAdd` and
+# `DomainCertificatesRemove`.
 
 API_FUNCTION = f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:itinerarywatch-api"
 API_EXECUTION_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-api-execution"
@@ -1260,9 +1261,9 @@ def test_every_api_handler_permission_is_allowed_or_never_called() -> None:
         ("apigateway:POST", f"{HTTP_API}/integrations", "ApiOwned HttpApiChildren"),
         ("apigateway:POST", f"{HTTP_API}/routes", "ApiOwned HttpApiChildren"),
         # The certificate's additional authorization, on its own.
-        ("apigateway:AddCertificateToDomain", f"{API}/domainnames", "DomainCertificates"),
-        ("apigateway:AddCertificateToDomain", API_DOMAIN, "DomainCertificates"),
-        ("apigateway:RemoveCertificateFromDomain", API_DOMAIN, "DomainCertificates"),
+        ("apigateway:AddCertificateToDomain", f"{API}/domainnames", "DomainCertificatesAdd"),
+        ("apigateway:AddCertificateToDomain", API_DOMAIN, "DomainCertificatesAdd"),
+        ("apigateway:RemoveCertificateFromDomain", API_DOMAIN, "DomainCertificatesRemove"),
     ],
 )
 def test_each_api_call_is_allowed_by_the_statement_meant(
@@ -1273,21 +1274,31 @@ def test_each_api_call_is_allowed_by_the_statement_meant(
     assert allowing == statement.split()
 
 
-def test_domain_certificates_holds_only_the_two_certificate_actions() -> None:
-    """A known gap, recorded: the certificate actions take no tag condition on create.
+def test_domain_certificates_hold_only_the_certificate_actions() -> None:
+    """A known gap, recorded: the certificate actions take no tag condition.
 
     API Gateway's Service Authorization Reference gives `AddCertificateToDomain` and
     `RemoveCertificateFromDomain` no condition key of their own, and the domain has no tags before
     it is made. Each is an additional authorization only: no domain is made or changed without a
-    `POST` or `PATCH`, which `ApiCreate` and `ApiOwned` hold to the tag.
+    `POST` or `PATCH`, which `ApiCreate` and `ApiOwned` hold to the tag. Removing is allowed on a
+    domain, never on the collection, since only the domain's update and delete handlers call it;
+    without it a rolled-back first deploy could not delete the domain.
     """
-    (statement,) = [s for s in _statements(EXECUTION) if s["Sid"] == "DomainCertificates"]
-    assert statement == {
-        "Sid": "DomainCertificates",
+    by_sid = {s["Sid"]: s for s in _statements(EXECUTION)}
+    assert "DomainCertificates" not in by_sid
+    assert by_sid["DomainCertificatesAdd"] == {
+        "Sid": "DomainCertificatesAdd",
         "Effect": "Allow",
-        "Action": ["apigateway:AddCertificateToDomain", "apigateway:RemoveCertificateFromDomain"],
+        "Action": "apigateway:AddCertificateToDomain",
         "Resource": [f"{API}/domainnames", f"{API}/domainnames/*"],
     }
+    assert by_sid["DomainCertificatesRemove"] == {
+        "Sid": "DomainCertificatesRemove",
+        "Effect": "Allow",
+        "Action": "apigateway:RemoveCertificateFromDomain",
+        "Resource": f"{API}/domainnames/*",
+    }
+    assert not _allows(EXECUTION, "apigateway:RemoveCertificateFromDomain", f"{API}/domainnames")
 
 
 def test_the_apis_role_is_created_only_with_the_boundary_and_passed_only_to_lambda() -> None:

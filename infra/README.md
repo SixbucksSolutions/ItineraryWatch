@@ -708,11 +708,11 @@ starts after it, and one still running is cut off there.
 
 #### The API's one policy change
 
-**The execution policy needed one statement more, `DomainCertificates`, in
-`itinerarywatch-cfn-exec-2`; the boundary needed none.** `tests/test_policies.py` lists every call
-CloudFormation makes for the API's resources, from CloudFormation's registry schemas for
-`us-east-2` (`aws-apigatewayv2-api.json`, `-integration`, `-route`, `-stage`, `-domainname`,
-`-apimapping` and `aws-lambda-permission.json` in
+**The execution policy needed two statements more, `DomainCertificatesAdd` and
+`DomainCertificatesRemove`, in `itinerarywatch-cfn-exec-2`; the boundary needed none.**
+`tests/test_policies.py` lists every call CloudFormation makes for the API's resources, from
+CloudFormation's registry schemas for `us-east-2` (`aws-apigatewayv2-api.json`, `-integration`,
+`-route`, `-stage`, `-domainname`, `-apimapping` and `aws-lambda-permission.json` in
 <https://schema.cloudformation.us-east-2.amazonaws.com/CloudformationSchema.zip>), and checks each
 against the statement meant to allow it:
 
@@ -722,13 +722,16 @@ against the statement meant to allow it:
   above); **the API mapping** under `ApiOwned`, as a domain name's child; and every read under
   `ApiRead`. The stage's schema lists `apigateway:TagResource` and `apigateway:UntagResource`,
   which are not IAM actions, and its tags go through `ApiTags`.
-- **`DomainCertificates` allows `apigateway:AddCertificateToDomain` and
-  `apigateway:RemoveCertificateFromDomain`** on `/domainnames` and `/domainnames/*` in `us-east-2`,
-  which the domain name's create, update and delete handlers call besides its `POST`, `PATCH` and
-  `DELETE`. **It has no tag condition**: API Gateway's Service Authorization Reference gives the
-  two actions no condition key of their own, and the domain has no tag before it is made. They
-  are additional authorizations only: no domain is made or changed without the `POST` or `PATCH`
-  that `ApiCreate` and `ApiOwned` hold to the tag. A test records the gap.
+- **`DomainCertificatesAdd` allows `apigateway:AddCertificateToDomain`** on `/domainnames` and
+  `/domainnames/*` in `us-east-2`, which the domain name's create handler checks on the collection
+  and its update handler on the domain. **`DomainCertificatesRemove` allows
+  `apigateway:RemoveCertificateFromDomain` on `/domainnames/*` only**, which the schema's update and
+  delete handlers list. **It MUST NOT be dropped**: a first deploy that fails after making the
+  domain is rolled back by deleting it, and without it that delete is refused and the stack is left
+  in `UPDATE_ROLLBACK_FAILED`. **Neither has a tag condition**: API Gateway's Service Authorization
+  Reference gives the two actions no condition key of their own, and the domain has no tag before it
+  is made. They are additional authorizations only: no domain is made or changed without the `POST`
+  or `PATCH` that `ApiCreate` and `ApiOwned` hold to the tag. A test records the gap.
 - **The schemas' `s3:GetObject` and `s3:GetObjectVersion`**, for a mutual TLS truststore or an
   OpenAPI body in S3, **and the integration's `iam:PassRole`**, for an integration's credentials
   role, are never called, since the stack uses neither, and are left out.
@@ -793,7 +796,8 @@ the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion`
 | `ApiOwned` | `POST`, `PUT`, `PATCH` and `DELETE` on an existing REST API or HTTP API, a domain name, and a REST API's or domain name's children, and REST API policies | Only when the resource, or the REST API or domain name it belongs to, is tagged `project: itinerarywatch` |
 | `HttpApiChildren` | `POST`, `PUT`, `PATCH` and `DELETE` on an HTTP API's children: its routes, integrations, stages, deployments and authorizers | Every HTTP API in `us-east-2`, with no tag condition (a known gap, below) |
 | `ApiTags` | `PUT` and `DELETE` on API Gateway's tags resource, tagging and untagging | `/tags/*` in `us-east-2`, which takes no tag condition |
-| `DomainCertificates` | Adding a certificate to a domain name and removing one, the additional authorizations a domain name's handlers call besides its `POST`, `PATCH` and `DELETE` | Every domain name in `us-east-2`, with no tag condition (a known gap, below) |
+| `DomainCertificatesAdd` | Adding a certificate to a domain name, the additional authorization a domain name's create and update handlers call besides its `POST` and `PATCH` | The domain names collection and every domain name in `us-east-2`, with no tag condition (a known gap, below) |
+| `DomainCertificatesRemove` | Removing a certificate from a domain name, which its update and delete handlers call besides its `PATCH` and `DELETE` | Every domain name in `us-east-2`, not the collection, with no tag condition (a known gap, below) |
 | `Schedules` | EventBridge Scheduler's schedule and schedule-group actions and tags | Schedules named `itinerarywatch-*` in any group, every schedule in a group named `itinerarywatch-*`, and groups named `itinerarywatch-*` |
 | `LogGroups` | Creating, deleting and tagging log groups, setting their retention, and reading their data protection policy | Log groups `itinerarywatch-*` and `/aws/lambda/itinerarywatch-*` |
 | `EmailRead` | Reading an SES identity, a configuration set and their tags | Every identity in `us-east-2`, and configuration sets `itinerarywatch-*` |
@@ -852,8 +856,8 @@ the statements from `BootstrapAssets` to `LogGroups` and from `UnscopedInRegion`
   whether those children inherit their API's tags.
 - **Known gap: API Gateway's tags resource takes no tag condition**, so `ApiTags` is open in
   `us-east-2`.
-- **Known gap: `DomainCertificates` takes no tag condition** (E0.7-T04-S02): the Service
-  Authorization Reference gives `apigateway:AddCertificateToDomain` and
+- **Known gap: `DomainCertificatesAdd` and `DomainCertificatesRemove` take no tag condition**
+  (E0.7-T04-S02): the Service Authorization Reference gives `apigateway:AddCertificateToDomain` and
   `apigateway:RemoveCertificateFromDomain` no condition key, and a domain has no tag before it is
   made. Neither makes or changes a domain without the `POST` or `PATCH` that `ApiCreate` and
   `ApiOwned` hold to the tag.
