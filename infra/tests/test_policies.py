@@ -494,8 +494,18 @@ def test_an_http_apis_children_stay_unconditioned(path: str) -> None:
 
 def test_api_tags_are_changed_without_a_condition() -> None:
     """A known gap: an API Gateway tags resource takes no tag condition key, so tagging is open."""
-    for action in ("apigateway:PUT", "apigateway:DELETE"):
+    for action in ("apigateway:POST", "apigateway:PUT", "apigateway:DELETE"):
         assert _conditions(EXECUTION, action, f"{API}/tags/arn%3Aaws%3Aapigateway") == [None]
+
+
+def test_an_http_api_is_tagged_on_create() -> None:
+    """Making a tagged HTTP API is authorized as `POST` on its tags (E0.7-T04-S02's first deploy).
+
+    No registry schema lists it: #77's deploy was refused `apigateway:POST` on this resource, the
+    tags of `/v2/apis/*`, URL-encoded, and rolled back.
+    """
+    resource = f"{API}/tags/arn%3Aaws%3Aapigateway%3Aus-east-2%3A%3A%2Fv2%2Fapis%2F*"
+    assert [s["Sid"] for s in _allows(EXECUTION, "apigateway:POST", resource)] == ["ApiTags"]
 
 
 @pytest.mark.parametrize(
