@@ -131,8 +131,8 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   5:32pm EST. Neither new function is deployed until T04 (D110).
 - **v0.7's T03 is done** (D113): it started on Terry's word at 5:53pm EST on 2026-12-03, and PRs
   #74 (owner-only sends, deployed) and #75 (the API's five watch routes) merged by 6:30pm EST.
-  **T04 is next, and starts only on Terry's word**: its cap is 3.75 hours by D107 (150 minutes
-  plus 50%). Terry's first "What Terry provides" row, Clerk's application, was done on
+  **T04 started on Terry's word at 8:52pm EST on 2026-12-04**: its cap is 3.75 hours by D107
+  (150 minutes plus 50%). Terry's first "What Terry provides" row, Clerk's application, was done on
   2026-12-04, and D114 holds its issuer, publishable key and public key for E0.7-T04-S02.
   **T04's brief MUST carry** D113's guard (the checker invokes the notifier only while the UTC day
   is still the one it checked) and its API timeouts, and: D111's API timeout against API
