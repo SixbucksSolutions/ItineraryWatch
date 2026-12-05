@@ -2464,3 +2464,93 @@ users before his invitation.
   address in SES.** v0.7's demo is Terry and a second user at an address of his own (the epic).
 - **His dad is set up after v1.0**, when Google's OAuth app MAY be published and SES MAY have left
   its sandbox (D114); the epic that does it says how.
+
+## D120: v0.8's questions, settled with Terry
+
+**Terry, 2026-12-05**, asked one at a time by the architect, after his word on 2026-12-05 to move on
+to v0.8 Web app. This settles the questions
+[docs/handoff-v0.7-to-v0.8.md](handoff-v0.7-to-v0.8.md) put, and D67's open point on a time with a
+zone. [docs/epics/v0.8.md](epics/v0.8.md), "The design calls", says each in full.
+
+1. **The demo makes a throwaway watch on the web, beside Terry's real `2028-01 (Caribbean)`**, with
+   the same two search URLs, then changes and removes it. Same URLs are the same search ids (D108),
+   so it makes no new request to either line. The real watch is left as it is. Terry chose the
+   architect's recommendation. Not chosen: deleting and remaking the real watch, as the roadmap's
+   demo sentence reads; only opening the real watch.
+2. **The demo's summary is a rehearsal step's**, sent to the owner only (D97), carrying the new
+   sailing links. Its sailings are real ones, so a link opens that sailing's real history page,
+   which does not show the rehearsal's simulated change. **The first real summary's links are
+   checked when one arrives**, as v0.4 and v0.5 checked their first scheduled runs. Terry chose
+   the recommendation. Not chosen: waiting for a real change; the API serving the rehearsal's
+   table.
+3. **The frontend is Workers static assets (D40), built and deployed by `deploy.yml` from GitHub
+   Actions** on each push to `main`, after CI built and checked the same sources on the PR. Terry
+   first raised Cloudflare Pages, for its builds ("will take recommendations"), and chose this on
+   the architect's case: Workers has the same builds, and is where Cloudflare points new static
+   sites; CI builds the frontend for its linters anyway; one workflow deploys the API and the
+   frontend together. **Terry makes a second Cloudflare API token once**, held as D116's is.
+   **Not chosen:** Pages; Workers Builds.
+4. **Sign-in on the web goes through Clerk's Account Portal** at `accounts.itinerarywatch.com`,
+   which already serves password, the email code, Google and invitations (D106, D114), and returns
+   the user to the web app. The web app uses Clerk's official JavaScript package, pinned, for the
+   session and its token only. Terry chose the recommendation. Not chosen: Clerk's sign-in form
+   mounted in the app; the community `svelte-clerk` wrapper.
+5. **A sailing's history is readable only by a signed-in user one of whose own watches holds a
+   search that has listed it**, at any time. Anyone else gets the one 404 D113 gives a missing
+   record. Terry chose the recommendation. Not chosen: any signed-in user; no sign-in.
+   - **Terry, asked this question: "Want one pull per night per URL. Multiple watches can be
+     attached to that pull".** It restates the design as it stands, which v0.8 MUST keep: each
+     distinct search, by its canonical id, is read once a UTC day (D66, D104, D108), however many
+     watches hold it. **The history page and every v0.8 route read only the table, and MUST NOT
+     make a request to a cruise line.**
+6. **A time with a zone, such as a check's, is shown in the user's stored time zone, the one their
+   emails use (D96); with none stored, in the browser's, labelled with its abbreviation.** The
+   settings page offers to store the browser's zone. Terry chose the recommendation. Not chosen:
+   always the browser's; stored or UTC, as the emails do.
+7. **A summary stays plain text, and each sailing's line is followed by its history page's URL on
+   a line of its own**; each line's section keeps its search URL (D96). Terry chose the
+   recommendation. Not chosen: a multipart email with an HTML part.
+8. **Caching:** a sailing's history is sent `private` with a `max-age` that ends at the next
+   scheduled check (D83); users, watches and anything that depends on a watch stay `private,
+   no-store` (D104); the frontend's scripts and styles have hashed names and a year's `immutable`
+   cache; its `index.html` is `no-cache`. No shared cache MAY store a per-user response. Terry
+   chose the recommendation. Not chosen: no caching at all.
+9. **v0.7's demo page is removed before v0.8's demo**: the web app goes live with the page still
+   up; Terry points Clerk's Account Portal fallbacks at `https://itinerarywatch.com/`; then a story
+   removes the page, `GET /` on the API answers 404, and the API's own origin leaves the allowed
+   `azp` origins. The demo runs on the web app alone. Terry chose the recommendation. Not chosen:
+   removing it after v0.8 is accepted.
+10. **Google's OAuth app is published in v0.8.** Terry chose this over the architect's
+    recommendation, which was to wait for v1.0. **v0.8 adds a privacy policy page beside its
+    signed-out home page**, its text Terry's to approve, and **Terry submits the app for
+    publishing** from Google Cloud's console. **D119 stands**: his dad's set-up still waits for
+    v1.0.
+11. **The frontend is type-checked with the latest TypeScript 7.x (D28), with no `svelte-check`.**
+    Terry chose this over the architect's recommendation, which was to pin the latest TypeScript
+    `svelte-check` supports if it could not run on 7. **So a `.svelte` component's script is not
+    type-checked**, and the architect's call that follows from it is in the epic: a component holds
+    markup and wiring only, and its logic lives in `.ts` modules, which are.
+12. **Cards #74 and #75 are folded into v0.8**: #75's stale input description in `summary-run.yml`
+    in T01, and #74's cold start measured in T01, its fix, if any, put to Terry with the numbers and
+    built in a later turn. Terry chose the recommendation. **The measurement is timed HTTPS
+    requests from the host only**: no agent MAY read CloudWatch (D43, D45), so the function's own
+    init time is read only if Terry reads it himself. The architect's question had said otherwise,
+    and corrected it to Terry.
+
+## D121: Epic v0.8's stories, proposed
+
+**The architect, 2026-12-05**, after D120.
+
+- **v0.8's description is in [docs/epics/v0.8.md](epics/v0.8.md)**: ten stories in five turns, one
+  of them dropped if Terry chooses no fix for #74, with its plan block, proposed and awaiting
+  Terry's approval.
+- **The architect's design calls in it**, within the roadmap Terry approved (D42) and D120, each of
+  which Terry MAY overrule; the epic gives them in full:
+  - **The frontend is Svelte 5 on Vite, in `web/`**, with its own `package.json` (D77), a small
+    router of its own in TypeScript, and no SvelteKit.
+  - **Two new API routes**: `GET /sailings/{line}/{ship}/{date}`, a sailing's versions and what
+    changed between them, and `GET /sailings?watch={id}`, the sailings a watch's searches have
+    listed, with each search's latest check.
+  - **CORS is answered by API Gateway's own configuration**, for `https://itinerarywatch.com` only.
+  - **The summary's sailing URL is built from a configured web origin**, which the stack sets.
+- **No turn starts until Terry approves it** (D18, D42), and the `v0.8` milestone starts only then.
