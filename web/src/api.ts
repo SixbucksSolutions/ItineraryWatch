@@ -1,0 +1,185 @@
+// The API's client for the web app (E0.8-T02-S01, D104, D106, D113).
+// RFC 2119 keywords; the capitals are load-bearing.
+//
+// - **Each call fetches a fresh token first**, from `tokens`, and sends it as
+//   `Authorization: Bearer`: a token lives 60 seconds (D106). **This module MUST NOT keep, log or
+//   show a token**; it is put in the one request's headers and dropped.
+// - **Every failure is a sentence for a person**, never the API's JSON or its own message: the
+//   status and the error's code (`{"error", "message"}`, `crates/README.md`) are mapped to words
+//   here. A network failure, a refused token and an answer of the wrong shape are too.
+// - **Only what a page shows is kept from an answer**: a user's id and time zone, never its address,
+//   and a watch's id and title.
+
+/** The headers the client sends: the token and, with a body, its type. */
+export type SendHeaders = { readonly Authorization: string; readonly "Content-Type"?: string };
+
+/** What the client puts in a request: its method, its headers and, for a change, its JSON. */
+export interface Send {
+  readonly method: string;
+  readonly headers: SendHeaders;
+  readonly body?: string;
+}
+
+/** The one `fetch` the client uses, given `globalThis.fetch`; tests give a fake. */
+export type Fetch = (url: string, init: Send) => Promise<Response>;
+
+/** The caller's own user: its id, the one `POST /login` returns (D104), and its time zone. */
+export interface User {
+  readonly id: string;
+  readonly timeZone: string | null;
+}
+
+/** A watch as the home page lists it. */
+export interface WatchSummary {
+  readonly id: string;
+  readonly title: string;
+}
+
+/** A call's outcome: its value, or why it failed, in words. */
+export type Result<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
+
+/** The API's routes the web app calls so far. */
+export interface Api {
+  /** `POST /login`: the caller's user, made on the first login. */
+  readonly login: () => Promise<Result<User>>;
+  /** `GET /users/{id}`: the caller's own user. */
+  readonly user: (id: string) => Promise<Result<User>>;
+  /** `PATCH /users/{id}`: sets the caller's time zone, or clears it with `null`. */
+  readonly setTimeZone: (id: string, zone: string | null) => Promise<Result<User>>;
+  /** `GET /watches`: the caller's watches. */
+  readonly watches: () => Promise<Result<readonly WatchSummary[]>>;
+}
+
+/** The words for each failure the client can meet. */
+export const WORDS = {
+  signedOut: "You are signed out. Sign in to continue.",
+  network: "ItineraryWatch could not be reached. Check your connection and try again.",
+  unauthorized: "Your sign-in could not be checked. Sign out, then sign in again.",
+  notFound: "That was not found.",
+  noUser: "Your account is not set up yet. Sign out, then sign in again.",
+  invalidTimeZone:
+    "That is not a time zone ItineraryWatch knows. Use a name from the IANA time zone database, such as Europe/Lisbon.",
+  refused: "ItineraryWatch refused that request.",
+  server: "ItineraryWatch could not answer just now. Try again later.",
+  unexpected: "ItineraryWatch gave an answer this page does not understand. Try again later.",
+} as const;
+
+/** Whether `value` is a JSON object, whose fields are each still to be checked. */
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** `value`'s fields, or none when it is not a JSON object. */
+function fieldsOf(value: unknown): Readonly<Record<string, unknown>> {
+  return isRecord(value) ? value : {};
+}
+
+/** A user from `value`, an answer's JSON, or `undefined` when it is not one. */
+export function userOf(value: unknown): User | undefined {
+  const { id, timeZone = null } = fieldsOf(value);
+  if (typeof id !== "string" || id === "") {
+    return undefined;
+  }
+  if (timeZone !== null && typeof timeZone !== "string") {
+    return undefined;
+  }
+  return { id, timeZone };
+}
+
+/** The watches from `value`, `GET /watches`' JSON, or `undefined` when it is not that. */
+export function watchesOf(value: unknown): readonly WatchSummary[] | undefined {
+  const { watches } = fieldsOf(value);
+  if (!Array.isArray(watches)) {
+    return undefined;
+  }
+  const found: WatchSummary[] = [];
+  for (const watch of watches as readonly unknown[]) {
+    const { id, title } = fieldsOf(watch);
+    if (typeof id !== "string" || typeof title !== "string") {
+      return undefined;
+    }
+    found.push({ id, title });
+  }
+  return found;
+}
+
+/** The words for a failed answer's `status` and its error's `code`, if its body named one. */
+export function wordsFor(status: number, code: string | undefined): string {
+  if (status === 401) {
+    return WORDS.unauthorized;
+  }
+  if (status === 404) {
+    return WORDS.notFound;
+  }
+  if (status === 400 && code === "invalid_time_zone") {
+    return WORDS.invalidTimeZone;
+  }
+  if (status === 409 && code === "no_user") {
+    return WORDS.noUser;
+  }
+  if (status >= 500) {
+    return WORDS.server;
+  }
+  return WORDS.refused;
+}
+
+/** The path of the user `id`, its id one encoded path segment. */
+function userPath(id: string): string {
+  return `/users/${encodeURIComponent(id)}`;
+}
+
+/**
+ * Return the client of the API at `origin`, which gets each call's token from `tokens` just
+ * before it is sent, and sends it with `send`.
+ */
+export function apiClient(origin: string, tokens: () => Promise<string | null>, send: Fetch): Api {
+  async function call<T>(
+    method: string,
+    path: string,
+    body: unknown,
+    read: (value: unknown) => T | undefined,
+  ): Promise<Result<T>> {
+    let response: Response;
+    try {
+      const token = await tokens();
+      if (token === null) {
+        return { ok: false, error: WORDS.signedOut };
+      }
+      const authorization = `Bearer ${token}`;
+      const init: Send =
+        body === undefined
+          ? { method, headers: { Authorization: authorization } }
+          : {
+              method,
+              headers: { Authorization: authorization, "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            };
+      response = await send(`${origin}${path}`, init);
+    } catch {
+      return { ok: false, error: WORDS.network };
+    }
+    let json: unknown;
+    try {
+      json = (await response.json()) as unknown;
+    } catch {
+      json = undefined;
+    }
+    if (!response.ok) {
+      const { error } = fieldsOf(json);
+      return {
+        ok: false,
+        error: wordsFor(response.status, typeof error === "string" ? error : undefined),
+      };
+    }
+    const value = read(json);
+    return value === undefined ? { ok: false, error: WORDS.unexpected } : { ok: true, value };
+  }
+
+  return {
+    login: () => call("POST", "/login", undefined, userOf),
+    user: (id) => call("GET", userPath(id), undefined, userOf),
+    setTimeZone: (id, zone) => call("PATCH", userPath(id), { timeZone: zone }, userOf),
+    watches: () => call("GET", "/watches", undefined, watchesOf),
+  };
+}

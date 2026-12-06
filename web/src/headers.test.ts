@@ -32,21 +32,47 @@ describe("contentSecurityPolicy", () => {
     }),
   );
 
-  it("allows connections to the configured API alone", () => {
-    expect(directives.get("connect-src")).toBe("https://api.example.com");
+  it("allows connections to the configured API and Clerk's Frontend API alone", () => {
+    expect(directives.get("connect-src")).toBe("https://api.example.com https://clerk.example.com");
   });
 
-  it("allows only the app's own scripts and styles, with nothing inline", () => {
+  it("allows only the app's own scripts, styles, images and fonts, with nothing inline", () => {
     expect(directives.get("default-src")).toBe("'none'");
     expect(directives.get("script-src")).toBe("'self'");
     expect(directives.get("style-src")).toBe("'self'");
+    expect(directives.get("img-src")).toBe("'self'");
+    expect(directives.get("font-src")).toBe("'self'");
     expect(policy).not.toContain("unsafe");
     expect(policy).not.toContain("data:");
     expect(policy).not.toContain("*");
   });
 
-  it("does not allow Clerk's Frontend API before sign-in is built", () => {
-    expect(policy).not.toContain("clerk");
+  it("allows workers from blob: URLs alone, for Clerk's session timers", () => {
+    expect(directives.get("worker-src")).toBe("blob:");
+  });
+
+  it("names Clerk's Frontend API in connect-src only", () => {
+    const naming = [...directives.keys()].filter(
+      (name) => directives.get(name)?.includes("clerk") === true,
+    );
+    expect(naming).toEqual(["connect-src"]);
+  });
+
+  it("allows nothing that only Clerk's UI components or its CAPTCHA need", () => {
+    expect(directives.has("frame-src")).toBe(false);
+    expect(policy).not.toContain("challenges.cloudflare.com");
+    expect(policy).not.toContain("protect.clerk.com");
+    expect(policy).not.toContain("img.clerk.com");
+  });
+
+  it("takes both origins from the instance, never a fixed host", () => {
+    const other = contentSecurityPolicy({
+      apiOrigin: "https://api.other.example",
+      clerkPublishableKey: `pk_test_${btoa("clerk.other.example$")}`,
+      clerkFrontendApiOrigin: "https://clerk.other.example",
+    });
+    expect(other).toContain("connect-src https://api.other.example https://clerk.other.example");
+    expect(other).not.toContain("example.com");
   });
 
   it("refuses framing, base and form targets", () => {
