@@ -1573,8 +1573,9 @@ def test_http_api_children_allow_the_preflight_routes_calls() -> None:
     """`itinerarywatch-cfn-exec-2`'s `HttpApiChildren` makes, changes and deletes a route (D127).
 
     The preflight's route needs no policy change, which matters since the policy is at IAM's limit
-    of five versions (D117): CreateRoute is a POST of `/apis/<id>/routes`, and UpdateRoute and
-    DeleteRoute a PATCH and a DELETE of `/apis/<id>/routes/<id>`, all under `/apis/*/*`.
+    of five versions (D117): the create handler is a POST of `/apis/<id>/routes`, the update
+    handler a GET, a PATCH and a PUT of `/apis/<id>/routes/<id>`, and the delete handler a DELETE of
+    it. All but the GET are under `/apis/*/*`; the GET is `ApiRead`'s.
     """
     (children,) = [s for s in _statements(CFN_EXEC_2_POLICY_NAME) if s["Sid"] == "HttpApiChildren"]
     assert children == {
@@ -1586,9 +1587,12 @@ def test_http_api_children_allow_the_preflight_routes_calls() -> None:
     for action, resource in (
         ("apigateway:POST", f"{HTTP_API}/routes"),
         ("apigateway:PATCH", f"{HTTP_API}/routes/r1"),
+        ("apigateway:PUT", f"{HTTP_API}/routes/r1"),
         ("apigateway:DELETE", f"{HTTP_API}/routes/r1"),
     ):
         assert children in _allows(CFN_EXEC_2_POLICY_NAME, action, resource), (action, resource)
+    reading = _allows(CFN_EXEC_2_POLICY_NAME, "apigateway:GET", f"{HTTP_API}/routes/r1")
+    assert [s["Sid"] for s in reading] == ["ApiRead"]
 
 
 def test_domain_certificates_hold_only_the_certificate_actions() -> None:

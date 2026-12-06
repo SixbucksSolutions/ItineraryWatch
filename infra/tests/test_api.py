@@ -477,11 +477,13 @@ def test_cors_allows_the_web_origin_alone_with_the_apis_methods_and_headers() ->
     assert "ExposeHeaders" not in api["CorsConfiguration"]
 
 
-def test_api_gateway_answers_every_preflight_through_a_route_with_no_integration() -> None:
+def test_every_preflight_goes_to_a_route_with_no_integration() -> None:
     """One `OPTIONS /{proxy+}` route, with no target and no authorizer (D127).
 
     `$default` catches `OPTIONS` too: after S01's deploy it sent a preflight to the function, which
-    answered 405. A route with no integration is answered by API Gateway from its CORS settings.
+    answered 405. AWS's documented remedy attaches an integration to this route; it deliberately has
+    none, so that the function never sees `OPTIONS` on it. That API Gateway answers it from the CORS
+    settings is not documented, and the preflight from the host after the deploy proves it.
     """
     template = _template()
     api_id, _ = _only(template, "AWS::ApiGatewayV2::Api")
@@ -497,14 +499,13 @@ def test_api_gateway_answers_every_preflight_through_a_route_with_no_integration
         "RouteKey": "OPTIONS /{proxy+}",
         "AuthorizationType": "NONE",
     }
-    assert "Target" not in preflight
 
 
 @pytest.mark.parametrize("context", [{}, WITH_DOMAIN, {"webOrigin": "https://example.com"}])
 def test_the_preflight_route_is_always_beside_a_cors_configuration(
     context: Mapping[str, object],
 ) -> None:
-    """API Gateway answers a preflight from the API's CORS settings, which every synth has."""
+    """The preflight's route is answered from the API's CORS settings, which every synth has."""
     template = _template(context)
     _, api = _only(template, "AWS::ApiGatewayV2::Api")
     assert api["CorsConfiguration"]["AllowOrigins"]
