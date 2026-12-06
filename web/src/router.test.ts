@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { resolve } from "./router.ts";
+import { sailingPath } from "./sailing-path.ts";
 
 describe("resolve", () => {
   it("shows the home page at /", () => {
@@ -31,6 +32,20 @@ describe("resolve", () => {
       page: "sailing",
       params: { line: "celebrity", ship: "A%20B", date: "2028-01-17" },
     });
+  });
+
+  // The summary's own test link (`crates/summary/tests/summary_api/links.rs`,
+  // `a_ships_name_is_one_percent_encoded_segment`), byte for byte: the page the summary links MUST
+  // resolve, and `sailingPath` MUST name it again exactly.
+  it("resolves the summary's own test link, and names it again byte for byte", () => {
+    const path = "/sailings/celebrity/%C3%91and%C3%BA%20Star%2F%CE%A9%20~_-./2028-01-05";
+    const route = resolve(path);
+    expect(route).toEqual({
+      page: "sailing",
+      params: { line: "celebrity", ship: "Ñandú Star/Ω ~_-.", date: "2028-01-05" },
+    });
+    const { line = "", ship = "", date = "" } = route.params;
+    expect(sailingPath(line, ship, date)).toBe(path);
   });
 
   it.each([

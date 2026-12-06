@@ -224,13 +224,19 @@ API's `GET /sailings/{line}/{ship}/{date}?user={id}` (`crates/README.md`, `api-l
   and back unchanged; `src/sailing-view.test.ts` checks a name holding a space, `(`, `)`, `*`,
   `'`, `!`, `%` and non-ASCII letters. **The API's path MUST be built with `sailingPath`**, never
   `encodeURIComponent` for a ship.
+- **Two kinds of ship name cannot be reached, and land on "Not found"**: a name holding `/`, whose
+  `%2F` API Gateway decodes into a segment break (D128), and a name that is exactly `.` or `..`,
+  which D124 leaves unencoded and a browser removes from the path as a dot segment. No ship of
+  either line has either. `src/router.test.ts` pins the summary's own test link, byte for byte.
 - **A `{line}` that is not `celebrity` or `norwegian`, a `{date}` that is not `YYYY-MM-DD`, and a
   segment that is not valid percent-encoding are the one "Not found" page**, and the page asks the
   API for no sailing. **So is the API's 404** (D113): the page draws `NotFound.svelte` itself, so
   there is one wording. Every other failure is shown in words (`src/api.ts`' `WORDS`).
 - **The call sends `?user=` with the id `POST /login` returned** (D125), never a Clerk id; the id
   is neither logged nor shown. **The reader checks the answer whole** (`src/sailing-history.ts`):
-  any part not of the route's shape is "an answer this page does not understand".
+  any part not of the route's shape is "an answer this page does not understand", and so are
+  versions whose numbers do not rise, oldest first. A listing's URL MUST be `https://`, since the
+  page puts it in a link, as for a watch's search.
 - **What it shows**: the ship, its line and its date; **the versions newest first**, each with its
   itinerary, its days and their stops worded as a summary words them (D97), "At sea", a port's
   "arrives" and "departs", a scenic cruising's "starts" and "ends", each time the line's local time

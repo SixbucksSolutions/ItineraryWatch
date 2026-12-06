@@ -144,6 +144,16 @@ describe("sailingOf", () => {
     ],
     ["a listing with no URL", { ...HISTORY, listings: [{ ...HISTORY.listings[0], url: "" }] }],
     [
+      "a listing's URL that is not https",
+      { ...HISTORY, listings: [{ ...HISTORY.listings[0], url: "javascript:alert(1)" }] },
+    ],
+    [
+      "a listing's URL over plain http",
+      { ...HISTORY, listings: [{ ...HISTORY.listings[0], url: "http://www.ncl.com/" }] },
+    ],
+    ["two versions of one number", { ...HISTORY, versions: [VERSION, VERSION] }],
+    ["versions newest first", { ...HISTORY, versions: [{ ...VERSION, number: 2 }, VERSION] }],
+    [
       "a listed that is text",
       { ...HISTORY, listings: [{ ...HISTORY.listings[0], listed: "yes" }] },
     ],

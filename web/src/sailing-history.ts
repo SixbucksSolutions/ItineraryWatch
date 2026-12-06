@@ -180,10 +180,16 @@ function spanOf(value: unknown): Span | undefined {
   return isDate(first) && isDate(last) ? { first, last } : undefined;
 }
 
+/**
+ * A listing from `value`, or `undefined` when it is not one. **Its URL MUST be `https://`**: the
+ * page puts it in a link's `href`, which Svelte does not sanitise, as `watch-api.ts`' `searchOf`
+ * holds for a watch's search.
+ */
 function listingOf(value: unknown): SailingListing | undefined {
   const { cruiseLine, url, listed, spans } = fieldsOf(value);
   const read = listOf(spans, spanOf);
-  return isText(cruiseLine) && isText(url) && typeof listed === "boolean" && read !== undefined
+  const https = isText(url) && url.startsWith("https://");
+  return isText(cruiseLine) && https && typeof listed === "boolean" && read !== undefined
     ? { cruiseLine, url, listed, spans: read }
     : undefined;
 }
@@ -196,7 +202,16 @@ export function sailingOf(value: unknown): SailingHistory | undefined {
   if (!isText(line) || !isText(ship) || !isDate(date)) {
     return undefined;
   }
-  return readVersions !== undefined && readVersions.length > 0 && readListings !== undefined
+  // The versions MUST be oldest first, each number greater than the one before: the page keys its
+  // list on the number, and a repeat would fail to draw rather than show the words for an answer
+  // of the wrong shape.
+  const ascending = readVersions?.every(
+    (version, index) => index === 0 || version.number > (readVersions[index - 1]?.number ?? 0),
+  );
+  return readVersions !== undefined &&
+    readVersions.length > 0 &&
+    ascending === true &&
+    readListings !== undefined
     ? { line, ship, date, versions: readVersions, listings: readListings }
     : undefined;
 }

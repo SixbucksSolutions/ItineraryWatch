@@ -192,7 +192,7 @@ export function listingView(listing: SailingListing): ListingView {
     days:
       listing.spans.length === 0
         ? "No day listed."
-        : `Listed ${listing.spans.map((span) => spanText(span)).join("; ")}.`,
+        : `Listed ${listing.spans.map((span) => spanText(span)).join("; ")} (UTC days).`,
   };
 }
 

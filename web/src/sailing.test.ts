@@ -147,7 +147,7 @@ describe("Sailing", () => {
             line: "Celebrity Cruises",
             url: "https://www.example.com/cruises?search=1",
             now: "It lists this sailing now.",
-            days: "Listed 2027-11-01 to 2027-11-05; 2027-11-09.",
+            days: "Listed 2027-11-01 to 2027-11-05; 2027-11-09 (UTC days).",
           },
         ],
       },
@@ -181,7 +181,7 @@ describe("Sailing", () => {
     expect(views[0]?.listings).toEqual([
       expect.objectContaining({
         now: "It no longer lists this sailing.",
-        days: "Listed 2027-11-01 to 2027-11-05.",
+        days: "Listed 2027-11-01 to 2027-11-05 (UTC days).",
       }),
     ]);
   });
