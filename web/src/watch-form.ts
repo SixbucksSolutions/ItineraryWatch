@@ -80,7 +80,7 @@ export const LOADING: WatchFormView = {
 /** What the form sends for `view`, or the words that refuse it before it is sent. */
 export function inputOf(view: WatchFormView): WatchInput | string {
   const title = view.title.trim();
-  if (title === "" || Array.from(title).length > MAX_TITLE) {
+  if (title === "" || Array.from(title).length > MAX_TITLE || /\p{Cc}/u.test(title)) {
     return WORDS.invalidTitle;
   }
   const searches: Search[] = [];

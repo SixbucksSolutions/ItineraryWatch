@@ -231,6 +231,44 @@ describe("WatchPage's removal", () => {
     expect(navigated).toEqual(["/"]);
   });
 
+  it("removes once when Yes, remove is chosen twice before the API answers", async () => {
+    const { page, fake, navigated } = await shown();
+    fake.answer({ status: 204 }, { status: 204 });
+    page.askToRemove();
+    await Promise.all([page.remove(), page.remove()]);
+    expect(fake.sent.filter(({ method }) => method === "DELETE")).toHaveLength(1);
+    expect(navigated).toEqual(["/"]);
+  });
+
+  it("shows a refused token on removal in words, and stays", async () => {
+    const { page, fake, views, navigated } = await shown();
+    fake.answer({ status: 401, body: { error: "unauthorized", message: "Not shown." } });
+    page.askToRemove();
+    await page.remove();
+    expect(views.at(-1)).toEqual(
+      expect.objectContaining({ busy: false, confirming: false, error: WORDS.unauthorized }),
+    );
+    expect(navigated).toEqual([]);
+  });
+
+  it("offers sign-in when the sign-in ends before the removal is sent", async () => {
+    const clerk = new FakeClerk(true);
+    const { page, fake, views, navigated } = await started(
+      clerk,
+      { status: 200, body: userJson("Europe/Lisbon") },
+      { status: 200, body: WATCH },
+      { status: 200, body: SAILINGS },
+    );
+    clerk.tokensLeft = 0;
+    page.askToRemove();
+    await page.remove();
+    expect(fake.sent.filter(({ method }) => method === "DELETE")).toEqual([]);
+    expect(views.at(-1)).toEqual(
+      expect.objectContaining({ canSignIn: true, error: WORDS.signedOut }),
+    );
+    expect(navigated).toEqual([]);
+  });
+
   it("shows a failed removal in words, and stays", async () => {
     const { page, fake, views, navigated } = await shown();
     fake.answer({ status: 500, body: {} });
@@ -258,7 +296,7 @@ describe("the page's words", () => {
         zones,
       ),
     ).toBe(
-      "Checked for 2028-12-01, read 2028-12-01 10:00am: it could not be read, the site showed a maintenance page.",
+      "Checked for 2028-12-01, read 2028-12-01 10:00am: it could not be read: the site showed a maintenance page.",
     );
   });
 

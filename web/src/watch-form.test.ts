@@ -93,6 +93,7 @@ describe("WatchForm, new", () => {
   it.each([
     ["an empty title", "   ", WORDS.invalidTitle],
     ["a title over 100 characters", "x".repeat(MAX_TITLE + 1), WORDS.invalidTitle],
+    ["a title holding a tab", "Jan\t2028", WORDS.invalidTitle],
   ])("refuses %s before sending", async (_name, title, words) => {
     const { form, fake, views } = await started("/watches/new", new FakeClerk(true), [LOGIN]);
     form.setTitle(title);
@@ -119,6 +120,19 @@ describe("WatchForm, new", () => {
     await form.submit(submission());
     expect(fake.sent).toHaveLength(1);
     expect(views.at(-1)?.error).toBe(WORDS.noSearches);
+  });
+
+  it("sends the watch once when it is submitted twice before the API answers", async () => {
+    const { form, fake, navigated } = await started("/watches/new", new FakeClerk(true), [
+      LOGIN,
+      { status: 201, body: WATCH },
+      { status: 201, body: WATCH },
+    ]);
+    form.setTitle("A title");
+    form.setUrl("norwegian", NORWEGIAN);
+    await Promise.all([form.submit(submission()), form.submit(submission())]);
+    expect(fake.sent.filter(({ url }) => url.endsWith("/watches"))).toHaveLength(1);
+    expect(navigated).toEqual([`/watches/${WATCH_ID}`]);
   });
 
   it("shows the API's 400 in words, keeps what was typed, and stays", async () => {
@@ -247,6 +261,24 @@ describe("WatchForm, change", () => {
       }),
     );
     expect(navigated).toEqual([`/watches/${WATCH_ID}`]);
+  });
+
+  it("shows the API's 400 to a change in words, and stays", async () => {
+    const { form, views, navigated } = await started(PATH, new FakeClerk(true), [
+      LOGIN,
+      { status: 200, body: WATCH },
+      { status: 400, body: { error: "two_searches_for_one_line", message: "Not shown." } },
+    ]);
+    form.setTitle("Renamed");
+    await form.submit(submission());
+    expect(views.at(-1)).toEqual(
+      expect.objectContaining({
+        busy: false,
+        title: "Renamed",
+        error: WORDS.twoSearchesForOneLine,
+      }),
+    );
+    expect(navigated).toEqual([]);
   });
 
   it("removes a line's search when its field is emptied", async () => {

@@ -9,8 +9,8 @@
 //   here. A network failure, a refused token and an answer of the wrong shape are too.
 // - **A token Clerk does not give, `null` or a rejection, is a sign-in that has ended**, not a
 //   network failure: its failure carries `signIn`, so that the page offers "Sign in".
-// - **Only what a page shows is kept from an answer**: a user's id and time zone, never its address,
-//   and a watch's id and title.
+// - **Only what a page shows is kept from an answer**: a user's id and time zone, never its address;
+//   a watch's id, title and searches; and what `watch-api.ts`' readers keep of its sailings.
 
 import { type Call, type WatchApi, watchCalls } from "./watch-api.ts";
 
@@ -75,13 +75,14 @@ export const WORDS = {
   unexpected: "ItineraryWatch gave an answer this page does not understand. Try again later.",
   // A watch's 400s (E0.8-T03-S01), each a sentence a person can act on.
   invalidBody: "ItineraryWatch could not read that form. Reload the page and try again.",
-  invalidTitle: "Give the watch a title of 1 to 100 characters that is not only spaces.",
+  invalidTitle:
+    "Give the watch a title of 1 to 100 characters that is not only spaces and holds no tab or other control character.",
   noSearches: "Enter a search URL for at least one cruise line.",
   twoSearchesForOneLine: "A watch can hold only one search for each cruise line.",
   unsupportedCruiseLine:
     "ItineraryWatch does not read that cruise line. Use Celebrity Cruises or Norwegian Cruise Line.",
   invalidSearch:
-    "A search URL is not a search on its own cruise line's site. Run the search on www.celebritycruises.com for Celebrity Cruises or www.ncl.com for Norwegian Cruise Line, then copy the whole address from your browser.",
+    "One of the search URLs is not a search on its own cruise line's site. Run the search on www.celebritycruises.com for Celebrity Cruises or www.ncl.com for Norwegian Cruise Line, then copy the whole address from your browser.",
 } as const;
 
 /** The words for each 400 a watch's body can get, by its error's code (E0.8-T03-S01). */

@@ -132,11 +132,17 @@ export function lineName(line: CruiseLine): string {
   return LINES.find(({ cruiseLine }) => cruiseLine === line)?.name ?? line;
 }
 
-/** A search from `value`, or `undefined` when it is not one. */
+/**
+ * A search from `value`, or `undefined` when it is not one. **Its URL MUST be `https://`**: the
+ * watch's page puts it in a link's `href`, which Svelte does not sanitise. The API already refuses
+ * any other (`Search::new`), so this is defence in depth.
+ */
 export function searchOf(value: unknown): Search | undefined {
   const { cruiseLine, url } = fieldsOf(value);
   const line = lineOf(cruiseLine);
-  return line === undefined || typeof url !== "string" ? undefined : { cruiseLine: line, url };
+  return line === undefined || typeof url !== "string" || !url.startsWith("https://")
+    ? undefined
+    : { cruiseLine: line, url };
 }
 
 /** A watch from `value`, an answer's JSON, or `undefined` when it is not one. */

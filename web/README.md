@@ -229,11 +229,15 @@ to sign in, comes back to the page after, and calls no API; a sign-in that ends 
 - **The same form, at `/watches/{id}/change`**, is filled in from `GET /watches/{id}`, and sends
   `PATCH /watches/{id}` with the title and the whole list of searches, so an emptied field removes
   its line's search. The browser goes back to the watch's page on the 200.
-- **The form refuses an empty title, one over 100 characters and no search at all before anything
-  is sent**, in the words the API's own 400 gets. **Each of the API's 400s for a watch's body is a
-  sentence a person can act on** (`src/api.ts`' `WORDS`): `invalid_body`, `invalid_title`,
-  `no_searches`, `two_searches_for_one_line`, `unsupported_cruise_line` and `invalid_search`; a
-  409 `no_user` keeps its words. The API's own message MUST NOT be shown.
+- **The form refuses an empty title, one over 100 characters, one holding a control character such
+  as a tab, and no search at all before anything is sent**, in the words the API's own 400 gets.
+  **Each of the API's 400s for a watch's body is a sentence a person can act on** (`src/api.ts`'
+  `WORDS`): `invalid_body`, `invalid_title`, `no_searches`, `two_searches_for_one_line`,
+  `unsupported_cruise_line` and `invalid_search`; a 409 `no_user` keeps its words. The API's own
+  message MUST NOT be shown. `invalid_body`'s words are given on every route, so `/settings`'
+  `PATCH /users/{id}` gets them too, where it got "ItineraryWatch refused that request." before.
+  A search's URL MUST be `https://` to be read from an answer (`searchOf`), since the page puts it
+  in a link.
 - **A watch's page, at `/watches/{id}`**, reads `GET /watches/{id}` and `GET /sailings?watch={id}`
   and shows the title and, for each search in the watch's order, its line's name, its URL and its
   latest check: the day it was for, when it was read, and the count of sailings found, or that it
@@ -242,7 +246,8 @@ to sign in, comes back to the page after, and calls no API; a sign-in that ends 
   now, and its first and last listed days.
 - **Every sailing's link MUST be `src/sailing-path.ts`' `sailingPath`** (D124), never built with
   `encodeURIComponent`, and **every time a person reads MUST be `src/time.ts`' `instant`**, in the
-  user's stored zone, or the browser's labelled with its abbreviation (D120 6). A date stays
+  user's stored zone, or the browser's labelled with its abbreviation (D120 6), or with its offset
+  from GMT, such as `GMT+9`, for a zone `Intl` names no abbreviation for. A date stays
   `YYYY-MM-DD` (D67).
 - **"Remove" removes nothing until "Yes, remove" is chosen** in the confirmation the page shows,
   "Remove “…”? Its history is kept.", the watch's title in its quotes, with "Cancel" beside it. It sends
@@ -251,8 +256,8 @@ to sign in, comes back to the page after, and calls no API; a sign-in that ends 
   change alike. When the watch is read and its sailings are not, the page shows the watch, "Change"
   and "Remove", and the failure in words.
 - **Going to another page is a full page load**: a page calls `Context`'s `navigate`, which is
-  `location.assign` in `src/main.ts` and records the path in the tests. No module but `main.ts`
-  MAY touch `location`.
+  `location.assign` in `src/main.ts` and records the path in the tests. Every module but `main.ts`
+  MUST NOT touch `location`.
 - **No page shows a user's address, or a watch's id but in a link's path.**
 
 ## How it deploys

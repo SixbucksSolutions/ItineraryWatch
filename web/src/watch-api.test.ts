@@ -180,6 +180,8 @@ describe("the readers", () => {
     { ...WATCH, searches: null },
     { ...WATCH, searches: [{ cruiseLine: "carnival", url: CELEBRITY }] },
     { ...WATCH, searches: [{ cruiseLine: "celebrity" }] },
+    { ...WATCH, searches: [{ cruiseLine: "celebrity", url: "javascript:alert(1)" }] },
+    { ...WATCH, searches: [{ cruiseLine: "celebrity", url: "http://www.celebritycruises.com/" }] },
   ])("refuses the watch %j", (value: unknown) => {
     expect(watchOf(value)).toBeUndefined();
   });

@@ -123,7 +123,7 @@ export function checkSentence(check: LatestCheck | null, zones: Zones): string {
   const read = when === undefined ? "" : `, read ${when}`;
   if (check.outcome === "failed") {
     const why = REASONS.get(check.reason) ?? "for a reason this page does not know";
-    return `Checked for ${check.day}${read}: it could not be read, ${why}.`;
+    return `Checked for ${check.day}${read}: it could not be read: ${why}.`;
   }
   const count = check.sailings === 1 ? "1 sailing" : `${String(check.sailings)} sailings`;
   return `Checked for ${check.day}${read}: ${count} found.`;
