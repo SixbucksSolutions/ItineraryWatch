@@ -2958,8 +2958,10 @@ T06, not before.
   store, the API, the summaries and the web app together**: split, a merge would leave the web app
   calling a route that is gone, or a summary linking to a page that is not there yet, which the
   epic's "Every merge deploys" rule forbids.
-- **T06's milestone cap is 3.75 hours** (D107), **so the `v0.8` milestone's cap becomes 24.25
-  hours.**
+- **T06's milestone cap is 3.75 hours** (D107). **Correction, 2026-12-06: the `v0.8` milestone's
+  cap stays at Terry's 32.2 hours (D131) until he says otherwise**, not the 24.25 hours this first
+  said, which counted from D107's 20.5 and missed his raise. The architect proposed 35.95 hours,
+  his 32.2 plus T06's 3.75.
 - **The architect's design calls for it, adding to D140, each of which Terry MAY overrule:**
   1. **A sailing MUST get exactly one id even when two searches read it first on the same day**:
      the id and a lookup from the id back to the sailing key MUST be written on conditions that
