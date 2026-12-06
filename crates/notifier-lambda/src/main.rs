@@ -24,8 +24,9 @@ use checker::{Clock, SystemClock};
 use checker_lambda::{dynamodb_config, table_config, utc_day};
 use lambda_runtime::{Error, LambdaEvent, service_fn, tracing};
 use notifier_lambda::{
-    Mode, NotifierResponse, Refused, Run, SENDER_VARIABLE, SesMailer, WatchOutcome, days_run, mode,
-    notify, rehearsal_searches, sender_from, ses_config,
+    Mode, NotifierResponse, Refused, Run, SENDER_VARIABLE, SesMailer, WEB_ORIGIN_VARIABLE,
+    WatchOutcome, days_run, mode, notify, rehearsal_searches, sender_from, ses_config,
+    web_origin_from,
 };
 use rehearsal_lambda::REHEARSAL_TABLE;
 use serde_json::Value;
@@ -54,6 +55,7 @@ async fn handle(event: LambdaEvent<Value>) -> Result<NotifierResponse, Error> {
         .map_err(refused)?;
     let mode = mode(&event.payload).map_err(refused)?;
     let sender = sender_from(variable(SENDER_VARIABLE)).map_err(refused)?;
+    let web_origin = web_origin_from(variable(WEB_ORIGIN_VARIABLE)).map_err(refused)?;
     let dynamodb = aws_sdk_dynamodb::Client::from_conf(
         dynamodb_config(variable)
             .map_err(Refused::from)
@@ -87,15 +89,17 @@ async fn handle(event: LambdaEvent<Value>) -> Result<NotifierResponse, Error> {
     let mut store = DynamoStore::new(dynamodb, run_table, runtime.clone());
     let mut mailer = SesMailer::new(ses, sender, runtime);
     let response = tokio::task::spawn_blocking(move || {
-        let run = match rehearsal {
+        let mut run = match rehearsal {
             Some(searches) => Run {
                 day,
                 mode,
                 searches,
                 now,
+                web_origin: None,
             },
             None => days_run(&data, day, now)?,
         };
+        run.web_origin = web_origin;
         let owner = data.owner().map_err(|error| error.to_string());
         // The data table's users, as `api-lambda` reads them; an owned watch's one `GetItem` each,
         // and none for a v0.6 watch (D104, D110).

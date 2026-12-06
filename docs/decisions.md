@@ -2576,3 +2576,53 @@ plan block as D121 proposed them, with every design call in it.
   card #76, in In Progress from 6:45pm EST, and story cards #77 to #87 in Ready For Work**: T01
   #77 to #80, T02 #81 to #83, T03 #84 and #85, T04 #86, T05 #87. The `v0.8` milestone is added
   with them.
+
+## D123: The `v0.7` milestone leaves swimcoach before v0.7 is accepted
+
+**Terry, 2026-12-05, through the keeper**: remove v0.7 from the swimcoach updates. This replaces
+D122's rule that the `v0.7` milestone keeps running until he accepts v0.7.
+
+- **The `v0.7` entry MUST be removed from `scripts/milestones.json` before the keeper sends `stop`
+  for `ItineraryWatch` / `v0.7`**, as rule 3 of "Releases and turns in an agentspace project"
+  requires. The `v0.8` and `v0.8-T01` milestones keep running.
+- **v0.7's epic card, #29, stays where it is.** Only the milestone changes: v0.7 is still accepted
+  on Terry's word after step f ([docs/handoff-v0.7-to-v0.8.md](handoff-v0.7-to-v0.8.md)).
+
+## D124: E0.8-T01-S03's three calls on the summary's sailing links
+
+The architect's calls on PR #81, which E0.8-T01-S03's dev lead put to it (D121's rule that a dev
+lead asks rather than decides).
+
+1. **A sailing's history URL MUST be on a line of its own right after the sailing's heading line**,
+   before a changed sailing's indented differences, for a new, a changed and a removed sailing
+   alike. That is the epic's "each sailing's line is followed by its history page's URL".
+2. **A set but malformed `ITINERARYWATCH_WEB_ORIGIN` MUST fail the notifier's invocation**, as D111
+   does for the function's other variables, rather than send summaries without links. A typo would
+   then stop a day's summaries and the owner's alert, so **E0.8-T03-S02, which sets the value in the
+   stack, MUST check it in a CDK test with the same rules** (`https`, a host that is a name, no
+   path, query or fragment), so that a bad value fails CI and never reaches a deploy.
+3. **The origin check MUST refuse an uppercase scheme, an IP address, a non-ASCII host and a
+   whitespace-only value.** The one origin it is for is `https://itinerarywatch.com`, so a
+   stricter check costs nothing.
+
+**The ship's path segment MUST be encoded the same way everywhere a sailing's page is named**:
+every UTF-8 byte of the name but RFC 3986's unreserved characters as `%` and two uppercase
+hexadecimal digits. E0.8-T01-S02's route and the web app's page MUST decode what this encodes.
+
+## D125: E0.8-T01-S02's sailing history, keyed per user in the browser's cache, and the shared history accepted
+
+The architect's calls on two points E0.8-T01-S02's reviewer raised, put to it by the dev lead.
+
+1. **`GET /sailings/{line}/{ship}/{date}` MUST take `?user=<the caller's user id>`**, the id `POST
+   /login` returns, and **MUST answer the one 404 (D113) when it is missing or is not the
+   caller's.** A browser's HTTP cache does not key on `Authorization`, so without it a `private`,
+   `max-age` answer cached for one user could be served to the next user of the same browser
+   profile until 12:00 UTC. With the user's id in the URL each user's answer has its own cache key,
+   and D120, 8's caching stands. `Vary: Authorization` was refused because a Clerk session token
+   lives 60 seconds and would defeat the cache; `no-store` was refused because it drops D120, 8.
+   The id is the service's own user id, never a Clerk id, and it MUST NOT be logged.
+2. **A sailing's shared history MAY show that some other search reads it.** A version's last read,
+   the versions after the caller's own listing was removed, and the sailing's latest version are
+   shared across every search, by design (D10, D11). A user can then see that a sailing is still
+   read by a search that is not theirs, never whose search or its URL. This is accepted, as D113's
+   signals are: D120, 5 governs who may read a history, not what a history holds.
