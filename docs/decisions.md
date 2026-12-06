@@ -2913,4 +2913,6 @@ The architect's calls, put to it by E0.8-T04-S01's dev lead before building.
    seconds. At the family's traffic this is accepted, and no two-step deploy is made.
 6. **PR #93 MUST NOT merge before Terry has saved Clerk's Account Portal fallbacks** at
    `https://itinerarywatch.com/`: otherwise an invitation or a sign-in from Clerk's own pages
-   would land on the API's JSON 404.
+   would land on the API's JSON 404. **Terry saved all three, after sign-up, after sign-in and
+   after logo click, as `https://itinerarywatch.com/` on Clerk's Production instance at 5:28pm EST
+   on 2026-12-06**, walked through by the architect from his screenshots.
