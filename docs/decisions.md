@@ -2730,3 +2730,15 @@ nearly every first call of a visit is cold.
   minutes of quiet, and add the result to `docs/research/cold-start.md`.
 - **Provisioned concurrency, more memory and less work at start are not built.** A cold call after
   a deploy, on a burst, or after Lambda replaces an environment is accepted.
+
+## D130: v0.7 Accounts is accepted
+
+**Terry, 2026-12-06**: "Accept v0.7", after step f
+([docs/runs/v0.7-accounts.md](runs/v0.7-accounts.md)): on 2026-12-06 both searches were read at
+10:00am UTC with no changes, and the watch moved to his user was decided under its new id, quiet,
+with both searches healthy and nothing failed.
+
+- **v0.7's epic card, #29, leaves In Progress for Ready For Review**, moved by the keeper as Bot
+  (D21), and card #73 goes to Ready For Review with it. **Completing them is Terry's.**
+- **The `v0.7` milestone was already stopped** on his word (D123), so nothing changes in
+  `scripts/milestones.json`.
