@@ -2757,3 +2757,23 @@ turns' caps are unchanged: `v0.8-T02` is 3.75 hours, its budget of 150 minutes p
 as a complete draft**, written by the story's writer and checked by the architect, with each choice
 he must make proposed rather than left as a gap, such as the contact the privacy policy names.
 **No policy text MAY merge without his approval** (D121), which this does not change.
+
+## D133: E0.8-T02-S03's calls on the warming ping
+
+The architect's calls on PR #88, which D129 left to the story and its dev lead put to it.
+
+1. **The ping MUST be exactly the one-key JSON object `{"warm":true}`, answered with `null`.** The
+   schedule invokes the function asynchronously, so the answer is discarded. Any other event that
+   is not API Gateway's keeps today's `400` and its log line, a near miss included.
+2. **The ping is answered after the function's configuration is checked**, so a misconfigured
+   deploy writes an error line naming the variable every 3 minutes. That is accepted as a signal:
+   nothing alarms on it, but it is there for whoever looks.
+3. **The API function's asynchronous retries MUST be 0**, as the dispatcher's and the notifier's
+   are, so that a failing ping is not run three times. API Gateway's synchronous calls are not
+   affected.
+4. **Lambda's own `START`, `END` and `REPORT` lines are written for each ping**, about 14,400 a
+   month, within the 30 days' retention. They are accepted.
+
+**The SDK clients are still built for each request**, so an authenticated request in a warm
+environment still opens a connection to DynamoDB. D129 accepts this; building them once per
+environment is the next lever, if the re-measurement shows it matters.
