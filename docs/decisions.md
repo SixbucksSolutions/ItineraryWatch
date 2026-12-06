@@ -2943,5 +2943,41 @@ ship and date in `/sailings/{line}/{ship}/{date}`, as D104 replaced slugs for us
      another user's sailing's id MUST answer the one 404, as a watch's does.
   6. **D124's rule for encoding a ship's name in a path no longer applies to a sailing's URL.**
 - **Where it lands is Terry's call**: a further turn of v0.8, before his acceptance, or a story in
-  v0.9. **Step g of v0.8's demo is unchanged**: the first real summary, due from the notifier's
-  10:30am UTC run on 2026-12-07, carries the old path, and its links are checked as they are.
+  v0.9. He chose v0.8's T06 (D141). **Step g of v0.8's demo is unchanged**: the first real
+  summary, due from the notifier's 10:30am UTC run on 2026-12-07, carries the old path, and its
+  links are checked as they are.
+
+## D141: Sailing ids are v0.8's sixth turn
+
+**Terry, 2026-12-06**: "v0.8, new turn T06", answering where D140 lands. v0.8 is accepted after
+T06, not before.
+
+- **T06 MUST be one story, E0.8-T06-S01, "Sailings by UUIDv4 id"**, with two implementers in
+  parallel, one for `crates/` and `infra/` and one for `web/`, and one reviewer after both
+  ([docs/epics/v0.8.md](epics/v0.8.md)). **One story, so that one merge and one deploy switch the
+  store, the API, the summaries and the web app together**: split, a merge would leave the web app
+  calling a route that is gone, or a summary linking to a page that is not there yet, which the
+  epic's "Every merge deploys" rule forbids.
+- **T06's milestone cap is 3.75 hours** (D107), **so the `v0.8` milestone's cap becomes 24.25
+  hours.**
+- **The architect's design calls for it, adding to D140, each of which Terry MAY overrule:**
+  1. **A sailing MUST get exactly one id even when two searches read it first on the same day**:
+     the id and a lookup from the id back to the sailing key MUST be written on conditions that
+     only one writer can meet, and a writer that loses MUST read the winner's id. The lookup's
+     `pk` prefix MUST be added to `docs/history-table.md`'s list before anything writes it.
+  2. **The backfill MUST run in the merge's own deploy, after the AWS stack and before the web
+     app, and MUST be safe to run again.** How it runs is the dev lead's to propose to the
+     architect.
+  3. **A rehearsal's summary MUST link a sailing by the live table's id for the same sailing key**,
+     as its links named the live page before; **a sailing the live table does not hold MUST get no
+     link.** This replaces D140's "the rehearsal's table gets its own ids": whether that table
+     holds ids is the dev lead's call, but no link MAY name one, since the web app reads the live
+     table only.
+  4. **The notifier MUST NOT send a link to an id it did not read from the store.** A sailing with
+     no id, which the backfill and the checker leave none of, gets no link, and the run warns.
+  5. **The deploy MAY briefly answer 404 to the web app's old calls**, between the AWS stack and the
+     web app, as D139, 5 accepted a brief 500.
+- **After T06's deploy, Terry checks it with the architect, one step at a time**: a sailing opened
+  from his watch's page has `/sailings/<uuid>` for its URL; the email's old link answers the web
+  app's 404 page; and a summary links by id, from a rehearsal step if one can be sent again, else
+  the next day's run. The outcome is added to `docs/runs/v0.8-web-app.md`.
