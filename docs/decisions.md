@@ -2655,3 +2655,57 @@ The architect's calls on PR #83, which E0.8-T01-S01's dev lead put to it.
    2026-12-05, and Terry keeps it clear.
 6. **`webOrigin` is stack context in `cdk.json`, checked at synthesis**, as the stack's other
    context is, and **both workflows run `npm ci --ignore-scripts`**.
+
+## D127: API Gateway answers the web app's CORS preflight, through an `OPTIONS /{proxy+}` route
+
+**Found after E0.8-T01-S01 deployed**: one preflight from the host at 9:24pm EST on 2026-12-05,
+`OPTIONS /watches` with `Origin: https://itinerarywatch.com` and no token, was answered `405` by the
+function, with API Gateway's CORS headers added. The stack's only route is `$default`, which catches
+`OPTIONS` too, so API Gateway forwards a preflight to the function rather than answering it, and a
+browser refuses a preflight that is not `2xx`. **Every call from the web app with a token would fail.**
+
+- **The HTTP API MUST have an `OPTIONS /{proxy+}` route with no integration**, so that API Gateway
+  answers each preflight itself from its CORS configuration (D126). The function MUST NOT answer
+  `OPTIONS` while that route works: a preflight then never runs it, and never waits on its cold
+  start (#74).
+- **Correction, 2026-12-05: no AWS page documents a route with no integration.** AWS's CORS page
+  says to add an `OPTIONS /{proxy+}` route that requires no authorization and to attach an
+  integration to it, and that the route outranks `$default`; it does not say what API Gateway does
+  with a preflight on a route that has none. **The preflight sent after the deploy is the proof,
+  not the documentation.**
+- **If that preflight is not `2xx`, the fallback is the function answering `OPTIONS` with `204`**,
+  in a PR of its own, with the route removed. API Gateway puts its CORS headers on the function's
+  answer, as it did on the `405`, so that is certain to work. Attaching the `$default` integration
+  to the route was refused as the fallback: whether API Gateway would then still answer a preflight
+  itself is undocumented too.
+- **Result, 9:53pm EST on 2026-12-05: the route did not work.** After PR #84's deploy, a preflight
+  and an `OPTIONS` with no `Origin` were both answered `405` by the function, the preflight with
+  API Gateway's CORS headers, so the route with no integration does not keep `OPTIONS` from it.
+  **The fallback is adopted: the function MUST answer `OPTIONS` with `204`**, before
+  authentication, with no body, on every path it routes, an unknown path staying the one `404`
+  (D113), and the route is removed. API Gateway adds the CORS headers. The paragraph above that
+  says the function MUST NOT answer `OPTIONS` held only while the route was meant to work.
+- **No IAM change is needed**: `itinerarywatch-cfn-exec-2`'s `HttpApiChildren` statement allows
+  `apigateway:POST` on `/apis/*/*`, which covers creating a route.
+- **It is E0.8-T01-S01's own work, finished in a second PR on card #77**, since S01 was to deliver
+  CORS for the web origin. It MUST merge before E0.8-T02-S01, the first story whose calls carry a
+  token. After its deploy, one preflight from the host MUST answer `2xx` with
+  `access-control-allow-origin: https://itinerarywatch.com`.
+
+## D128: API Gateway hands the function a path already percent-decoded
+
+**Found from the host on 2026-12-05, with no token**: `GET /%77atches` at 9:54:42pm EST was
+answered `401`, so `%77` had been decoded to `w`, and `DELETE /users/a%2Fb` at 9:55:30pm EST was
+answered the function's `404`, not the `405` that `/users/{id}` answers before authentication, so
+`%2F` had been decoded to a segment break. The function's router decodes nothing. **HTTP API's
+payload 2.0 delivers `rawPath` already decoded, reserved characters included.**
+
+- **The function MUST NOT percent-decode a path segment again.** E0.8-T01-S02's sailing route
+  takes `{ship}` as API Gateway gives it. D124's encoding stands: the summary encodes the ship's
+  name once, and API Gateway decodes it once.
+- **A ship whose name holds `/` cannot be reached by the sailing route**: API Gateway turns its
+  `%2F` into a segment break, and the path gets the one 404 (D113). No ship of either line's has
+  one, and this is accepted. A later line whose ships do MUST NOT be added without a design call
+  on it.
+- **Every request an agent sends to the deployed API MUST be one the architect approved.** The
+  `DELETE /users/a%2Fb` request was not, though it carried no token and could change nothing.
