@@ -2981,3 +2981,21 @@ T06, not before.
   from his watch's page has `/sailings/<uuid>` for its URL; the email's old link answers the web
   app's 404 page; and a summary links by id, from a rehearsal step if one can be sent again, else
   the next day's run. The outcome is added to `docs/runs/v0.8-web-app.md`.
+
+## D142: A sailing's versions stay numbered
+
+**Terry, 2026-12-06**: "Watches, itineraries, and sailings should all be top level objects identified
+by UUIDv4 in my opinion. Push back where needed." On the architect's push-back, he chose "Versions
+stay numbered".
+
+- **A watch already is one** (D104), and a user too; **a sailing becomes one in T06** (D140,
+  D141).
+- **An itinerary, in this design, is a sailing's version**: its days and stops as read, which never
+  changes once written, and has no meaning without its sailing. **A version MUST stay numbered
+  under its sailing**, `V#<nnnnnn>`, with no UUID and no route of its own, since its number already
+  says its order and nothing links to one version alone. A link to one version, if one is ever
+  wanted, names it under its sailing's id.
+- **A cruise line's itinerary product**, such as "Ultimate Southern Caribbean" with its code, shared
+  by many sailings, **is not modelled**, and no epic adds it: its codes differ by line and by
+  sailing. A later epic that wants it MUST propose it on its own.
+- **T06's story is unchanged by this.**
