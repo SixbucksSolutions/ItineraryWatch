@@ -2709,3 +2709,23 @@ payload 2.0 delivers `rawPath` already decoded, reserved characters included.**
   on it.
 - **Every request an agent sends to the deployed API MUST be one the architect approved.** The
   `DELETE /users/a%2Fb` request was not, though it carried no token and could change nothing.
+
+## D129: The API's cold start is fixed with a warming invocation every 3 minutes (#74)
+
+**Terry, 2026-12-05**, choosing among the four fixes in
+[docs/research/cold-start.md](research/cold-start.md) (E0.8-T01-S04): "Warming ping". The finding:
+a cold start adds about 500 ms to the server part of a request (cold 501 to 558 ms, warm 15 to 51
+ms), and the environment was kept for 5 minutes of quiet and lost by 6, so at the family's traffic
+nearly every first call of a visit is cold.
+
+- **E0.8-T02-S03 MUST build an EventBridge Scheduler schedule, `rate(3 minutes)`, that invokes
+  `itinerarywatch-api`**, and the function's answer to it. **A ping MUST NOT be logged as a failed
+  request**: today a payload that is not an API Gateway event is a `400` with a log line, which
+  would be about 14,400 lines a month of noise. How the function answers it is that story's call.
+- **The story MUST check the deploy policy against the policy files before it builds** (D47). The
+  research infers that no change is needed; if one is, the story MUST say so at once, since
+  `itinerarywatch-cfn-exec-2` is at IAM's limit of five versions (D117).
+- **After its deploy, it MUST measure again with the research's method**, sampling 4, 6 and 10
+  minutes of quiet, and add the result to `docs/research/cold-start.md`.
+- **Provisioned concurrency, more memory and less work at start are not built.** A cold call after
+  a deploy, on a burst, or after Lambda replaces an environment is accepted.
