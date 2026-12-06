@@ -40,6 +40,8 @@ from this repository in E0.2-T02-S03. What is here now:
 
 - **The backend is Rust**, in [crates/](crates/README.md) (D35).
 - **The infrastructure is the AWS CDK in Python**, in [infra/](infra/README.md) (D38).
+- **The web app is Svelte 5 in TypeScript**, in [web/](web/README.md), served by Cloudflare Workers
+  static assets at `https://itinerarywatch.com` (D13, D40).
 - **Markdown is linted** by three checks that CI runs, described in
   [docs/markdown-checks.md](docs/markdown-checks.md) (D69).
 - **Recorded and constructed responses from the cruise lines** are in [fixtures/](fixtures/), kept

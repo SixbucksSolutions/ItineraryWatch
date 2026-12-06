@@ -698,6 +698,14 @@ which `app_stack.py` calls with the data table and the checks queue).
   authorizer**, since the function checks Clerk's token itself (D106), and **no CDN** (D104). Its
   default `execute-api` endpoint is switched off (`DisableExecuteApiEndpoint`), so it is reached
   only through its custom domain.
+- **CORS is API Gateway's own configuration** (E0.8-T01-S01), on the HTTP API, for the web app at
+  `webOrigin`, `https://itinerarywatch.com` (`web/README.md`): that one origin; the methods `GET`,
+  `POST`, `PATCH` and `DELETE`; the headers `Authorization` and `Content-Type`; no credentials,
+  since the token is a header and never a cookie (D106); and a preflight `max-age` of 86,400
+  seconds. **API Gateway answers each preflight itself and adds the headers to each answer from the
+  function**, which sets none of its own: once CORS is configured, API Gateway ignores an
+  integration's CORS headers. `tests/test_api.py` pins the configuration, and that the crate sets
+  no `Access-Control-` header.
 - **Its one stage, `$default`, deploys every change itself and is throttled to 10 requests a
   second, with bursts of 20**, for every route. That throttle is the API's guard on cost: a request
   over it is API Gateway's 429, which invokes nothing.
@@ -730,8 +738,10 @@ which `app_stack.py` calls with the data table and the checks queue).
   `fixtures/clerk/public-key.pem`, the file `crates/api-lambda`'s own test parses. **Synthesis
   checks the six together against Lambda's 4 KB of variables**, with the queue's URL measured at
   its deployed length, and refuses a value of the wrong shape, as the crate would at start.
-- **The authorized parties default to the custom domain's origin**, `https://api.itinerarywatch.com`,
-  the one origin the demo page is served from (D106).
+- **The authorized parties default to the web app's origin and the custom domain's**,
+  `https://itinerarywatch.com` (`webOrigin`) and `https://api.itinerarywatch.com`, where the demo
+  page is served (D106), until E0.8-T04-S01 removes that page and its origin (D120 9).
+  `fixtures/clerk/settings.json` holds the same two, which `crates/api-lambda`'s test reads.
 - **`ITINERARYWATCH_QUEUE_URL` is the checks queue's URL**, `itinerarywatch-checks.fifo`, which
   the stack makes for the day's checks ("The day's checks") and passes to `add_api`. A search the
   API fails to queue is logged and answered as a success (D113), and the next day's dispatcher
@@ -778,6 +788,15 @@ starts after it, and one still running is cut off there.
   logged with the code `deadline`, and the next day's dispatcher queues it (D104, D113).
 - **A call within the region takes tens of milliseconds**, so 20 seconds is reached only when a
   service hangs.
+
+#### CORS needs no policy change
+
+**CloudFormation sets, changes and removes an HTTP API's CORS with calls the execution policy
+already allows** (E0.8-T01-S01): `CorsConfiguration` is a property of `AWS::ApiGatewayV2::Api`,
+which it sets with `UpdateApi`, `apigateway:PATCH` on `/apis/<id>`, under `ApiOwned`, and removes
+with `DeleteCorsConfiguration`, `apigateway:DELETE` on `/apis/<id>/cors`, under `ApiOwned` and
+`HttpApiChildren`. The registry schema lists no other permission for it. `tests/test_policies.py`
+checks both calls; neither policy nor the boundary changes.
 
 #### The API's one policy change
 
@@ -1055,11 +1074,15 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   npx --yes aws-cdk@<pinned version> deploy itinerarywatch-app --exclusively --require-approval never --no-notices --outputs-file "$RUNNER_TEMP/cdk-outputs.json"
   ```
 
-  **Then, as its last step, it writes the API's CNAME** (below):
+  **Then it writes the API's CNAME** (below):
 
   ```text
   uv run --locked python -I ../scripts/api_cname.py "$RUNNER_TEMP/cdk-outputs.json"
   ```
+
+  **Last, it builds the web app in `web/` and deploys it to Cloudflare Workers** (E0.8-T01-S01,
+  D40, D120 3), from `web/`: `npm ci --ignore-scripts`, `npm run build`, and `npm run deploy`,
+  which is `wrangler deploy`. `web/README.md` says what it deploys and with which token.
 
   **It MUST run on `infra/`'s pinned Python, through `uv`**, never the runner's `python3`, which
   MAY be older than the script's syntax allows.
@@ -1075,10 +1098,12 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   timeout does stop the CDK CLI, but not CloudFormation, which finishes or rolls back the stack on
   its own.
 - **The CDK CLI version is the one in `infra.yml` and in "Pinned versions"**; the three MUST agree.
-- **No credential is kept in GitHub.** The job reads one repository secret, `AWS_DEPLOY_ROLE_ARN`,
-  which is not a credential (D92, "The repository's secrets and variable"), and its last step the
-  Cloudflare token (D116), which is one, limited to one zone's DNS; the role's credentials last at
-  most one hour and exist only in the job.
+- **No AWS credential is kept in GitHub.** The job reads the repository secret
+  `AWS_DEPLOY_ROLE_ARN`, which is not a credential (D92, "The repository's secrets and variable"),
+  and the role's credentials last at most one hour and exist only in the job. **The two Cloudflare
+  tokens are the only credentials GitHub keeps**: the CNAME step's (D116), limited to one zone's
+  DNS, and the web app's (E0.8-T01-S01), limited to Workers in the account and to Workers Routes in
+  the zone, with its account id beside it.
 - **No account id is in the repository.** The CDK CLI reads the account from the role's
   credentials and gives it to the app as `CDK_DEFAULT_ACCOUNT` (`environment()` in `config.py`).
   The app makes no context lookup, so no `cdk.context.json` is written, and the bootstrap's lookup
@@ -1113,12 +1138,16 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
 | `AWS_ACCOUNT_ID`, a secret | `probe-run.yml`, `check-run.yml`, `rehearsal-run.yml`, `history-show.yml` and `summary-run.yml` | The account's id |
 | `CLOUDFLARE_API_TOKEN`, a secret | `deploy.yml`'s CNAME step only | A Cloudflare API token that MAY edit the DNS of the zone `itinerarywatch.com` and nothing else (D116) |
 | `CLOUDFLARE_ZONE_ID`, a variable | `deploy.yml`'s CNAME step only | The zone's id, 32 hexadecimal characters, which is not secret and holds no account id |
+| `CLOUDFLARE_WORKERS_TOKEN`, a secret | `deploy.yml`'s web app step only, as wrangler's `CLOUDFLARE_API_TOKEN` | A Cloudflare API token that MAY deploy Workers in the account and their routes in the zone `itinerarywatch.com`, with the permissions `web/README.md` lists, and nothing else (D120 3) |
+| `CLOUDFLARE_ACCOUNT_ID`, a secret | `deploy.yml`'s web app step only | The Cloudflare account's id, a secret so that GitHub masks it (D92) |
 
-- **`CLOUDFLARE_API_TOKEN` is the one credential GitHub keeps** (D116), and **it MUST be stored
-  there only**: not in a file, a card, a message or an agent's environment. `tests/test_workflows.py`
-  checks that no other workflow names it. **`CLOUDFLARE_ZONE_ID` is the one variable a workflow
-  that assumes a role MAY read**, since it holds nothing about the account; the test allows exactly
-  it, in `deploy.yml` alone. "Before and after the API's first deploy" says how Terry sets both.
+- **`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_WORKERS_TOKEN` are the two credentials GitHub keeps**
+  (D116, D120 3), and **each MUST be stored there only**: not in a file, a card, a message or an
+  agent's environment. `tests/test_workflows.py` checks that no other workflow names either, or
+  `CLOUDFLARE_ACCOUNT_ID`, and that `deploy.yml` reads no other secret. **`CLOUDFLARE_ZONE_ID` is
+  the one variable a workflow that assumes a role MAY read**, since it holds nothing about the
+  account; the test allows exactly it, in `deploy.yml` alone. "Before and after the API's first
+  deploy" says how Terry sets the CNAME step's two, and `web/README.md` the web app's two.
 
 - **`AWS_ACCOUNT_ID` is not needed to deploy**: the role's ARN already holds the account, and the CDK
   CLI takes the account from the credentials. **Each workflow that invokes a function builds its
@@ -1885,8 +1914,9 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
 | `apiCertificateId` | Terry's certificate's id, in `cdk.json`; with none, the API has no custom domain | The id, a lowercase UUID, of the instance's own ACM certificate for `apiDomainName` in `us-east-2`, never its ARN ("Before and after the API's first deploy") |
 | `clerkIssuer` | `https://clerk.itinerarywatch.com` | The instance's Clerk Frontend API URL, `https://` and a lowercase host with no path |
 | `clerkPublicKey` | Terry's instance's RSA public key, D114's PEM | The instance's Clerk public key, as PEM text with its newlines, which a JSON string in `cdk.json` writes as `\n` |
-| `clerkAuthorizedParties` | `["https://<apiDomainName>"]` | A JSON list of the origins a session token's `azp` MAY name |
+| `clerkAuthorizedParties` | `["<webOrigin>", "https://<apiDomainName>"]` | A JSON list of the origins a session token's `azp` MAY name |
 | `clerkPublishableKey` | `pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA` | The instance's Clerk publishable key |
+| `webOrigin` | `https://itinerarywatch.com`, in `cdk.json` too | The web app's origin, `https://` and a lowercase host with no path or port: the one origin the API's CORS allows, and the first authorized party. The web app's own configuration is `web/instance.json` (`web/README.md`) |
 
 - **The self-hoster's repository MUST have GitHub's immutable OIDC subject switched on**
   (`use_immutable_subject: true` in that call), since the trust policy names that form only.
@@ -1904,10 +1934,15 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
   lowercase name of two or more labels, a sender that is not a plain lowercase address, or a
   sender at any other domain than `emailDomain`, a subdomain included, stops it.
 - **The API's values are checked at synthesis too**, against the rules `crates/api-lambda` applies
-  at start: a certificate id that is not a lowercase UUID, an issuer or origin not of its shape, a
-  key that is not a PEM public key or a publishable key that is not `pk_live_` or `pk_test_` and
-  base64 stops it, and so do the variables together over Lambda's 4 KB.
+  at start: a certificate id that is not a lowercase UUID, an issuer, a web origin or an origin not
+  of its shape, a key that is not a PEM public key or a publishable key that is not `pk_live_` or
+  `pk_test_` and base64 stops it, and so do the variables together over Lambda's 4 KB.
 - **A self-hoster's own repository holds its own `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ZONE_ID`**,
   or neither, when its DNS is not on Cloudflare: the CNAME step then skips, and its owner points the
   CNAME at `ApiDomainTarget` by hand.
+- **A self-hoster's own repository holds its own `CLOUDFLARE_WORKERS_TOKEN` and
+  `CLOUDFLARE_ACCOUNT_ID`**, or neither: the web app's deploy step then skips with a notice, and
+  its owner serves `web/`'s build some other way. Its domain is in `web/wrangler.jsonc`, and its
+  API's origin in `web/instance.json` (`web/README.md`); `webOrigin` MUST be the origin the web app
+  is served from.
 - **The region is not a setting**: it is `us-east-2` (D39).
