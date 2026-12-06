@@ -2626,3 +2626,32 @@ The architect's calls on two points E0.8-T01-S02's reviewer raised, put to it by
    shared across every search, by design (D10, D11). A user can then see that a sailing is still
    read by a search that is not theirs, never whose search or its URL. This is accepted, as D113's
    signals are: D120, 5 governs who may read a history, not what a history holds.
+
+## D126: E0.8-T01-S01's calls on the web app's deploy
+
+The architect's calls on PR #83, which E0.8-T01-S01's dev lead put to it.
+
+1. **The web app MUST deploy in a job of its own in `deploy.yml`**, `needs:` the AWS job, with
+   `contents: read` only, no OIDC token and no AWS credential. `configure-aws-credentials` exports
+   the deploy role's keys to every later step of its job, and the web build runs the code of
+   hundreds of npm packages, which MUST NOT run holding them. The epic's "step" did not mean one
+   job.
+2. **Wrangler MUST run at `WRANGLER_LOG=warn`, with `WRANGLER_WRITE_LOGS=false`, and every line it
+   prints MUST pass through `web/scripts/deploy.ts`'s redactor**, which replaces email addresses
+   and 32-character hexadecimal ids. The repository is public, so its deploy log is too, and
+   Cloudflare's own error text is printed verbatim.
+3. **The Cloudflare token holds exactly Account › Workers Scripts › Edit and Zone
+   `itinerarywatch.com` › Workers Routes › Edit**, and MUST NOT hold "User Details Read" or any DNS
+   permission. Cloudflare's "Edit Cloudflare Workers" template MUST NOT be used: it grants far more.
+   A refused deploy adds only the one permission the refusal names.
+4. **`_headers` is generated at build**: one `public, max-age=31536000, immutable` rule per hashed
+   file and no wildcard, `no-cache` on every page, a CSP of `default-src 'none'` with only what the
+   app loads, and HSTS for a year without `includeSubDomains`, since Clerk's subdomains are
+   Clerk's.
+5. **The Worker is `itinerarywatch-web`, with `workers_dev` and `preview_urls` off**, so the custom
+   domain is the only address that serves the app. Its custom domain makes its own DNS record. In
+   CI, wrangler silently replaces an apex A, AAAA or CNAME, so **an instance's apex MUST hold none
+   of those before its first web deploy**. `itinerarywatch.com`'s held none at 8:51pm EST on
+   2026-12-05, and Terry keeps it clear.
+6. **`webOrigin` is stack context in `cdk.json`, checked at synthesis**, as the stack's other
+   context is, and **both workflows run `npm ci --ignore-scripts`**.
