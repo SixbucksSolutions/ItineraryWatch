@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { contentSecurityPolicy, headersFile, MAX_RULES } from "./headers.ts";
+import { contentSecurityPolicy, filesNotImmutable, headersFile, MAX_RULES } from "./headers.ts";
 import type { Instance } from "./instance.ts";
 
 const INSTANCE: Instance = {
@@ -91,12 +91,20 @@ describe("headersFile", () => {
     expect(found.has("/assets/index-OldHash1.js")).toBe(false);
   });
 
-  it.each(["index.html", "assets/*", "assets/:name", "assets/sub/x.js", "/assets/x.js", "../x.js"])(
-    "refuses %j as a hashed file",
-    (path) => {
-      expect(() => headersFile(INSTANCE, [path])).toThrow(path);
-    },
-  );
+  it.each([
+    "index.html",
+    "assets/*",
+    "assets/:name",
+    "assets/sub/x.js",
+    "/assets/x.js",
+    "../x.js",
+    "assets/.",
+    "assets/..",
+    "assets/.hidden",
+    "assets/",
+  ])("refuses %j as a hashed file", (path) => {
+    expect(() => headersFile(INSTANCE, [path])).toThrow(path);
+  });
 
   it("refuses more hashed files than Cloudflare's rules allow", () => {
     const many = Array.from({ length: MAX_RULES }, (_, index) => `assets/file-${index}.js`);
@@ -107,5 +115,27 @@ describe("headersFile", () => {
   it("keeps each line within Cloudflare's 2,000 characters", () => {
     const lines = headersFile(INSTANCE, HASHED).split("\n");
     expect(Math.max(...lines.map((line) => line.length))).toBeLessThanOrEqual(2000);
+  });
+});
+
+describe("filesNotImmutable", () => {
+  const headers = headersFile(INSTANCE, HASHED);
+
+  it("finds none missing when every hashed file has its rule", () => {
+    expect(filesNotImmutable(headers, HASHED)).toEqual([]);
+  });
+
+  it("finds a hashed file the headers give no rule", () => {
+    const extra = "assets/index-Extra123.js";
+    expect(filesNotImmutable(headers, [...HASHED, extra])).toEqual([extra]);
+  });
+
+  it("finds a hashed file whose rule does not detach no-cache", () => {
+    const joined = headers.replace("  ! Cache-Control\n", "");
+    expect(filesNotImmutable(joined, HASHED)).toEqual([HASHED[0]]);
+  });
+
+  it("finds every file when the headers are empty", () => {
+    expect(filesNotImmutable("", HASHED)).toEqual(HASHED);
   });
 });

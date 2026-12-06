@@ -26,7 +26,7 @@
   },
   "overrides": [
     {
-      "files": ["src/**/*.test.ts"],
+      "files": ["src/**/*.test.ts", "scripts/**/*.test.ts"],
       "rules": { "eslint/max-lines-per-function": "off" }
     }
   ],

@@ -26,6 +26,14 @@ const YEAR_SECONDS = 31_536_000;
 /** Cloudflare's limit on the rules in one `_headers` file. */
 export const MAX_RULES = 100;
 
+/** The `Cache-Control` a hashed file's rule gives it. */
+const IMMUTABLE = `Cache-Control: public, max-age=${YEAR_SECONDS}, immutable`;
+
+// A hashed file's path in the build output: `ASSETS_DIR`, then one plain file name, which MUST NOT
+// start with a dot, so that `.` and `..` are refused, and holds no `*` or `:`, which a rule's
+// pattern would read as a wildcard or a placeholder.
+const HASHED_PATH = new RegExp(`^${ASSETS_DIR}/[A-Za-z0-9_-][A-Za-z0-9_.-]*$`, "u");
+
 /** Return the Content Security Policy for `instance`. */
 export function contentSecurityPolicy(instance: Instance): string {
   return [
@@ -78,13 +86,10 @@ export function headersFile(instance: Instance, hashed: readonly string[]): stri
     ...securityHeaders(instance).map(([name, value]) => `${name}: ${value}`),
   ]);
   const immutable = hashed.toSorted().map((path) => {
-    if (!new RegExp(`^${ASSETS_DIR}/[A-Za-z0-9_.-]+$`, "u").test(path)) {
+    if (!HASHED_PATH.test(path)) {
       throw new Error(`${path} is not a plain file name under ${ASSETS_DIR}/.`);
     }
-    return rule(`/${path}`, [
-      "! Cache-Control",
-      `Cache-Control: public, max-age=${YEAR_SECONDS}, immutable`,
-    ]);
+    return rule(`/${path}`, ["! Cache-Control", IMMUTABLE]);
   });
   return [
     "# Written by vite.config.ts from instance.json (web/README.md). Do not edit the built copy.",
@@ -92,4 +97,24 @@ export function headersFile(instance: Instance, hashed: readonly string[]): stri
     ...immutable,
     "",
   ].join("\n");
+}
+
+/**
+ * Return each of `files`, the build's files under `ASSETS_DIR` as paths in the build output, that
+ * `headers`, the built `_headers` text, gives no rule of its own with the immutable
+ * `Cache-Control`. An empty list means every hashed file is cached as it MUST be.
+ */
+export function filesNotImmutable(headers: string, files: readonly string[]): readonly string[] {
+  const blocks = new Map<string, readonly string[]>();
+  for (const block of headers.split(/\n(?=\S)/u)) {
+    const [pattern = "", ...lines] = block.split("\n");
+    blocks.set(
+      pattern,
+      lines.map((line) => line.trim()),
+    );
+  }
+  return files.filter((path) => {
+    const lines = blocks.get(`/${path}`) ?? [];
+    return !(lines.includes("! Cache-Control") && lines.includes(IMMUTABLE));
+  });
 }

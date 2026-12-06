@@ -8,7 +8,7 @@
     "node": ">=26"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p scripts/tsconfig.json",
     "lint": "npm run lint:oxlint && npm run lint:biome",
     "lint:oxlint": "oxlint --type-aware --deny-warnings",
     "lint:biome": "biome lint --error-on-warnings .",
@@ -16,13 +16,15 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "build": "vite build",
+    "check:headers": "node scripts/check-headers.ts",
     "check:worker": "wrangler deploy --dry-run",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run build && npm run check:worker",
-    "deploy": "wrangler deploy"
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run build && npm run check:headers && npm run check:worker",
+    "deploy": "node scripts/deploy.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@types/node": "26.6.11",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "prettier": "3.10.2",
