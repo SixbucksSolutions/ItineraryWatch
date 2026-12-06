@@ -1,0 +1,34 @@
+{
+  // oxlint, with its type-aware rules from oxlint-tsgolint (D29, D30). RFC 2119 keywords; the
+  // capitals are load-bearing. It starts from the strict categories D30 names, every finding an
+  // error. A rule MAY be turned off or changed only when it costs more than it is worth, and each
+  // one MUST be listed here with a one-line reason (D30):
+  //
+  // - import/no-unassigned-import allows `.css`: a stylesheet is imported for its effect alone,
+  //   which is how Vite builds it into a hashed file.
+  // - eslint/max-lines-per-function is off in tests: a `describe` block groups its cases, and its
+  //   length is the number of cases, not complexity.
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "promise", "vitest"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error",
+    "pedantic": "error"
+  },
+  "options": {
+    "typeAware": true,
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "error"
+  },
+  "rules": {
+    "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }]
+  },
+  "overrides": [
+    {
+      "files": ["src/**/*.test.ts"],
+      "rules": { "eslint/max-lines-per-function": "off" }
+    }
+  ],
+  "ignorePatterns": ["dist/**", "node_modules/**"]
+}
