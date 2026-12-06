@@ -32,9 +32,9 @@ RFC 2119 keywords; the capitals are load-bearing.
    `scripts/milestones.json` and tells the keeper (D82, D84). Then step f: Terry's acceptance.
    **Terry said "Start T05" at about 5:33pm EST on 2026-12-06**; its brief is at
    `/home/ubuntu/.cache/itinerarywatch-briefs/t05-brief.md` on the host. The keeper began D80's
-   order for its lease at about 5:50pm; on its GO-AHEAD, start the dev lead from that brief. While
-   Terry is on Remote Control the app starts no session on a peer's turn, so ask him to say
-   "Start the T05 dev lead". **T04 is live**: #93's code deployed with 1133f02's run at 5:44pm.
+   order for its lease, and on Terry's word **its dev lead, "ItineraryWatch v0.8 T05 dev lead
+   (EC2)", has run since 5:48pm EST at Opus/high**, with `v0.8-T05` in
+   `scripts/milestones.json`. **T04 is live**: #93's code deployed with 1133f02's run at 5:44pm.
 7. **Check the first summary that carries sailing links** (D120, 2; D138), due from the notifier's
    run at 10:30am UTC on 2026-12-07, when Terry has one: each link opens its sailing's page.
 
