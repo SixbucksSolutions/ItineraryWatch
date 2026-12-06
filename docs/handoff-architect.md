@@ -31,8 +31,8 @@ RFC 2119 keywords; the capitals are load-bearing.
    architect starts its dev lead, checks it at Opus/high (D94), adds `v0.8-T04` to
    `scripts/milestones.json` and tells the keeper (D82, D84). **Terry said "Start T04" at
    3:43pm EST on 2026-12-06**; its brief is at `/home/ubuntu/.cache/itinerarywatch-briefs/t04-brief.md`
-   on the host. At 3:46pm the keeper began D80's order for T04's lease, which resizes the host
-   and ends the architect's session; on its GO-AHEAD, start the dev lead from that brief.
+   on the host. **Its dev lead, "ItineraryWatch v0.8 T04 dev lead (EC2)", has run since
+   4:56pm EST at Opus/high**, with `v0.8-T04` in `scripts/milestones.json`.
    **Clerk's fallbacks walk-through has begun**: Terry was given step 1 (the Production instance,
    Configure, then Account Portal, then its Redirects section, a screenshot before any change).
    Its next step sets after sign-up, after sign-in and after logo click to
