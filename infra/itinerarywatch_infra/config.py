@@ -107,6 +107,10 @@ NOTIFIER_SCHEDULE_ROLE_NAME = f"{NAME_PREFIX}-notifier-schedule"
 # The notifier's third variable, which `crates/notifier-lambda` reads: the address every email is
 # sent from (D100). Its value is the configured sender (`email_config`).
 NOTIFIER_SENDER_VARIABLE = "ITINERARYWATCH_SENDER"
+# The notifier's fourth variable (E0.8-T01-S03, E0.8-T03-S02): the web app's origin, under which
+# each summary links every sailing to its history page (D120, 7; D124). Its value is the checked
+# `webOrigin` (`api_config`), so that the links name the page the web app serves.
+NOTIFIER_WEB_ORIGIN_VARIABLE = "ITINERARYWATCH_WEB_ORIGIN"
 # SES's domain identity the stack creates, with Easy DKIM, and the sender, which MUST be an address
 # at that domain (D3, D96). Terry's instance sends from `summaries@itinerarywatch.com`; a
 # self-hoster sets both through context (`emailDomain`, `emailSender`).
@@ -212,6 +216,11 @@ _CERTIFICATE_ID_PATTERN = re.compile(
 # An origin as `crates/api-lambda` accepts one (`is_origin`), and stricter: `https://` and a host
 # in lowercase, with no path, port or trailing slash.
 _ORIGIN_PATTERN = re.compile(rf"https://{_DOMAIN_LABEL}(?:\.{_DOMAIN_LABEL})*")
+# The web app's origin, stricter still, since the notifier reads it too (D124, 2 and 3): `https://`
+# and a lowercase domain name of two or more labels, the last starting with a letter, so that no IP
+# address, no single label, no non-ASCII host, no whitespace, no port, path, query, fragment or
+# trailing slash passes. It refuses everything `summary::WebOrigin::parse` refuses, and more.
+_WEB_ORIGIN_PATTERN = re.compile(rf"https://(?P<host>{_DOMAIN_PATTERN.pattern})")
 # A publishable key as `crates/api-lambda` accepts one: `pk_live_` or `pk_test_`, then base64.
 _PUBLISHABLE_KEY_PATTERN = re.compile(r"pk_(?:live|test)_[A-Za-z0-9+/=]{1,512}")
 # An SPKI public key in PEM, as Clerk gives it: its label, base64 lines of at most 64
@@ -485,9 +494,10 @@ def api_config(scope: Construct) -> ApiConfig:
     """Read and check the API's domain, its certificate's id and Clerk's settings from context.
 
     Synthesis stops on a domain that is not a lowercase domain name, a certificate id that is
-    not a lowercase UUID (D115), an issuer, a web origin or an authorized party that is not
-    `https://` and a lowercase host, an empty list of parties, a publishable key that is not
-    `pk_live_` or `pk_test_` and base64, or a public key that is not an SPKI PEM key with its
+    not a lowercase UUID (D115), an issuer or an authorized party that is not `https://` and a
+    lowercase host, a web origin that is not `https://` and a lowercase domain name of two or more
+    labels, which the notifier reads too (D124), an empty list of parties, a publishable key that
+    is not `pk_live_` or `pk_test_` and base64, or a public key that is not an SPKI PEM key with its
     newlines (D111), so that a deploy never carries a configuration the function refuses. With no
     `apiCertificateId`, the certificate is None, and the API has no custom domain. With no
     `clerkAuthorizedParties`, the parties are the web origin and the API's own origin.
@@ -511,8 +521,12 @@ def api_config(scope: Construct) -> ApiConfig:
         why = f"{issuer!r} is not `https://` and a lowercase host, with no path or port."
         raise _invalid(CONTEXT_CLERK_ISSUER, why)
     web_origin = _context_text(scope, CONTEXT_WEB_ORIGIN, DEFAULT_WEB_ORIGIN)
-    if _ORIGIN_PATTERN.fullmatch(web_origin) is None:
-        why = f"{web_origin!r} is not `https://` and a lowercase host, with no path or port."
+    web_match = _WEB_ORIGIN_PATTERN.fullmatch(web_origin)
+    if web_match is None or len(web_match["host"]) > _DOMAIN_MAX_LENGTH:
+        why = (
+            f"{web_origin!r} is not `https://` and a lowercase domain name of two or more labels,"
+            " with no port, path, query, fragment or trailing slash."
+        )
         raise _invalid(CONTEXT_WEB_ORIGIN, why)
     parties = _context_origins(scope, [web_origin, f"https://{domain}"])
     if not parties:
