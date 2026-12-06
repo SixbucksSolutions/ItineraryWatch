@@ -2860,7 +2860,7 @@ The architect's calls on PR #91, which E0.8-T03-S01's dev lead put to it.
    and the sailing page onto it.
 3. **A page gets its id by resolving `context.pathname` with the router again**, rather than from
    `PageProps`. Accepted as built.
-4. **oxlint's `max-lines` is off in test files**, as `max-lines-per-function` already was: a test
+4. **The `max-lines` rule of oxlint is off in test files**, as `max-lines-per-function` already was: a test
    file's length is its number of cases.
 5. **The words are accepted as built**: the six 400 sentences in `web/src/api.ts`' `WORDS`, and a
    check's sentence, such as "Checked for 2028-12-01, read 2028-12-01 10:00am: 1 sailing found.".
