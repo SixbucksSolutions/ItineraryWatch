@@ -2608,3 +2608,21 @@ lead asks rather than decides).
 **The ship's path segment MUST be encoded the same way everywhere a sailing's page is named**:
 every UTF-8 byte of the name but RFC 3986's unreserved characters as `%` and two uppercase
 hexadecimal digits. E0.8-T01-S02's route and the web app's page MUST decode what this encodes.
+
+## D125: E0.8-T01-S02's sailing history, keyed per user in the browser's cache, and the shared history accepted
+
+The architect's calls on two points E0.8-T01-S02's reviewer raised, put to it by the dev lead.
+
+1. **`GET /sailings/{line}/{ship}/{date}` MUST take `?user=<the caller's user id>`**, the id `POST
+   /login` returns, and **MUST answer the one 404 (D113) when it is missing or is not the
+   caller's.** A browser's HTTP cache does not key on `Authorization`, so without it a `private`,
+   `max-age` answer cached for one user could be served to the next user of the same browser
+   profile until 12:00 UTC. With the user's id in the URL each user's answer has its own cache key,
+   and D120, 8's caching stands. `Vary: Authorization` was refused because a Clerk session token
+   lives 60 seconds and would defeat the cache; `no-store` was refused because it drops D120, 8.
+   The id is the service's own user id, never a Clerk id, and it MUST NOT be logged.
+2. **A sailing's shared history MAY show that some other search reads it.** A version's last read,
+   the versions after the caller's own listing was removed, and the sailing's latest version are
+   shared across every search, by design (D10, D11). A user can then see that a sailing is still
+   read by a search that is not theirs, never whose search or its URL. This is accepted, as D113's
+   signals are: D120, 5 governs who may read a history, not what a history holds.
