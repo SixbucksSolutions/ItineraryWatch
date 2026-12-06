@@ -20,25 +20,27 @@ recorded here.
 
 ## The short answer
 
-- **A cold request takes about 530 ms more than a warm one** (observed). Five requests were cold, with
-  a server part of 501 to 558 ms (median 528) and a total of 552 to 598 ms (median 572); 19 clean
-  warm ones had a server part of 15 to 51 ms (median 29) and a total of 22 to 79 ms (median 38). The
-  host's DNS, connect and TLS times were alike in both, so the whole difference is the function's
-  start.
-- **The environment is lost after about 5 to 6 minutes of quiet** (observed on this evening, five
-  samples): warm after 5 minutes three times of three, cold after 6, 8 minutes 48 seconds, 10 and
-  20. **At D105's traffic, two users who call the API a few times a month, almost every
-  request is therefore cold**: the first call of a visit costs a half second more than the
-  next ones.
+- **A cold start adds about 500 ms to the server part of a request** (observed). Five requests
+  were cold, with a server part of 501 to 558 ms (median 528) and a total of 552 to 598 ms (median
+  572); 19 clean warm ones had a server part of 15 to 51 ms (median 29) and a total of 22 to 79 ms
+  (median 38). The difference of the medians is 499 ms in the server part and 534 ms in the total,
+  **the extra 35 ms being mostly DNS** (about 20 ms more on the cold requests), which follows the
+  quiet and not the function. Connect and TLS were alike.
+- **The environment was kept for 5 minutes of quiet and lost by 6** (inferred, from seven gap
+  samples, six of them clean): warm after 5 minutes 3 times of 3, and cold at the one 6-minute
+  sample and at every longer gap (8 minutes 48 seconds, disturbed, 10 and 20 minutes). **Only one
+  clean sample came after 20 minutes or more** (request 10). **Terry's traffic is "exactly two
+  users who hit the site maybe once a month"** (D83), so **almost every request is cold**: the
+  first call of a visit costs about half a second more than the next ones.
 - **The researcher cannot say how the 500 ms divides** between Lambda's setup, the runtime's Init and
   the first request's work: only the function's own `Init Duration`, in CloudWatch, which no agent
   MAY read (D120 (12)), would. The code does little in Init and **builds its configuration, its
   verifier and its two AWS clients again in every invocation**, and the warm requests, which do all
   of that, take about 30 ms, so **the per-invocation work is at most that**.
 - **The fixes' costs, at us-east-2 arm64 prices read on 2026-12-05**: a warming schedule every 3
-  minutes about **$0.02 a month** and within the free tiers; more memory **nothing the traffic
-  would notice**, but with an effect on the cold start that is **not measured**; less work at start
-  nothing in AWS, and **at most 30 ms**, as above; **provisioned concurrency $2.16 a month** for one
+  minutes about **$0.02 a month** before free tiers (inside them if the account's other use leaves
+  room); more memory **nothing the traffic would notice**, but with an effect on the cold start
+  that is **not measured**; less work at start nothing in AWS, and **at most 30 ms**, as above; **provisioned concurrency $2.16 a month** for one
   environment at 256 MiB, about 100 times the warming schedule.
 - **The recommendation is the warming schedule, every 3 minutes**, and no other fix for now: it
   makes nearly every request warm for about two cents a month. It does not help a burst, or the
@@ -88,50 +90,48 @@ recorded here.
 
 ## Disturbances
 
-**Every request or deploy known to have touched the function during the run, from outside the
-researcher's script, is listed here**, so that the record of who touched it is complete. They are
-the dev lead's words to the researcher, and **the researcher could not see the function's
-invocations** (**not observed** here). **Three events came before the end of the schedule**, each
-told to the researcher by the dev lead, who sent no other request to the API during it:
+**Every deploy and request known to have touched the function during or just after the run, from
+outside the researcher's script, is listed here, one letter each**, so that the record of who
+touched it is complete. They are the dev lead's words to the researcher, and the deploys' times
+are from the dev lead's `gh run view` (the researcher did not run it). **The researcher could not
+see the function's invocations** (**not observed** here). The dev lead sent no other request to the
+API during the schedule.
 
-1. **S01's merge deployed** (workflow run 47597284546) from about 9:10pm to about 9:24pm EST. It
-   changed the function's configuration, an environment variable, so **every warm environment was
-   replaced**. Requests 1 to 15 (8:30pm to 9:08pm EST) came before it. A request's first answer
-   after a deploy is cold because of the deploy, not only because of the quiet.
-2. **(A) At 9:24:21pm EST (02:24:21Z) the dev lead sent one `OPTIONS` request** to
-   `https://api.itinerarywatch.com/watches`. It reached the function (405), so it invoked and
-   warmed it. **Request 16, planned as 25 minutes of quiet after request 15, had only 8 minutes 48
-   seconds** since that one, and met an environment the deploy or that request had made. **It is
-   marked disturbed**, and is used below only as a sample of an 8 minutes 48 seconds gap, and then
-   without the claim that nothing else touched it.
-3. **(B) At 9:53:10pm EST (02:53:10Z) the dev lead sent two `OPTIONS` requests**, within a second
-   of each other, to the same URL. Both reached the function (405), which was invoked and warm at
-   9:53:10pm. Just before, **PR #84's deploy (run 47599721416) finished; it changed only API
-   Gateway, adding a route, and not the function's configuration**, so it did not replace the
-   environment (the dev lead's word; **not observed** here). **Request 25, planned as 4 minutes
-   of quiet after request 24 (9:50:25pm), had 1 minute 15 seconds** since them: **it is marked
-   disturbed and is not a sample of any gap**. It is warm, as it had to be, and it is left out
-   of the warm figures below.
+| Label | When (EST) | Who | What | Effect on the readings |
+| --- | --- | --- | --- | --- |
+| A | 9:15:33pm to 9:23:44pm (the deploy job 9:15:35pm to 9:23:14pm) | S01's merge, run 47597284546 | Changed the function's configuration, an environment variable | Replaced every environment; request 16 follows it |
+| B | 9:24:21pm | The dev lead | One `OPTIONS /watches`, answered 405 | Warmed the function; request 16 is disturbed |
+| C | 9:44:04pm to 9:53:01pm (the deploy job 9:44:57pm to 9:52:37pm) | PR #84's merge, run 47599721416 | Changed `infra/` only, an API Gateway route, and not the function's code or configuration | None known: no environment replaced |
+| D | 9:53:10pm | The dev lead | Two `OPTIONS /watches` within a second, answered 405 | Warmed the function; request 25 is disturbed |
+| E | 9:54:42pm | The dev lead | `GET /%77atches` | After request 25; none |
+| F | 9:54:53pm | The dev lead | `GET /watches` | After request 25; none |
+| G | 9:55:30pm | The dev lead | `DELETE /users/a%2Fb` | After request 25; none |
 
-**No other quiet gap contains any of these three** (observed in the table's times): the 5, 10 and
-20 minute gaps before requests 8, 9 and 10 ended at 9:06:53pm, before the deploy began (the deploy's
-start is "about 9:10pm", so a few minutes of doubt remain there); the 6 minute gap (22) ran from
-9:34:25pm to 9:40:25pm; the two 5 minute gaps (23, 24) ran from 9:40:25pm to 9:50:25pm.
+- **A** replaced every warm environment, so a request's first answer after it is cold because of
+  the deploy, not only because of the quiet. **Requests 1 to 15 (8:30pm to 9:08pm EST) came before
+  it**: request 10, the last after a long quiet, was at 9:06:53pm, 8 minutes 40 seconds before A
+  began.
+- **B** reached the function (405), so it invoked and warmed it. **Request 16, planned as 25
+  minutes of quiet after request 15, had only 8 minutes 48 seconds** since B, and met an
+  environment that A or B had made. **It is marked disturbed (A, B)**, and is used below only as a
+  sample of a gap of 8 minutes 48 seconds, and without the claim that nothing else touched it.
+- **C overlaps two quiet gaps**: the whole of the gap before request 24 (9:45:25pm to 9:50:25pm,
+  inside C's 9:44:04pm to 9:53:01pm) and the last 1 minute 21 seconds of the gap before request 23
+  (9:40:25pm to 9:45:25pm). **It does not change those readings, because it replaced no
+  environment**: it touched only `infra/`, an API Gateway route, and not the function's code or
+  configuration, so Lambda had no reason to replace the function's environment (the dev lead's
+  word, inferred as a consequence; **not observed** here). **Requests 23 and 24 were warm**, which
+  agrees: an environment replaced by C would have made one of them cold.
+- **D** reached the function (405) twice, which was invoked and warm at 9:53:10pm, 9 seconds after
+  C finished. **Request 25, planned as 4 minutes of quiet after request 24 (9:50:25pm), had 1
+  minute 15 seconds** since D: **it is marked disturbed (D) and is not a sample of any gap**. It is
+  warm, as it had to be, and it is left out of the warm figures below.
+- **E, F and G came after the schedule's last request** (request 25, 9:54:25pm), so **none of the
+  25 readings is affected**. All three reached the function.
 
-**Three requests came after the schedule's last one** (request 25, 9:54:25pm EST), so **none of
-the 25 readings is affected**: the dev lead's `GET /%77atches` at 9:54:42pm EST, its `GET
-/watches` at 9:54:53pm EST and its `DELETE /users/a%2Fb` at 9:55:30pm EST. All three reached the
-function.
-
-| When (EST) | Who | What | Effect on the readings |
-| --- | --- | --- | --- |
-| About 9:10pm to 9:24pm | The S01 deploy, run 47597284546 | Changed the function's environment variable | Replaced every environment; request 16 follows it |
-| 9:24:21pm | The dev lead | One `OPTIONS /watches`, answered 405 | Warmed the function; request 16 is disturbed (A) |
-| Just before 9:53:10pm | The PR #84 deploy, run 47599721416 | Added a route to API Gateway only | None known; the function's configuration did not change |
-| 9:53:10pm | The dev lead | Two `OPTIONS /watches` within a second, answered 405 | Warmed the function; request 25 is disturbed (B) |
-| 9:54:42pm | The dev lead | `GET /%77atches` | After request 25; none |
-| 9:54:53pm | The dev lead | `GET /watches` | After request 25; none |
-| 9:55:30pm | The dev lead | `DELETE /users/a%2Fb` | After request 25; none |
+**The other quiet gaps held none of these**: those before requests 8, 9 and 10 ended at 9:06:53pm,
+before A began; the 6 minute gap (22) ran from 9:34:25pm to 9:40:25pm, after B and before C; the
+gaps before 23 and 24 are C's, above.
 
 **The researcher sent no request to the API after request 25**, and none beyond the 25: D128 allows
 none unless the architect has approved it first.
@@ -166,7 +166,7 @@ server part of 500 ms or more, and every request is either under 60 ms or over 5
 | 13 | 9:07:38pm | 02:07:38Z | 15 s | 401 | 1 | 1 | 5 | 26 | 33 | Warm |
 | 14 | 9:07:54pm | 02:07:54Z | 16 s | 401 | 2 | 1 | 5 | 47 | 55 | Warm |
 | 15 | 9:08:09pm | 02:08:09Z | 15 s | 401 | 3 | 1 | 5 | 40 | 49 | Warm |
-| 16 | 9:33:09pm | 02:33:09Z | 8 min 48 s (planned 25 min) since the OPTIONS at 9:24:21pm | 401 | 25 | 1 | 5 | 541 | 572 | Cold, disturbed (a) |
+| 16 | 9:33:09pm | 02:33:09Z | 8 min 48 s (planned 25 min) since B at 9:24:21pm | 401 | 25 | 1 | 5 | 541 | 572 | Cold, disturbed (A, B) |
 | 17 | 9:33:24pm | 02:33:24Z | 15 s | 401 | 1 | 1 | 5 | 25 | 31 | Warm |
 | 18 | 9:33:39pm | 02:33:39Z | 15 s | 401 | 1 | 1 | 5 | 29 | 35 | Warm |
 | 19 | 9:33:54pm | 02:33:54Z | 15 s | 401 | 1 | 1 | 5 | 35 | 41 | Warm |
@@ -175,17 +175,19 @@ server part of 500 ms or more, and every request is either under 60 ms or over 5
 | 22 | 9:40:25pm | 02:40:25Z | 6 min | 401 | 18 | 1 | 5 | 528 | 552 | Cold |
 | 23 | 9:45:25pm | 02:45:25Z | 5 min | 401 | 24 | 0 | 5 | 51 | 79 | Warm |
 | 24 | 9:50:25pm | 02:50:25Z | 5 min | 401 | 3 | 1 | 5 | 40 | 50 | Warm |
-| 25 | 9:54:25pm | 02:54:25Z | 1 min 15 s (planned 4 min) since the OPTIONS at 9:53:10pm | 401 | 2 | 1 | 5 | 40 | 48 | Warm, disturbed (b) |
+| 25 | 9:54:25pm | 02:54:25Z | 1 min 15 s (planned 4 min) since D at 9:53:10pm | 401 | 2 | 1 | 5 | 40 | 48 | Warm, disturbed (D) |
 
 - **The quiet before a request** is the time since the previous request began. Requests 2 to 7, 11
   to 15 and 17 to 21 are the 15-second bursts.
 - **DNS** is the host's resolver: it is 18 to 71 ms on requests 1, 8, 9, 10, 16, 22 and 23, which
-  came after 5 minutes or more of quiet, and 1 to 12 ms on the other 18 (observed), so the
-  resolver's cache, not the API, explains it. It is **not** in the server part.
+  came after 5 minutes or more of quiet; 3 ms on request 24, which also came after 5 minutes, so
+  the cache did not always expire; and 1 to 12 ms on the other 17 (observed). It follows the time
+  since the host last asked, which the cold requests share with the long gaps, and **not the
+  function's start**. It is **not** in the server part.
 - **Connect** is 0 or 1 ms and **TLS** 5 ms in 24 of the 25 requests (10 ms in request 9): the host
   is near the endpoint, so the server part is nearly all there is.
-- **The reading of the disturbed ones**: (A) request 16 was cold; (B) request 25 was warm and
-  proves nothing, since the dev lead's request had warmed the function 75 seconds before.
+- **The reading of the disturbed ones**: request 16 (A, B) was cold; request 25 (D) was warm and
+  proves nothing, since the dev lead's requests had warmed the function 75 seconds before.
 
 ### The cold times and the warm times
 
@@ -194,26 +196,29 @@ server part of 500 ms or more, and every request is either under 60 ms or over 5
 | Cold | 5 (1, 9, 10, 16, 22) | 528 ms | 501 to 558 ms | 572 ms | 552 to 598 ms |
 | Warm | 19 (2 to 8, 11 to 15, 17 to 21, 23, 24) | 29 ms | 15 to 51 ms | 38 ms | 22 to 79 ms |
 
-- **The difference, the cold start's share of what a client sees, is about 500 ms**: 528 less 29
-  at the median of the server part (499 ms), and 572 less 38 at the median of the total (534 ms,
-  which holds the 20 or so extra milliseconds of the resolver on the cold requests). **DNS, connect
-  and TLS do not differ**, so **the whole of the difference is in the server part, which holds the
-  function's start** (inferred: nothing else on the path differs, but **the researcher cannot split
-  the 500 ms between Lambda's creation of the environment, the runtime's Init and the first request's
-  first-time work**, "What the function does at start").
+- **The difference, the cold start's share of what a client sees, is about 500 ms**: the server
+  part's 528 less 29 at the medians (499 ms). **The total's difference, 572 less 38 (534 ms), is
+  that plus about 20 ms of DNS**, which follows the quiet and not the cold start, and a little
+  noise. **Connect and TLS do not differ**, so **the whole of the cold start is in the server part,
+  which holds the function's start** (inferred: nothing else on the path differs, but **the
+  researcher cannot split the 500 ms between Lambda's creation of the environment, the runtime's
+  Init and the first request's first-time work**, "What the function does at start").
 - **The five cold requests are alike** (501 to 558 ms), whether they followed 6, 8 minutes 48
   seconds, 10 or 20 minutes of quiet, or, for request 1, a quiet of unknown length. **The cold
   start is a step, not a slope** (observed): a request is about 30 ms or about 530 ms.
-- **Where the environment is lost** (observed, with few samples): after **5 minutes** of quiet the
-  next request was warm **three times of three** (requests 8, 23 and 24: 45, 51 and 40 ms); after
-  **6 minutes** it was cold (request 22, 528 ms); after **8 minutes 48 seconds**, from a request that
-  had warmed it, cold (request 16, disturbed); after **10 minutes** and **20 minutes** cold
-  (requests 9 and 10). **So the environment was kept between 5 and 6 minutes after its last
-  request, and not beyond** (inferred from five samples; **a 4-minute gap was not sampled**).
-  **AWS documents no such time**: its documentation says only that Lambda keeps an environment "for
-  some time" and replaces them "every few hours" even under steady invocation (the lifecycle page
-  above). **The 5 to 6 minutes is what this run saw on one function, on one evening**, and it MAY
-  differ at another time.
+- **Where the environment is lost** (inferred, from seven gap samples, six of them clean): after
+  **5 minutes** of quiet the next request was warm **3 times of 3** (requests 8, 23 and 24: 45, 51
+  and 40 ms); after **6 minutes** it was cold (request 22, 528 ms, **the one 6-minute sample**);
+  after **8 minutes 48 seconds**, from a request that had warmed it, cold (request 16, the
+  disturbed sample); after **10 minutes** and **20 minutes** cold (requests 9 and 10). **So the
+  environment was warm at 5 minutes and cold at the one 6-minute sample and at every longer gap**,
+  which puts the edge between 5 and 6 minutes **if it is sharp, and one 6-minute sample cannot
+  show that**. **Only one clean sample came after 20 minutes or more** (request 10: the planned
+  25-minute one, request 16, was disturbed), and **a 4-minute gap was not sampled**. **AWS documents
+  no such time**: its documentation says only that Lambda keeps an environment "for some time" and
+  replaces them "every few hours" even under steady invocation (the lifecycle page above). **The 5
+  to 6 minutes is what this run saw on one function, on one evening**, and it can differ at
+  another time.
 - **The warm times are not all alike**: 15 to 51 ms, most under 41. **Nothing in the data separates
   a second environment from variation**, and the researcher cannot tell if one request met another
   environment (**not observed**).
@@ -230,7 +235,8 @@ server part of 500 ms or more, and every request is either under 60 ms or over 5
 - **Its Init, once per execution environment, is little.** `main` starts Tokio's multi-thread
   runtime, installs the `tracing` subscriber and hands `handle` to `lambda_runtime::run`. **Nothing
   else is built there**: the crate holds no `static`, `OnceLock` or `LazyLock` (observed by search).
-- **Everything else is done again in each invocation, in `handle`, before the request is read**:
+- **Everything else is done again in each invocation, in `handle`**: steps 1 to 5 before the
+  route runs, and step 6 the route:
   1. `config_from` reads and checks the six variables, among them the PEM public key and the JSON
      list of authorized parties (`config.rs`).
   2. `Api::new` builds the token verifier, which parses the RSA public key from its PEM
@@ -240,19 +246,20 @@ server part of 500 ms or more, and every request is either under 60 ms or over 5
      environment's region and static credentials, with the bounded timeouts and retries.
   4. `ApiRequest::from_event` parses the event; a malformed one is a 400.
   5. `aws_sdk_dynamodb::Client::from_conf` (cloned for the two stores) and
-     `aws_sdk_sqs::Client::from_conf` build **the SDKs' clients, and with them their default
-     HTTPS clients** (the `default-https-client` feature: rustls on aws-lc-rs), **on every request
-     and not once** (observed in `main.rs`).
+     `aws_sdk_sqs::Client::from_conf` build **the SDKs' clients on every request and not once**
+     (observed in `main.rs`), **and with them their default HTTPS clients** (the
+     `default-https-client` feature: rustls on aws-lc-rs; inferred, since the SDK's source was not
+     read, so whether that client is built here or at its first call is not known).
   6. `spawn_blocking` runs `Api::respond`, which for `GET /watches` with no token ends at the
      caller's check: no store or queue is called, and the answer is 401.
 - **So a cold request pays what a warm one pays, plus the environment's creation** (inferred):
   Lambda's download of the code and start of the environment, the runtime's Init, and the process's
   **first-time work**: the first use of aws-lc, of the TLS configuration and its root certificates
   when a client is first built (inferred from the SDK's feature, **not observed**: the researcher
-  did not read the SDK's source), and page faults of a cold binary, all on **about 0.14 of a vCPU**
+  did not read the SDK's source), and page faults of a cold binary, all on **0.145 of a vCPU**
   (256 MiB of the 1,769 MiB that is one vCPU; the AWS documentation read below).
 - **Which of these costs most is not observable from outside.** The warm requests do all six steps
-  and take a server part of about 20 to 55 ms (the table), which bounds the per-invocation work: it
+  and take a server part of 15 to 51 ms (the table), which bounds the per-invocation work: it
   is at most that, and the rest of a cold request's extra time is the environment's creation and
   the process's first use of things, **which only the function's own `Init Duration` and
   `Duration` in CloudWatch's REPORT line would split** (**not observed**: D120 (12), no agent MAY
@@ -291,10 +298,11 @@ pricing pages are built from, and the pages themselves:
 **A month is 30 days (2,592,000 seconds) in what follows**; with AWS's 730 hours (2,628,000
 seconds) each provisioned-concurrency figure is 1.4 percent higher, and it is given beside.
 **Every figure is before the free tiers**, which an account's other use also draws on and which
-this document cannot see. **The traffic is small**: D105's two users who call the API a few times a
-month, which the web app of v0.8 raises a little. At that traffic **nearly every request meets a
-cold function**, since the environment is lost after a few minutes (the table), so the cold start
-is the usual case for a person and not the rare one.
+this document cannot see. **The traffic is small**: Terry, 2026-11-30 (D83): "This deploy will
+have exactly two users who hit the site maybe once a month", which the web app of v0.8 raises a
+little. At that traffic **nearly every request meets a cold function**, since the environment is
+lost after a few minutes (the table), so the cold start is the usual case for a person and not the
+rare one.
 
 ### 1. A scheduled warming invocation
 
@@ -323,9 +331,10 @@ generous**, since the warm 401 took 30 ms in all, API Gateway included, and 0.25
 - **The arithmetic**, for 3 minutes: 43,200 / 3 = 14,400 invocations; 14,400 x 0.25 GB x 0.1 s =
   360 GB-seconds; 360 x $0.0000133334 = $0.0048; 14,400 x $0.0000002 = $0.00288; 14,400 x
   $0.000001 = $0.0144; the sum is $0.02208.
-- **All of it is inside the free tiers** (the Lambda free tier is 400,000 GB-seconds and 1 million
-  requests a month; Scheduler's is 14 million invocations), which the account's other functions
-  also draw on and which this document cannot see. **Its CloudWatch Logs are not priced here**: each
+- **About $0.02 a month before the free tiers, and inside them if the account's other use leaves
+  room**: the Lambda free tier is 400,000 GB-seconds and 1 million requests a month and
+  Scheduler's is 14 million invocations, which the account's other functions also draw on and
+  which this document cannot see. **Its CloudWatch Logs are not priced here**: each
   invocation writes about four lines, perhaps 0.5 KB, so 14,400 of them are about 7 MB a month
   (inferred), and no price was read.
 - **What it does not do.** **A burst** meets a cold environment for every request past the first
@@ -335,13 +344,21 @@ generous**, since the warm 401 took 30 ms in all, API Gateway included, and 0.25
   function** (S01's did, above) replaces the environment, and the next request, the ping or a
   person's, is cold, so **a person is exposed for up to the 3 minutes until the next ping**. And
   **Lambda replaces environments "every few hours"** on its own (the lifecycle page), which the ping
-  meets, more likely than a person does (inferred).
+  meets, more likely than a person does (inferred). **It also does not warm API Gateway**, which
+  the warm requests' 15 to 51 ms, API Gateway included, suggest costs no cold start of its own
+  (inferred).
 - **What it needs.** One schedule and one role in `app_stack.py` or `api.py`, of the same two
-  kinds the dispatcher and the notifier already have, and a way for the function to answer the
-  ping: **today a payload that is not an API Gateway event is a 400 (`ApiResponse::bad_event`)
-  after the configuration and the clients are built, and logs `Request other other: status 400`**,
-  which would be 14,400 log lines a month of noise. **How the function answers a ping, and whether
-  it builds the clients first, is the fix story's call** (E0.8-T02-S03). **The policy appears to
+  kinds the dispatcher and the notifier already have (**Scheduler is priced because the stack's
+  existing schedules use it; EventBridge's scheduled rules were not priced**), and a way for the
+  function to answer the ping: **today a payload that is not an API Gateway event is a 400
+  (`ApiResponse::bad_event`) after the configuration, the verifier and the clients'
+  configurations are built (steps 1 to 3) and before any SDK client is** (`ApiRequest::from_event`
+  fails before `Client::from_conf`), **and logs `Request other other: status 400`**, which would be
+  14,400 log lines a month of noise. **So a ping as the function stands builds no SDK client**,
+  and the first real request in a kept environment would then pay whatever first-use work the
+  clients' construction has (inferred; the table's warm requests do build them). **How the
+  function answers a ping, and whether it builds the clients first, is the fix story's call**
+  (E0.8-T02-S03). **The policy appears to
   need no change** (inferred from `infra/README.md`: the `Schedules` and `PassRoles` rows allow
   schedules, groups and roles named `itinerarywatch-*`, and the boundary allows
   `lambda:InvokeFunction` on `itinerarywatch-*`), which the story MUST check against the policy
@@ -365,8 +382,9 @@ vCPU**:
   100,000 of them are $0.0667; the requests are 100,000 x $0.0000002 = $0.02 at every size. **A
   cold invocation bills its Init as well** (the lifecycle page's "charged for this time"): about
   0.55 s at 1 GB is $0.0000073, at 256 MiB $0.0000018.
-- **At D105's traffic the cost is nothing**: even 1,769 MiB for 100,000 requests a month is 14
-  cents, and the traffic is hundreds, not hundreds of thousands (inferred from D105).
+- **At Terry's traffic (D83: "exactly two users who hit the site maybe once a month") the cost
+  is nothing**: even 1,769 MiB for 100,000 requests a month is 14 cents, and the traffic is a
+  handful of visits a month, not a hundred thousand requests (inferred from D83).
 - **The effect on the cold start is not measured, and cannot be from here**: it needs a deploy at
   each size and the same measurement again, which is cheap (a story, with one constant changed).
   **It is bounded**: the part of the 500 ms that is the function's own CPU work (the process's
@@ -416,7 +434,10 @@ vCPU**:
 with 1 on a **published version or an alias, not `$LATEST`** (the provisioned-concurrency page
 above). **It removes the cold start for as many concurrent requests as it holds**, 1 here, and the
 Init runs when the concurrency is configured and as Lambda recycles it, "even if the environment
-instance never processes a request" (the same page): **Lambda bills the initialization**.
+instance never processes a request" (the same page): **Lambda bills the initialization**, which
+at the cold start's 0.55 s and 0.25 GB is $0.0000018 an Init (the memory arithmetic below), so
+under a cent a month even at ten Inits a day (inferred), **and it is negligible beside the
+provisioned concurrency's own price**.
 
 **Its cost** (arm64, us-east-2, $0.0000033334 per GB-second provisioned), **for one environment
 for the whole month**:
@@ -431,8 +452,10 @@ for the whole month**:
   $0.0000033334 = $2.1600. **The invocations on it are billed apart**, at $0.0000077778 a
   GB-second and $0.20 a million requests, which is under a cent at this traffic (100,000 requests
   at 50 ms: 0.25 x 0.05 x 100,000 x $0.0000077778 = $0.0097).
-- **The 400,000 GB-second free tier does not cover it**: 648,000 is more, and it MAY apply to the
-  invocations only (the page was not read that closely: **not observed**).
+- **The free tier does not apply to it.** The Lambda pricing page says: "The Lambda free tier does
+  not apply to functions enabling Provisioned Concurrency." **Enabling it therefore takes the
+  function's own invocations out of the free tier too**: its requests and duration, a cent or so
+  at this traffic, are billed in full.
 - **About 100 times the warming schedule** ($2.16 against $0.0221), for **a guarantee the schedule
   does not give**: **no cold request for one at a time, including the first after a deploy** if
   the version's environment is ready before the alias moves to it (**not observed**: the researcher
@@ -451,11 +474,11 @@ for the whole month**:
 **The researcher recommends the scheduled warming invocation, every 3 minutes, and none of the other
 three, for now.** The reasons, each from the data above:
 
-- **It is the fix that matches the problem.** At two users and a few calls a month, a request is
-  cold because the environment was lost after 5 to 6 minutes of quiet; a ping every 3 minutes
-  keeps it from being lost, so a person's first call is a 30 ms one and not a 530 ms one. **It
-  works for the case that is nearly every case**, and **it costs about $0.02 a month**, before
-  free tiers.
+- **It is the fix that matches the problem.** At "exactly two users who hit the site maybe once a
+  month" (Terry, D83), a request is cold because the environment was lost after 5 to 6 minutes of
+  quiet; a ping every 3 minutes keeps it from being lost, so a person's first call is a server
+  part of about 30 ms and not about 530 ms. **It works for the case that is nearly every case**,
+  and **it costs about $0.02 a month**, before free tiers.
 - **Provisioned concurrency buys little more for 100 times the price.** What it adds, no cold start
   after a deploy and none whatever the environment's age, is a guarantee, and the traffic and the
   users do not need one: a half second once after a deploy is not an outage. Its code change in the
@@ -471,10 +494,12 @@ three, for now.** The reasons, each from the data above:
 
 **What Terry would be choosing between**, in his terms: nothing (about half a second on the first
 call after 5 minutes of quiet, which is almost every first call), the schedule (about 2 cents a
-month, and half a second only after a deploy or a burst), or provisioned concurrency ($2.16 a
-month, and not even that after a deploy). **If he chooses the schedule, E0.8-T02-S03 builds it
-and measures again with this document's method**, with a 4-minute gap and a 5-minute one sampled,
-since this run could not.
+month, and half a second only after a deploy that replaces the environment, a burst, or Lambda's
+own replacement of environments "every few hours"), or provisioned concurrency ($2.16 a month,
+which may also spare the first request after a deploy: **not observed**, as above). **If he
+chooses the schedule, E0.8-T02-S03 builds it and measures again with this document's method**,
+with the 4-minute gap sampled (and 7 and 8 minutes, if the cadence is to be longer), which this
+run could not; 5 minutes was sampled three times.
 
 ## What this document did not do
 
@@ -487,9 +512,11 @@ since this run could not.
   more than once. **A cold authorized request is slower than 530 ms by that**, and a warm one than
   30 ms; neither was measured, and the researcher MUST NOT send a token.
 - **It is one evening and few samples**: 5 cold and 19 warm; 3 samples of a 5-minute gap and one
-  of 6, with no clean sample at 4 minutes, 7 minutes or 8 minutes. **AWS documents no retention
-  time**, so the 5 to 6 minutes MAY differ on another day.
-- **It was disturbed three times** (above), and **it cannot see anyone else's request**: a caller
+  of 6, with no clean sample at 4, 7 or 8 minutes, **and only one clean sample after 20 minutes
+  or more** (request 10). **AWS documents no retention time**, so the 5 to 6 minutes can differ on
+  another day.
+- **It was disturbed four times before its end** (A to D, above: the deploys A and C and the
+  requests B and D), and **it cannot see anyone else's request**: a caller
   who warmed the function during a quiet gap would have turned a cold reading warm, and none of
   the cold readings shows that.
 - **It tried none of the fixes.** Their effects on the cold start are inferred, or bounded, and
