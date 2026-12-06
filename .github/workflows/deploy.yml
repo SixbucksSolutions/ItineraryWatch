@@ -12,6 +12,14 @@
 # when the stack has no custom domain, or either is not set; a failed Cloudflare call fails the job.
 # It MUST NOT print the token, the outputs file or Cloudflare's answers (scripts/api_cname.py).
 #
+# Last, it builds the web app in web/ from the same commit and deploys it to Cloudflare Workers with
+# `wrangler deploy` (D40, D120 3, E0.8-T01-S01): a Worker with assets and no code, on its custom
+# domain `itinerarywatch.com`, whose DNS record Cloudflare makes itself. It reads two repository
+# secrets, `CLOUDFLARE_WORKERS_TOKEN`, given to wrangler as `CLOUDFLARE_API_TOKEN`, and
+# `CLOUDFLARE_ACCOUNT_ID` (D92), which only this job reads. It skips with a notice when either is
+# not set, and the job succeeds; a failed Cloudflare call fails the job. It MUST NOT print either,
+# and the token's permissions (web/README.md) hold no DNS permission, so it touches no other record.
+#
 # What it MUST NOT do:
 # - Deploy `itinerarywatch-deploy-role`. That stack, GitHub's OIDC provider and the role this job
 #   assumes are Terry's, and so is the bootstrap (D43, D48): CI never changes its own role. The stack
@@ -62,6 +70,8 @@ env:
   # The cargo-lambda release and the ziglang it links the arm64 build with, as rust.yml pins them.
   CARGO_LAMBDA_VERSION: 1.9.2
   ZIGLANG_VERSION: 0.17.1
+  # Wrangler's telemetry is off: the frontend's deploy calls Cloudflare's API alone.
+  WRANGLER_SEND_METRICS: "false"
 
 jobs:
   deploy:
@@ -165,3 +175,33 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
         run: uv run --locked python -I ../scripts/api_cname.py "$RUNNER_TEMP/cdk-outputs.json"
+
+      # E0.8-T01-S01: the web app, after the API it calls is deployed with its CORS. Its exact
+      # dependencies, from web/package-lock.json; lifecycle scripts are not run, as web.yml.
+      - name: Install the web app's dependencies
+        working-directory: web
+        run: npm ci --ignore-scripts
+
+      # The build writes web/dist/, with _headers from web/instance.json (web/README.md).
+      - name: Build the web app
+        working-directory: web
+        run: npm run build
+
+      # D40, D120 3: `wrangler deploy` with web/wrangler.jsonc. A secret cannot be tested in `if:`,
+      # so the step tests its environment and skips with a notice, naming only the missing secret,
+      # when either is not set. Otherwise any failure of wrangler's fails the job. Both values are
+      # masked as secrets; neither is printed or passed on the command line.
+      - name: Deploy the web app
+        working-directory: web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          missing=""
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then missing="CLOUDFLARE_WORKERS_TOKEN"; fi
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then missing="${missing:+$missing and }CLOUDFLARE_ACCOUNT_ID"; fi
+          if [ -n "$missing" ]; then
+            echo "::notice::The web app was not deployed, since a repository secret is not set: $missing. web/README.md says how Terry sets them."
+            exit 0
+          fi
+          npm run deploy

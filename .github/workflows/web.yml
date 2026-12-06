@@ -1,0 +1,67 @@
+# Checks and builds the web app in web/ on each pull request and on each push to main (D13, D30,
+# E0.8-T01-S01): TypeScript 7's type check, oxlint with its type-aware rules, Biome's linter,
+# Prettier, Vitest's tests, Vite's build and wrangler's dry run of the Worker's configuration. A
+# finding in any of them fails the run. web/README.md documents each.
+# This workflow only runs the checks: it uses no secrets, makes no request to any site but npm's
+# registry, and deploys nothing. deploy.yml builds the same sources again and deploys them.
+name: Web
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: web-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Wrangler's telemetry is off: the dry run sends nothing anywhere.
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Installs the exact versions in web/package-lock.json, which web/package.json pins (D77).
+      # Lifecycle scripts are not run: the two that exist, esbuild's and workerd's, only check the
+      # platform binaries npm has already installed from their optional dependencies.
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint with oxlint
+        run: npm run lint:oxlint
+
+      - name: Lint with Biome
+        run: npm run lint:biome
+
+      - name: Format
+        run: npm run format:check
+
+      - name: Test
+        run: npm run test
+
+      - name: Build
+        run: npm run build
+
+      # Reads wrangler.jsonc and the build's assets, and stops before any call to the account.
+      - name: Check the Worker's configuration
+        run: npm run check:worker
