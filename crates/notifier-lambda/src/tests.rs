@@ -20,6 +20,7 @@ use sailing::{
     CruiseLine, Date, Day, Failure, FailureReason, Itinerary, Port, Sailing, SailingKey, TimeOfDay,
 };
 use serde_json::{Value, json};
+use summary::WebOrigin;
 use watch::{
     AlertState, Audience, Claim, DayResult, EmailAddress, MemoryWatchStore, Outcome as DayOutcome,
     Owner, OwnerClaim, Recipient, Search as WatchSearch, SendResult, Watch, WatchId, WatchStore,
@@ -402,6 +403,7 @@ struct World {
     users: Users,
     mailer: FakeMailer,
     searches: Vec<ConfiguredSearch>,
+    web_origin: Option<WebOrigin>,
 }
 
 impl World {
@@ -415,6 +417,7 @@ impl World {
             users: Users::new(),
             mailer: FakeMailer::default(),
             searches: rehearsal_searches().expect("The rehearsal's two searches"),
+            web_origin: None,
         }
     }
 
@@ -470,6 +473,7 @@ impl World {
             mode: Mode::Day,
             searches: self.searches.clone(),
             now: run_at(of_month),
+            web_origin: self.web_origin.clone(),
         };
         notify(
             &run,
@@ -502,6 +506,50 @@ impl World {
             .day_record(&watch_id("family"), day(of_month))
             .and_then(|record| record.result.clone())
     }
+}
+
+// Sailing links (E0.8-T01-S03).
+
+#[test]
+fn a_days_run_with_a_web_origin_links_each_sailing_and_without_one_does_not() {
+    let link = "https://example.com/sailings/celebrity/Celebrity%20Eclipse/2028-01-17";
+    let mut world = World::new();
+    world.baseline();
+    world.read(3, "22:00", "20:00");
+    world.run(3);
+    assert!(!world.mailer.given[0].text.contains("/sailings/"));
+    let without = world.mailer.given[0].text.clone();
+
+    let mut world = World::new();
+    world.web_origin = Some(WebOrigin::parse("https://example.com/").expect("An origin"));
+    world.baseline();
+    world.read(3, "22:00", "20:00");
+    world.run(3);
+    let text = &world.mailer.given[0].text;
+    assert!(
+        text.contains(&format!(
+            "departs 2028-01-17: 12 Night Southern Caribbean (EC12D059)\n{link}\n"
+        )),
+        "{text}"
+    );
+    let stripped: Vec<&str> = text.lines().filter(|line| *line != link).collect();
+    assert_eq!(stripped.join("\n") + "\n", without);
+}
+
+#[test]
+fn a_rehearsal_step_with_a_web_origin_links_each_sailing() {
+    let origin = WebOrigin::parse("https://example.com").expect("An origin");
+    let (ran, _) = rehearse_with_origin(2, Some(&origin));
+    let step = &ran[1];
+    let subject = rehearsal_subject(&format!("{REHEARSAL_TITLE}: 3 changes on 2026-12-02"));
+    let text = &the_email(step, &subject).text;
+    let links = text
+        .lines()
+        .filter(|line| line.starts_with("https://example.com/sailings/celebrity/"))
+        .count();
+    assert_eq!(links, 3, "{text}");
+    let (plain, _) = rehearse(2);
+    assert!(!the_email(&plain[1], &subject).text.contains("/sailings/"));
 }
 
 // Reading an answer.
@@ -1712,6 +1760,14 @@ struct StepRan {
 /// with the rehearsal's watch store made fresh at step 1, as step 1 empties the table. Returns
 /// what each step sent, and the watch store after the last.
 fn rehearse(last: u8) -> (Vec<StepRan>, MemoryWatchStore) {
+    rehearse_with_origin(last, None)
+}
+
+/// [`rehearse`], with the web origin the function's environment gives.
+fn rehearse_with_origin(
+    last: u8,
+    web_origin: Option<&WebOrigin>,
+) -> (Vec<StepRan>, MemoryWatchStore) {
     let searches = rehearsal_searches().expect("The rehearsal's two searches");
     let mut history = Memory::default();
     let mut watches = MemoryWatchStore::new();
@@ -1728,6 +1784,7 @@ fn rehearse(last: u8) -> (Vec<StepRan>, MemoryWatchStore) {
             mode: Mode::Rehearsal(step),
             searches: searches.clone(),
             now: UtcSeconds(step.read_at().0 + 1800),
+            web_origin: web_origin.cloned(),
         };
         let owner = Owner::new(address(OWNER), Some("Asia/Tokyo".to_owned())).expect("An owner");
         // A rehearsal's watch has recipients, so no user is ever read: these fail every read.

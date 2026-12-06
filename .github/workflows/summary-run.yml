@@ -2,9 +2,10 @@
 #
 # Invokes the notifier Lambda function, itinerarywatch-notifier, once, for the day's run or for a
 # rehearsal step, and writes what it decided to the job summary (E0.6-T03-S01, D96, D97). The
-# day's run (`{}`) decides every watch in itinerarywatch-data for the UTC day, emails each watch's
-# recipients its summary, if any of its searches changed, and emails the owner the day's search
-# alerts, each at most once a UTC day, exactly as the scheduled run does (crates/notifier-lambda). A
+# day's run (`{}`) decides every watch in itinerarywatch-data for the UTC day, emails each owned
+# watch's owner its summary, if any of its searches changed (a v0.6 watch that still holds its own
+# recipients emails them, D110), and emails the owner the day's search alerts, each at most once a
+# UTC day, exactly as the scheduled run does (crates/notifier-lambda; D104, D113). A
 # rehearsal step (`{"rehearsal": n}`) decides the rehearsal's one watch on step n's day, 2026-12-0n,
 # from itinerarywatch-rehearsal, and emails the owner only, each subject starting with
 # `Rehearsal:`; it is run after rehearsal-run.yml's step n (docs/epics/v0.6.md, "The demo"). The
@@ -49,7 +50,7 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: The day's run (sends to every watch's recipients), or a rehearsal step, 1 to 4 (sends to the owner only)
+        description: The day's run (sends each owned watch's owner its summary), or a rehearsal step, 1 to 4 (sends to the owner only)
         required: true
         type: choice
         options:
