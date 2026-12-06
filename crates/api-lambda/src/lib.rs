@@ -19,7 +19,9 @@
 //!   a request** (D129, #74, E0.8-T02-S03): [`Payload::read`] recognises it before reading a
 //!   request, and the binary answers it with `null`, reading no token, store or queue, making no
 //!   network call and logging nothing above debug. **It MUST NOT be logged as a failed request.**
-//!   It comes after the configuration's check, so a misconfigured deploy still fails each ping.
+//!   It comes after the configuration's check, so a misconfigured deploy writes an error line
+//!   naming the variable to the function's log within 3 minutes, which Terry MAY read; nothing
+//!   monitors or alarms on it.
 //!   Every other payload that is not a payload format 2.0 request is still the 400
 //!   ([`ApiResponse::bad_event`]).
 //! - **The token is read from the `Authorization` header only, never from a cookie** (D106), and

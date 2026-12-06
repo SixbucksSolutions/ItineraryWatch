@@ -497,9 +497,10 @@ cargo lambda build --release --arm64 --locked
   2.0 always holds `version`, `rawPath` and `requestContext`. **The binary answers it after the
   configuration's four checks and before any SDK client is built**: it returns `null`, which the
   asynchronous invocation discards, reads no token, store or queue, makes no network call, and
-  logs one debug line, which the default level, `INFO`, drops. So **a misconfigured deploy still
-  fails every ping**, with the variable named in its error line. **Every other payload that is not
-  a payload format 2.0 request is still the 400 it was**, logged `Request other other: status
+  logs one debug line, which the default level, `INFO`, drops. So **a misconfigured deploy writes
+  an error line naming the variable to the function's log within 3 minutes**, which Terry MAY
+  read; nothing monitors or alarms on it, and no agent reads that log. **Every other payload that
+  is not a payload format 2.0 request is still the 400 it was**, logged `Request other other: status
   400`, a near miss such as `{"warm":false}` or `{"warm":true,"x":1}` included; `src/event.rs`'s
   tests check the ping, the near misses and that a real event is never taken for it, and
   `infra/tests/test_api.py` that the schedule's input is the constant byte for byte.

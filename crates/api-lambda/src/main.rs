@@ -9,8 +9,9 @@
 //! - **The warming ping MUST NOT be logged as a failed request** (D129, #74): the schedule
 //!   `itinerarywatch-api-warming` invokes the function every 3 minutes with exactly
 //!   [`api_lambda::WARMING_PING`], `{"warm":true}`. **It is answered after the configuration's
-//!   four checks**, so that a misconfigured deploy fails every ping and is noticed within minutes
-//!   with no traffic, **and before any SDK client is built**: it returns `null`, which nothing
+//!   four checks**, so that a misconfigured deploy writes an error line naming the variable to the
+//!   function's log within 3 minutes, which Terry MAY read; nothing monitors or alarms on it.
+//!   **It is answered before any SDK client is built**: it returns `null`, which nothing
 //!   reads, reads no token, store or queue, makes no network call, and logs one debug line, which
 //!   the default level drops.
 //! - **A malformed event is a 400 JSON answer, not a panic** ([`api_lambda::ApiResponse::bad_event`]),

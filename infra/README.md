@@ -813,8 +813,9 @@ before the free tiers.
   checks its configuration, and before it reads a token, a store or the queue, it returns `null`
   and logs nothing above debug. **A ping MUST NOT be logged as a failed request** (D129). Every
   other payload that is not an API Gateway event, a near miss such as `{"warm":false}` included,
-  is still the `400` it was. **A misconfigured deploy still fails every ping**, with its error
-  line naming the variable, so it shows within 3 minutes even with no traffic. Lambda's own
+  is still the `400` it was. **A misconfigured deploy writes an error line naming the variable to
+  the function's log within 3 minutes**, which Terry MAY read. Nothing monitors or alarms on it:
+  the asynchronous invocation has no destination, and no agent reads CloudWatch. Lambda's own
   `START`, `END` and `REPORT` lines are still written for each ping, as for any invocation.
 - **The schedule's role, `itinerarywatch-api-warming-schedule`**, MAY invoke the API function
   and nothing else (`InvokeApi`), only EventBridge Scheduler in this account MAY assume it
