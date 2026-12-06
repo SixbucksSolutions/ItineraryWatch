@@ -1,6 +1,6 @@
 [package]
 name = "api-lambda"
-description = "The API Lambda function: the HTTP API's sign-in, its users', watches' and sailings' routes and v0.7's demo page, behind Clerk's session token (E0.7-T02-S01, E0.7-T03-S01, E0.8-T01-S02, D104, D106, D120)."
+description = "The API Lambda function: the HTTP API's sign-in, its users', watches' and sailings' routes and v0.7's demo page, behind Clerk's session token, and the warming ping's answer (E0.7-T02-S01, E0.7-T03-S01, E0.8-T01-S02, E0.8-T02-S03, D104, D106, D120, D129)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

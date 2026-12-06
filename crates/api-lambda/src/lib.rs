@@ -15,6 +15,13 @@
 //!   ([`AUTHORIZED_PARTIES_VARIABLE`]), the publishable key ([`PUBLISHABLE_KEY_VARIABLE`]) and
 //!   the checks queue's URL ([`QUEUE_VARIABLE`]). **A refusal names the variable and MUST NOT
 //!   hold its value.**
+//! - **The warming ping, exactly [`WARMING_PING`], `{"warm":true}`, is answered at once and is not
+//!   a request** (D129, #74, E0.8-T02-S03): [`Payload::read`] recognises it before reading a
+//!   request, and the binary answers it with `null`, reading no token, store or queue, making no
+//!   network call and logging nothing above debug. **It MUST NOT be logged as a failed request.**
+//!   It comes after the configuration's check, so a misconfigured deploy still fails each ping.
+//!   Every other payload that is not a payload format 2.0 request is still the 400
+//!   ([`ApiResponse::bad_event`]).
 //! - **The token is read from the `Authorization` header only, never from a cookie** (D106), and
 //!   is verified as [`Verifier`]'s rustdoc says: RS256 only, the issuer exactly, 5 seconds' leeway,
 //!   `azp` one of the configured origins exactly and `sts` exactly `active`.
@@ -93,7 +100,7 @@ pub use config::{
     AUTHORIZED_PARTIES_VARIABLE, Config, ConfigError, ISSUER_VARIABLE, PUBLIC_KEY_VARIABLE,
     PUBLISHABLE_KEY_VARIABLE, QUEUE_VARIABLE, TABLE_VARIABLE, TokenSettings, config_from,
 };
-pub use event::{ApiRequest, ApiResponse, BadEvent};
+pub use event::{ApiRequest, ApiResponse, BadEvent, Payload, WARMING_PING, is_warming_ping};
 pub use sailings::{FRESH_UNTIL, max_age};
 pub use token::{Caller, LEEWAY_SECONDS, Refusal, Verifier};
 pub use watches::{HOLD_BACK_FROM, MAX_URL_BYTES};

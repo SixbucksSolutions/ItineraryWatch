@@ -6,7 +6,15 @@
 //! - **The configuration is read and checked once per invocation, before the request is read**
 //!   ([`api_lambda::config_from`]); a refusal is logged by the variable's name, never its value,
 //!   and fails the invocation, which API Gateway answers with a 500.
-//! - **A malformed event is a 400 JSON answer, not a panic** ([`api_lambda::ApiResponse::bad_event`]).
+//! - **The warming ping MUST NOT be logged as a failed request** (D129, #74): the schedule
+//!   `itinerarywatch-api-warming` invokes the function every 3 minutes with exactly
+//!   [`api_lambda::WARMING_PING`], `{"warm":true}`. **It is answered after the configuration's
+//!   four checks**, so that a misconfigured deploy fails every ping and is noticed within minutes
+//!   with no traffic, **and before any SDK client is built**: it returns `null`, which nothing
+//!   reads, reads no token, store or queue, makes no network call, and logs one debug line, which
+//!   the default level drops.
+//! - **A malformed event is a 400 JSON answer, not a panic** ([`api_lambda::ApiResponse::bad_event`]),
+//!   logged as `Request other other: status 400`, a near miss at the ping included.
 //! - **The stores' and the queue's calls MUST run inside `tokio::task::spawn_blocking`** (D50):
 //!   `store::DynamoStore` and `dispatcher_lambda::SqsQueue` run the SDKs' futures on the runtime's
 //!   handle. Every `DynamoDB` and SQS call is bounded by the checker's constants
@@ -23,7 +31,7 @@
 
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use api_lambda::{Api, ApiRequest, ApiResponse, Handled, REQUEST_DEADLINE, config_from};
+use api_lambda::{Api, ApiResponse, Handled, Payload, REQUEST_DEADLINE, config_from};
 use checker_lambda::dynamodb_config;
 use dispatcher_lambda::{SqsQueue, sqs_config};
 use lambda_runtime::{Error, LambdaEvent, service_fn, tracing};
@@ -60,10 +68,19 @@ async fn handle(event: LambdaEvent<Value>) -> Result<Value, Error> {
         tracing::error!("{refusal}");
         Error::from(refusal)
     })?;
-    let Ok(request) = ApiRequest::from_event(&event.payload) else {
-        let response = ApiResponse::bad_event();
-        tracing::info!("Request other other: status {}", response.status);
-        return Ok(response.to_event());
+    let request = match Payload::read(&event.payload) {
+        // The schedule's warming ping (D129): the configuration above is checked, and nothing
+        // else is done; it is no request, so it has no request's log line.
+        Payload::WarmingPing => {
+            tracing::debug!("Warming ping");
+            return Ok(Value::Null);
+        }
+        Payload::Malformed(_) => {
+            let response = ApiResponse::bad_event();
+            tracing::info!("Request other other: status {}", response.status);
+            return Ok(response.to_event());
+        }
+        Payload::Request(request) => request,
     };
     let runtime = tokio::runtime::Handle::current();
     let client = aws_sdk_dynamodb::Client::from_conf(client_config);

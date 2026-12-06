@@ -376,7 +376,8 @@ class AppStack(Stack):
     MAY invoke it too, and the same GitHub role, assumed by `summary-run.yml`. And it holds the API
     (E0.7-T04-S02, `api.py`): an HTTP API whose one route sends every request to a Rust Lambda
     function, with its log group and role, and, once the owner's certificate's id is configured,
-    its custom domain. Later stories add the rest of the backend (D34).
+    its custom domain; and the function's warming schedule, every 3 minutes, with a role of its
+    own (E0.8-T02-S03, D129). Later stories add the rest of the backend (D34).
 
     `data_table` and `rehearsal_table` are the two tables, and `checks_queue` the checks queue, for
     the functions that later stories grant access to them: E0.7-T04-S02's API sends to the queue.
