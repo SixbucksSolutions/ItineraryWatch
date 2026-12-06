@@ -40,8 +40,9 @@ recorded here.
 - **The fixes' costs, at us-east-2 arm64 prices read on 2026-12-05**: a warming schedule every 3
   minutes about **$0.02 a month** before free tiers (inside them if the account's other use leaves
   room); more memory **nothing the traffic would notice**, but with an effect on the cold start
-  that is **not measured**; less work at start nothing in AWS, and **at most 30 ms**, as above; **provisioned concurrency $2.16 a month** for one
-  environment at 256 MiB, about 100 times the warming schedule.
+  that is **not measured**; less work at start nothing in AWS, and **at most 30 ms**, as above;
+  **provisioned concurrency $2.16 a month** for one environment at 256 MiB, about 100 times the
+  warming schedule.
 - **The recommendation is the warming schedule, every 3 minutes**, and no other fix for now: it
   makes nearly every request warm for about two cents a month. It does not help a burst, or the
   first request after a deploy, and the document says what each costs. **The decision is Terry's.**
