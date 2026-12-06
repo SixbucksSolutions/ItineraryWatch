@@ -15,6 +15,7 @@ from itinerarywatch_infra.api import (
     API_ANSWER_SECONDS,
     API_INTEGRATION_TIMEOUT_SECONDS,
     API_MANIFEST,
+    API_PREFLIGHT_ROUTE_KEY,
     API_REQUEST_DEADLINE_SECONDS,
     API_START_SECONDS,
     API_TABLE_ACTIONS,
@@ -431,9 +432,13 @@ def test_every_path_and_method_goes_to_the_function_with_no_authorizer() -> None
     assert integration["PayloadFormatVersion"] == "2.0"
     assert integration["IntegrationUri"] == {"Fn::GetAtt": [function_id, "Arn"]}
     assert "CredentialsArn" not in integration
-    _, route = _only(template, "AWS::ApiGatewayV2::Route")
-    assert route["RouteKey"] == "$default"
-    assert route["AuthorizationType"] == "NONE"
+    _, route = _named(template, "AWS::ApiGatewayV2::Route", "RouteKey", "$default")
+    assert route == {
+        "ApiId": {"Ref": api_id},
+        "RouteKey": "$default",
+        "AuthorizationType": "NONE",
+        "Target": route["Target"],
+    }
     assert _resolved(route["Target"]) == f"integrations/<{integration_id}>"
     assert not template.find_resources("AWS::ApiGatewayV2::Authorizer")
     _, permission = _only(template, "AWS::Lambda::Permission")
@@ -470,6 +475,41 @@ def test_cors_allows_the_web_origin_alone_with_the_apis_methods_and_headers() ->
         "MaxAge": 86400,
     }
     assert "ExposeHeaders" not in api["CorsConfiguration"]
+
+
+def test_api_gateway_answers_every_preflight_through_a_route_with_no_integration() -> None:
+    """One `OPTIONS /{proxy+}` route, with no target and no authorizer (D127).
+
+    `$default` catches `OPTIONS` too: after S01's deploy it sent a preflight to the function, which
+    answered 405. A route with no integration is answered by API Gateway from its CORS settings.
+    """
+    template = _template()
+    api_id, _ = _only(template, "AWS::ApiGatewayV2::Api")
+    routes = template.find_resources("AWS::ApiGatewayV2::Route")
+    assert sorted(route["Properties"]["RouteKey"] for route in routes.values()) == [
+        "$default",
+        API_PREFLIGHT_ROUTE_KEY,
+    ]
+    assert API_PREFLIGHT_ROUTE_KEY == "OPTIONS /{proxy+}"
+    _, preflight = _named(template, "AWS::ApiGatewayV2::Route", "RouteKey", API_PREFLIGHT_ROUTE_KEY)
+    assert preflight == {
+        "ApiId": {"Ref": api_id},
+        "RouteKey": "OPTIONS /{proxy+}",
+        "AuthorizationType": "NONE",
+    }
+    assert "Target" not in preflight
+
+
+@pytest.mark.parametrize("context", [{}, WITH_DOMAIN, {"webOrigin": "https://example.com"}])
+def test_the_preflight_route_is_always_beside_a_cors_configuration(
+    context: Mapping[str, object],
+) -> None:
+    """API Gateway answers a preflight from the API's CORS settings, which every synth has."""
+    template = _template(context)
+    _, api = _only(template, "AWS::ApiGatewayV2::Api")
+    assert api["CorsConfiguration"]["AllowOrigins"]
+    assert api["CorsConfiguration"]["AllowMethods"]
+    _named(template, "AWS::ApiGatewayV2::Route", "RouteKey", API_PREFLIGHT_ROUTE_KEY)
 
 
 def test_cors_follows_a_self_hosters_web_origin() -> None:

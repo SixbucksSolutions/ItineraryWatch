@@ -696,7 +696,8 @@ call CloudFormation makes for the notifier's resources and the identity, and che
 which `app_stack.py` calls with the data table and the checks queue).
 
 - **The HTTP API, `itinerarywatch-api`**, uses payload format 2.0, with one route, `$default`, to
-  one Lambda integration: the function routes every path itself (`crates/api-lambda`). **It has no
+  one Lambda integration: the function routes every path itself (`crates/api-lambda`). Its one other
+  route, `OPTIONS /{proxy+}`, has no integration and answers the CORS preflight (D127). **It has no
   authorizer**, since the function checks Clerk's token itself (D106), and **no CDN** (D104). Its
   default `execute-api` endpoint is switched off (`DisableExecuteApiEndpoint`), so it is reached
   only through its custom domain.
@@ -704,18 +705,26 @@ which `app_stack.py` calls with the data table and the checks queue).
   `webOrigin`, `https://itinerarywatch.com` (`web/README.md`): that one origin; the methods `GET`,
   `POST`, `PATCH` and `DELETE`; the headers `Authorization` and `Content-Type`; no credentials,
   since the token is a header and never a cookie (D106); and a preflight `max-age` of 86,400
-  seconds. **AWS documents that, once CORS is configured, API Gateway answers a preflight `OPTIONS`
-  itself, even with no `OPTIONS` route, adds the configured headers to each answer from the
-  integration, and ignores an integration's own CORS headers**
+  seconds. **AWS documents that, once CORS is configured, API Gateway adds the configured headers
+  to each answer from the integration, and ignores an integration's own CORS headers**
   (<https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-cors.html>); the function
   sets none. `tests/test_api.py` pins the configuration, and that the crate sets no
   `Access-Control-` header.
-  - **The stack's only route is `$default`, with no authorizer.** The same page says `$default`
-    catches every method, `OPTIONS` included, and gives its remedy for `$default` with an
-    authorizer. **Whether API Gateway answers the preflight itself on this API is to be confirmed
-    by one `OPTIONS` request from the host after the deploy**, with an `Origin` of the web origin
-    and an `Access-Control-Request-Method`. If the function answers it instead, with its 405, an
-    `OPTIONS /{proxy+}` route is AWS's remedy, and a later story builds it.
+  - **The preflight is answered by API Gateway through an `OPTIONS /{proxy+}` route with no
+    integration and no authorizer** (D127, E0.8-T01-S01's second PR). The same AWS page says
+    `$default` catches every method, `OPTIONS` included, and that a route with no integration is
+    answered by API Gateway from the CORS configuration, its remedy for `$default`. **After S01's
+    first deploy, one preflight from the host at 9:24:21pm EST on 2026-12-05**, `OPTIONS /watches`
+    with `Origin: https://itinerarywatch.com`, `Access-Control-Request-Method: POST` and no token,
+    **was answered `405` with `Allow: GET, POST` by the function**, with API Gateway's CORS headers
+    added (PR #83's comment). A browser refuses a preflight that is not `2xx`, so every call from
+    the web app with a token would have failed. **The function MUST NOT answer `OPTIONS`**: a
+    preflight never runs it, and never waits on its cold start (#74). `tests/test_api.py` pins the
+    route, with no `Target`, beside the unchanged `$default`.
+  - **`/{proxy+}` does not match the root, `/`**, so an `OPTIONS /` still reaches the function.
+    The web app calls no API route at `/`, and v0.7's demo page there is same-origin.
+  - **After its deploy, one preflight from the host MUST answer `2xx`** with
+    `access-control-allow-origin: https://itinerarywatch.com` (D127).
 - **Its one stage, `$default`, deploys every change itself and is throttled to 10 requests a
   second, with bursts of 20**, for every route. That throttle is the API's guard on cost: a request
   over it is API Gateway's 429, which invokes nothing.
@@ -807,6 +816,19 @@ which it sets with `UpdateApi`, `apigateway:PATCH` on `/apis/<id>`, under `ApiOw
 with `DeleteCorsConfiguration`, `apigateway:DELETE` on `/apis/<id>/cors`, under `ApiOwned` and
 `HttpApiChildren`. The registry schema lists no other permission for it. `tests/test_policies.py`
 checks both calls; neither policy nor the boundary changes.
+
+**The preflight's route needs no policy change either** (D127). It is an `AWS::ApiGatewayV2::Route`,
+a kind the stack already makes for `$default`, and its deploy makes one call:
+
+| Call | IAM action and resource | Allowed by |
+| --- | --- | --- |
+| `CreateRoute`, on this deploy | `apigateway:POST` on `/apis/<id>/routes` | `HttpApiChildren` in `itinerarywatch-cfn-exec-2`, on `/apis/*/*` |
+| `UpdateRoute`, on a later change to it | `apigateway:PATCH` on `/apis/<id>/routes/<id>` | The same |
+| `DeleteRoute`, on its removal or a rollback | `apigateway:DELETE` on `/apis/<id>/routes/<id>` | The same |
+
+A route takes no tags, so no tagging call is made, and its reads are `ApiRead`'s `GET`. **This
+matters since `itinerarywatch-cfn-exec-2` is at IAM's limit of five versions** (D117).
+`tests/test_policies.py` pins the statement and the three calls.
 
 #### The API's one policy change
 
