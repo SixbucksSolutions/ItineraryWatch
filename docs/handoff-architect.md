@@ -44,9 +44,9 @@ RFC 2119 keywords; the capitals are load-bearing.
    sailing's versions stay numbered (D142). **Its story card is #88**, in Ready For Work and in
    `v0.8`'s tickets, and epic card #76's description is refreshed. **The keeper makes its plan
    lease at the turn boundary, in D80's order**, once T05's dev lead is archived, on Terry's
-   "Start T06" relayed to it. v0.8's cap stays at Terry's 32.2 hours (D131) unless he raises it; the
-   architect proposed 35.95. After T06's deploy, Terry checks it with the architect as D141 says,
-   and the outcome is added to `docs/runs/v0.8-web-app.md`. Then Terry's acceptance of v0.8.
+   "Start T06" relayed to it. **v0.8's cap is 38 hours**, on Terry's word (D141). After T06's
+   deploy, Terry checks it with the architect as D141 says, and the outcome is added to
+   `docs/runs/v0.8-web-app.md`. Then Terry's acceptance of v0.8.
 8. **Check the first summary that carries sailing links** (D120, 2; D138), due from the notifier's
    run at 10:30am UTC on 2026-12-07, when Terry has one: each link opens its sailing's page.
 
