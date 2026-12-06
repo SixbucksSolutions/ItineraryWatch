@@ -1,0 +1,104 @@
+// Fakes for the unit tests (E0.8-T02-S01): an API behind a fake `fetch`, and a page's context over
+// `fake-clerk.ts`' Clerk. No test loads Clerk's package or makes a request. RFC 2119 keywords; the
+// capitals are load-bearing: **every value here MUST be made up**, with `example.com` addresses,
+// made-up UUIDs and zones that are not the family's.
+import { type Api, apiClient, type Fetch, type Send } from "./api.ts";
+import { type Auth, authOf, type ClerkLike } from "./auth.ts";
+import type { Context } from "./context.ts";
+import { startSession } from "./session.ts";
+
+/** The fake API's origin. */
+export const API_ORIGIN = "https://api.example.com";
+
+/** The fake app's origin. */
+export const APP_ORIGIN = "https://app.example.com";
+
+/** A made-up user id, a UUIDv4. */
+export const USER_ID = "3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b";
+
+/** One request the fake `fetch` was sent. */
+export interface Sent {
+  readonly url: string;
+  readonly method: string;
+  readonly authorization: string | null;
+  readonly contentType: string | null;
+  readonly body: unknown;
+}
+
+/** An answer the fake `fetch` gives: a status and a JSON body or a text, or a network failure. */
+export type Answer =
+  { readonly status: number; readonly body?: unknown; readonly text?: string } | "offline";
+
+/** A fake `fetch` that records each request and gives the next of `answers`. */
+export class FakeFetch {
+  public readonly sent: Sent[] = [];
+  readonly #answers: Answer[];
+
+  public constructor(...answers: readonly Answer[]) {
+    this.#answers = [...answers];
+  }
+
+  /** Queues more answers. */
+  public answer(...answers: readonly Answer[]): void {
+    this.#answers.push(...answers);
+  }
+
+  public readonly fetch: Fetch = (url: string, init: Send) => {
+    this.sent.push({
+      url,
+      method: init.method,
+      authorization: init.headers.Authorization,
+      contentType: init.headers["Content-Type"] ?? null,
+      body: init.body === undefined ? undefined : (JSON.parse(init.body) as unknown),
+    });
+    const answer = this.#answers.shift();
+    if (answer === undefined) {
+      return Promise.reject(new Error("The fake fetch has no answer left."));
+    }
+    if (answer === "offline") {
+      return Promise.reject(new TypeError("Failed to fetch"));
+    }
+    const text = answer.text ?? (answer.body === undefined ? "" : JSON.stringify(answer.body));
+    return Promise.resolve(new Response(text, { status: answer.status }));
+  };
+}
+
+/** A user's JSON as the API answers it, its address made up. */
+export function userJson(timeZone: string | null): Readonly<Record<string, unknown>> {
+  return { id: USER_ID, email: "someone@example.com", timeZone };
+}
+
+/** The API's client over `send`, with tokens from `auth`. */
+export function fakeApi(auth: Auth, send: Fetch): Api {
+  return apiClient(API_ORIGIN, auth.token, send);
+}
+
+/**
+ * A page's context over a fake Clerk, or one that could not be loaded, and a fake `fetch`, at
+ * `pathname`, in a browser whose zone is `browserZone`, or names none when it is `null`.
+ */
+export function fakeContext(
+  clerk: ClerkLike | "unavailable",
+  send: Fetch,
+  pathname = "/",
+  browserZone: string | null = "Asia/Tokyo",
+): Context {
+  const session = startSession(
+    () =>
+      clerk === "unavailable"
+        ? Promise.reject(new Error("Clerk could not be loaded."))
+        : Promise.resolve(authOf(clerk)),
+    (auth) => fakeApi(auth, send),
+  );
+  return {
+    session: () => session,
+    origin: APP_ORIGIN,
+    pathname,
+    browserZone: () => browserZone ?? undefined,
+  };
+}
+
+/** A function that ignores what it is given, for a page whose views a test does not read. */
+export function ignore(): void {
+  // Nothing: the test reads the fakes, not the views.
+}

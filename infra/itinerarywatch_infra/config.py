@@ -131,6 +131,11 @@ MINUTES_A_DAY = 24 * 60
 API_FUNCTION_NAME = f"{NAME_PREFIX}-api"
 API_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-api-execution"
 API_NAME = f"{NAME_PREFIX}-api"
+# The API's warming schedule (E0.8-T02-S03, D129, #74), which invokes the API function every 3
+# minutes so that one execution environment stays warm, and the role of its own it invokes with,
+# which MAY invoke the API function and nothing else.
+API_WARMING_SCHEDULE_NAME = f"{NAME_PREFIX}-api-warming"
+API_WARMING_SCHEDULE_ROLE_NAME = f"{NAME_PREFIX}-api-warming-schedule"
 # The API function's variables, which `crates/api-lambda` reads (`src/config.rs`): the table's is
 # the checker's, and the queue's the dispatcher's (`dispatcher_lambda::QUEUE_VARIABLE`).
 API_ISSUER_VARIABLE = "ITINERARYWATCH_CLERK_ISSUER"

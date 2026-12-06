@@ -15,6 +15,14 @@ origin alone (`webOrigin`), and API Gateway puts the headers on each answer from
 sets none. **A preflight reaches the function through `$default`**, which catches `OPTIONS` too,
 and the function answers it 204 (D127); an `OPTIONS /{proxy+}` route with no integration did not
 keep `OPTIONS` from it, and was removed.
+
+**The function is kept warm** (E0.8-T02-S03, D129, #74): an EventBridge Scheduler schedule,
+`itinerarywatch-api-warming`, invokes it directly every 3 minutes, not through API Gateway, with
+the constant input `{"warm":true}`, which `crates/api-lambda` answers at once and does not log as
+a request (`WARMING_PING`). Its role MAY invoke the API function and nothing else, and only
+EventBridge Scheduler in this account MAY assume it. **The schedule invokes asynchronously, so the
+function's asynchronous retries are turned off**: a ping that failed is not sent again, and the
+next one comes 3 minutes later.
 """
 
 import json
@@ -29,6 +37,7 @@ from aws_cdk import aws_certificatemanager as acm
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
+from aws_cdk import aws_scheduler as scheduler
 from aws_cdk import aws_sqs as sqs
 from cargo_lambda_cdk import BundlingOptions, RustFunction
 
@@ -41,6 +50,8 @@ from itinerarywatch_infra.config import (
     API_PUBLIC_KEY_VARIABLE,
     API_PUBLISHABLE_KEY_VARIABLE,
     API_QUEUE_VARIABLE,
+    API_WARMING_SCHEDULE_NAME,
+    API_WARMING_SCHEDULE_ROLE_NAME,
     CHECKER_TABLE_VARIABLE,
     CHECKS_QUEUE_NAME,
     CONTEXT_CLERK_PUBLIC_KEY,
@@ -116,6 +127,13 @@ API_CORS_METHODS = (
 API_CORS_HEADERS = ("Authorization", "Content-Type")
 API_CORS_MAX_AGE = Duration.days(1)
 
+# The warming schedule (E0.8-T02-S03, D129): every 3 minutes, which leaves two minutes of margin
+# under the 5 minutes of quiet an environment was seen kept for (docs/research/cold-start.md), with
+# the ping `crates/api-lambda` recognises exactly (`WARMING_PING` in `src/event.rs`, which
+# `tests/test_api.py` checks this against).
+API_WARMING_EXPRESSION = "rate(3 minutes)"
+API_WARMING_INPUT = '{"warm":true}'
+
 # The longest queue URL the environment holds: SQS's in `us-east-2`, a 12-digit account id and the
 # queue's name. The stack's value is a token until deploy, so its size is checked as this one's.
 QUEUE_URL_SIZE_SAMPLE = f"https://sqs.{REGION}.amazonaws.com/{'0' * 12}/{CHECKS_QUEUE_NAME}"
@@ -181,10 +199,13 @@ def add_api(
 ) -> ApiResources:
     """Add the API to `stack`: its function, log group, role, HTTP API, stage and domain.
 
+    And the function's warming schedule and that schedule's role (D129).
+
     The custom domain, its mapping and its output are added only when `config` names a
     certificate. `queue` is the checks queue, to which a search no watch held before is sent (D113).
     """
     function = _function(stack, table, queue, config)
+    _warming_schedule(stack, function)
     integration = integrations.HttpLambdaIntegration(
         "ApiIntegration",
         function,
@@ -320,7 +341,9 @@ def _function(
     # No reserved concurrency: the stage's throttle is the guard on cost, and a reservation would
     # take from the account's unreserved pool, which agentspace shares (D46), to turn requests the
     # throttle lets through into 500s. API Gateway invokes it synchronously, so Lambda's
-    # asynchronous retries never apply, and none is configured.
+    # asynchronous retries never apply to a request; the warming schedule invokes it
+    # asynchronously (D129), and Lambda's two retries of a failed ping are turned off, as the
+    # dispatcher's and the notifier's are, since the next ping comes 3 minutes later.
     return RustFunction(
         stack,
         "Api",
@@ -336,7 +359,51 @@ def _function(
         ),
         memory_size=API_MEMORY_MIB,
         timeout=Duration.seconds(API_TIMEOUT_SECONDS),
+        retry_attempts=0,
         environment=api_environment(config, queue),
         role=role,
         log_group=log_group,
+    )
+
+
+def _warming_schedule(stack: Stack, function: lambda_.IFunction) -> None:
+    # Its own role, as the dispatcher's and the notifier's schedules have: it MAY invoke the API
+    # function and nothing else, and only EventBridge Scheduler in this account MAY assume it.
+    role = iam.Role(
+        stack,
+        "ApiWarmingScheduleRole",
+        role_name=API_WARMING_SCHEDULE_ROLE_NAME,
+        description="Assumed by the API's warming schedule to invoke the API function (D129).",
+        assumed_by=iam.ServicePrincipal(
+            "scheduler.amazonaws.com",
+            conditions={"StringEquals": {"aws:SourceAccount": stack.account}},
+        ),
+        inline_policies={
+            "InvokeApi": iam.PolicyDocument(
+                statements=[
+                    iam.PolicyStatement(
+                        actions=["lambda:InvokeFunction"],
+                        resources=[function.function_arn],
+                    ),
+                ],
+            ),
+        },
+    )
+    # Every 3 minutes, with no retry and no flexible window, in the default group, as the other
+    # schedules are. A rate has no time of day, so it is given no time zone. Its input is the
+    # constant ping, which the function answers at once (D129).
+    scheduler.CfnSchedule(
+        stack,
+        "ApiWarmingSchedule",
+        name=API_WARMING_SCHEDULE_NAME,
+        description="Keeps the API function warm with a ping every 3 minutes (D129, #74).",
+        schedule_expression=API_WARMING_EXPRESSION,
+        flexible_time_window=scheduler.CfnSchedule.FlexibleTimeWindowProperty(mode="OFF"),
+        state="ENABLED",
+        target=scheduler.CfnSchedule.TargetProperty(
+            arn=function.function_arn,
+            role_arn=role.role_arn,
+            input=API_WARMING_INPUT,
+            retry_policy=scheduler.CfnSchedule.RetryPolicyProperty(maximum_retry_attempts=0),
+        ),
     )

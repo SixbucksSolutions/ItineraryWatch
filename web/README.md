@@ -4,17 +4,24 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 This is ItineraryWatch's web app (D13, D40): Svelte 5 on Vite, in TypeScript, built as static
 files and served by Cloudflare Workers static assets at `https://itinerarywatch.com`. It talks to
-the API at `https://api.itinerarywatch.com` only (D13). E0.8-T01-S01 made it, with one page: the
-signed-out home page at `/`, which says what ItineraryWatch is. Sign-in is E0.8-T02-S01's.
+the API at `https://api.itinerarywatch.com` and Clerk's Frontend API at
+`https://clerk.itinerarywatch.com` only (D13, D120 4). E0.8-T01-S01 made it, with the signed-out
+home page at `/`, which says what ItineraryWatch is. E0.8-T02-S01 added signing in through Clerk's
+Account Portal, the signed-in `/` with the caller's watches, and `/settings`, the caller's time zone
+([Signing in](#signing-in)). E0.8-T02-S02 added the privacy policy at `/privacy`, linked from
+every page.
 
 ## Its pages
 
 | Path | Page | Component | Made by |
 | --- | --- | --- | --- |
-| `/` | `home` | `src/pages/Home.svelte`: what ItineraryWatch is, and a link to `/privacy` | E0.8-T01-S01; the link to `/privacy`, E0.8-T02-S02 |
+| `/` | `home` | `src/pages/Home.svelte`: signed out, what ItineraryWatch is and "Sign in"; signed in, the caller's watches | E0.8-T01-S01, E0.8-T02-S01 |
+| `/settings` | `settings` | `src/pages/Settings.svelte`: the caller's time zone | E0.8-T02-S01 |
 | `/privacy` | `privacy` | `src/pages/Privacy.svelte`: the instance's privacy policy, signed in or out, and the privacy policy of its Google OAuth app (D120 10) | E0.8-T02-S02 |
 | Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page | E0.8-T01-S01 |
 
+- **Every page MUST link to `/privacy`**, from the footer in `src/App.svelte`, signed in or out:
+  Google asks that an OAuth app's privacy policy be prominent in its interface (E0.8-T02-S02).
 - **The privacy policy is Terry's instance's, and MUST be true of it**: each statement in it is
   checked against this repository, and its text MUST NOT change without Terry's approval (D120 10,
   D132). Its contact is `privacy@itinerarywatch.com`, which Terry approved with the text (D134).
@@ -26,10 +33,16 @@ signed-out home page at `/`, which says what ItineraryWatch is. Sign-in is E0.8-
 | `package.json`, `package-lock.json` | The web app's own dependencies, each pinned to an exact version (D77), and its npm scripts. The root `package.json` holds the Markdown checks only |
 | `instance.json` | The instance's frontend configuration, all public ("For a self-hoster") |
 | `index.html` | The one HTML page, which Vite builds with the hashed script and stylesheet |
-| `src/main.ts` | The entry: it asks the router for the address's page and mounts it |
+| `src/main.ts` | The entry: it starts loading Clerk and the session, asks the router for the address's page and mounts it |
 | `src/router.ts` | The router: a path to the name of its page |
 | `src/pages.ts` | Each page's name to its Svelte component |
 | `src/instance.ts` | Reads `instance.json` and checks it |
+| `src/auth.ts` | The sign-in, `Auth`, behind a small interface over Clerk's package: whether a user is signed in, the session's token, sign-in and sign-out |
+| `src/api.ts` | The API's client: a fresh token before each call, and every failure mapped to words |
+| `src/session.ts` | The page load's session: Clerk loaded, then `POST /login` when a user is signed in |
+| `src/context.ts` | What every page is given, the sign-in and sign-out every page offers, and the header's state |
+| `src/home.ts`, `src/settings.ts` | The state of `/` and of `/settings` |
+| `src/testing.ts`, `src/fake-clerk.ts` | The tests' fakes: a `fetch` that records each request, and a Clerk whose every token is new |
 | `src/headers.ts` | Cloudflare's `_headers` file: the cache rules and the security headers |
 | `src/App.svelte`, `src/pages/*.svelte` | The components: markup and wiring only |
 | `src/app.css` | The one stylesheet |
@@ -75,8 +88,11 @@ a finding in any of them MUST fail it (D30).
 | `npm run check:worker` | `wrangler deploy --dry-run`: reads `wrangler.jsonc` and `dist/`, and stops before any call to Cloudflare's account |
 | `npm run check` | All of the above, in that order |
 
-- **`npm ci --ignore-scripts` is enough**: the two lifecycle scripts in the tree, esbuild's and
-  workerd's, only check the platform binaries npm installs from their optional dependencies.
+- **`npm ci --ignore-scripts` is enough**: the lifecycle scripts in the tree are esbuild's and
+  workerd's, which only check the platform binaries npm installs from their optional dependencies;
+  `fsevents`', an optional dependency for macOS that npm does not install on Linux; and two that
+  came with Clerk's package, `core-js`' and `browser-tabs-lock`'s `postinstall`, which only print a
+  message. None is needed.
 - **Each rule turned off or changed is listed in its linter's configuration with a one-line
   reason** (D30), and a rule MAY be silenced in one place only with an inline comment that names
   it and gives the reason.
@@ -99,14 +115,99 @@ a finding in any of them MUST fail it (D30).
     hold, such as an old build's script, with `index.html`, which would then be cached for a year
     under a name a later build MAY serve again.
   - **The Content Security Policy** allows the app's own scripts, styles, images and fonts only,
-    and connections to the API's origin from `instance.json` alone, with `default-src 'none'`, no
-    inline script or style, `base-uri`, `form-action` and `frame-ancestors` all `'none'`. **Clerk's
-    Frontend API is added by E0.8-T02-S01**, with sign-in, and not before.
+    connections to the API's origin and Clerk's Frontend API's origin, both from `instance.json`,
+    and workers from `blob:` URLs, with `default-src 'none'`, no inline script or style,
+    `base-uri`, `form-action` and `frame-ancestors` all `'none'`. [Its sources](#the-content-security-policy)
+    gives the reason for each.
   - **The hardening headers**: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
     `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy` and
     `Cross-Origin-Resource-Policy` `same-origin`, a `Permissions-Policy` that refuses the camera,
     the microphone, the location, payment and USB, and `Strict-Transport-Security` for a year,
     without `includeSubDomains`, so that no other name in the zone is bound by it.
+
+## Signing in
+
+**Sign-in goes through Clerk's Account Portal, at `accounts.itinerarywatch.com`** (D120 4). The app
+uses Clerk's official JavaScript package for the session and its token only, and draws no sign-in
+form of its own.
+
+- **The package is `@clerk/clerk-js`, pinned to 6.50.1 (D77), in its `no-rhc` build**
+  (`@clerk/clerk-js/no-rhc`), which `src/auth.ts` imports only when the page loads Clerk. Clerk
+  calls it its JavaScript SDK, and its quickstart's npm route uses it with Vite
+  (<https://clerk.com/docs/js-frontend/getting-started/quickstart>). Since version 6 its UI is a
+  separate bundle, `@clerk/ui`, which is loaded only when it is given to `load()`; the app gives
+  none, so no UI, and none of Clerk's styles, is loaded.
+  - **Why `no-rhc`**: the package's `exports` offer two builds for a browser, the default and
+    `no-rhc` ("no remotely hosted code", made for Clerk's browser extension SDK). Read for this
+    story, the default build's code can add a `<script>` from another host: Cloudflare's
+    Turnstile CAPTCHA (`challenges.cloudflare.com`), Stripe's (`js.stripe.com`) and Coinbase's
+    wallet code, each for a sign-in form or billing that this app does not use. The `no-rhc`
+    build holds none of it, its Web3 wallets' modules are stubbed, and it is about 840KB against
+    the default's 1.5MB. **Clerk's documentation does not describe `no-rhc`**: it is in the
+    package's `exports`, and its contents are from reading the package.
+  - **Its size is accepted.** About 456KB of the built 836KB chunk is two word lists of zxcvbn,
+    the password-strength estimator, its common passwords and a diceware list, measured for this
+    story; zxcvbn's own matching code adds more. They are inlined as string literals in
+    `clerk.no-rhc.mjs`, which is already bundled, so Vite cannot tree-shake them, and they serve
+    only Clerk's password UI, which this app never loads.
+  - **Every upgrade of `@clerk/clerk-js` MUST re-check, before it merges, that the `no-rhc` build
+    still exists and that a real sign-in still works** (D135), since Clerk does not document
+    `no-rhc` for a web app. The build's check SHOULD also confirm that its code still adds no
+    script, style, image or frame from another host.
+  - **Its telemetry runs on a development instance only** (its code checks the instance type), so
+    nothing is sent to `clerk-telemetry.com` from this production instance.
+- **"Sign in"** calls Clerk's `redirectToSignIn` with `redirectUrl` the page's own path on the app's
+  origin (`src/auth.ts`' `returnUrl`). With no `signInUrl` given, Clerk's sign-in URL is the
+  instance's own, its Account Portal, which comes back to `redirect_url`
+  (<https://clerk.com/docs/guides/account-portal/direct-links>).
+- **`POST /login` is called once on each page load on which Clerk reports a signed-in user**
+  (`src/session.ts`, D104), before any other call: its answer holds the user's id, which
+  `/users/{id}` and `?user=` (D125) need. The app keeps nothing of its own between page loads, so
+  each load logs in again; the Account Portal's return is a page load, so each sign-in is followed
+  by a login.
+- **The known cost**: each full page load loads Clerk, gets a token and sends `POST /login` before
+  the page's own call, since the app stores nothing of its own.
+- **Each API call fetches the session's token from Clerk's `getToken()` just before it is sent**,
+  as `Authorization: Bearer`, since a token lives 60 seconds (D106). **The app MUST NOT keep,
+  log, show or store a token**; Clerk's package keeps its own, in the browser.
+- **A token Clerk does not give is a sign-in that has ended, and the page MUST offer "Sign in"**:
+  `getToken()` giving `null`, or rejecting, is not a network failure, and its failure carries
+  `signIn` (`src/api.ts`' `Result`), so that `/` and `/settings` show "Sign in" when the session
+  ends mid-page.
+- **Every failure is shown in words, never as the API's JSON** (`src/api.ts`' `WORDS`): a refused
+  token, a record not found, an unknown time zone, a caller with no user yet, API Gateway's
+  throttling (429), a server error, API Gateway's own 5xx, a network failure, a sign-in that has
+  ended and an answer of the wrong shape each have a sentence.
+- **"Sign out"** calls Clerk's `signOut` with `redirectUrl` the app's `/`, the signed-out home page.
+- **What a page shows**: the signed-in `/` lists the caller's watches from `GET /watches`, each by
+  its title and linked to `/watches/{id}`, with "New watch" (`/watches/new`) and "Settings".
+  `/settings` shows the stored time zone from `GET /users/{id}`, sets one typed in or the
+  browser's own (`Intl.DateTimeFormat().resolvedOptions().timeZone`) and clears it, with
+  `PATCH /users/{id}` (D120 6). A signed-out visit to `/settings` asks the visitor to sign in, and
+  comes back to it. A user's address is not shown.
+- **The tests use a fake Clerk and a fake `fetch`** (`src/fake-clerk.ts`, `src/testing.ts`): no
+  test loads Clerk's package or makes a request.
+
+### The Content Security Policy
+
+**Clerk documents the sources its SDKs need on "Configure Clerk Content-Security-Policy headers"**
+(<https://clerk.com/docs/guides/secure/best-practices/csp-headers>, read on 2026-12-06). The policy
+allows only those this app's build of Clerk loads:
+
+| Directive | Sources | Why |
+| --- | --- | --- |
+| `default-src` | `'none'` | Nothing is allowed that a directive below does not name |
+| `script-src`, `style-src`, `img-src`, `font-src`, `manifest-src` | `'self'` | The app's own hashed files only, with nothing inline |
+| `connect-src` | The API's origin and Clerk's Frontend API's origin, both from `instance.json` | The API's calls, and Clerk's calls to its Frontend API, which Clerk's page lists under `connect-src` |
+| `worker-src` | `blob:` | Clerk's package runs its session's timers, which refresh the token, in a worker it makes from a `blob:` URL; its code warns "Consider adding worker-src blob: to your CSP" when the worker is refused. Clerk's page lists `'self' blob:`; the app has no worker of its own, so `'self'` is left out |
+| `base-uri`, `form-action`, `frame-ancestors` | `'none'` | No base, no form sent by the browser, and no framing |
+
+**Left out, since only Clerk's UI components, its CAPTCHA or its sign-in forms need them, and the
+Account Portal hosts those:** `script-src` and `frame-src` `https://challenges.cloudflare.com`
+(Cloudflare's bot protection) and `https://*.protect.clerk.com`, with `connect-src`
+`https://*.protect.clerk.com:*` (Clerk's fraud protection); `img-src` `https://img.clerk.com`; and
+`style-src` `'unsafe-inline'`, which Clerk's page needs "due to Clerk's usage of runtime CSS-in-JS
+for styling", in its UI. The `no-rhc` build's code names none of those hosts and injects no style.
 
 ## How it deploys
 
@@ -287,7 +388,7 @@ stack's (D3). Every value in it is public:
 | --- | --- | --- |
 | `apiOrigin` | `https://api.itinerarywatch.com` | The API's origin, `https://` and the stack's `apiDomainName`. The Content Security Policy allows connections to it alone |
 | `clerkPublishableKey` | `pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA` | The instance's Clerk publishable key, the stack's `clerkPublishableKey` |
-| `clerkFrontendApiOrigin` | `https://clerk.itinerarywatch.com` | The instance's Clerk Frontend API's origin, the stack's `clerkIssuer` |
+| `clerkFrontendApiOrigin` | `https://clerk.itinerarywatch.com` | The instance's Clerk Frontend API's origin, the stack's `clerkIssuer`. The Content Security Policy allows connections to it |
 
 - **`src/instance.ts` checks it in the build and the tests**: each origin MUST be `https://` and a
   lowercase host with no path or port, the publishable key MUST be `pk_live_` or `pk_test_` and

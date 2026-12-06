@@ -2749,3 +2749,74 @@ with both searches healthy and nothing failed.
 32.2 hours. By 12:39pm EST it had used 15.42 hours with 4 of its 11 stories done, about 11 of them
 idle (overnight, and waiting on Terry), and T02 to T05 need about 16.75 hours by D107's rule. The
 turns' caps are unchanged: `v0.8-T02` is 3.75 hours, its budget of 150 minutes plus half.
+
+## D132: Agents draft all policy text in full, for Terry's approval
+
+**Terry, 2026-12-06**: "You can draft all policy text for my approvals." **Every policy text**
+(v0.8's privacy policy, and any terms, consent-screen wording or notice later) **MUST reach Terry
+as a complete draft**, written by the story's writer and checked by the architect, with each choice
+he must make proposed rather than left as a gap, such as the contact the privacy policy names.
+**No policy text MAY merge without his approval** (D121), which this does not change.
+
+## D133: E0.8-T02-S03's calls on the warming ping
+
+The architect's calls on PR #88, which D129 left to the story and its dev lead put to it.
+
+1. **The ping MUST be exactly the one-key JSON object `{"warm":true}`, answered with `null`.** The
+   schedule invokes the function asynchronously, so the answer is discarded. Any other event that
+   is not API Gateway's keeps today's `400` and its log line, a near miss included.
+2. **The ping is answered after the function's configuration is checked**, so a misconfigured
+   deploy writes an error line naming the variable every 3 minutes. That is accepted as a signal:
+   nothing alarms on it, but it is there for whoever looks.
+3. **The API function's asynchronous retries MUST be 0**, as the dispatcher's and the notifier's
+   are, so that a failing ping is not run three times. API Gateway's synchronous calls are not
+   affected.
+4. **Lambda's own `START`, `END` and `REPORT` lines are written for each ping**, about 14,400 a
+   month, within the 30 days' retention. They are accepted.
+
+**The SDK clients are still built for each request**, so an authenticated request in a warm
+environment still opens a connection to DynamoDB. D129 accepts this; building them once per
+environment is the next lever, if the re-measurement shows it matters.
+
+## D134: The privacy policy is approved as drafted
+
+**Terry, 2026-12-06**: "approved", of the privacy policy E0.8-T02-S02 drafted (PR #87), sent to
+him in full with its seven proposals (D132):
+
+1. **The contact is a `privacy@` address at the domain, received by Cloudflare Email Routing** and
+   forwarded to a destination Terry picks, which MUST NOT be written down anywhere. Setting up
+   Email Routing is Terry's; until he does, the policy's line that Cloudflare forwards that mail is
+   not yet true. The apex held no MX and no SPF record on 2026-12-06, so its records clash with
+   nothing.
+2. **A user's account is removed by hand on request**: the account, its watches and their
+   summaries' records, the Clerk account, and the address's registration with SES.
+3. **A copy of a user's records is given on request.**
+4. **Search URLs and the shared history are kept indefinitely** after an account is removed (D10).
+5. **Before a change to how a user's address or Google data is used, the operator emails each user
+   and asks for their agreement.**
+6. **The operator is unnamed.** Terry MAY name Sixbucks Solutions LLC if Google's reviewer asks.
+7. **Effective 2026-12-06.**
+
+**The address goes into the page and `web/README.md` in one commit on PR #87, after this
+approval**, and #87 merges after E0.8-T02-S01, with a link to `/privacy` on every page.
+
+## D135: E0.8-T02-S01's calls on signing in on the web
+
+The architect's calls on PR #89, which E0.8-T02-S01's dev lead put to it.
+
+1. **The web app uses `@clerk/clerk-js` 6.50.1 through its `no-rhc` build** ("no remotely hosted
+   code", made for Clerk's browser extension SDK), about 836KB against the default's 1.5MB. It
+   loads no script from Clerk's servers, so the CSP's `script-src 'self'` holds; sign-in itself,
+   and any bot check it needs, runs on Clerk's Account Portal, not in the app. **Clerk does not
+   document `no-rhc` for a web app, so every upgrade of the package MUST re-check that the build
+   still exists and that a real sign-in still works**, before it merges.
+2. **The CSP adds Clerk's Frontend API to `connect-src`, and `blob:` to `worker-src`**, as Clerk's
+   page on CSP headers lists, and nothing else.
+3. **`POST /login` is sent once per page load that has a session**, at the cost of one extra call
+   a load, so that a user's address follows Clerk's on every visit.
+4. **"Sign in" returns the user to the page they were on.**
+5. **The web app never shows the user's address**, and a failed `POST /login` leaves the Clerk
+   session as it is, so that a retry needs no new sign-in.
+
+**A real sign-in is untested until E0.8-T05-S01's demo**, as the epic requires: no agent MAY sign
+in to Clerk.

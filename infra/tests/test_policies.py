@@ -1676,3 +1676,88 @@ def test_no_deploy_can_read_change_or_delete_a_certificate(action: str) -> None:
     assert not [
         s for s in _statements(EXECUTION) if s["Sid"] in {"Certificates", "OwnCertificates"}
     ]
+
+
+# The API's warming schedule (E0.8-T02-S03, D129, #74): a schedule, its role and the function's
+# asynchronous invocation's settings, each of a kind the stack already has. No widening, which
+# matters since `itinerarywatch-cfn-exec-2` is at IAM's limit of five versions (D117).
+
+API_WARMING_SCHEDULE = (
+    f"arn:aws:scheduler:us-east-2:{ACCOUNT}:schedule/default/itinerarywatch-api-warming"
+)
+API_WARMING_SCHEDULE_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-api-warming-schedule"
+# What CloudFormation calls for them: the checker's schedule, its role and its function's
+# `AWS::Lambda::EventInvokeConfig`, made the API's.
+API_WARMING_DEPLOY = [
+    (
+        action,
+        resource.replace(CHECKER_SCHEDULE, API_WARMING_SCHEDULE)
+        .replace(CHECKER_SCHEDULE_ROLE, API_WARMING_SCHEDULE_ROLE)
+        .replace(CHECKER_FUNCTION, API_FUNCTION),
+    )
+    for action, resource in CHECKER_DEPLOY
+    if resource in {CHECKER_SCHEDULE, CHECKER_SCHEDULE_ROLE} or "EventInvokeConfig" in action
+]
+
+
+def test_the_warming_deploy_names_the_schedule_its_role_and_the_apis_invoke_settings() -> None:
+    """The list the next test checks holds the three new resources' calls, and no checker's."""
+    assert {resource for _, resource in API_WARMING_DEPLOY} == {
+        API_WARMING_SCHEDULE,
+        API_WARMING_SCHEDULE_ROLE,
+        API_FUNCTION,
+        f"{API_FUNCTION}:$LATEST",
+    }
+    actions = {action for action, _ in API_WARMING_DEPLOY}
+    assert {
+        "scheduler:CreateSchedule",
+        "iam:CreateRole",
+        "iam:PutRolePolicy",
+        "iam:PassRole",
+        "lambda:PutFunctionEventInvokeConfig",
+    } <= actions
+
+
+@pytest.mark.parametrize(("action", "resource"), API_WARMING_DEPLOY)
+def test_the_execution_policy_allows_the_warming_schedules_deploy(
+    action: str, resource: str
+) -> None:
+    """Each call CloudFormation makes for the warming schedule is allowed: no policy change."""
+    assert _allows(EXECUTION, action, resource)
+
+
+@pytest.mark.parametrize(
+    ("action", "resource", "statement"),
+    [
+        ("scheduler:CreateSchedule", API_WARMING_SCHEDULE, "Schedules"),
+        ("iam:CreateRole", API_WARMING_SCHEDULE_ROLE, "RolesWithBoundary"),
+        ("iam:PutRolePolicy", API_WARMING_SCHEDULE_ROLE, "RolesWithBoundary"),
+        ("iam:GetRole", API_WARMING_SCHEDULE_ROLE, "Roles"),
+        ("iam:PassRole", API_WARMING_SCHEDULE_ROLE, "PassRoles"),
+        ("lambda:PutFunctionEventInvokeConfig", f"{API_FUNCTION}:$LATEST", "Functions"),
+    ],
+)
+def test_each_warming_call_is_allowed_by_the_statement_meant(
+    action: str, resource: str, statement: str
+) -> None:
+    """The statements `infra/README.md` names for the warming schedule are those that allow it."""
+    allowing = [allowing["Sid"] for allowing in _allows(EXECUTION, action, resource)]
+    assert allowing == [statement]
+
+
+def test_the_warming_schedules_role_has_the_boundary_and_is_passed_to_the_scheduler() -> None:
+    """Its role is made with the boundary (D47), and MAY be passed to EventBridge Scheduler."""
+    for action in ("iam:CreateRole", "iam:PutRolePolicy"):
+        assert _conditions(EXECUTION, action, API_WARMING_SCHEDULE_ROLE) == [
+            {"StringEquals": {"iam:PermissionsBoundary": BOUNDARY_ARN}},
+        ]
+    (passing,) = _allows(EXECUTION, "iam:PassRole", API_WARMING_SCHEDULE_ROLE)
+    assert "scheduler.amazonaws.com" in passing["Condition"]["StringEquals"]["iam:PassedToService"]
+
+
+def test_the_boundary_lets_the_warming_schedules_role_invoke_the_api_function() -> None:
+    """The boundary's `InvokeFunctions` covers the role's one permission, unconditioned."""
+    assert _conditions(PERMISSIONS_BOUNDARY_NAME, "lambda:InvokeFunction", API_FUNCTION) == [None]
+    assert [
+        s["Sid"] for s in _allows(PERMISSIONS_BOUNDARY_NAME, "lambda:InvokeFunction", API_FUNCTION)
+    ] == ["InvokeFunctions"]

@@ -119,7 +119,8 @@ def test_the_stack_holds_the_probe_the_checker_and_nothing_else() -> None:
     that schedule's role (E0.6-T03-S01), which `test_notifier.py` checks;
     and the API's HTTP API, integration, route and stage, its function, its permission for API
     Gateway, its log group and its role, with no custom domain while no certificate id is given
-    (E0.7-T04-S02), which `test_api.py` checks.
+    (E0.7-T04-S02), and its asynchronous invocation's settings, its warming schedule and that
+    schedule's role (E0.8-T02-S03), which `test_api.py` checks.
     """
     resources = _template().to_json()["Resources"].values()
     assert sorted(resource["Type"] for resource in resources) == [
@@ -129,15 +130,15 @@ def test_the_stack_holds_the_probe_the_checker_and_nothing_else() -> None:
         "AWS::ApiGatewayV2::Stage",
         "AWS::DynamoDB::Table",
         "AWS::DynamoDB::Table",
-        *["AWS::IAM::Role"] * 11,
-        *["AWS::Lambda::EventInvokeConfig"] * 4,
+        *["AWS::IAM::Role"] * 12,
+        *["AWS::Lambda::EventInvokeConfig"] * 5,
         "AWS::Lambda::EventSourceMapping",
         *["AWS::Lambda::Function"] * 7,
         "AWS::Lambda::Permission",
         *["AWS::Logs::LogGroup"] * 7,
         "AWS::SES::EmailIdentity",
         *["AWS::SQS::Queue"] * 2,
-        *["AWS::Scheduler::Schedule"] * 2,
+        *["AWS::Scheduler::Schedule"] * 3,
     ]
 
 

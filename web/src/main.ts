@@ -1,14 +1,31 @@
-// The web app's entry: draws the page the address shows (E0.8-T01-S01).
+// The web app's entry: loads Clerk, logs the user in if they are signed in, and draws the page the
+// address shows (E0.8-T01-S01, E0.8-T02-S01). Wiring only: each step is a tested module's.
 import { mount } from "svelte";
 
+import { apiClient } from "./api.ts";
 import "./app.css";
 import App from "./App.svelte";
+import { loadClerk } from "./auth.ts";
+import { type Context, intlZone } from "./context.ts";
+import { instance } from "./instance.ts";
 import { pages } from "./pages.ts";
 import { resolve } from "./router.ts";
+import { startSession } from "./session.ts";
 
 const target = document.querySelector("#app");
 if (target === null) {
   throw new Error("index.html has no #app element.");
 }
-const route = resolve(globalThis.location.pathname);
-mount(App, { target, props: { page: pages[route.page] } });
+const send = globalThis.fetch.bind(globalThis);
+const session = startSession(
+  () => loadClerk(instance),
+  (auth) => apiClient(instance.apiOrigin, auth.token, send),
+);
+const context: Context = {
+  session: () => session,
+  origin: globalThis.location.origin,
+  pathname: globalThis.location.pathname,
+  browserZone: intlZone,
+};
+const route = resolve(context.pathname);
+mount(App, { target, props: { page: pages[route.page], context } });

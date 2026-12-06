@@ -7,6 +7,10 @@ describe("resolve", () => {
     expect(resolve("/")).toEqual({ page: "home", params: {} });
   });
 
+  it("shows the settings page at /settings", () => {
+    expect(resolve("/settings")).toEqual({ page: "settings", params: {} });
+  });
+
   it("shows the privacy policy at /privacy", () => {
     expect(resolve("/privacy")).toEqual({ page: "privacy", params: {} });
   });
@@ -19,6 +23,9 @@ describe("resolve", () => {
     "/ ",
     "/%E0%A4%A",
     "/HOME",
+    "/settings/",
+    "/Settings",
+    "/settings/x",
     "/privacy/",
     "/Privacy",
   ])("shows Not found at %j", (pathname) => {
