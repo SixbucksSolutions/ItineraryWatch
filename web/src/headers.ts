@@ -12,9 +12,12 @@
 //   hold, such as an old build's script, with `index.html`, which MUST NOT be cached for a year
 //   under a name a later build MAY serve again. The `/*` rule's `Cache-Control` is detached first,
 //   since Cloudflare joins two values of one header with a comma.
-// - **The Content Security Policy allows only the app's own scripts, styles, images and fonts,
-//   and connections to the API's origin alone.** Clerk's Frontend API is added with sign-in, by
-//   E0.8-T02-S01, and not before. No inline script or style MAY be allowed.
+// - **The Content Security Policy allows only the app's own scripts, styles, images and fonts;
+//   connections to the API's origin and Clerk's Frontend API's origin, both from `instance.json`;
+//   and workers from `blob:` URLs, which Clerk's package makes for its session's timers**
+//   (E0.8-T02-S01, `web/README.md`). Nothing that only Clerk's UI components, its CAPTCHA or its
+//   sign-in forms need is allowed: the Account Portal hosts those. No inline script or style MAY
+//   be allowed.
 import type { Instance } from "./instance.ts";
 
 /** The folder under which Vite writes the hashed scripts and styles (`build.assetsDir`). */
@@ -42,7 +45,8 @@ export function contentSecurityPolicy(instance: Instance): string {
     "style-src 'self'",
     "img-src 'self'",
     "font-src 'self'",
-    `connect-src ${instance.apiOrigin}`,
+    `connect-src ${instance.apiOrigin} ${instance.clerkFrontendApiOrigin}`,
+    "worker-src blob:",
     "manifest-src 'self'",
     "base-uri 'none'",
     "form-action 'none'",
