@@ -28,9 +28,10 @@
 //!   changed, then each day and each stop added or removed, each time changed with its old and new
 //!   value, and stops reordered, a day of several stops (D59) stop by stop.
 //! - **With a web origin, each sailing's line is followed by its history page's URL on a line of
-//!   its own** (E0.8-T01-S03, D120): [`summarize_with_links`], `<origin>/sailings/<line>/<ship>/
-//!   <date>`, for a new, a changed and a removed sailing alike, since a removed sailing's history is
-//!   kept (D10). **With no origin the text is exactly [`summarize`]'s.**
+//!   its own** (E0.8-T01-S03, D120): [`summarize_with_links`],
+//!   `<origin>/sailings/<line>/<ship>/<date>`, for a new, a changed and a removed sailing alike,
+//!   since a removed sailing's history is kept (D10). **With no origin the text is exactly
+//!   [`summarize`]'s.**
 //! - **The email is plain text**, its links written out in full (D96).
 //! - **Dates and times follow D67**: a date `YYYY-MM-DD`, a time `h:mm` then `am` or `pm`, with
 //!   no leading zero and no space. A port's or a scenic cruising's time is the line's local time,

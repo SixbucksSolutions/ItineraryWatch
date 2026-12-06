@@ -3,8 +3,9 @@
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
 //! - **An origin MUST be an `https` origin**: the scheme `https` in lowercase, a host, an optional
-//!   port, and nothing more. It MUST NOT hold userinfo, a path other than one trailing `/`, a query
-//!   or a fragment. A trailing `/` is dropped.
+//!   port, and nothing more. **The host MUST be a name: an IPv4 or IPv6 literal is refused.** It
+//!   MUST NOT hold userinfo, a path other than one trailing `/`, a query or a fragment. A trailing
+//!   `/` is dropped.
 //! - **A sailing's page is `<origin>/sailings/<line>/<ship>/<date>`**: `<line>` the snake-case line,
 //!   `<ship>` the ship's name as one path segment, and `<date>` `YYYY-MM-DD`. **Every byte of the
 //!   ship's UTF-8 name but RFC 3986's unreserved characters (`A-Z a-z 0-9 - . _ ~`) MUST be written
@@ -27,7 +28,7 @@ pub enum WebOriginError {
     Userinfo,
     /// The text holds a path other than one trailing `/`, a query or a fragment.
     PathQueryOrFragment,
-    /// The host is empty, or is not a dotted name of letters, digits and hyphens.
+    /// The host is empty, is not a dotted name of letters, digits and hyphens, or is an IP literal.
     Host,
     /// The port is empty, not whole digits, or beyond 65535.
     Port,
@@ -40,7 +41,7 @@ impl fmt::Display for WebOriginError {
             Self::NotHttps => "It does not start with `https://`",
             Self::Userinfo => "It holds userinfo",
             Self::PathQueryOrFragment => "It holds a path, a query or a fragment",
-            Self::Host => "Its host is empty or is not a name",
+            Self::Host => "Its host is empty, is not a name or is an IP address",
             Self::Port => "Its port is not a number from 1 to 65535",
         })
     }
@@ -116,9 +117,14 @@ impl WebOrigin {
 }
 
 /// Whether `host` is a dotted name: labels of ASCII letters, digits and hyphens, none empty and
-/// none starting or ending with a hyphen.
+/// none starting or ending with a hyphen, **and the last not all digits**, which refuses an IPv4
+/// literal such as `127.0.0.1` (an IPv6 literal's brackets and colons are refused already).
 fn is_host(host: &str) -> bool {
     !host.is_empty()
+        && !host
+            .rsplit('.')
+            .next()
+            .is_some_and(|last| last.bytes().all(|byte| byte.is_ascii_digit()))
         && host.split('.').all(|label| {
             !label.is_empty()
                 && !label.starts_with('-')
@@ -154,4 +160,25 @@ fn encode_segment(text: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use report::CruiseLine;
+
+    use super::line_segment;
+
+    #[test]
+    fn a_lines_segment_is_its_serde_name() {
+        // A new line makes `line_segment` refuse to compile until it is here too.
+        for line in [CruiseLine::Celebrity, CruiseLine::Norwegian] {
+            match line {
+                CruiseLine::Celebrity | CruiseLine::Norwegian => {}
+            }
+            assert_eq!(
+                serde_json::to_value(line).expect("A line is JSON"),
+                serde_json::Value::String(line_segment(line).to_owned())
+            );
+        }
+    }
 }

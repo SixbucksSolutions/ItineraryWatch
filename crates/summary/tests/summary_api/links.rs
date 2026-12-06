@@ -44,12 +44,31 @@ fn searches() -> [summary::SearchDay; 2] {
 }
 
 #[test]
-fn with_no_origin_the_text_is_exactly_the_summarys() {
+fn with_no_origin_the_text_has_no_link() {
     let searches = searches();
+    let summary = summarize_with_links(TITLE, report_day(), &searches, None)
+        .expect("The input holds together")
+        .expect("The day has a summary");
     assert_eq!(
-        summarize_with_links(TITLE, report_day(), &searches, None),
-        summarize(TITLE, report_day(), &searches)
+        summary.text,
+        lines_text(&[
+            TITLE,
+            "Changes found on 2026-12-02, UTC.",
+            "",
+            "Celebrity",
+            CELEBRITY_URL,
+            "Changed: Celebrity Eclipse, departs 2028-01-17: 12 Night Southern Caribbean (EC12D059)",
+            "  2028-01-21: Oranjestad, Aruba: departs 10:00pm, was 11:00pm",
+            "New: Celebrity Beyond, 2028-01-20 to 2028-01-21: 12 Night Southern Caribbean (EC12D059)",
+            "",
+            "Norwegian",
+            NORWEGIAN_URL,
+            "Removed: Norwegian Prima, 2028-01-03 to 2028-01-03: 9 Day Western Caribbean (NCL9)",
+            "",
+            FOOTER,
+        ])
     );
+    assert_eq!(Ok(Some(summary)), summarize(TITLE, report_day(), &searches));
 }
 
 #[test]
@@ -84,7 +103,7 @@ fn with_an_origin_each_sailing_is_followed_by_its_url_on_its_own_line() {
 }
 
 #[test]
-fn a_sections_without_changes_has_no_link() {
+fn a_section_without_changes_has_no_link() {
     let searches = [quiet(CruiseLine::Norwegian), searches()[0].clone()];
     let origin = origin("https://example.com/");
     let text = summarize_with_links(TITLE, report_day(), &searches, Some(&origin))
@@ -177,6 +196,9 @@ fn an_origin_is_an_https_origin_and_a_trailing_slash_is_dropped() {
         ("https:///", WebOriginError::Host),
         ("https://exa mple.com", WebOriginError::Host),
         ("https://example.com ", WebOriginError::Host),
+        ("https://127.0.0.1", WebOriginError::Host),
+        ("https://10.0.0.1:8443/", WebOriginError::Host),
+        ("https://[::1]", WebOriginError::Host),
         ("https://-example.com", WebOriginError::Host),
         ("https://example..com", WebOriginError::Host),
         ("https://example.com:", WebOriginError::Port),
