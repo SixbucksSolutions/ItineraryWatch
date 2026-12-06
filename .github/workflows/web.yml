@@ -62,6 +62,10 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Every file in dist/assets/ MUST have its immutable rule in dist/_headers.
+      - name: Check the build's headers
+        run: npm run check:headers
+
       # Reads wrangler.jsonc and the build's assets, and stops before any call to the account.
       - name: Check the Worker's configuration
         run: npm run check:worker
