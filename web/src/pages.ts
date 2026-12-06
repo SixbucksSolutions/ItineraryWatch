@@ -5,6 +5,7 @@ import type { Context } from "./context.ts";
 import Home from "./pages/Home.svelte";
 import NotFound from "./pages/NotFound.svelte";
 import Privacy from "./pages/Privacy.svelte";
+import Sailing from "./pages/Sailing.svelte";
 import Settings from "./pages/Settings.svelte";
 import type { PageName } from "./router.ts";
 
@@ -18,5 +19,6 @@ export const pages: Readonly<Record<PageName, Component<PageProps>>> = {
   home: Home,
   settings: Settings,
   privacy: Privacy,
+  sailing: Sailing,
   notFound: NotFound,
 };

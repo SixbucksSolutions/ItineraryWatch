@@ -8,7 +8,7 @@
 // not the Worker, decides what is not found.
 
 /** The name of each page the app has. */
-export type PageName = "home" | "settings" | "privacy" | "notFound";
+export type PageName = "home" | "settings" | "privacy" | "sailing" | "notFound";
 
 /** The page a path shows, with the path's parameters. */
 export interface Route {
@@ -27,6 +27,13 @@ const PATTERNS: readonly Pattern[] = [
   { page: "home", path: /^\/$/u },
   { page: "settings", path: /^\/settings$/u },
   { page: "privacy", path: /^\/privacy$/u },
+  // A sailing's history (E0.8-T03-S02, D124): `{line}` one of the API's lines, as `sailing.ts`'
+  // `LINE_NAMES` has them, `{ship}` one segment, which D124 encoded and `decoded` decodes once, and
+  // `{date}` `YYYY-MM-DD`. Any other line or date is "Not found", and the page calls nothing.
+  {
+    page: "sailing",
+    path: /^\/sailings\/(?<line>celebrity|norwegian)\/(?<ship>[^/]+)\/(?<date>\d{4}-\d{2}-\d{2})$/u,
+  },
 ];
 
 const NOT_FOUND: Route = { page: "notFound", params: {} };

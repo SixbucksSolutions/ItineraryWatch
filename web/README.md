@@ -9,7 +9,8 @@ the API at `https://api.itinerarywatch.com` and Clerk's Frontend API at
 home page at `/`, which says what ItineraryWatch is. E0.8-T02-S01 added signing in through Clerk's
 Account Portal, the signed-in `/` with the caller's watches, and `/settings`, the caller's time zone
 ([Signing in](#signing-in)). E0.8-T02-S02 added the privacy policy at `/privacy`, linked from
-every page.
+every page. E0.8-T03-S02 added a sailing's history page at `/sailings/{line}/{ship}/{date}`
+([A sailing's history](#a-sailings-history)).
 
 ## Its pages
 
@@ -18,6 +19,7 @@ every page.
 | `/` | `home` | `src/pages/Home.svelte`: signed out, what ItineraryWatch is and "Sign in"; signed in, the caller's watches | E0.8-T01-S01, E0.8-T02-S01 |
 | `/settings` | `settings` | `src/pages/Settings.svelte`: the caller's time zone | E0.8-T02-S01 |
 | `/privacy` | `privacy` | `src/pages/Privacy.svelte`: the instance's privacy policy, signed in or out, and the privacy policy of its Google OAuth app (D120 10) | E0.8-T02-S02 |
+| `/sailings/{line}/{ship}/{date}` | `sailing` | `src/pages/Sailing.svelte`: a sailing's versions, newest first, and the caller's searches that listed it; a 404 is `NotFound.svelte` itself | E0.8-T03-S02 |
 | Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page | E0.8-T01-S01 |
 
 - **Every page MUST link to `/privacy`**, from the footer in `src/App.svelte`, signed in or out:
@@ -42,6 +44,9 @@ every page.
 | `src/session.ts` | The page load's session: Clerk loaded, then `POST /login` when a user is signed in |
 | `src/context.ts` | What every page is given, the sign-in and sign-out every page offers, and the header's state |
 | `src/home.ts`, `src/settings.ts` | The state of `/` and of `/settings` |
+| `src/sailing.ts` | The state of a sailing's history page, and its words for a stop, a version and a listing |
+| `src/sailing-history.ts` | The sailing route's path and query, and the reader that checks its answer whole |
+| `src/sailing-path.ts`, `src/time.ts` | A sailing page's path by D124's encoding, and the dates and times a person reads (D67, D120 6) |
 | `src/testing.ts`, `src/fake-clerk.ts` | The tests' fakes: a `fetch` that records each request, and a Clerk whose every token is new |
 | `src/headers.ts` | Cloudflare's `_headers` file: the cache rules and the security headers |
 | `src/App.svelte`, `src/pages/*.svelte` | The components: markup and wiring only |
@@ -208,6 +213,35 @@ Account Portal hosts those:** `script-src` and `frame-src` `https://challenges.c
 `https://*.protect.clerk.com:*` (Clerk's fraud protection); `img-src` `https://img.clerk.com`; and
 `style-src` `'unsafe-inline'`, which Clerk's page needs "due to Clerk's usage of runtime CSS-in-JS
 for styling", in its UI. The `no-rhc` build's code names none of those hosts and injects no style.
+
+## A sailing's history
+
+**`/sailings/{line}/{ship}/{date}` shows one sailing's history** (E0.8-T03-S02, D120), from the
+API's `GET /sailings/{line}/{ship}/{date}?user={id}` (`crates/README.md`, `api-lambda`).
+
+- **The router decodes the ship's segment once, with `decodeURIComponent`**, which is the inverse
+  of D124's encoding (`src/sailing-path.ts`' `encodeSegment`), so a name goes path, page, API path
+  and back unchanged; `src/sailing-view.test.ts` checks a name holding a space, `(`, `)`, `*`,
+  `'`, `!`, `%` and non-ASCII letters. **The API's path MUST be built with `sailingPath`**, never
+  `encodeURIComponent` for a ship.
+- **A `{line}` that is not `celebrity` or `norwegian`, a `{date}` that is not `YYYY-MM-DD`, and a
+  segment that is not valid percent-encoding are the one "Not found" page**, and the page asks the
+  API for no sailing. **So is the API's 404** (D113): the page draws `NotFound.svelte` itself, so
+  there is one wording. Every other failure is shown in words (`src/api.ts`' `WORDS`).
+- **The call sends `?user=` with the id `POST /login` returned** (D125), never a Clerk id; the id
+  is neither logged nor shown. **The reader checks the answer whole** (`src/sailing-history.ts`):
+  any part not of the route's shape is "an answer this page does not understand".
+- **What it shows**: the ship, its line and its date; **the versions newest first**, each with its
+  itinerary, its days and their stops worded as a summary words them (D97), "At sea", a port's
+  "arrives" and "departs", a scenic cruising's "starts" and "ends", each time the line's local time
+  with no zone (`localTime`, D57, D67) and left out when the record has none; when it was first and
+  last read, in the stored zone or else the browser's, labelled (`instant`, D120 6); and what
+  changed from the version before, in the API's words, with none for the first. Then **the
+  caller's searches that listed it**: each one's line, its URL, whether it lists the sailing now,
+  and the UTC days it listed it (D76).
+- **Signed out, the page asks the visitor to sign in**, comes back to the same path, and asks the
+  API for nothing. A 401 is shown in words; a token Clerk does not give offers "Sign in", as on
+  every page.
 
 ## How it deploys
 

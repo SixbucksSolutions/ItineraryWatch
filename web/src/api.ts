@@ -11,6 +11,7 @@
 //   network failure: its failure carries `signIn`, so that the page offers "Sign in".
 // - **Only what a page shows is kept from an answer**: a user's id and time zone, never its address,
 //   and a watch's id and title.
+import { type SailingHistory, sailingHistoryPath, sailingOf } from "./sailing-history.ts";
 
 /** The headers the client sends: the token and, with a body, its type. */
 export type SendHeaders = { readonly Authorization: string; readonly "Content-Type"?: string };
@@ -55,6 +56,16 @@ export interface Api {
   readonly setTimeZone: (id: string, zone: string | null) => Promise<Result<User>>;
   /** `GET /watches`: the caller's watches. */
   readonly watches: () => Promise<Result<readonly WatchSummary[]>>;
+  /**
+   * `GET /sailings/{line}/{ship}/{date}?user={id}` (E0.8-T03-S02): the sailing's history, for the
+   * caller's own user `user`, the id `POST /login` returned (D125).
+   */
+  readonly sailing: (
+    line: string,
+    ship: string,
+    date: string,
+    user: string,
+  ) => Promise<Result<SailingHistory>>;
 }
 
 /** The words for each failure the client can meet. */
@@ -209,5 +220,7 @@ export function apiClient(origin: string, tokens: () => Promise<string | null>, 
     user: (id) => call("GET", userPath(id), undefined, userOf),
     setTimeZone: (id, zone) => call("PATCH", userPath(id), { timeZone: zone }, userOf),
     watches: () => call("GET", "/watches", undefined, watchesOf),
+    sailing: (line, ship, date, user) =>
+      call("GET", sailingHistoryPath(line, ship, date, user), undefined, sailingOf),
   };
 }
