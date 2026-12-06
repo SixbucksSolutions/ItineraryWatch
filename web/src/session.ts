@@ -19,7 +19,13 @@ export const UNAVAILABLE =
 export type Session =
   | { readonly kind: "unavailable"; readonly error: string }
   | { readonly kind: "signedOut"; readonly auth: Auth }
-  | { readonly kind: "failed"; readonly auth: Auth; readonly error: string }
+  | {
+      readonly kind: "failed";
+      readonly auth: Auth;
+      readonly error: string;
+      /** Whether the login failed because no one is signed in any more: "Sign in" is offered. */
+      readonly signIn: boolean;
+    }
   | { readonly kind: "signedIn"; readonly auth: Auth; readonly api: Api; readonly user: User };
 
 /**
@@ -43,5 +49,5 @@ export async function startSession(
   const login = await api.login();
   return login.ok
     ? { kind: "signedIn", auth, api, user: login.value }
-    : { kind: "failed", auth, error: login.error };
+    : { kind: "failed", auth, error: login.error, signIn: login.signIn };
 }

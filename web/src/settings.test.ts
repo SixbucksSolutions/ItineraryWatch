@@ -181,6 +181,57 @@ describe("Settings", () => {
     );
   });
 
+  it("offers sign-in again when Clerk gives no token for the read", async () => {
+    const clerk = new FakeClerk(true);
+    clerk.tokensLeft = 1;
+    const views = await startViews(clerk, new FakeFetch(LOGIN).fetch);
+    expect(views).toEqual([
+      { ...LOADING, loading: false, canSignIn: true, error: WORDS.signedOut },
+    ]);
+  });
+
+  it("offers sign-in again when Clerk refuses a token for a change, keeping the form", async () => {
+    const clerk = new FakeClerk(true);
+    clerk.tokensLeft = 2;
+    clerk.endByRejecting = true;
+    const fake = new FakeFetch(LOGIN, { status: 200, body: userJson("Europe/Lisbon") });
+    const views: SettingsView[] = [];
+    const settings = new Settings(fakeContext(clerk, fake.fetch, "/settings"), (view) => {
+      views.push(view);
+    });
+    await settings.start();
+    await settings.clear();
+    expect(views.at(-1)).toEqual(
+      expect.objectContaining({
+        ready: true,
+        stored: "Your time zone is Europe/Lisbon.",
+        busy: false,
+        canSignIn: true,
+        error: WORDS.sessionEnded,
+      }),
+    );
+    expect(fake.sent).toHaveLength(2);
+    await settings.signIn();
+    expect(clerk.signInsTo).toEqual([`${APP_ORIGIN}/settings`]);
+  });
+
+  it("offers sign-in again when Clerk refuses the login's token", async () => {
+    const clerk = new FakeClerk(true);
+    clerk.tokensLeft = 0;
+    clerk.endByRejecting = true;
+    const views = await startViews(clerk, new FakeFetch().fetch);
+    expect(views).toEqual([
+      { ...LOADING, loading: false, canSignIn: true, error: WORDS.sessionEnded },
+    ]);
+  });
+
+  it("offers no sign-in for a failed change that is not a sign-out", async () => {
+    const { settings, fake, views } = await started("Europe/Lisbon");
+    fake.answer({ status: 429 });
+    await settings.clear();
+    expect(views.at(-1)).toEqual(expect.objectContaining({ canSignIn: false, error: WORDS.busy }));
+  });
+
   it("shows a failed read in words", async () => {
     const views = await startViews(
       new FakeClerk(true),

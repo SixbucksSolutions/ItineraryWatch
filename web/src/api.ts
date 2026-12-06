@@ -7,6 +7,8 @@
 // - **Every failure is a sentence for a person**, never the API's JSON or its own message: the
 //   status and the error's code (`{"error", "message"}`, `crates/README.md`) are mapped to words
 //   here. A network failure, a refused token and an answer of the wrong shape are too.
+// - **A token Clerk does not give, `null` or a rejection, is a sign-in that has ended**, not a
+//   network failure: its failure carries `signIn`, so that the page offers "Sign in".
 // - **Only what a page shows is kept from an answer**: a user's id and time zone, never its address,
 //   and a watch's id and title.
 
@@ -35,9 +37,13 @@ export interface WatchSummary {
   readonly title: string;
 }
 
-/** A call's outcome: its value, or why it failed, in words. */
+/**
+ * A call's outcome: its value, or why it failed, in words, with `signIn` set when the failure is
+ * that no one is signed in any more, so that the page offers "Sign in".
+ */
 export type Result<T> =
-  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: string; readonly signIn: boolean };
 
 /** The API's routes the web app calls so far. */
 export interface Api {
@@ -54,6 +60,7 @@ export interface Api {
 /** The words for each failure the client can meet. */
 export const WORDS = {
   signedOut: "You are signed out. Sign in to continue.",
+  sessionEnded: "Your sign-in has ended. Sign in again.",
   network: "ItineraryWatch could not be reached. Check your connection and try again.",
   unauthorized: "Your sign-in could not be checked. Sign out, then sign in again.",
   notFound: "That was not found.",
@@ -61,6 +68,7 @@ export const WORDS = {
   invalidTimeZone:
     "That is not a time zone ItineraryWatch knows. Use a name from the IANA time zone database, such as Europe/Lisbon.",
   refused: "ItineraryWatch refused that request.",
+  busy: "ItineraryWatch is busy. Try again in a moment.",
   server: "ItineraryWatch could not answer just now. Try again later.",
   unexpected: "ItineraryWatch gave an answer this page does not understand. Try again later.",
 } as const;
@@ -118,6 +126,9 @@ export function wordsFor(status: number, code: string | undefined): string {
   if (status === 409 && code === "no_user") {
     return WORDS.noUser;
   }
+  if (status === 429) {
+    return WORDS.busy;
+  }
   if (status >= 500) {
     return WORDS.server;
   }
@@ -127,6 +138,26 @@ export function wordsFor(status: number, code: string | undefined): string {
 /** The path of the user `id`, its id one encoded path segment. */
 function userPath(id: string): string {
   return `/users/${encodeURIComponent(id)}`;
+}
+
+/** The outcome of an answer with `status` and `json`, its body's JSON, which `read` reads. */
+function outcomeOf<T>(
+  status: number,
+  json: unknown,
+  read: (value: unknown) => T | undefined,
+): Result<T> {
+  if (status < 200 || status > 299) {
+    const { error } = fieldsOf(json);
+    return {
+      ok: false,
+      error: wordsFor(status, typeof error === "string" ? error : undefined),
+      signIn: false,
+    };
+  }
+  const value = read(json);
+  return value === undefined
+    ? { ok: false, error: WORDS.unexpected, signIn: false }
+    : { ok: true, value };
 }
 
 /**
@@ -140,12 +171,17 @@ export function apiClient(origin: string, tokens: () => Promise<string | null>, 
     body: unknown,
     read: (value: unknown) => T | undefined,
   ): Promise<Result<T>> {
+    let token: string | null;
+    try {
+      token = await tokens();
+    } catch {
+      return { ok: false, error: WORDS.sessionEnded, signIn: true };
+    }
+    if (token === null) {
+      return { ok: false, error: WORDS.signedOut, signIn: true };
+    }
     let response: Response;
     try {
-      const token = await tokens();
-      if (token === null) {
-        return { ok: false, error: WORDS.signedOut };
-      }
       const authorization = `Bearer ${token}`;
       const init: Send =
         body === undefined
@@ -157,7 +193,7 @@ export function apiClient(origin: string, tokens: () => Promise<string | null>, 
             };
       response = await send(`${origin}${path}`, init);
     } catch {
-      return { ok: false, error: WORDS.network };
+      return { ok: false, error: WORDS.network, signIn: false };
     }
     let json: unknown;
     try {
@@ -165,15 +201,7 @@ export function apiClient(origin: string, tokens: () => Promise<string | null>, 
     } catch {
       json = undefined;
     }
-    if (!response.ok) {
-      const { error } = fieldsOf(json);
-      return {
-        ok: false,
-        error: wordsFor(response.status, typeof error === "string" ? error : undefined),
-      };
-    }
-    const value = read(json);
-    return value === undefined ? { ok: false, error: WORDS.unexpected } : { ok: true, value };
+    return outcomeOf(response.status, json, read);
   }
 
   return {

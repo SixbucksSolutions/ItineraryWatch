@@ -4,7 +4,8 @@
 //
 // - **The API checks a zone against the IANA database** (D111); this page sends what was typed,
 //   trimmed, and shows the API's refusal in words. An empty entry is not sent.
-// - **Signed out, the page asks the user to sign in**, and comes back here after.
+// - **Signed out, the page asks the user to sign in**, and comes back here after. **"Sign in" MUST
+//   also be offered when a call finds no one signed in any more**, mid-page.
 import type { Api, Result, User } from "./api.ts";
 import { type Context, signIn } from "./context.ts";
 
@@ -95,8 +96,12 @@ export class Settings {
   public async start(): Promise<void> {
     const session = await this.#context.session();
     const done = { ...LOADING, loading: false };
-    if (session.kind === "unavailable" || session.kind === "failed") {
+    if (session.kind === "unavailable") {
       this.#set({ ...done, error: session.error });
+      return;
+    }
+    if (session.kind === "failed") {
+      this.#set({ ...done, canSignIn: session.signIn, error: session.error });
       return;
     }
     if (session.kind === "signedOut") {
@@ -106,7 +111,7 @@ export class Settings {
     this.#api = session.api;
     const user = await session.api.user(session.user.id);
     if (!user.ok) {
-      this.#set({ ...done, error: user.error });
+      this.#set({ ...done, canSignIn: user.signIn, error: user.error });
       return;
     }
     this.#user = user.value;
@@ -123,7 +128,12 @@ export class Settings {
     this.#set({ ...this.#view, busy: true, notice: null, error: null });
     const changed: Result<User> = await api.setTimeZone(user.id, zone);
     if (!changed.ok) {
-      this.#set({ ...this.#view, busy: false, error: changed.error });
+      this.#set({
+        ...this.#view,
+        busy: false,
+        canSignIn: this.#view.canSignIn || changed.signIn,
+        error: changed.error,
+      });
       return;
     }
     this.#user = changed.value;

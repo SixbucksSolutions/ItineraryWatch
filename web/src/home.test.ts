@@ -81,6 +81,39 @@ describe("Home", () => {
     expect(views).toEqual([{ ...LOADING, loading: false, error: UNAVAILABLE }]);
   });
 
+  it.each([
+    ["gives no token", false, WORDS.signedOut],
+    ["refuses a token", true, WORDS.sessionEnded],
+  ])(
+    "offers sign-in again when Clerk %s mid-page, before the list",
+    async (_name: string, rejecting: boolean, words: string) => {
+      const clerk = new FakeClerk(true);
+      clerk.tokensLeft = 1;
+      clerk.endByRejecting = rejecting;
+      const fake = new FakeFetch(LOGIN);
+      expect(await started(clerk, fake.fetch)).toEqual([
+        { ...LOADING, loading: false, canSignIn: true, error: words },
+      ]);
+      expect(fake.sent).toHaveLength(1);
+    },
+  );
+
+  it("offers sign-in again when Clerk refuses the login's token", async () => {
+    const clerk = new FakeClerk(true);
+    clerk.tokensLeft = 0;
+    clerk.endByRejecting = true;
+    const fake = new FakeFetch();
+    expect(await started(clerk, fake.fetch)).toEqual([
+      { ...LOADING, loading: false, canSignIn: true, error: WORDS.sessionEnded },
+    ]);
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("offers no sign-in for a failure that is not a sign-out", async () => {
+    const views = await started(new FakeClerk(true), new FakeFetch(LOGIN, { status: 429 }).fetch);
+    expect(views).toEqual([expect.objectContaining({ canSignIn: false, error: WORDS.busy })]);
+  });
+
   it("signs in to come back to /", async () => {
     const clerk = new FakeClerk(false);
     const home = new Home(fakeContext(clerk, new FakeFetch().fetch), ignore);

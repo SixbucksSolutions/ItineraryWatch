@@ -9,6 +9,10 @@ export class FakeClerk implements ClerkLike {
   public readonly signInsTo: string[] = [];
   public readonly signOutsTo: string[] = [];
   public failRedirects = false;
+  /** How many tokens it gives before the session ends mid-page, as when it expires elsewhere. */
+  public tokensLeft = Number.POSITIVE_INFINITY;
+  /** Whether an ended session's `getToken` rejects, rather than giving `null`. */
+  public endByRejecting = false;
 
   public constructor(signedIn: boolean) {
     this.isSignedIn = signedIn;
@@ -20,6 +24,12 @@ export class FakeClerk implements ClerkLike {
     }
     return {
       getToken: () => {
+        if (this.tokensLeft <= 0) {
+          return this.endByRejecting
+            ? Promise.reject(new Error("The session has ended."))
+            : Promise.resolve(null);
+        }
+        this.tokensLeft -= 1;
         this.tokensGiven += 1;
         return Promise.resolve(`made-up-token-${this.tokensGiven}`);
       },

@@ -3,7 +3,8 @@
 // "New watch". RFC 2119 keywords; the capitals are load-bearing.
 //
 // Until the session is known, and whenever no user is signed in, the page says what
-// ItineraryWatch is, so that the signed-out page reads the same with or without Clerk.
+// ItineraryWatch is, so that the signed-out page reads the same with or without Clerk. **"Sign in"
+// MUST be offered whenever no one is signed in any more**, a sign-in that ended mid-page included.
 import { type Context, signIn } from "./context.ts";
 
 /** A watch as the home page links it. */
@@ -66,8 +67,12 @@ export class Home {
   public async start(): Promise<void> {
     const session = await this.#context.session();
     const done = { ...LOADING, loading: false };
-    if (session.kind === "unavailable" || session.kind === "failed") {
+    if (session.kind === "unavailable") {
       this.#set({ ...done, error: session.error });
+      return;
+    }
+    if (session.kind === "failed") {
+      this.#set({ ...done, canSignIn: session.signIn, error: session.error });
       return;
     }
     if (session.kind === "signedOut") {
@@ -76,7 +81,13 @@ export class Home {
     }
     const watches = await session.api.watches();
     if (!watches.ok) {
-      this.#set({ ...done, signedIn: true, error: watches.error });
+      // A sign-in that has ended shows the signed-out page, with "Sign in".
+      this.#set({
+        ...done,
+        signedIn: !watches.signIn,
+        canSignIn: watches.signIn,
+        error: watches.error,
+      });
       return;
     }
     const links = watches.value.map(({ id, title }) => ({ title, href: watchHref(id) }));

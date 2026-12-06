@@ -126,7 +126,7 @@ describe("the token", () => {
   it("sends nothing when no one is signed in", async () => {
     const fake = new FakeFetch();
     const api = fakeApi(authOf(new FakeClerk(false)), fake.fetch);
-    expect(await api.watches()).toEqual({ ok: false, error: WORDS.signedOut });
+    expect(await api.watches()).toEqual({ ok: false, error: WORDS.signedOut, signIn: true });
     expect(fake.sent).toEqual([]);
   });
 
@@ -149,13 +149,14 @@ describe("a failure, in words", () => {
     [409, "no_user", WORDS.noUser],
     [405, "method_not_allowed", WORDS.refused],
     [500, "internal_error", WORDS.server],
+    [429, "too_many_requests", WORDS.busy],
   ])(
     "shows %i %s as words, never its JSON",
     async (status: number, error: string, words: string) => {
       const fake = new FakeFetch({ status, body: { error, message: MESSAGE } });
       const { api } = signedIn(fake.fetch);
       const result = await api.setTimeZone(USER_ID, "Europe/Lisbon");
-      expect(result).toEqual({ ok: false, error: words });
+      expect(result).toEqual({ ok: false, error: words, signIn: false });
       expect(JSON.stringify(result)).not.toContain(MESSAGE);
       expect(JSON.stringify(result)).not.toContain(error);
     },
@@ -166,24 +167,30 @@ describe("a failure, in words", () => {
     async (status: number) => {
       const fake = new FakeFetch({ status, text: "<html>Service Unavailable</html>" });
       const { api } = signedIn(fake.fetch);
-      expect(await api.watches()).toEqual({ ok: false, error: WORDS.server });
+      expect(await api.watches()).toEqual({ ok: false, error: WORDS.server, signIn: false });
     },
   );
 
   it("shows a network failure as words", async () => {
     const fake = new FakeFetch("offline");
     const { api } = signedIn(fake.fetch);
-    expect(await api.login()).toEqual({ ok: false, error: WORDS.network });
+    expect(await api.login()).toEqual({ ok: false, error: WORDS.network, signIn: false });
   });
 
-  it("shows a token Clerk could not give as words", async () => {
+  it("shows API Gateway's own throttling, a 429 with its own body, as busy", async () => {
+    const fake = new FakeFetch({ status: 429, body: { message: "Too Many Requests" } });
+    const { api } = signedIn(fake.fetch);
+    expect(await api.watches()).toEqual({ ok: false, error: WORDS.busy, signIn: false });
+  });
+
+  it("shows a token Clerk could not give as a sign-in that has ended, offering sign-in", async () => {
     const fake = new FakeFetch();
     const api = apiClient(
       API_ORIGIN,
       () => Promise.reject(new Error("Clerk is offline.")),
       fake.fetch,
     );
-    expect(await api.login()).toEqual({ ok: false, error: WORDS.network });
+    expect(await api.login()).toEqual({ ok: false, error: WORDS.sessionEnded, signIn: true });
     expect(fake.sent).toEqual([]);
   });
 
@@ -194,7 +201,17 @@ describe("a failure, in words", () => {
   ])("shows a 200 that is %s as words", async (_name: string, answer: Answer) => {
     const fake = new FakeFetch(answer);
     const { api } = signedIn(fake.fetch);
-    expect(await api.login()).toEqual({ ok: false, error: WORDS.unexpected });
+    expect(await api.login()).toEqual({ ok: false, error: WORDS.unexpected, signIn: false });
+  });
+
+  it("tells a network failure from a token Clerk could not give", async () => {
+    const offline = await signedIn(new FakeFetch("offline").fetch).api.login();
+    const ended = await apiClient(
+      API_ORIGIN,
+      () => Promise.reject(new Error("Clerk is offline.")),
+      new FakeFetch().fetch,
+    ).login();
+    expect(offline).not.toEqual(ended);
   });
 
   it("maps any other refusal to the general words", () => {

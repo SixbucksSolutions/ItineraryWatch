@@ -129,6 +129,11 @@ form of its own.
     build holds none of it, its Web3 wallets' modules are stubbed, and it is about 840KB against
     the default's 1.5MB. **Clerk's documentation does not describe `no-rhc`**: it is in the
     package's `exports`, and its contents are from reading the package.
+  - **Its size is accepted.** About 456KB of the built 836KB chunk is two word lists of zxcvbn,
+    the password-strength estimator, its common passwords and a diceware list, measured for this
+    story; zxcvbn's own matching code adds more. They are inlined as string literals in
+    `clerk.no-rhc.mjs`, which is already bundled, so Vite cannot tree-shake them, and they serve
+    only Clerk's password UI, which this app never loads.
   - **Its telemetry runs on a development instance only** (its code checks the instance type), so
     nothing is sent to `clerk-telemetry.com` from this production instance.
 - **"Sign in"** calls Clerk's `redirectToSignIn` with `redirectUrl` the page's own path on the app's
@@ -140,12 +145,19 @@ form of its own.
   `/users/{id}` and `?user=` (D125) need. The app keeps nothing of its own between page loads, so
   each load logs in again; the Account Portal's return is a page load, so each sign-in is followed
   by a login.
+- **The known cost**: each full page load loads Clerk, gets a token and sends `POST /login` before
+  the page's own call, since the app stores nothing of its own.
 - **Each API call fetches the session's token from Clerk's `getToken()` just before it is sent**,
   as `Authorization: Bearer`, since a token lives 60 seconds (D106). **The app MUST NOT keep,
   log, show or store a token**; Clerk's package keeps its own, in the browser.
+- **A token Clerk does not give is a sign-in that has ended, and the page MUST offer "Sign in"**:
+  `getToken()` giving `null`, or rejecting, is not a network failure, and its failure carries
+  `signIn` (`src/api.ts`' `Result`), so that `/` and `/settings` show "Sign in" when the session
+  ends mid-page.
 - **Every failure is shown in words, never as the API's JSON** (`src/api.ts`' `WORDS`): a refused
-  token, a record not found, an unknown time zone, a caller with no user yet, a server error,
-  API Gateway's own 5xx, a network failure and an answer of the wrong shape each have a sentence.
+  token, a record not found, an unknown time zone, a caller with no user yet, API Gateway's
+  throttling (429), a server error, API Gateway's own 5xx, a network failure, a sign-in that has
+  ended and an answer of the wrong shape each have a sentence.
 - **"Sign out"** calls Clerk's `signOut` with `redirectUrl` the app's `/`, the signed-out home page.
 - **What a page shows**: the signed-in `/` lists the caller's watches from `GET /watches`, each by
   its title and linked to `/watches/{id}`, with "New watch" (`/watches/new`) and "Settings".
