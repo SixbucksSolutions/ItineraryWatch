@@ -596,7 +596,7 @@ cargo lambda build --release --arm64 --locked
   ship; each search's latest check is one read (`Store::latest_check`, newest first, limit 1) and
   its listings another (`Store::listings`). **A time is RFC 3339 in UTC, whole seconds, with
   `Z`**, through the `utc` crate.
-- **The function serves no page, and `/` is no route** (E0.8-T04-S01, D120, 9, D139). v0.7's demo
+- **The function serves no page, and `/` is no route** (E0.8-T04-S01, D120 9, D139). v0.7's demo
   page, one HTML document with one inline script and a Content-Security-Policy holding that
   script's SHA-256, was removed when v0.8's web app shipped, with its dependency. **Every method on
   `/`, `OPTIONS` and `DELETE` included, answers the one 404 an unknown path answers** (D113, D127),

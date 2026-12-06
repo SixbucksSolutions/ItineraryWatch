@@ -596,7 +596,8 @@ mod tests {
             "/users/a/",
             "//",
             "/index.html",
-            // The demo page's path: `/` is no route since E0.8-T04-S01 (D120, 9, D139), so it is the one 404.
+            // The demo page's path: `/` is no route since E0.8-T04-S01 (D120 9, D139), so it is
+            // the one 404.
             "/",
             "/login?x=1",
             "/sailings/",

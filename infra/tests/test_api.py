@@ -417,7 +417,7 @@ def test_the_environment_holds_terrys_clerk_settings_the_table_and_the_queue() -
     """D114's issuer, the authorized party, and the queue's URL, and no publishable key.
 
     The one party is the web app's origin: the API serves no page since E0.8-T04-S01 removed v0.7's
-    demo page, so its own origin is none (D106, D120, 9, D139).
+    demo page, so its own origin is none (D106, D120 9, D139).
     """
     template = _template()
     environment = _function(template)[1]["Environment"]["Variables"]
@@ -473,6 +473,12 @@ def test_a_public_key_past_lambdas_4_kb_fails_synthesis() -> None:
         _template({"clerkPublicKey": huge})
 
 
+# A host of four 63-character labels and `.com`: 259 characters, 6 over the function's 253.
+LONG_HOST = ".".join(["a" * 63] * 4 + ["com"])
+# The longest host the function accepts: 253 characters, three labels of 63, one of 57, `.com`.
+LONGEST_HOST = ".".join(["a" * 63] * 3 + ["a" * 57, "com"])
+
+
 @pytest.mark.parametrize(
     ("key", "value"),
     [
@@ -492,6 +498,9 @@ def test_a_public_key_past_lambdas_4_kb_fails_synthesis() -> None:
         ("clerkAuthorizedParties", "[1]"),
         ("clerkAuthorizedParties", '["https://ItineraryWatch.com"]'),
         ("clerkAuthorizedParties", '["http://itinerarywatch.com"]'),
+        ("clerkAuthorizedParties", f'["https://{LONG_HOST}"]'),
+        ("clerkAuthorizedParties", f'["https://itinerarywatch.com","https://{LONG_HOST}"]'),
+        ("clerkIssuer", f"https://{LONG_HOST}"),
         ("apiDomainName", "API.itinerarywatch.com"),
         ("apiDomainName", "localhost"),
         ("webOrigin", "http://itinerarywatch.com"),
@@ -517,6 +526,19 @@ def test_authorized_parties_given_empty_or_not_a_list_of_origins_fail_synthesis(
     """A real list in `cdk.json` is checked as `-c`'s string is: the function refuses the same."""
     with pytest.raises(ValueError, match="clerkAuthorizedParties"):
         _template({"clerkAuthorizedParties": value})
+
+
+def test_a_host_of_the_longest_length_the_function_accepts_passes_synthesis() -> None:
+    """The cap is 253 characters, as `is_origin` in the crate has it, and not one fewer."""
+    assert len(LONG_HOST) == 259  # noqa: PLR2004 - The host the cases above are over the cap by.
+    assert len(LONGEST_HOST) == 253  # noqa: PLR2004 - The function's cap.
+    origin = f"https://{LONGEST_HOST}"
+    template = _template({"clerkAuthorizedParties": [origin], "clerkIssuer": origin})
+    variables = _function(template)[1]["Environment"]["Variables"]
+    assert variables["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"] == json.dumps(
+        [origin], separators=(",", ":")
+    )
+    assert variables["ITINERARYWATCH_CLERK_ISSUER"] == origin
 
 
 def test_the_authorized_parties_default_to_the_web_origin_alone() -> None:

@@ -1954,15 +1954,18 @@ MUST NOT change**. **Done on 2026-12-05** (`docs/runs/v0.7-accounts.md`): the wa
 about 10:20pm UTC and the v0.6 item deleted by 10:34pm UTC. A self-hoster runs them in this
 order.
 
-1. **Make the watch again through the demo page** (v0.7's run; the web app's new-watch page does it
-   now, `web/README.md`), signed in as Terry: a title of his choosing and
-   **the exact URLs the v0.6 item holds**, as `history-show.yml` shows them, so that the two watches
-   hold one URL for each search (when they differ, the least in byte order is the one kept, D108).
+1. **Make the watch again on the web app's `/watches/new`** (`web/README.md`), signed in as Terry:
+   a title of his choosing and **the exact URLs the v0.6 item holds**, as `history-show.yml` shows
+   them, so that the two watches hold one URL for each search (when they differ, the least in byte
+   order is the one kept, D108).
    The searches keep their ids, since an id is the SHA-256 of the adapter's canonical form and not
    of the URL, so **the history carries on**. **The v0.6 watch already holds both searches, so the
    API queues nothing and no cruise line is read** (D113). **From 11:40pm UTC the API queues no new
-   search** (D113); it is checked the next day.
-2. **Read it back** from "List my watches" and "Read a watch by id".
+   search** (D113); it is checked the next day. **v0.7's run made it through the demo page**,
+   which E0.8-T04-S01 removed (D139); this step is written for the web app.
+2. **Read it back** from the signed-in `/`'s list of the caller's watches and from the watch's own
+   page, `/watches/{id}` (`web/README.md`). v0.7's run read it back from the demo page's "List my
+   watches" and "Read a watch by id".
 3. **Delete the v0.6 item, after the day's notifier run and before 10:00am UTC the next day**, so
    that no UTC day decides both the old and the new watch, which would email the same searches'
    changes twice (D104). **Between the new watch and this
@@ -2064,8 +2067,10 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
   sender at any other domain than `emailDomain`, a subdomain included, stops it.
 - **The API's values are checked at synthesis too**, against the rules `crates/api-lambda` applies
   at start: a certificate id that is not a lowercase UUID, an issuer, a web origin or an origin not
-  of its shape, a key that is not a PEM public key, or a list of parties that is empty or not a JSON
-  list of origins, stops it, and so do the variables together over Lambda's 4 KB.
+  of its shape (the crate's rule, `https://` and a lowercase host of at most 253 characters, and a
+  little more, since a label of the host is at most 63), a key that is not a PEM public key, or a
+  list of parties that is empty or not a JSON list of origins, stops it, and so do the variables
+  together over Lambda's 4 KB.
 - **A self-hoster's own repository holds its own `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ZONE_ID`**,
   or neither, when its DNS is not on Cloudflare: the CNAME step then skips, and its owner points the
   CNAME at `ApiDomainTarget` by hand.

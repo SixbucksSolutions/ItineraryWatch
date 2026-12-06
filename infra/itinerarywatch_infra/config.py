@@ -155,7 +155,7 @@ DEFAULT_API_DOMAIN = "api.itinerarywatch.com"
 # exactly as D114 and `fixtures/clerk/public-key.pem` hold it. The function holds no publishable
 # key since E0.8-T04-S01 (D139): only the demo page read it. The authorized parties default to the
 # web app's origin alone, `webOrigin`: the API serves no page since E0.8-T04-S01 removed v0.7's
-# demo page (D106, D120, 9, D139), so no page of its own asks Clerk for a token.
+# demo page (D106, D120 9, D139), so no page of its own asks Clerk for a token.
 DEFAULT_CLERK_ISSUER = "https://clerk.itinerarywatch.com"
 # The web app's origin (D40, E0.8-T01-S01): the one origin API Gateway's CORS allows, and the
 # authorized parties' default. `web/instance.json` names the API's origin from the other side.
@@ -211,9 +211,11 @@ _LOCAL_PART_MAX_LENGTH = 64
 _CERTIFICATE_ID_PATTERN = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 )
-# An origin as `crates/api-lambda` accepts one (`is_origin`), and stricter: `https://` and a host
-# in lowercase, with no path, port or trailing slash.
+# An origin as `crates/api-lambda` accepts one (`is_origin`), and a little stricter, by the labels'
+# 63 characters: `https://` and a host in lowercase, with no path, port or trailing slash. The
+# host is at most `_DOMAIN_MAX_LENGTH` characters, which `_is_origin` checks, as the function does.
 _ORIGIN_PATTERN = re.compile(rf"https://{_DOMAIN_LABEL}(?:\.{_DOMAIN_LABEL})*")
+_ORIGIN_SCHEME = "https://"
 # The web app's origin, stricter still, since the notifier reads it too (D124, 2 and 3): `https://`
 # and a lowercase domain name of two or more labels, the last starting with a letter, so that no IP
 # address, no single label, no non-ASCII host, no whitespace, no port, path, query, fragment or
@@ -470,6 +472,12 @@ def email_config(scope: Construct) -> EmailConfig:
     return EmailConfig(domain=domain, sender=sender)
 
 
+def _is_origin(text: str) -> bool:
+    # The function's `is_origin`: the pattern, and a host of at most 253 characters.
+    host_length = len(text) - len(_ORIGIN_SCHEME)
+    return host_length <= _DOMAIN_MAX_LENGTH and _ORIGIN_PATTERN.fullmatch(text) is not None
+
+
 def _context_origins(scope: Construct, default: list[str]) -> list[str]:
     # cdk.json MAY give a JSON list; `-c clerkAuthorizedParties='[...]'` gives a string holding one.
     value = scope.node.try_get_context(CONTEXT_CLERK_AUTHORIZED_PARTIES)
@@ -493,11 +501,12 @@ def api_config(scope: Construct) -> ApiConfig:
     lowercase host, a web origin that is not `https://` and a lowercase domain name of two or more
     labels, which the notifier reads too (D124), an empty list of parties, or a public key that is
     not an SPKI PEM key with its newlines (D111), so that a deploy never carries a configuration
-    the function refuses. With no `apiCertificateId`, the certificate is None, and the API has no
-    custom domain. With no
-    `clerkAuthorizedParties`, the parties are the web origin alone (E0.8-T04-S01, D139): the API's
-    own origin is no longer one, since the API serves no page. A list that is not a JSON list of
-    origins, or is empty, still stops synthesis, as the function refuses the same.
+    the function refuses. An issuer or a party counts only with a host of 253 characters at most,
+    as in the function. With no `apiCertificateId`, the certificate is None, and the API has no
+    custom domain. With no `clerkAuthorizedParties`, the parties are the web origin alone
+    (E0.8-T04-S01, D139): the API's own origin is no longer one, since the API serves no page. A
+    list that is not a JSON list of origins, or is empty, still stops synthesis, as the function
+    refuses the same.
     """
     domain = _context_text(scope, CONTEXT_API_DOMAIN, DEFAULT_API_DOMAIN)
     if len(domain) > _DOMAIN_MAX_LENGTH or _DOMAIN_PATTERN.fullmatch(domain) is None:
@@ -514,8 +523,11 @@ def api_config(scope: Construct) -> ApiConfig:
         )
         raise _invalid(CONTEXT_API_CERTIFICATE_ID, why)
     issuer = _context_text(scope, CONTEXT_CLERK_ISSUER, DEFAULT_CLERK_ISSUER)
-    if _ORIGIN_PATTERN.fullmatch(issuer) is None:
-        why = f"{issuer!r} is not `https://` and a lowercase host, with no path or port."
+    if not _is_origin(issuer):
+        why = (
+            f"{issuer!r} is not `https://` and a lowercase host of 253 characters at most,"
+            " with no path or port."
+        )
         raise _invalid(CONTEXT_CLERK_ISSUER, why)
     web_origin = _context_text(scope, CONTEXT_WEB_ORIGIN, DEFAULT_WEB_ORIGIN)
     web_match = _WEB_ORIGIN_PATTERN.fullmatch(web_origin)
@@ -529,8 +541,11 @@ def api_config(scope: Construct) -> ApiConfig:
     if not parties:
         raise _invalid(CONTEXT_CLERK_AUTHORIZED_PARTIES, "it lists no origin.")
     for party in parties:
-        if _ORIGIN_PATTERN.fullmatch(party) is None:
-            why = f"{party!r} is not `https://` and a lowercase host, with no path or port."
+        if not _is_origin(party):
+            why = (
+                f"{party!r} is not `https://` and a lowercase host of 253 characters at most,"
+                " with no path or port."
+            )
             raise _invalid(CONTEXT_CLERK_AUTHORIZED_PARTIES, why)
     public_key = _context_text(scope, CONTEXT_CLERK_PUBLIC_KEY, DEFAULT_CLERK_PUBLIC_KEY)
     if _PUBLIC_KEY_PATTERN.fullmatch(public_key) is None:

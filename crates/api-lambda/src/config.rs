@@ -169,9 +169,8 @@ pub(crate) fn check_token_settings(settings: &TokenSettings) -> Result<(), Confi
 }
 
 /// Whether `text` is `https://` and a host of lowercase letters, digits, `-` and `.`, in labels
-/// that are not empty and neither start nor end with `-`, with nothing after it.
-///
-/// The rule holds no quote, angle bracket, space, semicolon or comma, so no origin can carry one.
+/// that are not empty and neither start nor end with `-`, with nothing after it, and the host at
+/// most 253 bytes long. `infra/`'s `api_config` refuses the same origins at synthesis.
 fn is_origin(text: &str) -> bool {
     let Some(host) = text.strip_prefix("https://") else {
         return false;

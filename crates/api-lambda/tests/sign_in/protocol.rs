@@ -203,7 +203,7 @@ const ROOT_METHODS: [&str; 8] = [
 
 #[test]
 fn the_root_is_the_one_404_an_unknown_path_is_for_every_method() {
-    // E0.8-T04-S01 removed v0.7's demo page (D120, 9, D139): `/` is no route, so no method is
+    // E0.8-T04-S01 removed v0.7's demo page (D120 9, D139): `/` is no route, so no method is
     // answered there, `OPTIONS` (D127) and a method no route has (405) included.
     let mut harness = Harness::new();
     let unknown = harness.get("/nope", None);
