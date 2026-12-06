@@ -1,0 +1,60 @@
+// The web app's router: a path to the page that shows it (E0.8-T01-S01).
+// RFC 2119 keywords; the capitals are load-bearing.
+//
+// A page is named here, and `pages.ts` maps each name to its component, so that this module holds
+// no Svelte and its tests need none. Each later page adds its name and its pattern, and a pattern's
+// parameters, if any, reach the page as `params`. A path no pattern matches is the "Not found"
+// page: the Worker serves `index.html` for every path it does not hold (D40), so this router, and
+// not the Worker, decides what is not found.
+
+/** The name of each page the app has. */
+export type PageName = "home" | "notFound";
+
+/** The page a path shows, with the path's parameters. */
+export interface Route {
+  readonly page: PageName;
+  readonly params: Readonly<Record<string, string>>;
+}
+
+interface Pattern {
+  readonly page: Exclude<PageName, "notFound">;
+  readonly path: RegExp;
+}
+
+// Each page's path, matched whole. A later page with parameters names them as groups, such as
+// `^/watches/(?<id>[^/]+)$`, and each group reaches the page decoded.
+const PATTERNS: readonly Pattern[] = [{ page: "home", path: /^\/$/u }];
+
+const NOT_FOUND: Route = { page: "notFound", params: {} };
+
+function decoded(
+  groups: Readonly<Record<string, string | undefined>> | undefined,
+): Record<string, string> {
+  const params: Record<string, string> = {};
+  for (const [name, value] of Object.entries(groups ?? {})) {
+    if (value !== undefined) {
+      params[name] = decodeURIComponent(value);
+    }
+  }
+  return params;
+}
+
+/**
+ * Return the page `pathname` shows, such as `location.pathname`.
+ *
+ * The pathname MUST be the URL's path alone, with no query or fragment. A path that matches no
+ * page, or one whose parameter is not valid percent-encoding, is the "Not found" page.
+ */
+export function resolve(pathname: string): Route {
+  for (const { page, path } of PATTERNS) {
+    const match = path.exec(pathname);
+    if (match !== null) {
+      try {
+        return { page, params: decoded(match.groups) };
+      } catch {
+        return NOT_FOUND;
+      }
+    }
+  }
+  return NOT_FOUND;
+}

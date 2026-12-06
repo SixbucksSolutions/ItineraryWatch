@@ -4,6 +4,9 @@ coverage/
 .env*
 crates/target/
 
+# Wrangler's own scratch folder in web/ (E0.8-T01-S01).
+.wrangler/
+
 # The CDK app in infra/.
 infra/cdk.out/
 infra/.venv/

@@ -9,6 +9,7 @@
   "analyticsReporting": false,
   "context": {
     "apiCertificateId": "52d0e0c9-f28a-4bed-b2cf-9bccc130a61d",
+    "webOrigin": "https://itinerarywatch.com",
     "@aws-cdk-containers/ecs-service-extensions:enableDefaultLogDriver": true,
     "@aws-cdk/aws-apigateway:authorizerChangeDeploymentLogicalId": true,
     "@aws-cdk/aws-apigateway:disableCloudWatchRole": true,

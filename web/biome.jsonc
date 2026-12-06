@@ -1,0 +1,17 @@
+// Biome's linter, beside oxlint (D30). RFC 2119 keywords; the capitals are load-bearing.
+// It runs its recommended rules, every finding an error. Biome's formatter and its import sorting
+// MUST stay off: Prettier formats (D30). A rule MAY be turned off only when it costs more than it
+// is worth, and each one MUST be listed here with a one-line reason (D30). None is.
+//
+// `.svelte` files are left to Prettier and oxlint: Biome's Svelte support is partial, and a
+// component holds markup and wiring only (D120 11).
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": { "includes": ["**", "!**/*.svelte", "!dist", "!node_modules"] },
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  "linter": {
+    "enabled": true,
+    "rules": { "preset": "recommended" },
+  },
+}

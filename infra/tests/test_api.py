@@ -15,6 +15,7 @@ from itinerarywatch_infra.api import (
     API_ANSWER_SECONDS,
     API_INTEGRATION_TIMEOUT_SECONDS,
     API_MANIFEST,
+    API_PREFLIGHT_ROUTE_KEY,
     API_REQUEST_DEADLINE_SECONDS,
     API_START_SECONDS,
     API_TABLE_ACTIONS,
@@ -30,7 +31,9 @@ from itinerarywatch_infra.app_stack import (
 )
 from itinerarywatch_infra.config import (
     CONTEXT_API_CERTIFICATE_ID,
+    CONTEXT_WEB_ORIGIN,
     DEFAULT_CLERK_PUBLIC_KEY,
+    DEFAULT_WEB_ORIGIN,
 )
 
 if TYPE_CHECKING:
@@ -301,14 +304,18 @@ def test_the_public_key_reaches_the_function_byte_for_byte_with_its_newlines() -
 
 
 def test_the_environment_holds_terrys_clerk_settings_the_table_and_the_queue() -> None:
-    """D114's issuer and publishable key, D106's one authorized party, and S01's queue's URL."""
+    """D114's issuer and publishable key, the two authorized parties, and the queue's URL.
+
+    The parties are the web app's origin and the API's own, whose demo page stays until
+    E0.8-T04-S01 (D106, D120).
+    """
     template = _template()
     environment = _function(template)[1]["Environment"]["Variables"]
     assert environment["ITINERARYWATCH_TABLE"] == DATA_TABLE
     assert environment["ITINERARYWATCH_CLERK_ISSUER"] == "https://clerk.itinerarywatch.com"
     assert (
         environment["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"]
-        == '["https://api.itinerarywatch.com"]'
+        == '["https://itinerarywatch.com","https://api.itinerarywatch.com"]'
     )
     assert (
         environment["ITINERARYWATCH_CLERK_PUBLISHABLE_KEY"]
@@ -369,6 +376,12 @@ def test_a_public_key_past_lambdas_4_kb_fails_synthesis() -> None:
         ("clerkPublishableKey", 'pk_live_abc"'),
         ("apiDomainName", "API.itinerarywatch.com"),
         ("apiDomainName", "localhost"),
+        ("webOrigin", "http://itinerarywatch.com"),
+        ("webOrigin", "https://itinerarywatch.com/"),
+        ("webOrigin", "https://itinerarywatch.com:8443"),
+        ("webOrigin", "https://ItineraryWatch.com"),
+        ("webOrigin", "*"),
+        ("webOrigin", ""),
     ],
 )
 def test_a_clerk_setting_or_domain_the_function_would_refuse_fails_synthesis(
@@ -379,11 +392,13 @@ def test_a_clerk_setting_or_domain_the_function_would_refuse_fails_synthesis(
         _template({key: value})
 
 
-def test_the_authorized_parties_default_to_the_apis_own_origin() -> None:
-    """A self-hoster's domain makes its own origin the one party, unless parties are given."""
-    environment = _function(_template({"apiDomainName": "api.example.com"}))[1]["Environment"]
+def test_the_authorized_parties_default_to_the_web_origin_and_the_apis_own() -> None:
+    """A self-hoster's web origin and domain are the two parties, unless parties are given."""
+    environment = _function(
+        _template({"apiDomainName": "api.example.com", "webOrigin": "https://example.com"})
+    )[1]["Environment"]
     assert environment["Variables"]["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"] == (
-        '["https://api.example.com"]'
+        '["https://example.com","https://api.example.com"]'
     )
     given = '["https://api.example.com","https://example.com"]'
     environment = _function(
@@ -417,9 +432,13 @@ def test_every_path_and_method_goes_to_the_function_with_no_authorizer() -> None
     assert integration["PayloadFormatVersion"] == "2.0"
     assert integration["IntegrationUri"] == {"Fn::GetAtt": [function_id, "Arn"]}
     assert "CredentialsArn" not in integration
-    _, route = _only(template, "AWS::ApiGatewayV2::Route")
-    assert route["RouteKey"] == "$default"
-    assert route["AuthorizationType"] == "NONE"
+    _, route = _named(template, "AWS::ApiGatewayV2::Route", "RouteKey", "$default")
+    assert route == {
+        "ApiId": {"Ref": api_id},
+        "RouteKey": "$default",
+        "AuthorizationType": "NONE",
+        "Target": route["Target"],
+    }
     assert _resolved(route["Target"]) == f"integrations/<{integration_id}>"
     assert not template.find_resources("AWS::ApiGatewayV2::Authorizer")
     _, permission = _only(template, "AWS::Lambda::Permission")
@@ -440,6 +459,78 @@ def test_the_default_stage_is_throttled_and_deploys_itself() -> None:
     }
     assert (API_THROTTLE_RATE, API_THROTTLE_BURST) == (10, 20)
     assert stage["Tags"] == PROJECT_TAG_MAP
+
+
+# CORS (E0.8-T01-S01).
+
+
+def test_cors_allows_the_web_origin_alone_with_the_apis_methods_and_headers() -> None:
+    """API Gateway's own CORS: one origin, four methods, two headers, no credentials, a day."""
+    _, api = _only(_template(), "AWS::ApiGatewayV2::Api")
+    assert api["CorsConfiguration"] == {
+        "AllowOrigins": ["https://itinerarywatch.com"],
+        "AllowMethods": ["GET", "POST", "PATCH", "DELETE"],
+        "AllowHeaders": ["Authorization", "Content-Type"],
+        "AllowCredentials": False,
+        "MaxAge": 86400,
+    }
+    assert "ExposeHeaders" not in api["CorsConfiguration"]
+
+
+def test_every_preflight_goes_to_a_route_with_no_integration() -> None:
+    """One `OPTIONS /{proxy+}` route, with no target and no authorizer (D127).
+
+    `$default` catches `OPTIONS` too: after S01's deploy it sent a preflight to the function, which
+    answered 405. AWS's documented remedy attaches an integration to this route; it deliberately has
+    none, so that the function never sees `OPTIONS` on it. That API Gateway answers it from the CORS
+    settings is not documented, and the preflight from the host after the deploy proves it.
+    """
+    template = _template()
+    api_id, _ = _only(template, "AWS::ApiGatewayV2::Api")
+    routes = template.find_resources("AWS::ApiGatewayV2::Route")
+    assert sorted(route["Properties"]["RouteKey"] for route in routes.values()) == [
+        "$default",
+        API_PREFLIGHT_ROUTE_KEY,
+    ]
+    assert API_PREFLIGHT_ROUTE_KEY == "OPTIONS /{proxy+}"
+    _, preflight = _named(template, "AWS::ApiGatewayV2::Route", "RouteKey", API_PREFLIGHT_ROUTE_KEY)
+    assert preflight == {
+        "ApiId": {"Ref": api_id},
+        "RouteKey": "OPTIONS /{proxy+}",
+        "AuthorizationType": "NONE",
+    }
+
+
+@pytest.mark.parametrize("context", [{}, WITH_DOMAIN, {"webOrigin": "https://example.com"}])
+def test_the_preflight_route_is_always_beside_a_cors_configuration(
+    context: Mapping[str, object],
+) -> None:
+    """The preflight's route is answered from the API's CORS settings, which every synth has."""
+    template = _template(context)
+    _, api = _only(template, "AWS::ApiGatewayV2::Api")
+    assert api["CorsConfiguration"]["AllowOrigins"]
+    assert api["CorsConfiguration"]["AllowMethods"]
+    _named(template, "AWS::ApiGatewayV2::Route", "RouteKey", API_PREFLIGHT_ROUTE_KEY)
+
+
+def test_cors_follows_a_self_hosters_web_origin() -> None:
+    """`webOrigin` is the one origin CORS allows, whatever the authorized parties are."""
+    given = '["https://api.example.com"]'
+    template = _template({"webOrigin": "https://example.com", "clerkAuthorizedParties": given})
+    _, api = _only(template, "AWS::ApiGatewayV2::Api")
+    assert api["CorsConfiguration"]["AllowOrigins"] == ["https://example.com"]
+
+
+def test_the_function_sets_no_cors_header_of_its_own() -> None:
+    """API Gateway ignores an integration's CORS headers once CORS is configured, so none is set."""
+    for path in (CRATES / "api-lambda" / "src").rglob("*.rs"):
+        assert "access-control-" not in path.read_text(encoding="utf-8").lower(), path
+
+
+def test_cdk_jsons_web_origin_is_the_default() -> None:
+    """The committed `webOrigin` is Terry's web app's, which the default repeats for the tests."""
+    context = json.loads(CDK_JSON.read_text(encoding="utf-8"))["context"]
+    assert context[CONTEXT_WEB_ORIGIN] == DEFAULT_WEB_ORIGIN == "https://itinerarywatch.com"
 
 
 # The custom domain (D115).

@@ -53,7 +53,10 @@
 //! 3. **The day's check of each matched search is read** (`history::Store::check`), **none being
 //!    `NoCheck`**, and, for a read, the day's changes (`Store::changes`, those of the day) and the
 //!    records of the versions they name (`Store::version`).
-//! 4. **`summary::summarize` makes the summary**, or none.
+//! 4. **`summary::summarize_with_links` makes the summary**, or none: **with the web origin
+//!    (`ITINERARYWATCH_WEB_ORIGIN`, [`web_origin_from`]) each sailing's line is followed by its
+//!    history page's URL**, in a day's run and a rehearsal's step alike, and **with none, no link**
+//!    (E0.8-T01-S03).
 //! 5. **The watch's day is claimed** (`WatchStore::claim_day`), a conditional write, before
 //!    anything is sent. **A claim lost to an earlier run sends nothing**, and reports the stored
 //!    result, or `no_result` where that run recorded none: **a claim with no result is reported,
@@ -149,6 +152,7 @@
 mod payload;
 mod ses;
 mod states;
+mod web_origin;
 
 use account::{AccountStore, UserId};
 use celebrity::CelebrityAdapter;
@@ -158,7 +162,7 @@ use norwegian::NorwegianAdapter;
 use rehearsal_lambda::{REHEARSAL_CELEBRITY_URL, REHEARSAL_NORWEGIAN_URL, Step};
 use sailing::{Adapter, CruiseLine, Date};
 use serde::{Deserialize, Serialize};
-use summary::{DayChange, SearchDay, SearchStatus};
+use summary::{DayChange, SearchDay, SearchStatus, WebOrigin};
 use watch::{
     Audience, Claim, DayResult, EmailAddress, Outcome, Owner, OwnerClaim, Recipient, ResultWrite,
     SendResult, Watch, WatchId, WatchStore,
@@ -167,6 +171,7 @@ use watch::{
 pub use payload::{Refused, mode};
 pub use ses::{SesMailer, sender_from, ses_config};
 pub use states::{to_alert_state, to_watch_state};
+pub use web_origin::{WEB_ORIGIN_VARIABLE, web_origin_from};
 
 /// The environment variable that holds the sender's address, from which every email is sent.
 /// **It MUST NOT be logged or answered.**
@@ -214,6 +219,9 @@ pub struct Run {
     pub searches: Vec<ConfiguredSearch>,
     /// The instant the run started, for each claim's `claimedAt`.
     pub now: UtcSeconds,
+    /// The web app's origin, from [`WEB_ORIGIN_VARIABLE`] ([`web_origin_from`]): where each
+    /// summary's sailing links point. `None` where it is unset, and a summary has no links.
+    pub web_origin: Option<WebOrigin>,
 }
 
 /// The day's run for `day`, with the searches the watches in `watches` hold: every distinct search,
@@ -241,6 +249,7 @@ pub fn days_run<W: WatchStore>(watches: &W, day: Date, now: UtcSeconds) -> Resul
         mode: Mode::Day,
         searches,
         now,
+        web_origin: None,
     })
 }
 
@@ -623,16 +632,18 @@ where
         Ok(days) => days,
         Err(sentence) => return WatchReport::failed(position, Some(id), sentence),
     };
-    let summary = match summary::summarize(watch.title(), run.day, &days) {
-        Ok(summary) => summary,
-        Err(error) => {
-            return WatchReport::failed(
-                position,
-                Some(id),
-                format!("The summary could not be made: {}", hidden(&error)),
-            );
-        }
-    };
+    let summary =
+        match summary::summarize_with_links(watch.title(), run.day, &days, run.web_origin.as_ref())
+        {
+            Ok(summary) => summary,
+            Err(error) => {
+                return WatchReport::failed(
+                    position,
+                    Some(id),
+                    format!("The summary could not be made: {}", hidden(&error)),
+                );
+            }
+        };
     match store.claim_day(watch.id(), run.day, run.now) {
         Ok(Claim::Claimed) => {}
         Ok(Claim::AlreadyClaimed(record)) => {

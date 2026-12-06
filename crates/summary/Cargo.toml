@@ -13,5 +13,8 @@ history = { path = "../history" }
 report = { path = "../report" }
 sailing = { path = "../sailing" }
 
+[dev-dependencies]
+serde_json.workspace = true
+
 [lints]
 workspace = true

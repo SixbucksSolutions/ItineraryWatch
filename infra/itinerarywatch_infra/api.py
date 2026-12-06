@@ -8,6 +8,14 @@ session token itself (D106), so it has no authorizer. Its `$default` stage is th
 guard on cost (D105). **Its default `execute-api` endpoint is off**, and there is no CDN (D104): the
 API is reached at its custom domain only, which is added once the owner's certificate's id is
 configured (`apiCertificateId`, D115); with none, the API is deployed and unreachable.
+
+**CORS is API Gateway's own** (E0.8-T01-S01): the HTTP API's CORS configuration allows the web app's
+origin alone (`webOrigin`), and API Gateway puts the headers on each answer from the function, which
+sets none. **A preflight goes to an `OPTIONS /{proxy+}` route with no integration** (D127):
+`$default` catches `OPTIONS` too, and after S01's deploy it sent a preflight to the function, which
+answered 405. The function MUST NOT answer `OPTIONS`. That API Gateway answers a route with no
+integration from its CORS configuration is not documented, and the preflight after the deploy is
+what proves it.
 """
 
 import json
@@ -95,6 +103,27 @@ API_TABLE_ACTIONS = (
 # `sqs:SendMessage` for each message.
 API_QUEUE_ACTIONS = ("sqs:SendMessage",)
 
+# API Gateway's CORS for the web app (E0.8-T01-S01, v0.8's design calls): the one origin,
+# `webOrigin`; the methods the API's routes take; the two headers the web app sends, its Bearer
+# token and its JSON body's type; no credentials, since the token is a header and never a cookie
+# (D106); and a preflight cached a day.
+API_CORS_METHODS = (
+    apigateway.CorsHttpMethod.GET,
+    apigateway.CorsHttpMethod.POST,
+    apigateway.CorsHttpMethod.PATCH,
+    apigateway.CorsHttpMethod.DELETE,
+)
+API_CORS_HEADERS = ("Authorization", "Content-Type")
+API_CORS_MAX_AGE = Duration.days(1)
+# The preflight's route (D127). `$default` catches every method, `OPTIONS` included, so without a
+# more specific route API Gateway forwards a preflight to the function. AWS's documented remedy is
+# an `OPTIONS /{proxy+}` route with no authorization and an integration attached
+# (https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-cors.html). This one
+# deliberately has no integration, so that the function never sees `OPTIONS` on it. That API
+# Gateway answers such a route from the CORS configuration above is not documented: the preflight
+# from the host after the deploy is what proves it.
+API_PREFLIGHT_ROUTE_KEY = "OPTIONS /{proxy+}"
+
 # The longest queue URL the environment holds: SQS's in `us-east-2`, a 12-digit account id and the
 # queue's name. The stack's value is a token until deploy, so its size is checked as this one's.
 QUEUE_URL_SIZE_SAMPLE = f"https://sqs.{REGION}.amazonaws.com/{'0' * 12}/{CHECKS_QUEUE_NAME}"
@@ -171,7 +200,8 @@ def add_api(
         timeout=Duration.seconds(API_INTEGRATION_TIMEOUT_SECONDS),
     )
     # One `$default` route to the function, and no authorizer: the function verifies the token
-    # (D106). The default endpoint is off, so the API is reached at its custom domain only.
+    # (D106). The default endpoint is off, so the API is reached at its custom domain only. CORS
+    # allows the web app's origin alone (E0.8-T01-S01).
     http_api = apigateway.HttpApi(
         stack,
         "HttpApi",
@@ -180,6 +210,23 @@ def add_api(
         default_integration=integration,
         create_default_stage=False,
         disable_execute_api_endpoint=True,
+        cors_preflight=apigateway.CorsPreflightOptions(
+            allow_origins=[config.web_origin],
+            allow_methods=list(API_CORS_METHODS),
+            allow_headers=list(API_CORS_HEADERS),
+            allow_credentials=False,
+            max_age=API_CORS_MAX_AGE,
+        ),
+    )
+    # Every preflight goes to this route, never to the function (D127): one `OPTIONS` route with no
+    # target and no authorizer. CDK's `HttpRoute` requires an integration, so it is the L1 route. A
+    # route takes no tags.
+    apigateway.CfnRoute(
+        http_api,
+        "PreflightRoute",
+        api_id=http_api.api_id,
+        route_key=API_PREFLIGHT_ROUTE_KEY,
+        authorization_type="NONE",
     )
     domain = _domain(stack, config)
     stage = apigateway.HttpStage(

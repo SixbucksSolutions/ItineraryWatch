@@ -2576,3 +2576,136 @@ plan block as D121 proposed them, with every design call in it.
   card #76, in In Progress from 6:45pm EST, and story cards #77 to #87 in Ready For Work**: T01
   #77 to #80, T02 #81 to #83, T03 #84 and #85, T04 #86, T05 #87. The `v0.8` milestone is added
   with them.
+
+## D123: The `v0.7` milestone leaves swimcoach before v0.7 is accepted
+
+**Terry, 2026-12-05, through the keeper**: remove v0.7 from the swimcoach updates. This replaces
+D122's rule that the `v0.7` milestone keeps running until he accepts v0.7.
+
+- **The `v0.7` entry MUST be removed from `scripts/milestones.json` before the keeper sends `stop`
+  for `ItineraryWatch` / `v0.7`**, as rule 3 of "Releases and turns in an agentspace project"
+  requires. The `v0.8` and `v0.8-T01` milestones keep running.
+- **v0.7's epic card, #29, stays where it is.** Only the milestone changes: v0.7 is still accepted
+  on Terry's word after step f ([docs/handoff-v0.7-to-v0.8.md](handoff-v0.7-to-v0.8.md)).
+
+## D124: E0.8-T01-S03's three calls on the summary's sailing links
+
+The architect's calls on PR #81, which E0.8-T01-S03's dev lead put to it (D121's rule that a dev
+lead asks rather than decides).
+
+1. **A sailing's history URL MUST be on a line of its own right after the sailing's heading line**,
+   before a changed sailing's indented differences, for a new, a changed and a removed sailing
+   alike. That is the epic's "each sailing's line is followed by its history page's URL".
+2. **A set but malformed `ITINERARYWATCH_WEB_ORIGIN` MUST fail the notifier's invocation**, as D111
+   does for the function's other variables, rather than send summaries without links. A typo would
+   then stop a day's summaries and the owner's alert, so **E0.8-T03-S02, which sets the value in the
+   stack, MUST check it in a CDK test with the same rules** (`https`, a host that is a name, no
+   path, query or fragment), so that a bad value fails CI and never reaches a deploy.
+3. **The origin check MUST refuse an uppercase scheme, an IP address, a non-ASCII host and a
+   whitespace-only value.** The one origin it is for is `https://itinerarywatch.com`, so a
+   stricter check costs nothing.
+
+**The ship's path segment MUST be encoded the same way everywhere a sailing's page is named**:
+every UTF-8 byte of the name but RFC 3986's unreserved characters as `%` and two uppercase
+hexadecimal digits. E0.8-T01-S02's route and the web app's page MUST decode what this encodes.
+
+## D125: E0.8-T01-S02's sailing history, keyed per user in the browser's cache, and the shared history accepted
+
+The architect's calls on two points E0.8-T01-S02's reviewer raised, put to it by the dev lead.
+
+1. **`GET /sailings/{line}/{ship}/{date}` MUST take `?user=<the caller's user id>`**, the id `POST
+   /login` returns, and **MUST answer the one 404 (D113) when it is missing or is not the
+   caller's.** A browser's HTTP cache does not key on `Authorization`, so without it a `private`,
+   `max-age` answer cached for one user could be served to the next user of the same browser
+   profile until 12:00 UTC. With the user's id in the URL each user's answer has its own cache key,
+   and D120, 8's caching stands. `Vary: Authorization` was refused because a Clerk session token
+   lives 60 seconds and would defeat the cache; `no-store` was refused because it drops D120, 8.
+   The id is the service's own user id, never a Clerk id, and it MUST NOT be logged.
+2. **A sailing's shared history MAY show that some other search reads it.** A version's last read,
+   the versions after the caller's own listing was removed, and the sailing's latest version are
+   shared across every search, by design (D10, D11). A user can then see that a sailing is still
+   read by a search that is not theirs, never whose search or its URL. This is accepted, as D113's
+   signals are: D120, 5 governs who may read a history, not what a history holds.
+
+## D126: E0.8-T01-S01's calls on the web app's deploy
+
+The architect's calls on PR #83, which E0.8-T01-S01's dev lead put to it.
+
+1. **The web app MUST deploy in a job of its own in `deploy.yml`**, `needs:` the AWS job, with
+   `contents: read` only, no OIDC token and no AWS credential. `configure-aws-credentials` exports
+   the deploy role's keys to every later step of its job, and the web build runs the code of
+   hundreds of npm packages, which MUST NOT run holding them. The epic's "step" did not mean one
+   job.
+2. **Wrangler MUST run at `WRANGLER_LOG=warn`, with `WRANGLER_WRITE_LOGS=false`, and every line it
+   prints MUST pass through `web/scripts/deploy.ts`'s redactor**, which replaces email addresses
+   and 32-character hexadecimal ids. The repository is public, so its deploy log is too, and
+   Cloudflare's own error text is printed verbatim.
+3. **The Cloudflare token holds exactly Account › Workers Scripts › Edit and Zone
+   `itinerarywatch.com` › Workers Routes › Edit**, and MUST NOT hold "User Details Read" or any DNS
+   permission. Cloudflare's "Edit Cloudflare Workers" template MUST NOT be used: it grants far more.
+   A refused deploy adds only the one permission the refusal names.
+4. **`_headers` is generated at build**: one `public, max-age=31536000, immutable` rule per hashed
+   file and no wildcard, `no-cache` on every page, a CSP of `default-src 'none'` with only what the
+   app loads, and HSTS for a year without `includeSubDomains`, since Clerk's subdomains are
+   Clerk's.
+5. **The Worker is `itinerarywatch-web`, with `workers_dev` and `preview_urls` off**, so the custom
+   domain is the only address that serves the app. Its custom domain makes its own DNS record. In
+   CI, wrangler silently replaces an apex A, AAAA or CNAME, so **an instance's apex MUST hold none
+   of those before its first web deploy**. `itinerarywatch.com`'s held none at 8:51pm EST on
+   2026-12-05, and Terry keeps it clear.
+6. **`webOrigin` is stack context in `cdk.json`, checked at synthesis**, as the stack's other
+   context is, and **both workflows run `npm ci --ignore-scripts`**.
+
+## D127: API Gateway answers the web app's CORS preflight, through an `OPTIONS /{proxy+}` route
+
+**Found after E0.8-T01-S01 deployed**: one preflight from the host at 9:24pm EST on 2026-12-05,
+`OPTIONS /watches` with `Origin: https://itinerarywatch.com` and no token, was answered `405` by the
+function, with API Gateway's CORS headers added. The stack's only route is `$default`, which catches
+`OPTIONS` too, so API Gateway forwards a preflight to the function rather than answering it, and a
+browser refuses a preflight that is not `2xx`. **Every call from the web app with a token would fail.**
+
+- **The HTTP API MUST have an `OPTIONS /{proxy+}` route with no integration**, so that API Gateway
+  answers each preflight itself from its CORS configuration (D126). The function MUST NOT answer
+  `OPTIONS` while that route works: a preflight then never runs it, and never waits on its cold
+  start (#74).
+- **Correction, 2026-12-05: no AWS page documents a route with no integration.** AWS's CORS page
+  says to add an `OPTIONS /{proxy+}` route that requires no authorization and to attach an
+  integration to it, and that the route outranks `$default`; it does not say what API Gateway does
+  with a preflight on a route that has none. **The preflight sent after the deploy is the proof,
+  not the documentation.**
+- **If that preflight is not `2xx`, the fallback is the function answering `OPTIONS` with `204`**,
+  in a PR of its own, with the route removed. API Gateway puts its CORS headers on the function's
+  answer, as it did on the `405`, so that is certain to work. Attaching the `$default` integration
+  to the route was refused as the fallback: whether API Gateway would then still answer a preflight
+  itself is undocumented too.
+- **Result, 9:53pm EST on 2026-12-05: the route did not work.** After PR #84's deploy, a preflight
+  and an `OPTIONS` with no `Origin` were both answered `405` by the function, the preflight with
+  API Gateway's CORS headers, so the route with no integration does not keep `OPTIONS` from it.
+  **The fallback is adopted: the function MUST answer `OPTIONS` with `204`**, before
+  authentication, with no body, on every path it routes, an unknown path staying the one `404`
+  (D113), and the route is removed. API Gateway adds the CORS headers. The paragraph above that
+  says the function MUST NOT answer `OPTIONS` held only while the route was meant to work.
+- **No IAM change is needed**: `itinerarywatch-cfn-exec-2`'s `HttpApiChildren` statement allows
+  `apigateway:POST` on `/apis/*/*`, which covers creating a route.
+- **It is E0.8-T01-S01's own work, finished in a second PR on card #77**, since S01 was to deliver
+  CORS for the web origin. It MUST merge before E0.8-T02-S01, the first story whose calls carry a
+  token. After its deploy, one preflight from the host MUST answer `2xx` with
+  `access-control-allow-origin: https://itinerarywatch.com`.
+
+## D128: API Gateway hands the function a path already percent-decoded
+
+**Found from the host on 2026-12-05, with no token**: `GET /%77atches` at 9:54:42pm EST was
+answered `401`, so `%77` had been decoded to `w`, and `DELETE /users/a%2Fb` at 9:55:30pm EST was
+answered the function's `404`, not the `405` that `/users/{id}` answers before authentication, so
+`%2F` had been decoded to a segment break. The function's router decodes nothing. **HTTP API's
+payload 2.0 delivers `rawPath` already decoded, reserved characters included.**
+
+- **The function MUST NOT percent-decode a path segment again.** E0.8-T01-S02's sailing route
+  takes `{ship}` as API Gateway gives it. D124's encoding stands: the summary encodes the ship's
+  name once, and API Gateway decodes it once.
+- **A ship whose name holds `/` cannot be reached by the sailing route**: API Gateway turns its
+  `%2F` into a segment break, and the path gets the one 404 (D113). No ship of either line's has
+  one, and this is accepted. A later line whose ships do MUST NOT be added without a design call
+  on it.
+- **Every request an agent sends to the deployed API MUST be one the architect approved.** The
+  `DELETE /users/a%2Fb` request was not, though it carried no token and could change nothing.
