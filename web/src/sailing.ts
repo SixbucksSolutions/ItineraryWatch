@@ -144,9 +144,12 @@ function spanText({ first, last }: Span): string {
   return first === last ? first : `${first} to ${last}`;
 }
 
-/** `iso`, an instant, in the zones, or as the API gave it when it cannot be read. */
+/**
+ * `iso`, an instant, in the zones. The reader has checked it is one; were it not, its UTC day alone
+ * is shown, never ISO 8601's `T` (D67).
+ */
 function readAt(iso: string, zones: Zones): string {
-  return instant(iso, zones) ?? iso;
+  return instant(iso, zones) ?? iso.slice(0, "YYYY-MM-DD".length);
 }
 
 /**
