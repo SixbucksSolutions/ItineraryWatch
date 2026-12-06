@@ -8,7 +8,7 @@
 // not the Worker, decides what is not found.
 
 /** The name of each page the app has. */
-export type PageName = "home" | "notFound";
+export type PageName = "home" | "privacy" | "notFound";
 
 /** The page a path shows, with the path's parameters. */
 export interface Route {
@@ -23,7 +23,10 @@ interface Pattern {
 
 // Each page's path, matched whole. A later page with parameters names them as groups, such as
 // `^/watches/(?<id>[^/]+)$`, and each group reaches the page decoded.
-const PATTERNS: readonly Pattern[] = [{ page: "home", path: /^\/$/u }];
+const PATTERNS: readonly Pattern[] = [
+  { page: "home", path: /^\/$/u },
+  { page: "privacy", path: /^\/privacy$/u },
+];
 
 const NOT_FOUND: Route = { page: "notFound", params: {} };
 

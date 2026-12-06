@@ -5,8 +5,19 @@ RFC 2119 keywords; the capitals are load-bearing.
 This is ItineraryWatch's web app (D13, D40): Svelte 5 on Vite, in TypeScript, built as static
 files and served by Cloudflare Workers static assets at `https://itinerarywatch.com`. It talks to
 the API at `https://api.itinerarywatch.com` only (D13). E0.8-T01-S01 made it, with one page: the
-signed-out home page at `/`, which says what ItineraryWatch is. Sign-in is E0.8-T02-S01's, and the
-privacy policy at `/privacy` E0.8-T02-S02's.
+signed-out home page at `/`, which says what ItineraryWatch is. Sign-in is E0.8-T02-S01's.
+
+## Its pages
+
+| Path | Page | Component | Made by |
+| --- | --- | --- | --- |
+| `/` | `home` | `src/pages/Home.svelte`: what ItineraryWatch is, and a link to `/privacy` | E0.8-T01-S01 |
+| `/privacy` | `privacy` | `src/pages/Privacy.svelte`: the instance's privacy policy, signed in or out, and the privacy policy of its Google OAuth app (D120 10) | E0.8-T02-S02 |
+| Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page | E0.8-T01-S01 |
+
+- **The privacy policy is Terry's instance's, and MUST be true of it**: each statement in it is
+  checked against this repository, and its text MUST NOT change without Terry's approval (D120 10,
+  D132). Its contact is [Contact address: proposed, awaiting Terry's approval].
 
 ## What is here
 
@@ -285,6 +296,10 @@ stack's (D3). Every value in it is public:
 - **The custom domain is in `wrangler.jsonc`**: a self-hoster puts their own in its one route, and
   the stack's `webOrigin` MUST be that domain's origin, since the API's CORS allows it alone
   (`infra/README.md`).
+- **`src/pages/Privacy.svelte` is Terry's instance's privacy policy**, and names its domain, its
+  operator's services and its contact. **A self-hoster MUST replace it with their own instance's
+  policy** before their instance serves anyone, and, if they publish a Google OAuth app, before
+  they submit it.
 - **A self-hoster's repository holds its own `CLOUDFLARE_WORKERS_TOKEN` and
   `CLOUDFLARE_ACCOUNT_ID`**, with the same two permissions on its own account and zone, or neither:
   the deploy step then skips with a notice, and `dist/` MAY be served some other way, so long as

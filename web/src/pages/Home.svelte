@@ -16,3 +16,4 @@
   ItineraryWatch is open source and self-hosted: each instance is run by its owner for the people
   they give accounts to.
 </p>
+<p><a href="/privacy">Privacy policy</a></p>

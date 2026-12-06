@@ -7,10 +7,21 @@ describe("resolve", () => {
     expect(resolve("/")).toEqual({ page: "home", params: {} });
   });
 
-  it.each(["", "/watches", "/index.html", "//", "/ ", "/%E0%A4%A", "/privacy", "/HOME"])(
-    "shows Not found at %j",
-    (pathname) => {
-      expect(resolve(pathname)).toEqual({ page: "notFound", params: {} });
-    },
-  );
+  it("shows the privacy policy at /privacy", () => {
+    expect(resolve("/privacy")).toEqual({ page: "privacy", params: {} });
+  });
+
+  it.each([
+    "",
+    "/watches",
+    "/index.html",
+    "//",
+    "/ ",
+    "/%E0%A4%A",
+    "/HOME",
+    "/privacy/",
+    "/Privacy",
+  ])("shows Not found at %j", (pathname) => {
+    expect(resolve(pathname)).toEqual({ page: "notFound", params: {} });
+  });
 });
