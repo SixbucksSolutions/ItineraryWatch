@@ -12,6 +12,9 @@ The story is E0.8-T01-S04 in [the v0.8 epic](../epics/v0.8.md), card #74, bound 
 read** (D43, D45), so **the function's own init time is not available**: this document holds only
 what a client sees. **It makes no decision**: the recommendation is the researcher's, and **the
 architect takes the finding to Terry**, whose word comes before E0.8-T02-S03 starts.
+**E0.8-T02-S03 built the fix Terry chose and measured again on 2026-12-06**
+([After the fix](#after-the-fix-measured-again-e08-t02-s03)): every clean request was warm, after
+4, 6 and 10 minutes of quiet alike.
 
 **Marking.** **Observed** means the researcher saw it in this run's output, in the repository or on
 a page read on 2026-12-05. **Inferred** means reasoned from what was observed, and may be wrong.
@@ -501,6 +504,59 @@ which may also spare the first request after a deploy: **not observed**, as abov
 chooses the schedule, E0.8-T02-S03 builds it and measures again with this document's method**,
 with the 4-minute gap sampled (and 7 and 8 minutes, if the cadence is to be longer), which this
 run could not; 5 minutes was sampled three times.
+
+## After the fix: measured again (E0.8-T02-S03)
+
+**The warming schedule Terry chose (D129) was built in E0.8-T02-S03** (#88, D133): EventBridge
+Scheduler invokes `itinerarywatch-api` with `{"warm":true}` every 3 minutes. **The dev lead measured
+again on 2026-12-06, with this document's method** (above: the same request, the same `curl`
+fields, the same parts), from the same host, from 1:47:00pm to 2:28:00pm EST (18:47:00Z to
+19:28:00Z), on the schedule the architect approved (D128): **11 requests**, 3 at once 15 seconds
+apart, single requests after 4, 6 and 10 minutes of quiet, the same three gaps again, and 2 more 15
+seconds apart. No other request of the dev lead's reached the API, none went to a cruise line, and
+**no deploy ran during it**: the last before it, #87's run 47686147470, finished its deploy at
+1:42:10pm EST (18:42:10Z) and its web job at 1:42:37pm, by its `gh run view`, and the architect
+pushed nothing to `main` until it ended. **Times are on 2026-12-06, EST.**
+
+| # | Time EST | UTC | Quiet before | Status | DNS ms | Connect ms | TLS ms | Server ms | Total ms | Reading |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 1:47:00pm | 18:47:00Z | None, the first | 401 | 36 | 0 | 5 | 248 | 289 | Disturbed: 4 min 50 s after a deploy |
+| 2 | 1:47:15pm | 18:47:15Z | 15 s | 401 | 1 | 0 | 5 | 38 | 44 | Warm |
+| 3 | 1:47:30pm | 18:47:30Z | 15 s | 401 | 1 | 0 | 5 | 28 | 33 | Warm |
+| 4 | 1:51:30pm | 18:51:30Z | 4 min | 401 | 7 | 1 | 5 | 49 | 62 | Warm |
+| 5 | 1:57:30pm | 18:57:30Z | 6 min | 401 | 23 | 1 | 5 | 45 | 74 | Warm |
+| 6 | 2:07:30pm | 19:07:30Z | 10 min | 401 | 24 | 1 | 5 | 33 | 62 | Warm |
+| 7 | 2:11:30pm | 19:11:30Z | 4 min | 401 | 2 | 1 | 5 | 44 | 51 | Warm |
+| 8 | 2:17:30pm | 19:17:30Z | 6 min | 401 | 28 | 1 | 5 | 26 | 59 | Warm |
+| 9 | 2:27:30pm | 19:27:30Z | 10 min | 401 | 22 | 1 | 5 | 50 | 78 | Warm |
+| 10 | 2:27:45pm | 19:27:45Z | 15 s | 401 | 1 | 1 | 5 | 34 | 42 | Warm |
+| 11 | 2:28:00pm | 19:28:00Z | 15 s | 401 | 1 | 1 | 5 | 37 | 44 | Warm |
+
+- **Every clean request was warm** (observed): the 10 after the first had a server part of 26 to
+  50 ms (median 38) and a total of 33 to 78 ms (median 55), against 15 to 51 ms (median 29) and
+  22 to 79 ms (median 38) for the warm requests before the fix. **The longer totals are DNS**, which
+  again follows the quiet (22 to 28 ms after 6 and 10 minutes), and not the function.
+- **The gaps that were cold before the fix are warm now** (observed): after **6 minutes** of quiet,
+  45 and 26 ms (before: 528 ms, request 22); after **10 minutes**, 33 and 50 ms (before: 558 ms,
+  request 9). **The 4-minute gap, not sampled before, is warm**: 49 and 44 ms. **No request of the
+  ten was cold**, so the schedule kept the environment through 10 minutes of quiet twice (inferred:
+  the pings are the only other invocations the dev lead knows of, and a ping is not visible to a
+  client).
+- **Request 1 is marked disturbed and proves nothing**: it came 4 minutes 50 seconds after #87's
+  deploy finished, inside the 5 minutes the architect set apart. **Its server part, 248 ms, is
+  neither warm nor cold by the readings above** (observed); why is **not observed**. It MAY have met
+  an environment that only the deploy's first pings had started, but no agent can read the
+  function's REPORT lines to say (D120 (12)). The first request after a deploy was already accepted
+  as possibly cold (D129).
+- **What this does not show**: the 401 path only, as before, so an authorized request's DynamoDB
+  connection, built in each invocation, is not measured (D133); **one afternoon, ten clean
+  samples**, so a quiet gap longer than 10 minutes was not sampled, though the pings make the gap
+  the environment sees at most 3 minutes; and **nobody else's request can be seen**, as before.
+  **The pings themselves were not observed**: their invocations are in CloudWatch, which only Terry
+  can read.
+- **The fix works for the case #74 was about** (inferred, from the readings): a person's first call
+  after a quiet visit now meets a warm environment, with a server part of about 40 ms rather than
+  about 530.
 
 ## What this document did not do
 
