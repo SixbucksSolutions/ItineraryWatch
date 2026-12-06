@@ -154,11 +154,12 @@ DEFAULT_API_DOMAIN = "api.itinerarywatch.com"
 # Clerk's production instance for Terry's (D114). These are configuration, not secrets (D3, D106):
 # the issuer, the publishable key and the PEM public key, which MUST reach the function with its
 # newlines (D111), exactly as D114 and `fixtures/clerk/public-key.pem` hold it. The authorized
-# parties default to the web app's origin and the API's own, `https://<apiDomainName>`, where v0.7's
-# demo page is served, until E0.8-T04-S01 removes that page (D106, D120).
+# parties default to the web app's origin alone, `webOrigin`: the API serves no page since
+# E0.8-T04-S01 removed v0.7's demo page (D106, D120, 9, D139), so no page of its own asks Clerk for
+# a token.
 DEFAULT_CLERK_ISSUER = "https://clerk.itinerarywatch.com"
-# The web app's origin (D40, E0.8-T01-S01): the one origin API Gateway's CORS allows, and the first
-# of the authorized parties. `web/instance.json` names the API's origin from the other side.
+# The web app's origin (D40, E0.8-T01-S01): the one origin API Gateway's CORS allows, and the
+# authorized parties' default. `web/instance.json` names the API's origin from the other side.
 DEFAULT_WEB_ORIGIN = "https://itinerarywatch.com"
 DEFAULT_CLERK_PUBLISHABLE_KEY = "pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA"
 DEFAULT_CLERK_PUBLIC_KEY = (
@@ -500,7 +501,9 @@ def api_config(scope: Construct) -> ApiConfig:
     is not `pk_live_` or `pk_test_` and base64, or a public key that is not an SPKI PEM key with its
     newlines (D111), so that a deploy never carries a configuration the function refuses. With no
     `apiCertificateId`, the certificate is None, and the API has no custom domain. With no
-    `clerkAuthorizedParties`, the parties are the web origin and the API's own origin.
+    `clerkAuthorizedParties`, the parties are the web origin alone (E0.8-T04-S01, D139): the API's
+    own origin is no longer one, since the API serves no page. A list that is not a JSON list of
+    origins, or is empty, still stops synthesis, as the function refuses the same.
     """
     domain = _context_text(scope, CONTEXT_API_DOMAIN, DEFAULT_API_DOMAIN)
     if len(domain) > _DOMAIN_MAX_LENGTH or _DOMAIN_PATTERN.fullmatch(domain) is None:
@@ -528,7 +531,7 @@ def api_config(scope: Construct) -> ApiConfig:
             " with no port, path, query, fragment or trailing slash."
         )
         raise _invalid(CONTEXT_WEB_ORIGIN, why)
-    parties = _context_origins(scope, [web_origin, f"https://{domain}"])
+    parties = _context_origins(scope, [web_origin])
     if not parties:
         raise _invalid(CONTEXT_CLERK_AUTHORIZED_PARTIES, "it lists no origin.")
     for party in parties:

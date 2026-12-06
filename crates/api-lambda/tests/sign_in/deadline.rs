@@ -156,5 +156,7 @@ fn the_stacks_clerk_settings_for_terrys_instance_are_accepted() {
     };
     let config = config_from(variables).expect("The stack's configuration");
     assert_eq!(config.token.public_key_pem, pem);
+    // The web app's origin alone since E0.8-T04-S01 (D139): the API's own is no party.
+    assert_eq!(config.token.authorized_parties, ["https://itinerarywatch.com"]);
     Api::new(&config.token, &config.publishable_key).expect("The key and settings are accepted");
 }

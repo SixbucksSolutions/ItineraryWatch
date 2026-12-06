@@ -1,5 +1,5 @@
 {
   "issuer": "https://clerk.itinerarywatch.com",
-  "authorizedParties": ["https://itinerarywatch.com", "https://api.itinerarywatch.com"],
+  "authorizedParties": ["https://itinerarywatch.com"],
   "publishableKey": "pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA"
 }

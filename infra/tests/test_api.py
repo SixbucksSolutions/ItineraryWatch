@@ -415,18 +415,17 @@ def test_the_public_key_reaches_the_function_byte_for_byte_with_its_newlines() -
 
 
 def test_the_environment_holds_terrys_clerk_settings_the_table_and_the_queue() -> None:
-    """D114's issuer and publishable key, the two authorized parties, and the queue's URL.
+    """D114's issuer and publishable key, the authorized party, and the queue's URL.
 
-    The parties are the web app's origin and the API's own, whose demo page stays until
-    E0.8-T04-S01 (D106, D120).
+    The one party is the web app's origin: the API serves no page since E0.8-T04-S01 removed v0.7's
+    demo page, so its own origin is none (D106, D120, 9, D139).
     """
     template = _template()
     environment = _function(template)[1]["Environment"]["Variables"]
     assert environment["ITINERARYWATCH_TABLE"] == DATA_TABLE
     assert environment["ITINERARYWATCH_CLERK_ISSUER"] == "https://clerk.itinerarywatch.com"
     assert (
-        environment["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"]
-        == '["https://itinerarywatch.com","https://api.itinerarywatch.com"]'
+        environment["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"] == '["https://itinerarywatch.com"]'
     )
     assert (
         environment["ITINERARYWATCH_CLERK_PUBLISHABLE_KEY"]
@@ -458,7 +457,7 @@ def test_the_environment_fits_lambdas_4_kb() -> None:
     assert LAMBDA_ENVIRONMENT_LIMIT_BYTES == 4096  # noqa: PLR2004
     environment = _function(_template())[1]["Environment"]["Variables"]
     size = environment_size(environment)
-    assert 1000 < size < LAMBDA_ENVIRONMENT_LIMIT_BYTES  # noqa: PLR2004 - The key is most of it.
+    assert 800 < size < LAMBDA_ENVIRONMENT_LIMIT_BYTES  # noqa: PLR2004 - The key is most of it.
 
 
 def test_a_public_key_past_lambdas_4_kb_fails_synthesis() -> None:
@@ -480,9 +479,14 @@ def test_a_public_key_past_lambdas_4_kb_fails_synthesis() -> None:
         ("clerkIssuer", "https://clerk.itinerarywatch.com/"),
         ("clerkIssuer", "https://Clerk.itinerarywatch.com"),
         ("clerkAuthorizedParties", "[]"),
-        ("clerkAuthorizedParties", '["https://api.itinerarywatch.com/"]'),
-        ("clerkAuthorizedParties", "https://api.itinerarywatch.com"),
+        ("clerkAuthorizedParties", '["https://itinerarywatch.com/"]'),
+        ("clerkAuthorizedParties", "https://itinerarywatch.com"),
         ("clerkAuthorizedParties", '["*"]'),
+        ("clerkAuthorizedParties", "null"),
+        ("clerkAuthorizedParties", '{"https://itinerarywatch.com": true}'),
+        ("clerkAuthorizedParties", "[1]"),
+        ("clerkAuthorizedParties", '["https://ItineraryWatch.com"]'),
+        ("clerkAuthorizedParties", '["http://itinerarywatch.com"]'),
         ("clerkPublishableKey", "sk_live_abc"),
         ("clerkPublishableKey", 'pk_live_abc"'),
         ("apiDomainName", "API.itinerarywatch.com"),
@@ -503,19 +507,50 @@ def test_a_clerk_setting_or_domain_the_function_would_refuse_fails_synthesis(
         _template({key: value})
 
 
-def test_the_authorized_parties_default_to_the_web_origin_and_the_apis_own() -> None:
-    """A self-hoster's web origin and domain are the two parties, unless parties are given."""
+@pytest.mark.parametrize("value", [[], "[]", [1], "null", "not json"])
+def test_authorized_parties_given_empty_or_not_a_list_of_origins_fail_synthesis(
+    value: object,
+) -> None:
+    """A real list in `cdk.json` is checked as `-c`'s string is: the function refuses the same."""
+    with pytest.raises(ValueError, match="clerkAuthorizedParties"):
+        _template({"clerkAuthorizedParties": value})
+
+
+def test_the_authorized_parties_default_to_the_web_origin_alone() -> None:
+    """A self-hoster's web origin is the one party, and the API's own domain is none (D139)."""
     environment = _function(
         _template({"apiDomainName": "api.example.com", "webOrigin": "https://example.com"})
     )[1]["Environment"]
     assert environment["Variables"]["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"] == (
-        '["https://example.com","https://api.example.com"]'
+        '["https://example.com"]'
     )
+    # The API's domain, set or not, never adds its own origin.
+    for context in ({}, WITH_DOMAIN, {"apiDomainName": "api.example.com"}):
+        variables = _function(_template(context))[1]["Environment"]["Variables"]
+        assert (
+            variables["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"] == '["https://itinerarywatch.com"]'
+        )
+
+
+def test_given_authorized_parties_win_over_the_default() -> None:
+    """`clerkAuthorizedParties` is used as given, as a string or as a list, in its order."""
     given = '["https://api.example.com","https://example.com"]'
-    environment = _function(
-        _template({"apiDomainName": "api.example.com", "clerkAuthorizedParties": given})
+    for value in (given, json.loads(given)):
+        environment = _function(
+            _template({"apiDomainName": "api.example.com", "clerkAuthorizedParties": value})
+        )[1]["Environment"]
+        assert environment["Variables"]["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"] == given
+    alone = _function(
+        _template(
+            {
+                "webOrigin": "https://example.com",
+                "clerkAuthorizedParties": '["https://a.example.com"]',
+            }
+        )
     )[1]["Environment"]
-    assert environment["Variables"]["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"] == given
+    assert (
+        alone["Variables"]["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"] == '["https://a.example.com"]'
+    )
 
 
 # The HTTP API.
