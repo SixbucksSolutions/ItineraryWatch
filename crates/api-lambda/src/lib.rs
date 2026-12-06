@@ -2,7 +2,7 @@
 //! API Gateway's HTTP API payload format 2.0 in and out ([`ApiRequest`], [`ApiResponse`]), Clerk's
 //! session token verified with no network call ([`Verifier`]), and the routes ([`Api`]): `GET /`,
 //! the demo page; `POST /login`; `GET` and `PATCH /users/{id}`; `GET` and `POST /watches`; and
-//! `GET`, `PATCH` and `DELETE /watches/{id}`.
+//! `GET`, `PATCH` and `DELETE /watches/{id}`; and `OPTIONS` on each, the CORS preflight (D127).
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -18,6 +18,13 @@
 //! - **Authentication comes before the route's 404** for `/login`, `/users/{id}`, `/watches` and
 //!   `/watches/{id}`, and every refusal is the same 401, so an unauthenticated caller learns
 //!   nothing.
+//! - **A method a known path does not answer is a 405 with `Allow`, before authentication**
+//!   (D111), **with one exception: `OPTIONS`, the CORS preflight, MUST be a 204 with no body on
+//!   every path a route has, before authentication and before the 405** (D127). It MUST NOT read
+//!   the token, a store or the queue, and carries `Cache-Control` alone: no `Allow`, and no CORS
+//!   header, since API Gateway adds the CORS configuration's headers, its max-age of a day among
+//!   them, to the function's answer. **No `Allow` list MAY name `OPTIONS`.** A path no route has
+//!   is the one 404 whatever the method, `OPTIONS` included.
 //! - **The API MUST read only the user its caller's identity points at** (D108), and answers 404
 //!   for any other id, a malformed one, and a caller with no user yet.
 //! - **A watch is read, changed and removed only by its owner, and every other case is the one
@@ -32,7 +39,8 @@
 //!   the token or the `sub`** (D92, D104). A watch's answer holds its own title and URLs, to its
 //!   owner only. A store's error is a 500 with no detail.
 //! - **Every response carries `Cache-Control: private, no-store`** (D104), and every error is
-//!   JSON, `{"error": "<code>", "message": "<a sentence>"}`. A removal is a 204 with no body.
+//!   JSON, `{"error": "<code>", "message": "<a sentence>"}`. A removal and a preflight are each a
+//!   204 with no body.
 //! - **The demo page is one HTML document with one inline script** (D106), sent with a
 //!   Content-Security-Policy whose `script-src` holds that script's SHA-256, computed from the
 //!   same constant the page embeds. It MUST be removed when v0.8's web app ships.

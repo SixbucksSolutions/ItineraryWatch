@@ -1554,10 +1554,8 @@ def test_every_api_handler_permission_is_allowed_or_never_called() -> None:
         # UpdateApi, the `PATCH` of the API above, and removes it with DeleteCorsConfiguration, a
         # DELETE of its `/cors` child. No new action, and no policy change.
         ("apigateway:DELETE", f"{HTTP_API}/cors", "ApiOwned HttpApiChildren"),
-        # The preflight's route, `OPTIONS /{proxy+}` (D127), is one route more: CreateRoute, a POST
-        # of `/routes`, and, on a later change or its removal, UpdateRoute and DeleteRoute, a
-        # PATCH and a DELETE of the route. No new action, and no policy change.
-        ("apigateway:PATCH", f"{HTTP_API}/routes/r1", "ApiOwned HttpApiChildren"),
+        # PR #84's `OPTIONS /{proxy+}` route is removed (D127): DeleteRoute, a DELETE of the route,
+        # after its read, `ApiRead`'s GET. No new action, and no policy change.
         ("apigateway:DELETE", f"{HTTP_API}/routes/r1", "ApiOwned HttpApiChildren"),
     ],
 )
@@ -1569,13 +1567,13 @@ def test_each_api_call_is_allowed_by_the_statement_meant(
     assert allowing == statement.split()
 
 
-def test_http_api_children_allow_the_preflight_routes_calls() -> None:
-    """`itinerarywatch-cfn-exec-2`'s `HttpApiChildren` makes, changes and deletes a route (D127).
+def test_the_preflight_routes_removal_is_allowed() -> None:
+    """`itinerarywatch-cfn-exec-2` deletes PR #84's `OPTIONS /{proxy+}` route (D127).
 
-    The preflight's route needs no policy change, which matters since the policy is at IAM's limit
-    of five versions (D117): the create handler is a POST of `/apis/<id>/routes`, the update
-    handler a GET, a PATCH and a PUT of `/apis/<id>/routes/<id>`, and the delete handler a DELETE of
-    it. All but the GET are under `/apis/*/*`; the GET is `ApiRead`'s.
+    Its removal needs no policy change, which matters since the policy is at IAM's limit of five
+    versions (D117): the route's delete handler, DeleteRoute, is a GET and a DELETE of
+    `/apis/<id>/routes/<id>`. The DELETE is `HttpApiChildren`'s, under `/apis/*/*`; the GET is
+    `ApiRead`'s.
     """
     (children,) = [s for s in _statements(CFN_EXEC_2_POLICY_NAME) if s["Sid"] == "HttpApiChildren"]
     assert children == {
@@ -1584,14 +1582,9 @@ def test_http_api_children_allow_the_preflight_routes_calls() -> None:
         "Action": ["apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE"],
         "Resource": f"{API}/apis/*/*",
     }
-    for action, resource in (
-        ("apigateway:POST", f"{HTTP_API}/routes"),
-        ("apigateway:PATCH", f"{HTTP_API}/routes/r1"),
-        ("apigateway:PUT", f"{HTTP_API}/routes/r1"),
-        ("apigateway:DELETE", f"{HTTP_API}/routes/r1"),
-    ):
-        assert children in _allows(CFN_EXEC_2_POLICY_NAME, action, resource), (action, resource)
-    reading = _allows(CFN_EXEC_2_POLICY_NAME, "apigateway:GET", f"{HTTP_API}/routes/r1")
+    route = f"{HTTP_API}/routes/r1"
+    assert children in _allows(CFN_EXEC_2_POLICY_NAME, "apigateway:DELETE", route)
+    reading = _allows(CFN_EXEC_2_POLICY_NAME, "apigateway:GET", route)
     assert [s["Sid"] for s in reading] == ["ApiRead"]
 
 

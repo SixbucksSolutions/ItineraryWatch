@@ -113,6 +113,16 @@ fn route(path: &str) -> Option<Route<'_>> {
     }
 }
 
+/// The answer to `OPTIONS`, the CORS preflight's method, on a path [`route`] knows (D127): a 204
+/// with no body and only `Cache-Control`, before authentication and before the 405. **It reads
+/// no token, no store and no queue.** It carries no `Allow` and no CORS header: API Gateway adds
+/// the CORS configuration's headers to it, its max-age of a day among them, which is what lets a
+/// browser cache the preflight. `None` for every other method, which the route answers as before.
+/// The method is matched exactly, as every route's is.
+fn preflight(method: &str) -> Option<ApiResponse> {
+    (method == "OPTIONS").then(ApiResponse::no_content)
+}
+
 /// The one non-empty segment after `prefix`, with no `/` in it.
 fn segment<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
     path.strip_prefix(prefix)
@@ -241,6 +251,9 @@ impl Api {
             return Handled::of(not_found(), NO_ROUTE, None);
         };
         let pattern = route.pattern();
+        if let Some(response) = preflight(&request.method) {
+            return Handled::of(response, pattern, None);
+        }
         let body = request.body.as_deref();
         let caller = || self.caller(request, now);
         let outcome = match (&route, request.method.as_str()) {
@@ -544,6 +557,36 @@ mod tests {
             "/login?x=1",
         ] {
             assert!(route(path).is_none(), "{path}");
+        }
+    }
+
+    #[test]
+    fn options_is_a_204_with_no_body_and_only_cache_control() {
+        let response = preflight("OPTIONS").expect("OPTIONS is answered");
+        assert_eq!(response.status, 204);
+        assert_eq!(response.body, "");
+        // `Cache-Control` alone: no `Allow`, and no CORS header, which API Gateway adds.
+        assert_eq!(
+            response.headers,
+            [(CACHE_CONTROL.0.to_owned(), CACHE_CONTROL.1.to_owned())]
+        );
+    }
+
+    #[test]
+    fn only_options_exactly_is_a_preflight() {
+        for method in [
+            "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "TRACE", "CONNECT", "options",
+            "Options", "OPTIONS ", "",
+        ] {
+            assert!(preflight(method).is_none(), "{method:?}");
+        }
+    }
+
+    #[test]
+    fn no_allow_list_names_options() {
+        for path in ["/", "/login", "/users/abc", "/watches", "/watches/abc"] {
+            let route = route(path).expect("A known path");
+            assert!(!route.allow().contains("OPTIONS"), "{path}");
         }
     }
 

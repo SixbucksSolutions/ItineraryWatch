@@ -76,6 +76,7 @@ dependencies = [
  "sha2",
  "store",
  "tokio",
+ "uuid",
  "watch",
 ]
 
