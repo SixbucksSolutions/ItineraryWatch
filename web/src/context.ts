@@ -20,6 +20,11 @@ export interface Context {
   readonly pathname: string;
   /** The browser's own time zone, an IANA name, or `undefined` when it gives none. */
   readonly browserZone: () => string | undefined;
+  /**
+   * Sends the browser to `path` on the app's own origin, as a full page load (E0.8-T03-S01): the
+   * app has no navigation of its own. `main.ts` gives `location.assign`; tests record it.
+   */
+  readonly navigate: (path: string) => void;
 }
 
 /** Why a sign-in or sign-out could not start, in words. */

@@ -6,8 +6,8 @@
   //
   // - import/no-unassigned-import allows `.css`: a stylesheet is imported for its effect alone,
   //   which is how Vite builds it into a hashed file.
-  // - eslint/max-lines-per-function is off in tests: a `describe` block groups its cases, and its
-  //   length is the number of cases, not complexity.
+  // - eslint/max-lines-per-function and eslint/max-lines are off in tests: a `describe` block, and a
+  //   test file, groups its cases, and its length is the number of cases, not complexity.
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "promise", "vitest"],
   "categories": {
@@ -27,7 +27,7 @@
   "overrides": [
     {
       "files": ["src/**/*.test.ts", "scripts/**/*.test.ts"],
-      "rules": { "eslint/max-lines-per-function": "off" }
+      "rules": { "eslint/max-lines-per-function": "off", "eslint/max-lines": "off" }
     }
   ],
   "ignorePatterns": ["dist/**", "node_modules/**"]

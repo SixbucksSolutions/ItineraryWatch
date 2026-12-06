@@ -26,6 +26,9 @@ const context: Context = {
   origin: globalThis.location.origin,
   pathname: globalThis.location.pathname,
   browserZone: intlZone,
+  navigate: (path) => {
+    globalThis.location.assign(path);
+  },
 };
 const route = resolve(context.pathname);
 mount(App, { target, props: { page: pages[route.page], context } });

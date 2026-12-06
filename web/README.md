@@ -9,7 +9,8 @@ the API at `https://api.itinerarywatch.com` and Clerk's Frontend API at
 home page at `/`, which says what ItineraryWatch is. E0.8-T02-S01 added signing in through Clerk's
 Account Portal, the signed-in `/` with the caller's watches, and `/settings`, the caller's time zone
 ([Signing in](#signing-in)). E0.8-T02-S02 added the privacy policy at `/privacy`, linked from
-every page.
+every page. E0.8-T03-S01 added the watch pages: a new watch, a watch, and its change
+([The watch pages](#the-watch-pages)).
 
 ## Its pages
 
@@ -18,6 +19,9 @@ every page.
 | `/` | `home` | `src/pages/Home.svelte`: signed out, what ItineraryWatch is and "Sign in"; signed in, the caller's watches | E0.8-T01-S01, E0.8-T02-S01 |
 | `/settings` | `settings` | `src/pages/Settings.svelte`: the caller's time zone | E0.8-T02-S01 |
 | `/privacy` | `privacy` | `src/pages/Privacy.svelte`: the instance's privacy policy, signed in or out, and the privacy policy of its Google OAuth app (D120 10) | E0.8-T02-S02 |
+| `/watches/new` | `watchNew` | `src/pages/WatchForm.svelte`: a new watch's form, a title and one search URL a line | E0.8-T03-S01 |
+| `/watches/{id}` | `watch` | `src/pages/Watch.svelte`: the watch's title, its searches with their latest checks and listed sailings, "Change" and "Remove" | E0.8-T03-S01 |
+| `/watches/{id}/change` | `watchChange` | `src/pages/WatchForm.svelte`: the form, filled in from the watch | E0.8-T03-S01 |
 | Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page | E0.8-T01-S01 |
 
 - **Every page MUST link to `/privacy`**, from the footer in `src/App.svelte`, signed in or out:
@@ -42,6 +46,8 @@ every page.
 | `src/session.ts` | The page load's session: Clerk loaded, then `POST /login` when a user is signed in |
 | `src/context.ts` | What every page is given, the sign-in and sign-out every page offers, and the header's state |
 | `src/home.ts`, `src/settings.ts` | The state of `/` and of `/settings` |
+| `src/watch-api.ts` | The client's watch routes and `GET /sailings?watch={id}`, the supported lines and their names, and the readers that check each answer's shape |
+| `src/watch-form.ts`, `src/watch-page.ts` | The state of the watch's form, new or changed, and of a watch's page |
 | `src/testing.ts`, `src/fake-clerk.ts` | The tests' fakes: a `fetch` that records each request, and a Clerk whose every token is new |
 | `src/headers.ts` | Cloudflare's `_headers` file: the cache rules and the security headers |
 | `src/App.svelte`, `src/pages/*.svelte` | The components: markup and wiring only |
@@ -208,6 +214,51 @@ Account Portal hosts those:** `script-src` and `frame-src` `https://challenges.c
 `https://*.protect.clerk.com:*` (Clerk's fraud protection); `img-src` `https://img.clerk.com`; and
 `style-src` `'unsafe-inline'`, which Clerk's page needs "due to Clerk's usage of runtime CSS-in-JS
 for styling", in its UI. The `no-rhc` build's code names none of those hosts and injects no style.
+
+## The watch pages
+
+**E0.8-T03-S01's three pages manage a user's watches** over the API's watch routes and
+`GET /sailings?watch={id}` (`crates/README.md`, `api-lambda`). Each page asks a signed-out visitor
+to sign in, comes back to the page after, and calls no API; a sign-in that ends mid-page offers
+"Sign in", as on `/` and `/settings`.
+
+- **The form, at `/watches/new`**, has a title and one search URL field for each line
+  `src/watch-api.ts` names, Celebrity Cruises and Norwegian Cruise Line, each optional: a watch
+  holds at most one search a line (D2). It sends `POST /watches` with the title and the lines filled
+  in, each trimmed, and the browser goes to the new watch's page on the 201.
+- **The same form, at `/watches/{id}/change`**, is filled in from `GET /watches/{id}`, and sends
+  `PATCH /watches/{id}` with the title and the whole list of searches, so an emptied field removes
+  its line's search. The browser goes back to the watch's page on the 200.
+- **The form refuses an empty title, one over 100 characters, one holding a control character such
+  as a tab, and no search at all before anything is sent**, in the words the API's own 400 gets.
+  **Each of the API's 400s for a watch's body is a sentence a person can act on** (`src/api.ts`'
+  `WORDS`): `invalid_body`, `invalid_title`, `no_searches`, `two_searches_for_one_line`,
+  `unsupported_cruise_line` and `invalid_search`; a 409 `no_user` keeps its words. The API's own
+  message MUST NOT be shown. `invalid_body`'s words are given on every route, so `/settings`'
+  `PATCH /users/{id}` gets them too, where it got "ItineraryWatch refused that request." before.
+  A search's URL MUST be `https://` to be read from an answer (`searchOf`), since the page puts it
+  in a link.
+- **A watch's page, at `/watches/{id}`**, reads `GET /watches/{id}` and `GET /sailings?watch={id}`
+  and shows the title and, for each search in the watch's order, its line's name, its URL and its
+  latest check: the day it was for, when it was read, and the count of sailings found, or that it
+  could not be read with its reason in the summaries' words, or that it has not been checked yet.
+  Under it are the sailings the search has listed, each by its ship and date, whether it is listed
+  now, and its first and last listed days.
+- **Every sailing's link MUST be `src/sailing-path.ts`' `sailingPath`** (D124), never built with
+  `encodeURIComponent`, and **every time a person reads MUST be `src/time.ts`' `instant`**, in the
+  user's stored zone, or the browser's labelled with its abbreviation (D120 6), or with its offset
+  from GMT, such as `GMT+9`, for a zone `Intl` names no abbreviation for. A date stays
+  `YYYY-MM-DD` (D67).
+- **"Remove" removes nothing until "Yes, remove" is chosen** in the confirmation the page shows,
+  "Remove “…”? Its history is kept.", the watch's title in its quotes, with "Cancel" beside it. It sends
+  `DELETE /watches/{id}`, and the browser goes to `/` on the 204.
+- **A watch that is not found shows the one "Not found" page's text**, on the watch's page and its
+  change alike. When the watch is read and its sailings are not, the page shows the watch, "Change"
+  and "Remove", and the failure in words.
+- **Going to another page is a full page load**: a page calls `Context`'s `navigate`, which is
+  `location.assign` in `src/main.ts` and records the path in the tests. Every module but `main.ts`
+  MUST NOT touch `location`.
+- **No page shows a user's address, or a watch's id but in a link's path.**
 
 ## How it deploys
 

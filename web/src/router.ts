@@ -8,7 +8,10 @@
 // not the Worker, decides what is not found.
 
 /** The name of each page the app has. */
-export type PageName = "home" | "settings" | "privacy" | "notFound";
+export type PageName = "home" | "settings" | "privacy" | "notFound" | WatchPageName;
+
+/** The watch pages' names (E0.8-T03-S01): `/watches/new`, `/watches/{id}` and its change. */
+export type WatchPageName = "watchNew" | "watch" | "watchChange";
 
 /** The page a path shows, with the path's parameters. */
 export interface Route {
@@ -27,6 +30,11 @@ const PATTERNS: readonly Pattern[] = [
   { page: "home", path: /^\/$/u },
   { page: "settings", path: /^\/settings$/u },
   { page: "privacy", path: /^\/privacy$/u },
+  // The watch pages (E0.8-T03-S01). **`new` MUST NOT be taken for a watch's id**: it is matched
+  // first, and `/watches/new/change` is no page.
+  { page: "watchNew", path: /^\/watches\/new$/u },
+  { page: "watch", path: /^\/watches\/(?<id>[^/]+)$/u },
+  { page: "watchChange", path: /^\/watches\/(?!new\/)(?<id>[^/]+)\/change$/u },
 ];
 
 const NOT_FOUND: Route = { page: "notFound", params: {} };
