@@ -1,0 +1,6 @@
+# Prettier formats everything in web/ but these (D30). Markdown is the root's markdownlint's, whose
+# rules Prettier's Markdown output would fight; the lockfile is npm's; dist/ is the build's.
+*.md
+package-lock.json
+dist/
+node_modules/

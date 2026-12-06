@@ -45,20 +45,35 @@ def test_a_workflow_that_assumes_a_role_masks_the_account_id(workflow: str) -> N
     )
 
 
-def _deploy_steps() -> list[str]:
-    """`deploy.yml`'s steps, each as its text, in order."""
+def _deploy_jobs() -> dict[str, str]:
+    """`deploy.yml`'s jobs, each as its text, by name."""
     text = (WORKFLOWS / "deploy.yml").read_text(encoding="utf-8")
-    return re.split(r"\n(?=      - name: )", text.split("    steps:\n", 1)[1])
+    jobs = text.split("\njobs:\n", 1)[1]
+    parts = re.split(r"^  ([a-z][a-z0-9_-]*):\n", jobs, flags=re.MULTILINE)
+    return dict(zip(parts[1::2], parts[2::2], strict=True))
+
+
+def _steps(job: str) -> list[str]:
+    """A job's steps, each as its text, in order."""
+    return re.split(r"\n(?=      - name: )", job.split("    steps:\n", 1)[1])
+
+
+def _deploy_steps() -> list[str]:
+    """`deploy.yml`'s AWS job's steps, each as its text, in order."""
+    return _steps(_deploy_jobs()["deploy"])
+
+
+def _index(steps: list[str], name: str) -> int:
+    (found,) = [i for i, step in enumerate(steps) if f"- name: {name}\n" in step]
+    return found
 
 
 def test_the_cname_step_runs_after_the_deploy_with_its_outputs() -> None:
-    """D116: the deploy writes its outputs file, and the next step, the last, reads it."""
+    """D116: the deploy writes its outputs file, and the next step reads it."""
     steps = _deploy_steps()
-    deploy = next(
-        i for i, step in enumerate(steps) if "- name: Deploy the application stack" in step
-    )
+    deploy = _index(steps, "Deploy the application stack")
     cname = next(i for i, step in enumerate(steps) if "scripts/api_cname.py" in step)
-    assert cname == deploy + 1 == len(steps) - 1
+    assert cname == deploy + 1
     outputs = '--outputs-file "$RUNNER_TEMP/cdk-outputs.json"'
     assert outputs in steps[deploy]
     # infra/'s pinned Python, never the runner's `python3`, which MAY be older than the script's
@@ -87,3 +102,127 @@ def test_only_the_deploy_reads_the_cloudflare_token() -> None:
     for path in WORKFLOWS.glob("*.yml"):
         if path.name != "deploy.yml":
             assert "CLOUDFLARE" not in path.read_text(encoding="utf-8"), path.name
+
+
+# The web app's deploy (E0.8-T01-S01, D40, D120 3): a job of its own, `web`, after the AWS job, with
+# no AWS credential and no OIDC token. The secrets `CLOUDFLARE_WORKERS_TOKEN` and
+# `CLOUDFLARE_ACCOUNT_ID` are read by its last step only, in `deploy.yml` only.
+WEB_SECRETS = {
+    "CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}",
+    "CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+}
+
+
+def _web_deploy_run() -> str:
+    steps = _steps(_deploy_jobs()["web"])
+    return steps[_index(steps, "Deploy the web app")].split("        run: |\n", 1)[1]
+
+
+def test_the_deploy_has_two_jobs_the_web_one_after_the_aws_one() -> None:
+    """`web` needs `deploy`, and runs only when it succeeded: no `if:` widens that."""
+    jobs = _deploy_jobs()
+    assert list(jobs) == ["deploy", "web"]
+    assert "    needs: deploy\n" in jobs["web"]
+    assert not re.search(r"^\s+(?:- )?if:", jobs["web"], re.MULTILINE), (
+        "Only success(), the default"
+    )
+
+
+def test_the_web_job_holds_no_aws_credential_and_no_oidc_token() -> None:
+    """Its own permissions, `contents: read` alone; no AWS step, secret or key in it."""
+    web = _deploy_jobs()["web"]
+    assert "    permissions:\n      contents: read\n    env:" in web
+    assert "id-token" not in web
+    assert "aws-actions" not in web
+    assert "AWS_" not in web
+    assert "persist-credentials: false" in web
+    # The AWS job keeps the credentials step, and no web step.
+    aws = _deploy_jobs()["deploy"]
+    assert "aws-actions/configure-aws-credentials" in aws
+    assert "web" not in "".join(line for line in aws.splitlines() if "working-directory" in line)
+    assert "CLOUDFLARE_WORKERS_TOKEN" not in aws
+    assert "CLOUDFLARE_ACCOUNT_ID" not in aws
+
+
+def test_the_deploys_secrets_are_exactly_the_known_four() -> None:
+    """The role's ARN, D116's DNS token, and the web app's token and account id; nothing else."""
+    jobs = _deploy_jobs()
+    assert sorted(re.findall(r"secrets\.(\w+)", jobs["deploy"])) == [
+        "AWS_DEPLOY_ROLE_ARN",
+        "AWS_DEPLOY_ROLE_ARN",
+        "CLOUDFLARE_API_TOKEN",
+    ]
+    assert sorted(re.findall(r"secrets\.(\w+)", jobs["web"])) == [
+        "CLOUDFLARE_ACCOUNT_ID",
+        "CLOUDFLARE_WORKERS_TOKEN",
+    ]
+
+
+def test_the_web_job_checks_out_installs_builds_and_deploys_in_web() -> None:
+    """Its own checkout and Node, then install, build with the headers' check, and deploy last."""
+    web = _deploy_jobs()["web"]
+    assert "        working-directory: web\n" in web
+    steps = _steps(web)
+    names = [step.split("- name: ", 1)[1].split("\n", 1)[0] for step in steps]
+    assert names == [
+        "Check out the repository",
+        "Set up Node",
+        "Install the web app's dependencies",
+        "Build the web app",
+        "Deploy the web app",
+    ]
+    assert "run: npm ci --ignore-scripts\n" in steps[2]
+    assert "npm run build\n" in steps[3]
+    assert "npm run check:headers\n" in steps[3]
+
+
+def test_the_web_deploy_reads_its_secrets_from_its_environment_only() -> None:
+    """The step's `env:` holds both, wrangler's own names, and its script names neither secret."""
+    steps = _steps(_deploy_jobs()["web"])
+    deploy = _index(steps, "Deploy the web app")
+    assert deploy == len(steps) - 1
+    web = steps[deploy]
+    env, run = web.split("        run: |\n", 1)
+    assert {line.strip() for line in env.splitlines() if "secrets." in line} == WEB_SECRETS
+    for step in steps[:deploy]:
+        assert "secrets." not in step
+    assert "secrets." not in run
+    assert not re.search(r"^\s+if:", web, re.MULTILINE), "The step skips itself, with a notice"
+    text = (WORKFLOWS / "deploy.yml").read_text(encoding="utf-8")
+    assert text.count("secrets.CLOUDFLARE_WORKERS_TOKEN") == 1
+    assert text.count("secrets.CLOUDFLARE_ACCOUNT_ID") == 1
+    # Neither value reaches a command line, a file or the log.
+    assert "--account-id" not in run
+    assert "echo $" not in run
+    assert '"$CLOUDFLARE_API_TOKEN"' not in run.replace('[ -z "$CLOUDFLARE_API_TOKEN" ]', "")
+    assert '"$CLOUDFLARE_ACCOUNT_ID"' not in run.replace('[ -z "$CLOUDFLARE_ACCOUNT_ID" ]', "")
+    assert ">" not in run.replace("::notice::", "")
+
+
+def test_wrangler_runs_at_warn_with_its_output_redacted() -> None:
+    """`WRANGLER_LOG=warn` keeps `whoami`'s account table out of the log, and deploy.ts redacts.
+
+    After a refused call wrangler runs `whoami`, which prints the account's name and, with User
+    Details Read, the user's address, all at its `log` level (web/README.md).
+    """
+    steps = _steps(_deploy_jobs()["web"])
+    env = steps[_index(steps, "Deploy the web app")].split("        run: |\n", 1)[0]
+    assert "          WRANGLER_LOG: warn\n" in env
+    package = (WORKFLOWS.parents[1] / "web" / "package.json").read_text(encoding="utf-8")
+    assert '"deploy": "node scripts/deploy.ts"' in package
+    script = (WORKFLOWS.parents[1] / "web" / "scripts" / "deploy.ts").read_text(encoding="utf-8")
+    assert 'spawn("node_modules/.bin/wrangler", ["deploy"]' in script
+    assert "redact(line)" in script
+
+
+def test_the_web_deploy_skips_with_a_notice_without_a_secret_and_else_fails_with_wrangler() -> None:
+    """D116's pattern: a notice and success when a secret is missing; wrangler's status if not."""
+    run = _web_deploy_run()
+    lines = [line.strip() for line in run.splitlines() if line.strip()]
+    assert 'if [ -z "$CLOUDFLARE_API_TOKEN" ]; then missing="CLOUDFLARE_WORKERS_TOKEN"; fi' in lines
+    assert any(line.startswith('if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]') for line in lines)
+    assert lines.count("exit 0") == 1
+    assert any(line.startswith('echo "::notice::') for line in lines)
+    # The deploy is the last command that can fail: GitHub's bash runs with -e, so its failure is
+    # the step's, and the closing line is reached only after a success.
+    assert lines[-2:] == ["npm run deploy", 'echo "The web app was deployed."']
