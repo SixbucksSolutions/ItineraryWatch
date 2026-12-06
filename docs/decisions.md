@@ -2655,3 +2655,22 @@ The architect's calls on PR #83, which E0.8-T01-S01's dev lead put to it.
    2026-12-05, and Terry keeps it clear.
 6. **`webOrigin` is stack context in `cdk.json`, checked at synthesis**, as the stack's other
    context is, and **both workflows run `npm ci --ignore-scripts`**.
+
+## D127: API Gateway answers the web app's CORS preflight, through an `OPTIONS /{proxy+}` route
+
+**Found after E0.8-T01-S01 deployed**: one preflight from the host at 9:24pm EST on 2026-12-05,
+`OPTIONS /watches` with `Origin: https://itinerarywatch.com` and no token, was answered `405` by the
+function, with API Gateway's CORS headers added. The stack's only route is `$default`, which catches
+`OPTIONS` too, so API Gateway forwards a preflight to the function rather than answering it, and a
+browser refuses a preflight that is not `2xx`. **Every call from the web app with a token would fail.**
+
+- **The HTTP API MUST have an `OPTIONS /{proxy+}` route with no integration**, AWS's documented
+  remedy, so that API Gateway answers each preflight itself from its CORS configuration (D126). The
+  function MUST NOT answer `OPTIONS`: a preflight then never runs it, and never waits on its cold
+  start (#74).
+- **No IAM change is needed**: `itinerarywatch-cfn-exec-2`'s `HttpApiChildren` statement allows
+  `apigateway:POST` on `/apis/*/*`, which covers creating a route.
+- **It is E0.8-T01-S01's own work, finished in a second PR on card #77**, since S01 was to deliver
+  CORS for the web origin. It MUST merge before E0.8-T02-S01, the first story whose calls carry a
+  token. After its deploy, one preflight from the host MUST answer `2xx` with
+  `access-control-allow-origin: https://itinerarywatch.com`.
