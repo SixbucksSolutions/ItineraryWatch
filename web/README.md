@@ -492,6 +492,11 @@ stack's (D3). Every value in it is public:
 - **The custom domain is in `wrangler.jsonc`**: a self-hoster puts their own in its one route, and
   the stack's `webOrigin` MUST be that domain's origin, since the API's CORS allows it alone
   (`infra/README.md`).
+- **The web origin is also the one `azp` the API accepts** (E0.8-T04-S01, D139): the stack's
+  `clerkAuthorizedParties` defaults to `["<webOrigin>"]`, so a session token minted for any other
+  origin, the API's own included, is refused with the one 401. **The API serves no page**: v0.7's
+  demo page at its `/` was removed, and `GET https://api.itinerarywatch.com/` answers the API's
+  one 404, so this app is the only page a user signs in on.
 - **`src/pages/Privacy.svelte` is Terry's instance's privacy policy**, and names its domain, its
   operator's services and its contact. **A self-hoster MUST replace it with their own instance's
   policy** before their instance serves anyone, and, if they publish a Google OAuth app, before

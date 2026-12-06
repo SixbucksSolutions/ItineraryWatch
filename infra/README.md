@@ -781,10 +781,15 @@ which `app_stack.py` calls with the data table and the checks queue).
   `fixtures/clerk/public-key.pem`, the file `crates/api-lambda`'s own test parses. **Synthesis
   checks the six together against Lambda's 4 KB of variables**, with the queue's URL measured at
   its deployed length, and refuses a value of the wrong shape, as the crate would at start.
-- **The authorized parties default to the web app's origin and the custom domain's**,
-  `https://itinerarywatch.com` (`webOrigin`) and `https://api.itinerarywatch.com`, where the demo
-  page is served (D106), until E0.8-T04-S01 removes that page and its origin (D120 9).
-  `fixtures/clerk/settings.json` holds the same two, which `crates/api-lambda`'s test reads.
+- **The authorized parties default to the web app's origin alone**, `["<webOrigin>"]`,
+  `["https://itinerarywatch.com"]` for Terry (E0.8-T04-S01, D120 9, D139). The API's own origin,
+  `https://api.itinerarywatch.com`, was the second until then, since v0.7's demo page was served
+  from it (D106); **the API serves no page now**, so no page of its own asks Clerk for a token, and
+  a token minted for that origin is refused. **`GET /` on the API answers its one 404**, as every
+  path no route has does (D113), `OPTIONS` included. `clerkAuthorizedParties` MUST still be a
+  non-empty JSON list of origins, or synthesis stops, as the function refuses an empty or malformed
+  one at start. `fixtures/clerk/settings.json` holds the default, which `crates/api-lambda`'s test
+  reads.
 - **`ITINERARYWATCH_QUEUE_URL` is the checks queue's URL**, `itinerarywatch-checks.fifo`, which
   the stack makes for the day's checks ("The day's checks") and passes to `add_api`. A search the
   API fails to queue is logged and answered as a success (D113), and the next day's dispatcher
@@ -1858,18 +1863,23 @@ right, and writes nothing.
 
 **After the deploy, and before anyone else is invited** (D106, D114): in Clerk's dashboard,
 ItineraryWatch's production instance, then Users, then Invite, Terry's own address. He accepts the
-invitation, then opens <https://api.itinerarywatch.com/>, the demo page, and signs in, with no one
-else signed up. **The second user's invitation is "The second user" below, in T05.**
+invitation, then signs in once, with no one else signed up. **The second user's invitation is "The
+second user" below, in T05.**
 
-- **The page is served only once the CNAME is in place**, and its name has reached Terry's
-  resolver. A name that does not resolve yet is DNS, not the API.
+- **As run in v0.7, on 2026-12-05, he opened <https://api.itinerarywatch.com/>, the API's demo
+  page.** E0.8-T04-S01 removed that page (D139), so `GET /` on the API answers its one 404 now. A
+  self-hoster, and Terry on a later instance, signs in on the web app at `webOrigin`
+  (`web/README.md`, "Signing in"), which sends `POST /login` after each sign-in.
+- **The sign-in works only once the CNAME is in place**, and its name has reached Terry's resolver,
+  since the web app calls the API at its custom domain. A name that does not resolve yet is DNS,
+  not the API.
 
-### 6. Log in through the demo page
+### 6. Log in
 
-On the page, the **Log in** section's button calls `POST /login`. **Its answer is his user,
-`{"id", "email", "timeZone"}`**: `id` is his user's UUID, the `userId` step 7 puts. The answer MUST
-NOT be pasted into a card, a commit or a message, since it holds his address. **Done on
-2026-12-05.**
+**Signing in calls `POST /login`**: v0.7's demo page had a **Log in** button for it, and the web
+app sends it itself after each sign-in. **Its answer is his user, `{"id", "email", "timeZone"}`**:
+`id` is his user's UUID, the `userId` step 7 puts. The answer MUST NOT be pasted into a card, a
+commit or a message, since it holds his address. **Done on 2026-12-05, through the demo page.**
 
 ### 7. Put the user's id on the owner item, and read it back
 
@@ -1927,9 +1937,10 @@ MUST have their address verified in SES by Terry**, before the user's first summ
 
 3. **Invite the address in Clerk's dashboard**: ItineraryWatch's production instance, then Users,
    then Invite. The invited user signs up **with a password**, verified by the code Clerk emails
-   (D114), and lands on the demo page. **Each user MUST have a browser window of their own**, a
-   second profile or a private window, so that the two sessions do not mix. **Chrome's Incognito
-   windows share one session**, so two Incognito windows are one user, not two.
+   (D114), and lands on the demo page in v0.7's run, on the web app now (D139). **Each user MUST
+   have a browser window of their own**, a second profile or a private window, so that the two
+   sessions do not mix. **Chrome's Incognito windows share one session**, so two Incognito windows
+   are one user, not two.
 
 **A user's watches are theirs alone** (D104, D108, D113): another user's watch or user answers
 the one 404, and `GET /watches` lists the caller's own.
@@ -1941,7 +1952,8 @@ MUST NOT change**. **Done on 2026-12-05** (`docs/runs/v0.7-accounts.md`): the wa
 about 10:20pm UTC and the v0.6 item deleted by 10:34pm UTC. A self-hoster runs them in this
 order.
 
-1. **Make the watch again through the demo page**, signed in as Terry: a title of his choosing and
+1. **Make the watch again through the demo page** (v0.7's run; the web app's new-watch page does it
+   now, `web/README.md`), signed in as Terry: a title of his choosing and
    **the exact URLs the v0.6 item holds**, as `history-show.yml` shows them, so that the two watches
    hold one URL for each search (when they differ, the least in byte order is the one kept, D108).
    The searches keep their ids, since an id is the SHA-256 of the adapter's canonical form and not
@@ -2030,9 +2042,9 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
 | `apiCertificateId` | Terry's certificate's id, in `cdk.json`; with none, the API has no custom domain | The id, a lowercase UUID, of the instance's own ACM certificate for `apiDomainName` in `us-east-2`, never its ARN ("Before and after the API's first deploy") |
 | `clerkIssuer` | `https://clerk.itinerarywatch.com` | The instance's Clerk Frontend API URL, `https://` and a lowercase host with no path |
 | `clerkPublicKey` | Terry's instance's RSA public key, D114's PEM | The instance's Clerk public key, as PEM text with its newlines, which a JSON string in `cdk.json` writes as `\n` |
-| `clerkAuthorizedParties` | `["<webOrigin>", "https://<apiDomainName>"]` | A JSON list of the origins a session token's `azp` MAY name |
+| `clerkAuthorizedParties` | `["<webOrigin>"]` | A non-empty JSON list of the origins a session token's `azp` MAY name; the default follows `webOrigin`, and a list given here replaces it whole |
 | `clerkPublishableKey` | `pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA` | The instance's Clerk publishable key |
-| `webOrigin` | `https://itinerarywatch.com`, in `cdk.json` too | The web app's origin, `https://` and a lowercase domain name of two or more labels, with no port, path or trailing slash: the one origin the API's CORS allows, the first authorized party, and the origin of the summaries' sailing links (`ITINERARYWATCH_WEB_ORIGIN`). The web app's own configuration is `web/instance.json` (`web/README.md`) |
+| `webOrigin` | `https://itinerarywatch.com`, in `cdk.json` too | The web app's origin, `https://` and a lowercase domain name of two or more labels, with no port, path or trailing slash: the one origin the API's CORS allows, the default authorized party, and the origin of the summaries' sailing links (`ITINERARYWATCH_WEB_ORIGIN`). The web app's own configuration is `web/instance.json` (`web/README.md`) |
 
 - **The self-hoster's repository MUST have GitHub's immutable OIDC subject switched on**
   (`use_immutable_subject: true` in that call), since the trust policy names that form only.
