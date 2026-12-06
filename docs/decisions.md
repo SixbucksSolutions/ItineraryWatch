@@ -2799,3 +2799,24 @@ him in full with its seven proposals (D132):
 
 **The address goes into the page and `web/README.md` in one commit on PR #87, after this
 approval**, and #87 merges after E0.8-T02-S01, with a link to `/privacy` on every page.
+
+## D135: E0.8-T02-S01's calls on signing in on the web
+
+The architect's calls on PR #89, which E0.8-T02-S01's dev lead put to it.
+
+1. **The web app uses `@clerk/clerk-js` 6.50.1 through its `no-rhc` build** ("no remotely hosted
+   code", made for Clerk's browser extension SDK), about 836KB against the default's 1.5MB. It
+   loads no script from Clerk's servers, so the CSP's `script-src 'self'` holds; sign-in itself,
+   and any bot check it needs, runs on Clerk's Account Portal, not in the app. **Clerk does not
+   document `no-rhc` for a web app, so every upgrade of the package MUST re-check that the build
+   still exists and that a real sign-in still works**, before it merges.
+2. **The CSP adds Clerk's Frontend API to `connect-src`, and `blob:` to `worker-src`**, as Clerk's
+   page on CSP headers lists, and nothing else.
+3. **`POST /login` is sent once per page load that has a session**, at the cost of one extra call
+   a load, so that a user's address follows Clerk's on every visit.
+4. **"Sign in" returns the user to the page they were on.**
+5. **The web app never shows the user's address**, and a failed `POST /login` leaves the Clerk
+   session as it is, so that a retry needs no new sign-in.
+
+**A real sign-in is untested until E0.8-T05-S01's demo**, as the epic requires: no agent MAY sign
+in to Clerk.
