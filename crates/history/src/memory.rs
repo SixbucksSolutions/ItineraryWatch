@@ -104,16 +104,32 @@ impl Store for MemoryStore {
             })
             .map(|((_, day), _)| *day)
             .max();
-        let listings = self
+        Ok(SearchState {
+            last_success,
+            listings: self.listings(search)?,
+        })
+    }
+
+    fn listing(&self, search: &SearchId, key: &SailingKey) -> Result<Option<Listing>, Self::Error> {
+        Ok(self.listings.get(&(search.clone(), key.clone())).cloned())
+    }
+
+    fn listings(&self, search: &SearchId) -> Result<BTreeMap<SailingKey, Listing>, Self::Error> {
+        Ok(self
             .listings
             .iter()
             .filter(|((id, _), _)| id == search)
             .map(|((_, key), listing)| (key.clone(), listing.clone()))
-            .collect();
-        Ok(SearchState {
-            last_success,
-            listings,
-        })
+            .collect())
+    }
+
+    fn latest_check(&self, search: &SearchId) -> Result<Option<CheckRecord>, Self::Error> {
+        Ok(self
+            .checks
+            .iter()
+            .rev()
+            .find(|((id, _), _)| id == search)
+            .map(|(_, check)| check.clone()))
     }
 
     fn latest_versions(

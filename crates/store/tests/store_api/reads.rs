@@ -1,11 +1,13 @@
 //! The store's reads: a search's last success looks past failed checks, the latest versions give
 //! the highest number of each key that has one, checks, changes and versions come back in the
 //! order `history::MemoryStore` gives them, and one search's items do not leak into another's.
-//! These tests run against `DynamoDB` Local, and skip without it.
+//! A search's one listing, its listings alone and its latest check (E0.8-T01-S02) read the same
+//! from both stores. These tests run against `DynamoDB` Local, and skip without it, but for the
+//! memory store's half of the narrower reads.
 
 use std::collections::BTreeMap;
 
-use history::{Change, ChangeKind, Store, Write};
+use history::{Change, ChangeKind, MemoryStore, Store, Write};
 use sailing::{CruiseLine, FailureReason, SailingKey};
 use store::encode_sailing_key;
 
@@ -456,4 +458,86 @@ fn a_sailings_versions_are_shared_by_every_search_and_are_not_a_searchs_items() 
         store.versions(&numbered.key()).expect("The versions read"),
         vec![version(&numbered, 1, 2)]
     );
+}
+
+/// Puts two searches' listings and checks into `store`, then reads them back through
+/// `Store::listing`, `Store::listings` and `Store::latest_check`, which MUST agree with
+/// `search_state` and `checks` and never cross from one search to the other.
+fn the_narrower_reads_agree_with_the_wide_ones<S: Store>(store: &mut S)
+where
+    S::Error: std::fmt::Debug,
+{
+    let (id, other, empty) = (
+        search("narrow"),
+        search("narrow-other"),
+        search("narrow-none"),
+    );
+    let (a, b, c) = (key("Eclipse", 20), key("A#|%", 10), key("Apex", 12));
+    let kept_a = listing(&a, 2, vec![span(1, 2), span(5, 6)], true, None);
+    let kept_b = listing(&b, 1, vec![span(1, 3)], false, None);
+    for each in [&kept_a, &kept_b] {
+        store
+            .put(&id, &Write::Listing(each.clone()))
+            .expect("The listing is stored");
+    }
+    store
+        .put(
+            &other,
+            &Write::Listing(listing(&c, 1, vec![span(4, 4)], true, None)),
+        )
+        .expect("The listing is stored");
+    // Put out of the days' order, the latest a failed check after the last read.
+    for record in [
+        read_record(6, 5),
+        failed_record(9, FailureReason::Refused, "Celebrity refused."),
+        read_record(2, 4),
+    ] {
+        store
+            .put_check_if_absent(&id, &record)
+            .expect("The check is stored");
+    }
+    store
+        .put_check_if_absent(&other, &read_record(11, 1))
+        .expect("The check is stored");
+
+    assert_eq!(store.listing(&id, &a).expect("Reads"), Some(kept_a.clone()));
+    assert_eq!(store.listing(&id, &b).expect("Reads"), Some(kept_b.clone()));
+    assert_eq!(
+        store.listing(&id, &c).expect("Reads"),
+        None,
+        "Another search's"
+    );
+    assert_eq!(store.listing(&empty, &a).expect("Reads"), None);
+    let listings = store.listings(&id).expect("Reads");
+    assert_eq!(listings, BTreeMap::from([(a, kept_a), (b, kept_b)]));
+    assert_eq!(listings, store.search_state(&id).expect("Reads").listings);
+    assert!(store.listings(&empty).expect("Reads").is_empty());
+    assert_eq!(
+        store.latest_check(&id).expect("Reads"),
+        Some(failed_record(
+            9,
+            FailureReason::Refused,
+            "Celebrity refused."
+        ))
+    );
+    assert_eq!(
+        store.latest_check(&id).expect("Reads"),
+        store.checks(&id).expect("Reads").pop()
+    );
+    assert_eq!(
+        store.latest_check(&other).expect("Reads"),
+        Some(read_record(11, 1))
+    );
+    assert_eq!(store.latest_check(&empty).expect("Reads"), None);
+}
+
+#[test]
+fn a_dynamodb_stores_narrower_reads_agree_with_its_wide_ones() {
+    let harness = start!();
+    the_narrower_reads_agree_with_the_wide_ones(&mut harness.store());
+}
+
+#[test]
+fn a_memory_stores_narrower_reads_agree_with_its_wide_ones() {
+    the_narrower_reads_agree_with_the_wide_ones(&mut MemoryStore::new());
 }

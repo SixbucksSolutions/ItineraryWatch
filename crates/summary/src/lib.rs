@@ -88,6 +88,7 @@ mod words;
 use std::fmt;
 
 pub use origin::{WebOrigin, WebOriginError};
+pub use words::differences;
 
 use history::{Change, ChangeKind};
 use report::CruiseLine;

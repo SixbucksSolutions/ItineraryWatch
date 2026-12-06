@@ -1,5 +1,5 @@
-//! The API Lambda function (E0.7-T02-S01, E0.7-T03-S01), for the `provided.al2023` runtime on
-//! arm64, behind an API Gateway HTTP API with payload format 2.0.
+//! The API Lambda function (E0.7-T02-S01, E0.7-T03-S01, E0.8-T01-S02), for the `provided.al2023`
+//! runtime on arm64, behind an API Gateway HTTP API with payload format 2.0.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -12,7 +12,8 @@
 //!   handle. Every `DynamoDB` and SQS call is bounded by the checker's constants
 //!   (`checker_lambda::dynamodb_config`, `dispatcher_lambda::sqs_config`), **and every one MUST
 //!   end by the request's deadline**, [`api_lambda::REQUEST_DEADLINE`] after the invocation
-//!   starts, which the stores and the queue are given, so that the function answers before API
+//!   starts, which the three stores (the accounts, the watches and the history the sailings'
+//!   routes read) and the queue are given, so that the function answers before API
 //!   Gateway's 29 seconds (E0.7-T04-S02).
 //! - **Each request MUST be logged in one line holding its method, its route's pattern (such as
 //!   `/users/{id}`, never the raw path), its status, on a 401 the refusal's name, and the count of
@@ -68,8 +69,10 @@ async fn handle(event: LambdaEvent<Value>) -> Result<Value, Error> {
     let client = aws_sdk_dynamodb::Client::from_conf(client_config);
     let mut accounts = DynamoStore::new(client.clone(), config.table.clone(), runtime.clone())
         .with_deadline(deadline);
-    let mut watches =
-        DynamoStore::new(client, config.table, runtime.clone()).with_deadline(deadline);
+    let mut watches = DynamoStore::new(client.clone(), config.table.clone(), runtime.clone())
+        .with_deadline(deadline);
+    // The history the sailings' routes read, and never write.
+    let history = DynamoStore::new(client, config.table, runtime.clone()).with_deadline(deadline);
     let sqs = aws_sdk_sqs::Client::from_conf(queue_config);
     let mut queue = SqsQueue::new(sqs, config.queue_url, runtime).with_deadline(deadline);
     let now = SystemTime::now()
@@ -77,7 +80,14 @@ async fn handle(event: LambdaEvent<Value>) -> Result<Value, Error> {
         .map_or(0, |since| since.as_secs());
     let method = method_name(&request.method);
     let handled = tokio::task::spawn_blocking(move || {
-        api.respond(&mut accounts, &mut watches, &mut queue, &request, now)
+        api.respond(
+            &mut accounts,
+            &mut watches,
+            &history,
+            &mut queue,
+            &request,
+            now,
+        )
     })
     .await
     .map_err(|_| {

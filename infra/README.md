@@ -711,10 +711,14 @@ which `app_stack.py` calls with the data table and the checks queue).
   `Access-Control-` header.
   - **The function answers the preflight: `OPTIONS` on every path it routes is a `204` with no
     body** (D127, E0.8-T01-S01's third PR), before authentication and before its 405, reading no
-    token, no store and no queue, with `Cache-Control` and no `Allow` or CORS header of its own.
-    **API Gateway adds the CORS configuration's headers to that `204`**, as it does to every answer
-    from the integration, `Access-Control-Max-Age: 86400` among them, so a browser caches the
-    preflight for a day. A path the function does not route is its one 404, `OPTIONS` included.
+    token, no store, the history's included, and no queue, with `Cache-Control` and no `Allow` or
+    CORS header of its own. **API Gateway adds the CORS configuration's headers to that `204`**, as
+    it does to every answer from the integration, `Access-Control-Max-Age: 86400` among them, so a
+    browser caches the preflight for up to a day, as each browser's own cap allows. **Browsers cap
+    that age**, Chromium at 2 hours, WebKit at about 10 minutes and Firefox at 24 hours, **and keep
+    the cache per URL**, so each watch's and each sailing's path has a preflight of its own. **A
+    preflight can therefore invoke the function, and meet a cold start (#74), far more often than
+    once a day.** A path the function does not route is its one 404, `OPTIONS` included.
   - **Why the function, and not API Gateway, answers it.** The same AWS page says `$default`
     catches every method, `OPTIONS` included, so API Gateway forwards a preflight to the function.
     **After S01's first deploy, one preflight from the host at 9:24:21pm EST on 2026-12-05**,
@@ -732,8 +736,7 @@ which `app_stack.py` calls with the data table and the checks queue).
     `DeleteRoute` ("The preflight's route is removed with no policy change", below), and updates
     the function's code, as every deploy that changes `crates/api-lambda` does.
   - **After its deploy, one preflight from the host MUST answer `204`** with
-    `access-control-allow-origin: https://itinerarywatch.com` (D127). A preflight now invokes the
-    function, so it waits on the function's cold start when there is one (#74).
+    `access-control-allow-origin: https://itinerarywatch.com` (D127).
 - **Its one stage, `$default`, deploys every change itself and is throttled to 10 requests a
   second, with bursts of 20**, for every route. That throttle is the API's guard on cost: a request
   over it is API Gateway's 429, which invokes nothing.

@@ -6,8 +6,8 @@ use std::fmt;
 use sailing::{Date, Sailing, SailingKey};
 
 use crate::{
-    Change, Check, CheckRecord, CompareError, Outcome, SearchId, SearchState, Version, Write,
-    compare, seen_versions_to_read,
+    Change, Check, CheckRecord, CompareError, Listing, Outcome, SearchId, SearchState, Version,
+    Write, compare, seen_versions_to_read,
 };
 
 /// Where the history is kept: the in-memory [`MemoryStore`](crate::MemoryStore) here, and T02's
@@ -25,6 +25,11 @@ use crate::{
 ///   number is never reused for another record. A repeated write passes the condition: a retry
 ///   finds the version it wrote latest and equal to its read, and only moves its `last_read`.
 /// - The text form of a sailing key in a table key (D75) is the store's, not this crate's.
+/// - **[`Store::listing`], [`Store::listings`] and [`Store::latest_check`] are reads for a reader
+///   that needs less than [`Store::search_state`] or [`Store::checks`] give** (the API's sailings'
+///   routes, E0.8-T01-S02). Each has a default built on those two, which is correct for any store;
+///   **a store over a table SHOULD override each with its one item or its narrower read**, as
+///   `DynamoDB`'s and [`MemoryStore`](crate::MemoryStore) do.
 pub trait Store {
     /// Why a read or a write failed.
     type Error: std::error::Error;
@@ -38,6 +43,34 @@ pub trait Store {
     ///
     /// When the store cannot be read.
     fn search_state(&self, search: &SearchId) -> Result<SearchState, Self::Error>;
+
+    /// The search's listing of the sailing `key`, if one is stored: the one `LISTED#` item. It is
+    /// the listing as stored, which a check cut off halfway MAY have written.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read.
+    fn listing(&self, search: &SearchId, key: &SailingKey) -> Result<Option<Listing>, Self::Error> {
+        Ok(self.listings(search)?.remove(key))
+    }
+
+    /// Every listing the search has, by sailing, as stored, without reading its checks.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read.
+    fn listings(&self, search: &SearchId) -> Result<BTreeMap<SailingKey, Listing>, Self::Error> {
+        Ok(self.search_state(search)?.listings)
+    }
+
+    /// The search's check of the latest day, read or failed, if it has one.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read.
+    fn latest_check(&self, search: &SearchId) -> Result<Option<CheckRecord>, Self::Error> {
+        Ok(self.checks(search)?.pop())
+    }
 
     /// The latest stored version of each of `keys` that has one.
     ///

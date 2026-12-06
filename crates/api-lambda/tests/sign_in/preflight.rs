@@ -1,15 +1,16 @@
 //! The CORS preflight (E0.8-T01-S01, D127): `OPTIONS` on every path the API routes is a 204 with
-//! no body, before authentication and before the 405, and it reads no token, no store and no
-//! queue. An unknown path stays the one 404, and every other method's 405 and `Allow` are
+//! no body, before authentication and before the 405, and it reads no token, no store, no history
+//! and no queue. An unknown path stays the one 404, and every other method's 405 and `Allow` are
 //! unchanged.
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 
 use account::{AccountStore, Identity, MadeUser, TimeZone, User, UserId};
 use api_lambda::{Api, ApiResponse};
 use dispatcher_lambda::{Delivery, Message, Queue};
-use history::{SearchId, UtcSeconds};
-use sailing::Date;
+use history::{Change, CheckRecord, SearchId, SearchState, UtcSeconds, Version, Write};
+use sailing::{Date, SailingKey};
 use uuid::Uuid;
 use watch::{
     AlertState, Claim, DayResult, EmailAddress, OwnedWatch, OwnedWatchStore, Owner, OwnerClaim,
@@ -20,6 +21,7 @@ use crate::common::{
     Harness, NOW, PUBLISHABLE_KEY, Token, check_every_response, other_key, random_id, request,
     settings,
 };
+use crate::watches::{CELEBRITY, search};
 
 /// One path for each route the API has, with the route's `Allow` list.
 fn routes() -> Vec<(String, &'static str)> {
@@ -29,6 +31,12 @@ fn routes() -> Vec<(String, &'static str)> {
         (format!("/users/{}", random_id()), "GET, PATCH"),
         ("/watches".to_owned(), "GET, POST"),
         (format!("/watches/{}", random_id()), "GET, PATCH, DELETE"),
+        ("/sailings".to_owned(), "GET"),
+        // A literal space: API Gateway hands the function a path already decoded (D128).
+        (
+            "/sailings/celebrity/Celebrity Eclipse/2028-01-17".to_owned(),
+            "GET",
+        ),
     ]
 }
 
@@ -86,6 +94,8 @@ fn options_with_a_good_token_or_a_body_is_the_same_204() {
         format!("/users/{id}"),
         "/watches".to_owned(),
         format!("/watches/{}", random_id()),
+        "/sailings".to_owned(),
+        "/sailings/celebrity/Celebrity Eclipse/2028-01-17".to_owned(),
     ] {
         let reply = harness.call("OPTIONS", &path, Some(&Token::alice()), Some("{}"));
         assert_preflight(&reply.0, &format!("OPTIONS {path}"));
@@ -103,6 +113,11 @@ fn the_log_line_names_the_route_pattern_never_the_path() {
         (format!("/users/{user}"), "/users/{id}"),
         ("/watches".to_owned(), "/watches"),
         (format!("/watches/{watch}"), "/watches/{id}"),
+        ("/sailings".to_owned(), "/sailings"),
+        (
+            "/sailings/celebrity/Celebrity Eclipse/2028-01-17".to_owned(),
+            "/sailings/{line}/{ship}/{date}",
+        ),
     ] {
         let handled = harness.respond(&request("OPTIONS", &path, None, None));
         assert_eq!(handled.route, pattern, "OPTIONS {path}");
@@ -122,6 +137,9 @@ fn options_on_an_unknown_path_is_the_one_404() {
         format!("/watches/{}/extra", random_id()),
         "//".to_owned(),
         "/Watches".to_owned(),
+        "/sailings/".to_owned(),
+        "/sailings/a/b".to_owned(),
+        "/sailings/a/b/c/d".to_owned(),
         String::new(),
     ] {
         for authorization in bad_authorizations() {
@@ -167,8 +185,8 @@ fn every_method_a_route_answers_still_needs_a_token() {
     }
 }
 
-/// A store and a queue that count every call made to them, and fail each one, so that the
-/// preflight's tests can prove it makes none.
+/// A store, a history and a queue that count every call made to them, and fail each one, so that
+/// the preflight's tests can prove it makes none.
 #[derive(Debug, Default)]
 struct Untouchable {
     calls: Cell<usize>,
@@ -302,6 +320,72 @@ impl OwnedWatchStore for Untouchable {
     }
 }
 
+impl history::Store for Untouchable {
+    type Error = Touched;
+
+    fn search_state(&self, _search: &SearchId) -> Result<SearchState, Touched> {
+        self.touched()
+    }
+
+    fn listing(
+        &self,
+        _search: &SearchId,
+        _key: &SailingKey,
+    ) -> Result<Option<history::Listing>, Touched> {
+        self.touched()
+    }
+
+    fn listings(
+        &self,
+        _search: &SearchId,
+    ) -> Result<BTreeMap<SailingKey, history::Listing>, Touched> {
+        self.touched()
+    }
+
+    fn latest_check(&self, _search: &SearchId) -> Result<Option<CheckRecord>, Touched> {
+        self.touched()
+    }
+
+    fn latest_versions(
+        &self,
+        _keys: &[SailingKey],
+    ) -> Result<BTreeMap<SailingKey, Version>, Touched> {
+        self.touched()
+    }
+
+    fn version(&self, _key: &SailingKey, _number: u32) -> Result<Option<Version>, Touched> {
+        self.touched()
+    }
+
+    fn check(&self, _search: &SearchId, _day: Date) -> Result<Option<CheckRecord>, Touched> {
+        self.touched()
+    }
+
+    fn put(&mut self, _search: &SearchId, _write: &Write) -> Result<(), Touched> {
+        self.touched()
+    }
+
+    fn put_check_if_absent(
+        &mut self,
+        _search: &SearchId,
+        _check: &CheckRecord,
+    ) -> Result<bool, Touched> {
+        self.touched()
+    }
+
+    fn checks(&self, _search: &SearchId) -> Result<Vec<CheckRecord>, Touched> {
+        self.touched()
+    }
+
+    fn changes(&self, _search: &SearchId) -> Result<Vec<Change>, Touched> {
+        self.touched()
+    }
+
+    fn versions(&self, _key: &SailingKey) -> Result<Vec<Version>, Touched> {
+        self.touched()
+    }
+}
+
 impl Queue for Untouchable {
     fn send_batch(&mut self, _batch: &[Message]) -> Result<Vec<Delivery>, String> {
         self.calls.set(self.calls.get() + 1);
@@ -314,6 +398,7 @@ fn options_touches_no_store_and_no_queue() {
     let api = Api::new(&settings(), PUBLISHABLE_KEY).expect("The settings are good");
     let mut accounts = Untouchable::default();
     let mut watches = Untouchable::default();
+    let history = Untouchable::default();
     let mut queue = Untouchable::default();
     for (path, _) in routes() {
         for authorization in bad_authorizations()
@@ -323,7 +408,14 @@ fn options_touches_no_store_and_no_queue() {
             let mut request = request("OPTIONS", &path, None, Some("{}"));
             request.authorization.clone_from(&authorization);
 
-            let response = api.handle(&mut accounts, &mut watches, &mut queue, &request, NOW);
+            let response = api.handle(
+                &mut accounts,
+                &mut watches,
+                &history,
+                &mut queue,
+                &request,
+                NOW,
+            );
 
             check_every_response(&request, &response);
             assert_preflight(&response, &format!("OPTIONS {path}"));
@@ -331,20 +423,52 @@ fn options_touches_no_store_and_no_queue() {
     }
     assert_eq!(accounts.calls.get(), 0, "The users' store was called");
     assert_eq!(watches.calls.get(), 0, "The watches' store was called");
+    assert_eq!(history.calls.get(), 0, "The history was called");
     assert_eq!(queue.calls.get(), 0, "The queue was called");
 }
 
 #[test]
 fn the_untouchable_store_counts_a_call() {
-    // Proves the instrument above can find a call before its zero is believed.
+    // Proves each counter above can find a call before its zero is believed.
     let api = Api::new(&settings(), PUBLISHABLE_KEY).expect("The settings are good");
     let mut accounts = Untouchable::default();
     let mut watches = Untouchable::default();
+    let history = Untouchable::default();
     let mut queue = Untouchable::default();
     let request = request("GET", "/watches", Some(&Token::alice()), None);
 
-    let response = api.handle(&mut accounts, &mut watches, &mut queue, &request, NOW);
+    let response = api.handle(
+        &mut accounts,
+        &mut watches,
+        &history,
+        &mut queue,
+        &request,
+        NOW,
+    );
 
     assert_eq!(response.status, 500);
     assert!(accounts.calls.get() + watches.calls.get() > 0);
+
+    // The history is read for a watch's sailings once the caller's own watch is found.
+    let mut harness = Harness::new();
+    harness.login_as(&Token::alice());
+    let id = harness.make_watch(&Token::alice(), "One", &[search("celebrity", CELEBRITY)]);
+    let request = crate::common::request(
+        "GET",
+        &format!("/sailings?watch={id}"),
+        Some(&Token::alice()),
+        None,
+    );
+
+    let response = harness.api.handle(
+        &mut harness.store,
+        &mut harness.watches,
+        &history,
+        &mut harness.queue,
+        &request,
+        NOW,
+    );
+
+    assert_eq!(response.status, 500);
+    assert!(history.calls.get() > 0);
 }

@@ -1,8 +1,11 @@
-//! The API Lambda function's library (E0.7-T02-S01, E0.7-T03-S01; D92, D104, D106, D108, D112):
-//! API Gateway's HTTP API payload format 2.0 in and out ([`ApiRequest`], [`ApiResponse`]), Clerk's
-//! session token verified with no network call ([`Verifier`]), and the routes ([`Api`]): `GET /`,
-//! the demo page; `POST /login`; `GET` and `PATCH /users/{id}`; `GET` and `POST /watches`; and
-//! `GET`, `PATCH` and `DELETE /watches/{id}`; and `OPTIONS` on each, the CORS preflight (D127).
+//! The API Lambda function's library (E0.7-T02-S01, E0.7-T03-S01, E0.8-T01-S01, E0.8-T01-S02; D92,
+//! D104, D106, D108, D112, D113, D120, D127): API Gateway's HTTP API payload format 2.0 in and out
+//! ([`ApiRequest`], [`ApiResponse`]), Clerk's session token verified with no network call
+//! ([`Verifier`]), and the routes ([`Api`]): `GET /`, the demo page; `POST /login`; `GET` and
+//! `PATCH /users/{id}`; `GET` and `POST /watches`; `GET`, `PATCH` and `DELETE /watches/{id}`; read
+//! from the history alone, `GET /sailings/{line}/{ship}/{date}?user={id}`, a sailing's history, and
+//! `GET /sailings?watch={id}`, the sailings a watch's searches have listed; and `OPTIONS` on every
+//! one of those paths, the CORS preflight.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -15,22 +18,39 @@
 //! - **The token is read from the `Authorization` header only, never from a cookie** (D106), and
 //!   is verified as [`Verifier`]'s rustdoc says: RS256 only, the issuer exactly, 5 seconds' leeway,
 //!   `azp` one of the configured origins exactly and `sts` exactly `active`.
-//! - **Authentication comes before the route's 404** for `/login`, `/users/{id}`, `/watches` and
-//!   `/watches/{id}`, and every refusal is the same 401, so an unauthenticated caller learns
-//!   nothing.
+//! - **Authentication comes before the route's 404** for `/login`, `/users/{id}`, `/watches`,
+//!   `/watches/{id}`, `/sailings` and `/sailings/{line}/{ship}/{date}`, and every refusal is the
+//!   same 401, so an unauthenticated caller learns nothing.
 //! - **A method a known path does not answer is a 405 with `Allow`, before authentication**
 //!   (D111), **with one exception: `OPTIONS`, the CORS preflight, MUST be a 204 with no body on
 //!   every path a route has, before authentication and before the 405** (D127). It MUST NOT read
-//!   the token, a store or the queue, and carries `Cache-Control` alone: no `Allow`, and no CORS
-//!   header, since API Gateway adds the CORS configuration's headers, its max-age of a day among
-//!   them, to the function's answer. **No `Allow` list MAY name `OPTIONS`.** A path no route has
-//!   is the one 404 whatever the method, `OPTIONS` included.
+//!   the token, any store, the history's included, or the queue, and carries `Cache-Control`
+//!   alone: no `Allow`, and no CORS header, since API Gateway adds the CORS configuration's
+//!   headers, its max-age of a day among them, to the function's answer. **No `Allow` list MAY
+//!   name `OPTIONS`.** A path no route has is the one 404 whatever the method, `OPTIONS` included.
 //! - **The API MUST read only the user its caller's identity points at** (D108), and answers 404
 //!   for any other id, a malformed one, and a caller with no user yet.
 //! - **A watch is read, changed and removed only by its owner, and every other case is the one
 //!   404**: a malformed id, a free one, another user's and a v0.6 watch's alike, so that no route
 //!   tells a free id from another's (D104, D108). **A watch's id is one the API makes**, never
 //!   one its caller chose. `crate::watches`' rustdoc gives the rules of a watch's body.
+//! - **A sailing's history is answered only to a caller one of whose own watches holds a search
+//!   that has listed it**, listed today or not (D120, 5), **and every other case is the one 404**:
+//!   a malformed path, a caller with no user, a sailing no search of the caller's has listed and a
+//!   sailing with no version alike (D113). **Its key MUST be built from the path's three
+//!   segments** (D75), never taken from the path whole. **The ship's name is percent-decoded
+//!   exactly once, end to end** (D124, D128): `summary::WebOrigin::sailing_url` encodes it, API
+//!   Gateway decodes the whole `rawPath` before the function sees it, as live requests from the
+//!   host found on 2026-12-05, and **the function MUST NOT decode it again**, so a ship whose name
+//!   holds `/` cannot be reached and gets the one 404. **Its query MUST be exactly
+//!   `user=<the caller's own user id>`** (D125), so that a browser's cache keys each user's answer
+//!   apart; it is checked after authentication against the user the caller's identity points at,
+//!   anything else is the one 404, and the id MUST NOT be logged.
+//!   **`GET /sailings?watch={id}` answers only the caller's own owned watch**, its query exactly
+//!   one `watch` parameter, and the one 404 for anything else. Both read only the table, through
+//!   the `history` crate's [`history::Store`], which [`Api::handle`] is given read-only:
+//!   **neither MAY write, queue or make a request to a cruise line** (D120, 5).
+//!   `crate::sailings`' rustdoc gives their bodies.
 //! - **A search no watch held before a write is queued for its check at once**, through the
 //!   dispatcher's [`dispatcher_lambda::Queue`] with its message (D112). **The write is the commit
 //!   point**: a send the queue refuses leaves the answer a success, and [`Handled::unqueued`]
@@ -38,15 +58,18 @@
 //! - **No response body other than the caller's own user MAY hold an address, and none MAY hold
 //!   the token or the `sub`** (D92, D104). A watch's answer holds its own title and URLs, to its
 //!   owner only. A store's error is a 500 with no detail.
-//! - **Every response carries `Cache-Control: private, no-store`** (D104), and every error is
-//!   JSON, `{"error": "<code>", "message": "<a sentence>"}`. A removal and a preflight are each a
-//!   204 with no body.
+//! - **Every response carries `Cache-Control: private, no-store`** (D104), **except a sailing's
+//!   history, a 200 of `GET /sailings/{line}/{ship}/{date}`, which carries `private,
+//!   max-age=<n>`**, `n` the seconds until the next 12:00:00 UTC strictly after the request
+//!   ([`max_age`]), by which the day's checks are done (D83, D117, D120, 8). No shared cache MAY
+//!   store either. Every error is JSON, `{"error": "<code>", "message": "<a sentence>"}`. A
+//!   removal and a preflight are each a 204 with no body.
 //! - **The demo page is one HTML document with one inline script** (D106), sent with a
 //!   Content-Security-Policy whose `script-src` holds that script's SHA-256, computed from the
 //!   same constant the page embeds. It MUST be removed when v0.8's web app ships.
 //! - **Every request's store and queue calls MUST end within [`REQUEST_DEADLINE`] of the
 //!   invocation's start** (E0.7-T04-S02, D111, D113), so that the function answers before API
-//!   Gateway's 29-second integration timeout: the binary gives its stores and its queue that
+//!   Gateway's 29-second integration timeout: the binary gives its three stores and its queue that
 //!   deadline (`store::DynamoStore::with_deadline`, `dispatcher_lambda::SqsQueue::with_deadline`).
 //!   A store call cut off is a 500 with no detail, as any store error; a send cut off after the
 //!   write is a search not queued, logged by its id and the code `deadline`, and the answer stands.
@@ -61,6 +84,7 @@ mod api;
 mod config;
 mod event;
 mod page;
+mod sailings;
 mod token;
 mod watches;
 
@@ -70,6 +94,7 @@ pub use config::{
     PUBLISHABLE_KEY_VARIABLE, QUEUE_VARIABLE, TABLE_VARIABLE, TokenSettings, config_from,
 };
 pub use event::{ApiRequest, ApiResponse, BadEvent};
+pub use sailings::{FRESH_UNTIL, max_age};
 pub use token::{Caller, LEEWAY_SECONDS, Refusal, Verifier};
 pub use watches::{HOLD_BACK_FROM, MAX_URL_BYTES};
 

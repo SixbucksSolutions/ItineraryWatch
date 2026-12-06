@@ -167,6 +167,11 @@ request, then `npm run deploy`, which runs `wrangler deploy` through `scripts/de
 | Account | Workers Scripts, Edit (`Workers Scripts Write`) | Include: Terry's account | Uploading the Worker and its assets, setting its `workers.dev` and preview addresses, and attaching its custom domain |
 | Zone | Workers Routes, Edit (`Workers Routes Write`) | Include: Specific zone: `itinerarywatch.com` | Attaching the custom domain, which is a route in the zone |
 
+**The dashboard labels the account's "Workers Scripts" group "Legacy"** (seen by Terry on
+2026-12-05, when he made the token as listed above), beside a newer "Workers" group with Editor and
+Admin levels. **The newer group is untested with wrangler 4.171.0**, so a token for this instance
+SHOULD keep "Workers Scripts", Edit, until a deploy has been shown to pass with the newer group.
+
 Each comes from these pages of Cloudflare's documentation, read on 2026-12-05:
 
 - **`Workers Scripts Write`** is the permission each call `wrangler deploy` makes for a Worker with

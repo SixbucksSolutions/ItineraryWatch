@@ -158,13 +158,14 @@ def test_the_crate_reads_the_variables_the_stack_sets() -> None:
 def test_the_api_calls_only_the_actions_its_role_allows() -> None:
     """GetItem, Query, PutItem and DeleteItem, and nothing else of DynamoDB.
 
-    The store's `AccountStore`, `OwnedWatchStore` and `WatchStore` call nothing else, and the API's
-    crate never calls the one `Scan`.
+    The store's `AccountStore`, `OwnedWatchStore`, `WatchStore` and history `Store` call nothing
+    else, and the API's crate never calls the one `Scan`.
     """
     accounts = _crate_text("store/src/accounts.rs")
     writes = _crate_text("store/src/watch_writes.rs")
     lib = _crate_text("store/src/lib.rs")
     watch_store = lib.split("impl WatchStore for DynamoStore {")[1].split("\n}\n")[0]
+    history_store = lib.split("impl Store for DynamoStore {")[1].split("\n}\n")[0]
     calls = set(
         re.findall(r"self\s*\.\s*(get_item|query_all|put_item|delete_item)\(", accounts)
         + re.findall(r"self\s*\.\s*(get_item|query_all|put_item|delete_item)\(", watch_store)
@@ -172,7 +173,29 @@ def test_the_api_calls_only_the_actions_its_role_allows() -> None:
     )
     assert calls == {"get_item", "query_all", "put_item", "delete_item", "delete_item_if_owner"}
     assert ".delete_item()" in writes
-    for part in (accounts, writes, watch_store):
+    # The sailings' routes read the history (E0.8-T01-S02): its reads are `GetItem` and `Query`,
+    # a search's latest check and a sailing's latest version a `Query` newest first, limit 1
+    # (`query_newest`), and its writes, which the API never makes, `PutItem` and `DeleteItem`.
+    history_calls = set(
+        re.findall(
+            r"self\s*\.\s*(get_item|query_all|query_newest|put_item|delete_item|put_version)\(",
+            history_store,
+        )
+    )
+    assert history_calls == {
+        "get_item",
+        "query_all",
+        "query_newest",
+        "put_item",
+        "delete_item",
+        "put_version",
+    }
+    assert ".client" not in history_store
+    newest = lib.split("fn query_newest(")[1].split("\n    }\n")[0]
+    assert re.findall(r"\.client\s*\.\s*(\w+)\(\)", newest) == ["query"]
+    assert ".limit(1)" in newest
+    assert ".scan_index_forward(false)" in newest
+    for part in (accounts, writes, watch_store, history_store):
         for call in ("scan()", "update_item", "delete_every_item", "batch_"):
             assert call not in part, call
     for path in (CRATES / "api-lambda" / "src").glob("*.rs"):
@@ -207,7 +230,7 @@ def test_the_deadline_the_answer_and_the_start_fit_api_gateways_29_seconds() -> 
     # The binary gives the deadline to both stores and the queue.
     main = _crate_text("api-lambda/src/main.rs")
     assert "let deadline = Instant::now() + REQUEST_DEADLINE;" in main
-    assert main.count(".with_deadline(deadline)") == 3  # noqa: PLR2004 - Two stores, a queue.
+    assert main.count(".with_deadline(deadline)") == 4  # noqa: PLR2004 - Three stores, a queue.
     template = _template()
     assert _function(template)[1]["Timeout"] == API_TIMEOUT_SECONDS
     _, integration = _only(template, "AWS::ApiGatewayV2::Integration")

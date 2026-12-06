@@ -2691,3 +2691,21 @@ browser refuses a preflight that is not `2xx`. **Every call from the web app wit
   CORS for the web origin. It MUST merge before E0.8-T02-S01, the first story whose calls carry a
   token. After its deploy, one preflight from the host MUST answer `2xx` with
   `access-control-allow-origin: https://itinerarywatch.com`.
+
+## D128: API Gateway hands the function a path already percent-decoded
+
+**Found from the host on 2026-12-05, with no token**: `GET /%77atches` at 9:54:42pm EST was
+answered `401`, so `%77` had been decoded to `w`, and `DELETE /users/a%2Fb` at 9:55:30pm EST was
+answered the function's `404`, not the `405` that `/users/{id}` answers before authentication, so
+`%2F` had been decoded to a segment break. The function's router decodes nothing. **HTTP API's
+payload 2.0 delivers `rawPath` already decoded, reserved characters included.**
+
+- **The function MUST NOT percent-decode a path segment again.** E0.8-T01-S02's sailing route
+  takes `{ship}` as API Gateway gives it. D124's encoding stands: the summary encodes the ship's
+  name once, and API Gateway decodes it once.
+- **A ship whose name holds `/` cannot be reached by the sailing route**: API Gateway turns its
+  `%2F` into a segment break, and the path gets the one 404 (D113). No ship of either line's has
+  one, and this is accepted. A later line whose ships do MUST NOT be added without a design call
+  on it.
+- **Every request an agent sends to the deployed API MUST be one the architect approved.** The
+  `DELETE /users/a%2Fb` request was not, though it carried no token and could change nothing.

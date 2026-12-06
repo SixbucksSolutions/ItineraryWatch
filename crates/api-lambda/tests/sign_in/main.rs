@@ -1,9 +1,8 @@
 //! Integration tests of the `api-lambda` crate's public API (E0.7-T02-S01, E0.7-T03-S01; D104,
 //! D106, D108, D112): the token's verifier, the routes over `Api::handle`, memory stores and a fake
 //! queue, the watches' routes, the demo page, the CORS preflight's 204 (D127), and the payload 2.0
-//! parse. Every token is signed by
-//! a test RSA key made at test time, and the clock is a fixed `now`. No test reaches the network,
-//! an AWS service, a cruise line or Clerk.
+//! parse. Every token is signed by a test RSA key made at test time, and the clock is a fixed
+//! `now`. No test reaches the network, an AWS service, a cruise line or Clerk.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -24,6 +23,7 @@ mod page;
 mod patch;
 mod preflight;
 mod protocol;
+mod sailings;
 mod users;
 mod verifier_accepts;
 mod verifier_refuses;
