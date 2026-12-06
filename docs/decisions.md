@@ -2742,3 +2742,10 @@ with both searches healthy and nothing failed.
   (D21), and card #73 goes to Ready For Review with it. **Completing them is Terry's.**
 - **The `v0.7` milestone was already stopped** on his word (D123), so nothing changes in
   `scripts/milestones.json`.
+
+## D131: v0.8's cap is raised to 32.2 hours
+
+**Terry, 2026-12-06**: "cap 32.2". The `v0.8` milestone's cap, 20.5 hours by D107, is raised to
+32.2 hours. By 12:39pm EST it had used 15.42 hours with 4 of its 11 stories done, about 11 of them
+idle (overnight, and waiting on Terry), and T02 to T05 need about 16.75 hours by D107's rule. The
+turns' caps are unchanged: `v0.8-T02` is 3.75 hours, its budget of 150 minutes plus half.
