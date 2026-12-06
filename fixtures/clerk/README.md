@@ -5,7 +5,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 `public-key.pem` is Clerk's PEM public key for ItineraryWatch's production instance, exactly as
 D114 in [docs/decisions.md](../../docs/decisions.md) holds it, with a newline after each line. It is
 configuration, not a secret (D106). `settings.json` holds the rest of the stack's default Clerk
-settings, its issuer, authorized parties and publishable key, as D114 and D106 give them. Two tests
+settings, its issuer, authorized parties and publishable key, as D114 and D106 give them; the
+parties are the web app's origin and the API's own since E0.8-T01-S01. Two tests
 read both (E0.7-T04-S02):
 
 - **`infra/tests/test_api.py`** checks that the stack sets the key, byte for byte with its newlines,

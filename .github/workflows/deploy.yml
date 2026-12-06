@@ -12,6 +12,18 @@
 # when the stack has no custom domain, or either is not set; a failed Cloudflare call fails the job.
 # It MUST NOT print the token, the outputs file or Cloudflare's answers (scripts/api_cname.py).
 #
+# Then a second job, `web`, builds the web app in web/ from the same commit and deploys it to
+# Cloudflare Workers with `wrangler deploy` (D40, D120 3, E0.8-T01-S01): a Worker with assets and no
+# code, on its custom domain `itinerarywatch.com`, whose DNS record Cloudflare makes itself. It runs
+# only once the AWS job has succeeded, so the API's CORS is live first, and it holds no AWS
+# credential and no OIDC token: `configure-aws-credentials` exports the role's keys to every later
+# step of its own job, and the web build runs the code of hundreds of npm packages. It reads two
+# repository secrets, `CLOUDFLARE_WORKERS_TOKEN`, given to wrangler as `CLOUDFLARE_API_TOKEN`, and
+# `CLOUDFLARE_ACCOUNT_ID` (D92), in its last step only. It skips with a notice when either is not
+# set, and succeeds; a failed Cloudflare call fails it. It MUST NOT print either, nor the account's
+# name or an address: wrangler runs at `WRANGLER_LOG=warn`, and every line it prints is redacted
+# (web/scripts/deploy.ts, web/README.md). The token holds no DNS permission.
+#
 # What it MUST NOT do:
 # - Deploy `itinerarywatch-deploy-role`. That stack, GitHub's OIDC provider and the role this job
 #   assumes are Terry's, and so is the bootstrap (D43, D48): CI never changes its own role. The stack
@@ -165,3 +177,63 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
         run: uv run --locked python -I ../scripts/api_cname.py "$RUNNER_TEMP/cdk-outputs.json"
+
+  # E0.8-T01-S01: the web app, after the API it calls is deployed with its CORS, and only when the
+  # AWS job succeeded. No AWS credential and no OIDC token: its permissions are its own.
+  web:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      # Wrangler's telemetry is off, and it writes no log file of its own.
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_WRITE_LOGS: "false"
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Its exact dependencies, from web/package-lock.json; lifecycle scripts are not run, as in
+      # web.yml.
+      - name: Install the web app's dependencies
+        run: npm ci --ignore-scripts
+
+      # The build writes web/dist/, with _headers from web/instance.json, and the check proves that
+      # _headers gives every hashed file its immutable rule (web/README.md).
+      - name: Build the web app
+        run: |
+          npm run build
+          npm run check:headers
+
+      # D40, D120 3: `wrangler deploy` with web/wrangler.jsonc, through web/scripts/deploy.ts. A
+      # secret cannot be tested in `if:`, so the step tests its environment and skips with a notice,
+      # naming only the missing secret, when either is not set. Otherwise wrangler's exit status is
+      # the step's. `WRANGLER_LOG=warn` keeps wrangler to its warnings and errors: after a refused
+      # call it runs `whoami`, whose account table, at its `log` level, would print the account's
+      # name. Both secrets are masked; neither is printed or passed on the command line.
+      - name: Deploy the web app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_LOG: warn
+        run: |
+          missing=""
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then missing="CLOUDFLARE_WORKERS_TOKEN"; fi
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then missing="${missing:+$missing and }CLOUDFLARE_ACCOUNT_ID"; fi
+          if [ -n "$missing" ]; then
+            echo "::notice::The web app was not deployed, since a repository secret is not set: $missing. web/README.md says how Terry sets them."
+            exit 0
+          fi
+          npm run deploy
+          echo "The web app was deployed."

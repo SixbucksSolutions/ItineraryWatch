@@ -1550,6 +1550,10 @@ def test_every_api_handler_permission_is_allowed_or_never_called() -> None:
         ("apigateway:AddCertificateToDomain", f"{API}/domainnames", "DomainCertificatesAdd"),
         ("apigateway:AddCertificateToDomain", API_DOMAIN, "DomainCertificatesAdd"),
         ("apigateway:RemoveCertificateFromDomain", API_DOMAIN, "DomainCertificatesRemove"),
+        # CORS (E0.8-T01-S01) is the API's own property: CloudFormation sets or changes it with
+        # UpdateApi, the `PATCH` of the API above, and removes it with DeleteCorsConfiguration, a
+        # DELETE of its `/cors` child. No new action, and no policy change.
+        ("apigateway:DELETE", f"{HTTP_API}/cors", "ApiOwned HttpApiChildren"),
     ],
 )
 def test_each_api_call_is_allowed_by_the_statement_meant(

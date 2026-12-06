@@ -30,7 +30,9 @@ from itinerarywatch_infra.app_stack import (
 )
 from itinerarywatch_infra.config import (
     CONTEXT_API_CERTIFICATE_ID,
+    CONTEXT_WEB_ORIGIN,
     DEFAULT_CLERK_PUBLIC_KEY,
+    DEFAULT_WEB_ORIGIN,
 )
 
 if TYPE_CHECKING:
@@ -324,14 +326,18 @@ def test_the_public_key_reaches_the_function_byte_for_byte_with_its_newlines() -
 
 
 def test_the_environment_holds_terrys_clerk_settings_the_table_and_the_queue() -> None:
-    """D114's issuer and publishable key, D106's one authorized party, and S01's queue's URL."""
+    """D114's issuer and publishable key, the two authorized parties, and the queue's URL.
+
+    The parties are the web app's origin and the API's own, whose demo page stays until
+    E0.8-T04-S01 (D106, D120).
+    """
     template = _template()
     environment = _function(template)[1]["Environment"]["Variables"]
     assert environment["ITINERARYWATCH_TABLE"] == DATA_TABLE
     assert environment["ITINERARYWATCH_CLERK_ISSUER"] == "https://clerk.itinerarywatch.com"
     assert (
         environment["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"]
-        == '["https://api.itinerarywatch.com"]'
+        == '["https://itinerarywatch.com","https://api.itinerarywatch.com"]'
     )
     assert (
         environment["ITINERARYWATCH_CLERK_PUBLISHABLE_KEY"]
@@ -392,6 +398,12 @@ def test_a_public_key_past_lambdas_4_kb_fails_synthesis() -> None:
         ("clerkPublishableKey", 'pk_live_abc"'),
         ("apiDomainName", "API.itinerarywatch.com"),
         ("apiDomainName", "localhost"),
+        ("webOrigin", "http://itinerarywatch.com"),
+        ("webOrigin", "https://itinerarywatch.com/"),
+        ("webOrigin", "https://itinerarywatch.com:8443"),
+        ("webOrigin", "https://ItineraryWatch.com"),
+        ("webOrigin", "*"),
+        ("webOrigin", ""),
     ],
 )
 def test_a_clerk_setting_or_domain_the_function_would_refuse_fails_synthesis(
@@ -402,11 +414,13 @@ def test_a_clerk_setting_or_domain_the_function_would_refuse_fails_synthesis(
         _template({key: value})
 
 
-def test_the_authorized_parties_default_to_the_apis_own_origin() -> None:
-    """A self-hoster's domain makes its own origin the one party, unless parties are given."""
-    environment = _function(_template({"apiDomainName": "api.example.com"}))[1]["Environment"]
+def test_the_authorized_parties_default_to_the_web_origin_and_the_apis_own() -> None:
+    """A self-hoster's web origin and domain are the two parties, unless parties are given."""
+    environment = _function(
+        _template({"apiDomainName": "api.example.com", "webOrigin": "https://example.com"})
+    )[1]["Environment"]
     assert environment["Variables"]["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"] == (
-        '["https://api.example.com"]'
+        '["https://example.com","https://api.example.com"]'
     )
     given = '["https://api.example.com","https://example.com"]'
     environment = _function(
@@ -463,6 +477,42 @@ def test_the_default_stage_is_throttled_and_deploys_itself() -> None:
     }
     assert (API_THROTTLE_RATE, API_THROTTLE_BURST) == (10, 20)
     assert stage["Tags"] == PROJECT_TAG_MAP
+
+
+# CORS (E0.8-T01-S01).
+
+
+def test_cors_allows_the_web_origin_alone_with_the_apis_methods_and_headers() -> None:
+    """API Gateway's own CORS: one origin, four methods, two headers, no credentials, a day."""
+    _, api = _only(_template(), "AWS::ApiGatewayV2::Api")
+    assert api["CorsConfiguration"] == {
+        "AllowOrigins": ["https://itinerarywatch.com"],
+        "AllowMethods": ["GET", "POST", "PATCH", "DELETE"],
+        "AllowHeaders": ["Authorization", "Content-Type"],
+        "AllowCredentials": False,
+        "MaxAge": 86400,
+    }
+    assert "ExposeHeaders" not in api["CorsConfiguration"]
+
+
+def test_cors_follows_a_self_hosters_web_origin() -> None:
+    """`webOrigin` is the one origin CORS allows, whatever the authorized parties are."""
+    given = '["https://api.example.com"]'
+    template = _template({"webOrigin": "https://example.com", "clerkAuthorizedParties": given})
+    _, api = _only(template, "AWS::ApiGatewayV2::Api")
+    assert api["CorsConfiguration"]["AllowOrigins"] == ["https://example.com"]
+
+
+def test_the_function_sets_no_cors_header_of_its_own() -> None:
+    """API Gateway ignores an integration's CORS headers once CORS is configured, so none is set."""
+    for path in (CRATES / "api-lambda" / "src").rglob("*.rs"):
+        assert "access-control-" not in path.read_text(encoding="utf-8").lower(), path
+
+
+def test_cdk_jsons_web_origin_is_the_default() -> None:
+    """The committed `webOrigin` is Terry's web app's, which the default repeats for the tests."""
+    context = json.loads(CDK_JSON.read_text(encoding="utf-8"))["context"]
+    assert context[CONTEXT_WEB_ORIGIN] == DEFAULT_WEB_ORIGIN == "https://itinerarywatch.com"
 
 
 # The custom domain (D115).

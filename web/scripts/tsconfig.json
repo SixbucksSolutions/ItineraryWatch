@@ -1,0 +1,9 @@
+{
+  // The build's scripts run on Node, so they see Node's types and not the browser's.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2024"],
+    "types": ["node"]
+  },
+  "include": ["*.ts"]
+}
