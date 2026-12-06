@@ -2892,3 +2892,17 @@ The architect's calls on PR #92, which E0.8-T03-S02's dev lead put to it.
 
 **Merging PR #92 turns on the sailing links in real summaries**, with the page they open in the
 same merge. The first summary that carries them is checked when it arrives (D120, 2).
+
+## D139: E0.8-T04-S01's calls on removing the demo page
+
+The architect's calls, put to it by E0.8-T04-S01's dev lead before building.
+
+1. **Clerk's publishable key is removed from the API end to end**, since the demo page was its only
+   use: the function's `ITINERARYWATCH_CLERK_PUBLISHABLE_KEY`, its check, `Api::new`'s parameter,
+   the stack's environment entry, the `clerkPublishableKey` context and its default, and the key in
+   `fixtures/clerk/settings.json`. The web app keeps its own copy in `web/instance.json`. Keeping
+   it unused was refused: dead configuration that the documents would have to explain.
+2. **`/` becomes an unrouted path, so every method on it is the one 404** (D113), `OPTIONS /` and
+   `DELETE /` included, as D127 has it for any path the function does not route.
+3. **D106's exception for inline JavaScript ends with the page**: no inline script MAY remain in
+   anything the API serves.
