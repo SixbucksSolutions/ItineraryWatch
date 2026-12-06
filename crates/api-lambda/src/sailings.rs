@@ -1,6 +1,6 @@
-//! The sailings' routes (E0.8-T01-S02; D66, D75, D76, D83, D97, D108, D112, D113, D117, D120):
-//! `GET /sailings/{line}/{ship}/{date}`, a sailing's history, and `GET /sailings?watch={id}`, the
-//! sailings a watch's searches have listed.
+//! The sailings' routes (E0.8-T01-S02; D66, D75, D76, D83, D97, D108, D112, D113, D117, D120,
+//! D124, D125): `GET /sailings/{line}/{ship}/{date}?user={id}`, a sailing's history, and
+//! `GET /sailings?watch={id}`, the sailings a watch's searches have listed.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -8,14 +8,25 @@
 //!   the caller's user and watches; **neither MAY write, queue or read a cruise line** (D120, 5).
 //! - **The sailing key MUST be built from the path's three segments** (D75), never taken from the
 //!   path whole: `{line}` the snake-case line (`celebrity`, `norwegian`), `{ship}` the ship's name
-//!   as one percent-encoded segment, decoded once as UTF-8, and `{date}` `YYYY-MM-DD`. A line that
-//!   is not one, a malformed escape, a name that is empty or not UTF-8, a key over
-//!   [`store::MAX_KEY_BYTES`] and a date that is not a real one written `YYYY-MM-DD` are each the
-//!   one 404.
+//!   as one percent-encoded segment, as `summary::WebOrigin::sailing_url` encodes it (D124), and
+//!   `{date}` `YYYY-MM-DD`. The segment is percent-decoded once here, as UTF-8, from the path the
+//!   request event holds; whether API Gateway has already decoded that path is to be settled by a
+//!   live check. A line that is not one, a malformed escape, a name that is empty or not UTF-8, a
+//!   key over [`store::MAX_KEY_BYTES`] and a date that is not a real one written `YYYY-MM-DD` are
+//!   each the one 404.
+//! - **Its query MUST be exactly `user=<the caller's own user id>`** (D125), the id `POST /login`
+//!   returns, so that a browser's cache, which does not key on `Authorization`, keys each user's
+//!   answer apart. A missing, empty, malformed or other id, any other parameter, and a caller with
+//!   no user are each the one 404. **It is checked only after authentication**, against the user
+//!   the caller's identity points at, and **it MUST NOT be logged**: the log names the route's
+//!   pattern only.
 //! - **A sailing's history is answered only to a caller one of whose own watches holds a search
 //!   that has a `LISTED#<sailing key>` item**, listed today or not (D120, 5). **Every other case is
 //!   the one 404, with identical headers and body** (D113): a caller with no user, a sailing no
-//!   search of the caller's has listed, another user's, and a sailing with no version.
+//!   search of the caller's has listed, another user's, and a sailing with no version. **Each of
+//!   the caller's searches of the sailing's line is asked for its one listing** (`Store::listing`,
+//!   a `GetItem`), and **the sailing's versions are read only once one is found**. What the
+//!   history holds is shared by every search that reads the sailing, by design (D125, 2).
 //! - **Its versions come oldest first**, each its record in the `sailing` crate's JSON (D59), when
 //!   it was first and last read, and, after the first, what changed from the one before in the
 //!   words a summary uses (`summary::differences`, D97). **Its listings come one for each of the
@@ -34,8 +45,9 @@
 //!   its latest check (its day, when it was read, and `read` with its count or `failed` with its
 //!   D9 reason, never its detail; `null` before its first), and the sailings it has a listing of,
 //!   by date and then ship, each with whether it is listed now, its first and last listed days and
-//!   its latest version's number. It is `private, no-store`, since it follows a watch its caller
-//!   changes (D120, 8).
+//!   its latest version's number. Each search's latest check is one read (`Store::latest_check`)
+//!   and its listings another (`Store::listings`), without its checks. It is `private,
+//!   no-store`, since it follows a watch its caller changes (D120, 8).
 //! - **A time is RFC 3339 in UTC, whole seconds, with `Z`**, through the `utc` crate; a day is
 //!   `YYYY-MM-DD`. Both are machine formats, which the web app formats for a person (D67).
 
@@ -88,7 +100,8 @@ pub(crate) fn sailing_key(line: &str, ship: &str, date: &str) -> Option<SailingK
 }
 
 /// A path segment percent-decoded once, as UTF-8: `None` for a `%` not followed by two hex digits,
-/// or bytes that are not UTF-8. A `+` stays a `+`, as it does in a path.
+/// or bytes that are not UTF-8. A `+` stays a `+`, as it does in a path. It decodes what
+/// `summary::WebOrigin::sailing_url` encodes (D124).
 fn percent_decoded(segment: &str) -> Option<String> {
     let bytes = segment.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
@@ -117,11 +130,11 @@ const fn hex_digit(byte: u8) -> Option<u8> {
     }
 }
 
-/// The watch id a `GET /sailings` query names: exactly `watch=<id>`, one parameter with a
-/// non-empty value.
-fn watch_parameter(query: &str) -> Option<&str> {
-    let (name, value) = query.split_once('=')?;
-    (name == "watch" && !value.is_empty() && !value.contains(['&', '='])).then_some(value)
+/// The value of a query that is exactly one parameter `name` with a non-empty value, as
+/// `watch=<id>` for `GET /sailings` and `user=<id>` for a sailing's history.
+fn only_parameter<'a>(query: &'a str, name: &str) -> Option<&'a str> {
+    let (named, value) = query.split_once('=')?;
+    (named == name && !value.is_empty() && !value.contains(['&', '='])).then_some(value)
 }
 
 /// `GET /sailings/{line}/{ship}/{date}`: the sailing's versions and the caller's listings of it,
@@ -132,6 +145,7 @@ pub(crate) fn sailing<A, W, H>(
     history: &H,
     caller: &Caller,
     (line, ship, date): (&str, &str, &str),
+    query: &str,
     now: u64,
 ) -> Result<Answer, Failure>
 where
@@ -141,14 +155,19 @@ where
 {
     let key = sailing_key(line, ship, date).ok_or(Failure::NotFound)?;
     let user = user_of(accounts, caller)?.ok_or(Failure::NotFound)?;
+    let named = only_parameter(query, "user")
+        .and_then(|text| UserId::parse(text).ok())
+        .ok_or(Failure::NotFound)?;
+    if named != user {
+        return Err(Failure::NotFound);
+    }
     let mut listings = Vec::new();
     for (id, (cruise_line, url)) in callers_searches(watches, user)? {
         // A sailing key holds its line, so only a search of that line can list it.
         if cruise_line != key.cruise_line {
             continue;
         }
-        let state = history.search_state(&id).map_err(|_| Failure::Store)?;
-        if let Some(listing) = state.listings.get(&key) {
+        if let Some(listing) = history.listing(&id, &key).map_err(|_| Failure::Store)? {
             listings.push(json!({
                 "cruiseLine": cruise_line,
                 "url": url,
@@ -206,7 +225,7 @@ where
     W: OwnedWatchStore,
     H: Store,
 {
-    let text = watch_parameter(query).ok_or(Failure::NotFound)?;
+    let text = only_parameter(query, "watch").ok_or(Failure::NotFound)?;
     let (user, id) = target(accounts, caller, text)?;
     let watch = watches
         .owned_watch(user.to_uuid(), &id)
@@ -223,14 +242,10 @@ where
     let mut written = Vec::with_capacity(searches.len());
     for (id, cruise_line, url) in searches {
         let latest = history
-            .checks(&id)
+            .latest_check(&id)
             .map_err(|_| Failure::Store)?
-            .pop()
             .map(|check| check_json(&check));
-        let listings = history
-            .search_state(&id)
-            .map_err(|_| Failure::Store)?
-            .listings;
+        let listings = history.listings(&id).map_err(|_| Failure::Store)?;
         let keys: Vec<SailingKey> = listings.keys().cloned().collect();
         let newest = if keys.is_empty() {
             BTreeMap::new()
@@ -422,8 +437,11 @@ mod tests {
     }
 
     #[test]
-    fn the_query_is_exactly_one_watch_parameter() {
-        assert_eq!(watch_parameter("watch=abc"), Some("abc"));
+    fn the_query_is_exactly_one_parameter_of_its_name() {
+        assert_eq!(only_parameter("watch=abc", "watch"), Some("abc"));
+        assert_eq!(only_parameter("user=abc", "user"), Some("abc"));
+        assert_eq!(only_parameter("user=abc", "watch"), None);
+        assert_eq!(only_parameter("watch=abc", "user"), None);
         for query in [
             "",
             "watch",
@@ -435,7 +453,7 @@ mod tests {
             "watch=a=b",
             "watches=abc",
         ] {
-            assert_eq!(watch_parameter(query), None, "{query}");
+            assert_eq!(only_parameter(query, "watch"), None, "{query}");
         }
     }
 

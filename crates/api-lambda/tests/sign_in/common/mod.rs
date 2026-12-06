@@ -240,6 +240,11 @@ impl Token {
         format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(signature))
     }
 
+    /// The token's `sub` claim, if it holds a text one.
+    pub(crate) fn subject(&self) -> Option<&str> {
+        self.claims.get("sub").and_then(Value::as_str)
+    }
+
     /// The `Authorization` header's value for the token.
     pub(crate) fn bearer(&self) -> String {
         format!("Bearer {}", self.encode())

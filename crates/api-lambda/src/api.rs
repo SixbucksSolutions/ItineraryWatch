@@ -301,7 +301,15 @@ impl Api {
                 caller().and_then(|caller| watches::remove(accounts, watches, &caller, id))
             }
             (Route::Sailing(line, ship, date), "GET") => caller().and_then(|caller| {
-                sailings::sailing(accounts, watches, history, &caller, (line, ship, date), now)
+                sailings::sailing(
+                    accounts,
+                    watches,
+                    history,
+                    &caller,
+                    (line, ship, date),
+                    &request.query,
+                    now,
+                )
             }),
             (Route::Sailings, "GET") => caller().and_then(|caller| {
                 sailings::of_watch(accounts, watches, history, &caller, &request.query)
@@ -415,7 +423,7 @@ fn answered(answer: Answer, route: &'static str) -> Handled {
         }
         Answer::Removed => Handled::of(ApiResponse::no_content(), route, None),
         Answer::Sailing { body, max_age } => Handled::of(
-            ApiResponse::json_cached(200, &body, format!("private, max-age={max_age}")),
+            ApiResponse::json_cached(200, &body, &format!("private, max-age={max_age}")),
             route,
             None,
         ),

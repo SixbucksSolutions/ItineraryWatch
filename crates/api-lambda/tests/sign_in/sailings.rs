@@ -1,5 +1,6 @@
-//! The sailing routes (E0.8-T01-S02; D75, D76, D104, D113, D120): `GET /sailings/{line}/{ship}/{date}`
-//! and `GET /sailings?watch={id}`, over memory stores seeded through `history::record_check`.
+//! The sailing routes (E0.8-T01-S02; D75, D76, D104, D108, D113, D120, D124, D125):
+//! `GET /sailings/{line}/{ship}/{date}?user={id}` and `GET /sailings?watch={id}`, over memory
+//! stores seeded through `history::record_check`.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -11,6 +12,14 @@
 //! - **The sailing's answer is `private` with a `max-age` to the next 12:00:00 UTC**, and every
 //!   other answer stays `private, no-store`.
 //! - **No body holds an address**, and no body holds a user's id.
+//! - **A sailing's path takes `?user=<the caller's own id>`** (D125): [`Rig`] adds it for Alice's
+//!   and Bob's sailing requests that hold no query of their own, and `Rig::get_exact` sends a
+//!   target as it is, for the tests of the query itself.
+//! - **The path the summary's link names opens the page** (D124): a ship's name with a space or a
+//!   character outside ASCII, encoded by `summary::WebOrigin::sailing_url`, is read back by the
+//!   route.
+//! - **One search under two URLs shows the least of the caller's own** (D108), and each user only
+//!   their own URL.
 
 use std::collections::BTreeMap;
 
@@ -25,7 +34,7 @@ use sailing::{
 use serde_json::{Value, json};
 use watch::WatchStore;
 
-use crate::common::{Harness, NOW, Reply, Token, other_key, random_id};
+use crate::common::{ALICE_SUBJECT, BOB_SUBJECT, Harness, NOW, Reply, Token, other_key, random_id};
 use crate::watches::{CELEBRITY, CELEBRITY_OTHER, NORWEGIAN, id_of, search, v06_watch};
 
 /// Bob's own search: a Celebrity search that no watch of Alice's holds.
@@ -388,9 +397,37 @@ impl Rig {
         }
     }
 
+    /// `target` with `?user=<the token's user's id>` (D125) when it is a sailing's path with no
+    /// query of its own and the token is Alice's or Bob's; any other target as it is.
+    fn with_user(&self, target: &str, token: Option<&Token>) -> String {
+        let user = match token.and_then(Token::subject) {
+            Some(ALICE_SUBJECT) => Some(self.alice),
+            Some(BOB_SUBJECT) => Some(self.bob),
+            _ => None,
+        };
+        match user {
+            Some(user) if target.starts_with("/sailings/") && !target.contains('?') => {
+                format!("{target}?user={user}")
+            }
+            _ => target.to_owned(),
+        }
+    }
+
+    /// Handles `method` and `target` at `now` as [`Rig::send_exact`] does, a sailing's path given
+    /// its caller's `?user=` first ([`Rig::with_user`]).
+    fn call_at(&mut self, method: &str, target: &str, token: Option<&Token>, now: u64) -> Reply {
+        let target = self.with_user(target, token);
+        self.send_exact(method, &target, token, now)
+    }
+
+    /// `GET target` at the fixed time, exactly as given: no `?user=` is added.
+    fn get_exact(&mut self, target: &str, token: Option<&Token>) -> Reply {
+        self.send_exact("GET", target, token, NOW)
+    }
+
     /// Handles `method` and `target` (a path, and a query when it holds a `?`) at `now`, and
     /// checks the answer as every answer of these routes is checked.
-    fn call_at(&mut self, method: &str, target: &str, token: Option<&Token>, now: u64) -> Reply {
+    fn send_exact(&mut self, method: &str, target: &str, token: Option<&Token>, now: u64) -> Reply {
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let request = ApiRequest {
             method: method.to_owned(),
@@ -1330,4 +1367,237 @@ fn reading_changes_nothing_in_the_history() {
     );
     assert_eq!(before, after, "A read writes nothing and queues no check");
     assert_eq!(rig.harness.watches.watches().expect("Readable").len(), 5);
+}
+
+// The caller's own id in a sailing's query (D125).
+
+#[test]
+fn a_sailing_asked_without_the_callers_own_id_is_the_one_404() {
+    let mut rig = Rig::new();
+    let free = rig.alice_gets("/sailings/celebrity/Nobody/2030-01-01");
+    let (alice, bob) = (rig.alice.to_string(), rig.bob.to_string());
+    let eclipse = eclipse_path();
+
+    let right = rig.get_exact(&format!("{eclipse}?user={alice}"), Some(&Token::alice()));
+    assert_eq!(right.status(), 200, "{}", right.body());
+
+    for (query, what) in [
+        (String::new(), "no query"),
+        ("?user=".to_owned(), "an empty id"),
+        ("?user".to_owned(), "no value"),
+        (format!("?user={bob}"), "another user's id"),
+        (format!("?user={}", random_id()), "a free id"),
+        ("?user=not-a-uuid".to_owned(), "a malformed id"),
+        (
+            format!("?user={}", alice.to_uppercase()),
+            "the id in uppercase",
+        ),
+        (
+            format!("?user={}", alice.replace('-', "")),
+            "the id with no hyphens",
+        ),
+        (format!("?User={alice}"), "another parameter's name"),
+        (format!("?user={alice}&x=1"), "a parameter more"),
+        (format!("?x=1&user={alice}"), "a parameter before"),
+        (format!("?user={alice}&user={alice}"), "the id twice"),
+        (
+            format!("?watch={}", rig.both),
+            "the watch route's parameter",
+        ),
+    ] {
+        let reply = rig.get_exact(&format!("{eclipse}{query}"), Some(&Token::alice()));
+        assert_same_404(&reply, &free, what);
+    }
+}
+
+#[test]
+fn a_caller_whose_own_id_is_right_but_who_has_no_access_gets_the_one_404() {
+    let mut rig = Rig::new();
+    let free = rig.alice_gets("/sailings/celebrity/Nobody/2030-01-01");
+    let bob = rig.bob.to_string();
+
+    // Bob names himself rightly, and no search of his lists Alice's Eclipse.
+    let reply = rig.get_exact(
+        &format!("{}?user={bob}", eclipse_path()),
+        Some(&Token::bob()),
+    );
+
+    assert_same_404(
+        &reply,
+        &free,
+        "Alice's sailing, asked by Bob with his own id",
+    );
+}
+
+#[test]
+fn the_user_query_is_checked_after_authentication_and_never_logged() {
+    let mut rig = Rig::new();
+    let alice = rig.alice.to_string();
+    let target = format!("{}?user={alice}", eclipse_path());
+
+    for token in [None, Some(Token::alice().signed_by(other_key()))] {
+        let reply = rig.get_exact(&target, token.as_ref());
+        assert_eq!(reply.status(), 401, "{}", reply.body());
+    }
+
+    let (path, query) = target.split_once('?').expect("A query");
+    let request = ApiRequest {
+        method: "GET".to_owned(),
+        path: path.to_owned(),
+        query: query.to_owned(),
+        authorization: Some(Token::alice().bearer()),
+        body: None,
+    };
+    let handled = rig.harness.api.respond(
+        &mut rig.harness.store,
+        &mut rig.harness.watches,
+        &rig.history,
+        &mut rig.harness.queue,
+        &request,
+        NOW,
+    );
+    assert_eq!(handled.response.status, 200);
+    assert_eq!(handled.route, "/sailings/{line}/{ship}/{date}");
+    let logged = format!(
+        "{:?} {:?} {:?} {:?} {:?}",
+        handled.route, handled.refusal, handled.queued, handled.unqueued, handled.held_back
+    );
+    assert!(!logged.contains(&alice), "{logged}");
+    assert!(!handled.response.body.contains(&alice));
+}
+
+// The summary's link opens the page (D124).
+
+#[test]
+fn a_ship_the_summary_encodes_is_the_ship_the_route_reads() {
+    let origin = summary::WebOrigin::parse("https://example.com").expect("An https origin");
+    let mut harness = Harness::new();
+    let alice = harness.login_as(&Token::alice());
+    harness.make_watch(
+        &Token::alice(),
+        "Round trip",
+        &[search("celebrity", CELEBRITY)],
+    );
+    let spaced = celebrity("Celebrity Eclipse", date(2028, 1, 17), "Aruba");
+    let accented = celebrity("Crème Brûlée 号", date(2028, 2, 3), "Nassau");
+    record(
+        &mut harness.history,
+        &id_of(CruiseLine::Celebrity, CELEBRITY),
+        day(1),
+        CELEBRITY_READ,
+        Outcome::Read(vec![spaced.clone(), accented.clone()]),
+    );
+
+    for (sailing, encoded) in [
+        (&spaced, "Celebrity%20Eclipse"),
+        (&accented, "Cr%C3%A8me%20Br%C3%BBl%C3%A9e%20%E5%8F%B7"),
+    ] {
+        let url = origin.sailing_url(CruiseLine::Celebrity, &sailing.key());
+        let path = url
+            .strip_prefix(origin.as_str())
+            .expect("The URL starts with its origin");
+        assert!(path.contains(encoded), "{path}");
+        assert!(path.is_ascii(), "{path}");
+
+        let reply = harness.get(&format!("{path}?user={alice}"), Some(&Token::alice()));
+
+        assert_eq!(reply.status(), 200, "{path}: {}", reply.body());
+        assert_eq!(reply.json()["ship"], sailing.ship.as_str());
+        assert_eq!(reply.json()["date"], sailing.departure.to_string());
+    }
+}
+
+// One search under two URLs (D108).
+
+/// The same search as [`CELEBRITY`], spelled with the market its adapter reads by default, and
+/// after it in byte order.
+fn celebrity_variant() -> String {
+    format!("{CELEBRITY}&country=USA&currency=USD")
+}
+
+/// The URLs of a sailing answer's listings, sorted.
+fn listing_urls(reply: &Reply) -> Vec<String> {
+    by_url(&reply.json()["listings"])
+        .iter()
+        .map(|listing| listing["url"].as_str().expect("A URL").to_owned())
+        .collect()
+}
+
+#[test]
+fn one_search_under_two_of_the_callers_urls_shows_the_least_of_them() {
+    let mut rig = Rig::new();
+    let variant = celebrity_variant();
+    assert!(CELEBRITY < variant.as_str());
+    assert_eq!(
+        id_of(CruiseLine::Celebrity, &variant),
+        id_of(CruiseLine::Celebrity, CELEBRITY),
+        "The two spellings are one search"
+    );
+    let both = rig.both.clone();
+    let mut least = vec![CELEBRITY.to_owned(), CELEBRITY_OTHER.to_owned()];
+    least.sort();
+
+    // The least URL was made first.
+    let spelled =
+        rig.harness
+            .make_watch(&Token::alice(), "Variant", &[search("celebrity", &variant)]);
+    let reply = rig.alice_gets(&eclipse_path());
+    assert_eq!(reply.status(), 200, "{}", reply.body());
+    assert_eq!(
+        listing_urls(&reply),
+        least,
+        "One listing for the one search"
+    );
+    // The watch's own route keeps the watch's own URL.
+    let watch = rig.alice_gets(&watch_path(&spelled));
+    assert_eq!(watch.json()["searches"][0]["url"], variant.as_str());
+
+    // With the least URL's watch gone, the other spelling is the only one.
+    assert_eq!(
+        rig.harness.delete_watch(&both, &Token::alice()).status(),
+        204
+    );
+    let mut only = vec![variant.clone(), CELEBRITY_OTHER.to_owned()];
+    only.sort();
+    assert_eq!(listing_urls(&rig.alice_gets(&eclipse_path())), only);
+
+    // The least URL made last is still the one shown: by byte order, not by age.
+    rig.harness
+        .make_watch(&Token::alice(), "Again", &[search("celebrity", CELEBRITY)]);
+    assert_eq!(listing_urls(&rig.alice_gets(&eclipse_path())), least);
+}
+
+#[test]
+fn two_users_holding_one_search_under_two_urls_each_see_only_their_own() {
+    let mut rig = Rig::new();
+    let variant = celebrity_variant();
+    rig.harness.make_watch(
+        &Token::bob(),
+        "Bob's spelling",
+        &[search("celebrity", &variant)],
+    );
+
+    let alices = rig.alice_gets(&eclipse_path());
+    let bobs = rig.bob_gets(&eclipse_path());
+
+    assert_eq!(alices.status(), 200, "{}", alices.body());
+    assert_eq!(bobs.status(), 200, "{}", bobs.body());
+    let mut alice_urls = vec![CELEBRITY.to_owned(), CELEBRITY_OTHER.to_owned()];
+    alice_urls.sort();
+    assert_eq!(listing_urls(&alices), alice_urls);
+    assert_eq!(listing_urls(&bobs), [variant]);
+    assert!(
+        !alices.body().contains("country=USA"),
+        "Alice sees Bob's URL"
+    );
+    assert!(
+        !bobs.body().contains(CELEBRITY_OTHER),
+        "Bob sees Alice's other URL"
+    );
+    // The same search's listing, under each user's own URL.
+    let alices_listing = by_url(&alices.json()["listings"])
+        .into_iter()
+        .find(|listing| listing["url"] == CELEBRITY)
+        .expect("Alice's listing of the shared search");
+    assert_eq!(bobs.json()["listings"][0]["spans"], alices_listing["spans"]);
 }

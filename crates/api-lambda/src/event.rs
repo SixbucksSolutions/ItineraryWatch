@@ -16,10 +16,12 @@ const AUTHORIZATION: &str = "authorization";
 pub struct ApiRequest {
     /// The method, as `requestContext.http.method` gives it, such as `GET`.
     pub method: String,
-    /// The path, `rawPath`, exact: not decoded and with no query string.
+    /// The path, `rawPath`, as the event holds it, with no query string. The API decodes no part
+    /// of it but a sailing's ship segment (`crate::sailings`); whether API Gateway has already
+    /// percent-decoded it is to be settled by a live check.
     pub path: String,
-    /// The query string, `rawQueryString`, exact: not decoded, with no `?`, and empty when there
-    /// is none. Only `GET /sailings` reads it (E0.8-T01-S02).
+    /// The query string, `rawQueryString`, as the event holds it, with no `?`, and empty when
+    /// there is none. Only the sailings' routes read it (E0.8-T01-S02, D125).
     pub query: String,
     /// The `Authorization` header's value as received, if any.
     pub authorization: Option<String>,
@@ -179,9 +181,13 @@ impl ApiResponse {
 
     /// A JSON response with `status` and `body` whose `Cache-Control` is `cache_control`, in place
     /// of `private, no-store`: a sailing's history only (E0.8-T01-S02, D83, D120).
-    pub(crate) fn json_cached(status: u16, body: &Value, cache_control: String) -> Self {
+    pub(crate) fn json_cached(status: u16, body: &Value, cache_control: &str) -> Self {
         let mut response = Self::json(status, body);
-        response.headers[0].1 = cache_control;
+        for (name, value) in &mut response.headers {
+            if name.eq_ignore_ascii_case(CACHE_CONTROL.0) {
+                cache_control.clone_into(value);
+            }
+        }
         response
     }
 
@@ -330,6 +336,24 @@ mod tests {
         let text = format!("{request:?}");
         assert!(!text.contains("a.b.c"), "{text}");
         assert!(!text.contains("timeZone"), "{text}");
+    }
+
+    #[test]
+    fn a_cached_response_replaces_the_cache_header_by_name_and_keeps_one() {
+        let response = ApiResponse::json_cached(200, &json!({}), "private, max-age=60");
+        assert_eq!(
+            response.header("cache-control"),
+            Some("private, max-age=60")
+        );
+        assert_eq!(
+            response
+                .headers
+                .iter()
+                .filter(|(name, _)| name.eq_ignore_ascii_case("cache-control"))
+                .count(),
+            1
+        );
+        assert_eq!(response.header("content-type"), Some("application/json"));
     }
 
     #[test]

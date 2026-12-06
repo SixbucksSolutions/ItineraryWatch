@@ -172,15 +172,27 @@ def test_the_api_calls_only_the_actions_its_role_allows() -> None:
     assert calls == {"get_item", "query_all", "put_item", "delete_item", "delete_item_if_owner"}
     assert ".delete_item()" in writes
     # The sailings' routes read the history (E0.8-T01-S02): its reads are `GetItem` and `Query`,
-    # and its writes, which the API never makes, `PutItem` and `DeleteItem`.
+    # a search's latest check and a sailing's latest version a `Query` newest first, limit 1
+    # (`query_newest`), and its writes, which the API never makes, `PutItem` and `DeleteItem`.
     history_calls = set(
         re.findall(
-            r"self\s*\.\s*(get_item|query_all|put_item|delete_item|put_version)\(",
+            r"self\s*\.\s*(get_item|query_all|query_newest|put_item|delete_item|put_version)\(",
             history_store,
         )
     )
-    assert history_calls == {"get_item", "query_all", "put_item", "delete_item", "put_version"}
-    assert re.findall(r"\.client\s*\.\s*(\w+)\(\)", history_store) == ["query"]
+    assert history_calls == {
+        "get_item",
+        "query_all",
+        "query_newest",
+        "put_item",
+        "delete_item",
+        "put_version",
+    }
+    assert ".client" not in history_store
+    newest = lib.split("fn query_newest(")[1].split("\n    }\n")[0]
+    assert re.findall(r"\.client\s*\.\s*(\w+)\(\)", newest) == ["query"]
+    assert ".limit(1)" in newest
+    assert ".scan_index_forward(false)" in newest
     for part in (accounts, writes, watch_store, history_store):
         for call in ("scan()", "update_item", "delete_every_item", "batch_"):
             assert call not in part, call

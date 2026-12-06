@@ -3,7 +3,7 @@
 //! [`ApiResponse`]), Clerk's session token verified with no network call ([`Verifier`]), and the
 //! routes ([`Api`]): `GET /`, the demo page; `POST /login`; `GET` and `PATCH /users/{id}`; `GET`
 //! and `POST /watches`; `GET`, `PATCH` and `DELETE /watches/{id}`; and, read from the history
-//! alone, `GET /sailings/{line}/{ship}/{date}`, a sailing's history, and
+//! alone, `GET /sailings/{line}/{ship}/{date}?user={id}`, a sailing's history, and
 //! `GET /sailings?watch={id}`, the sailings a watch's searches have listed.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
@@ -30,7 +30,11 @@
 //!   that has listed it**, listed today or not (D120, 5), **and every other case is the one 404**:
 //!   a malformed path, a caller with no user, a sailing no search of the caller's has listed and a
 //!   sailing with no version alike (D113). **Its key MUST be built from the path's three
-//!   segments** (D75), the ship's name percent-decoded once, never taken from the path whole.
+//!   segments** (D75), never taken from the path whole: the ship's segment is decoded from the
+//!   percent-encoding `summary::WebOrigin::sailing_url` writes (D124). **Its query MUST be exactly
+//!   `user=<the caller's own user id>`** (D125), so that a browser's cache keys each user's answer
+//!   apart; it is checked after authentication against the user the caller's identity points at,
+//!   anything else is the one 404, and the id MUST NOT be logged.
 //!   **`GET /sailings?watch={id}` answers only the caller's own owned watch**, its query exactly
 //!   one `watch` parameter, and the one 404 for anything else. Both read only the table, through
 //!   the `history` crate's [`history::Store`], which [`Api::handle`] is given read-only:

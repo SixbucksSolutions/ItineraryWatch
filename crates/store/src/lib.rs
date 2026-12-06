@@ -14,7 +14,8 @@
 //!   versions ([`Store`] says why); the other reads use it too, since it costs nothing at this
 //!   scale and leaves no read to get wrong.
 //! - **Every `Query` reads every page**, through the SDK's paginator, except a sailing's latest
-//!   version, which is the first item read newest first.
+//!   version and a search's latest check, each the first item read newest first
+//!   (`query_newest`). A search's one listing is a `GetItem` (E0.8-T01-S02).
 //! - **Each write is one call, in the order [`history::record_check`] gives them**: a version is
 //!   put on the condition that no version is stored under its number or the one stored holds the
 //!   same record, so that a number is never reused for another record; a listing and a change are
@@ -359,6 +360,26 @@ impl DynamoStore {
         items.map_err(|error| dynamo(&error))
     }
 
+    /// The last item under `pk` whose `sk` begins with `prefix`, in the table's order of `sk`, read
+    /// consistently: one `Query`, newest first, limit 1.
+    fn query_newest(&self, pk: &str, prefix: &str) -> Result<Option<Item>, StoreError> {
+        let output = self
+            .block_on(
+                self.client
+                    .query()
+                    .table_name(&self.table)
+                    .key_condition_expression("pk = :pk AND begins_with(sk, :prefix)")
+                    .expression_attribute_values(":pk", AttributeValue::S(pk.to_owned()))
+                    .expression_attribute_values(":prefix", AttributeValue::S(prefix.to_owned()))
+                    .consistent_read(true)
+                    .scan_index_forward(false)
+                    .limit(1)
+                    .send(),
+            )
+            .map_err(|error| dynamo(&error))?;
+        Ok(output.items.unwrap_or_default().into_iter().next())
+    }
+
     /// Puts one item whole, on `condition` if one is given: `Ok(false)`, writing nothing, when the
     /// condition fails.
     fn put_item(&self, item: Item, condition: Option<Condition>) -> Result<bool, StoreError> {
@@ -445,6 +466,24 @@ impl Store for DynamoStore {
             .filter(|check| matches!(check.result, CheckResult::Read { .. }))
             .map(|check| check.day)
             .max();
+        Ok(SearchState {
+            last_success,
+            listings: self.listings(search)?,
+        })
+    }
+
+    fn listing(&self, search: &SearchId, key: &SailingKey) -> Result<Option<Listing>, StoreError> {
+        let pk = search_pk(search);
+        self.get_item(&pk, &listed_sk(key)?)?
+            .map(|item| {
+                from_item(item, |listing: &Listing| {
+                    Ok((pk.clone(), listed_sk(&listing.key)?))
+                })
+            })
+            .transpose()
+    }
+
+    fn listings(&self, search: &SearchId) -> Result<BTreeMap<SailingKey, Listing>, StoreError> {
         let pk = search_pk(search);
         let mut listings = BTreeMap::new();
         for item in self.query_all(&pk, LISTED)? {
@@ -453,10 +492,14 @@ impl Store for DynamoStore {
             })?;
             listings.insert(listing.key.clone(), listing);
         }
-        Ok(SearchState {
-            last_success,
-            listings,
-        })
+        Ok(listings)
+    }
+
+    fn latest_check(&self, search: &SearchId) -> Result<Option<CheckRecord>, StoreError> {
+        let pk = search_pk(search);
+        self.query_newest(&pk, CHECK)?
+            .map(|item| check_from_item(&pk, item))
+            .transpose()
     }
 
     fn latest_versions(
@@ -466,21 +509,7 @@ impl Store for DynamoStore {
         let mut latest = BTreeMap::new();
         for key in keys {
             let pk = sailing_pk(key)?;
-            let output = self
-                .block_on(
-                    self.client
-                        .query()
-                        .table_name(&self.table)
-                        .key_condition_expression("pk = :pk AND begins_with(sk, :prefix)")
-                        .expression_attribute_values(":pk", AttributeValue::S(pk))
-                        .expression_attribute_values(":prefix", AttributeValue::S(V.to_owned()))
-                        .consistent_read(true)
-                        .scan_index_forward(false)
-                        .limit(1)
-                        .send(),
-                )
-                .map_err(|error| dynamo(&error))?;
-            if let Some(item) = output.items.unwrap_or_default().into_iter().next() {
+            if let Some(item) = self.query_newest(&pk, V)? {
                 let version = version_from_item(item)?;
                 latest.insert(key.clone(), version);
             }
