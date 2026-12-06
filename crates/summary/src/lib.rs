@@ -72,6 +72,8 @@
 
 mod words;
 
+pub use words::differences;
+
 use std::fmt;
 
 use history::{Change, ChangeKind};

@@ -171,8 +171,13 @@ pub(crate) fn change_lines(change: &DayChange, lines: &mut Vec<String>) {
 
 /// Every difference between a changed sailing's two records, one line each, unindented: its
 /// itinerary, then day by day, and `The sailing's record changed.` when the records differ and
-/// nothing else says how.
-pub(crate) fn differences(before: &Sailing, after: &Sailing) -> Vec<String> {
+/// nothing else says how. Two equal records have none.
+///
+/// These are the words a summary writes under a changed sailing's heading (D97), and the API's
+/// `GET /sailings/{line}/{ship}/{date}` gives them for each version after the first
+/// (E0.8-T01-S02), so that the web and the email say a change alike.
+#[must_use]
+pub fn differences(before: &Sailing, after: &Sailing) -> Vec<String> {
     let mut lines = Vec::new();
     if before.itinerary != after.itinerary {
         lines.push(format!(

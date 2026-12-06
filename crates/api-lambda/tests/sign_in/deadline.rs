@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use api_lambda::{Api, REQUEST_DEADLINE, config_from};
 use dispatcher_lambda::{DEADLINE_CODE, SqsQueue, sqs_config};
+use history::MemoryStore;
 use sailing::CruiseLine;
 use store::DynamoStore;
 use watch::MemoryWatchStore;
@@ -64,6 +65,7 @@ fn a_login_whose_dynamodb_never_answers_is_a_500_at_the_deadline() {
     let handled = api.respond(
         &mut accounts,
         &mut MemoryWatchStore::new(),
+        &MemoryStore::new(),
         &mut FakeQueue::default(),
         &request("POST", "/login", Some(&Token::alice()), None),
         NOW,
@@ -97,6 +99,7 @@ fn a_watch_whose_queue_never_answers_is_made_and_its_search_not_queued() {
     let handled = harness.api.respond(
         &mut harness.store,
         &mut harness.watches,
+        &harness.history,
         &mut queue,
         &request("POST", "/watches", Some(&Token::alice()), Some(&made)),
         NOW,

@@ -22,6 +22,7 @@ mod login;
 mod page;
 mod patch;
 mod protocol;
+mod sailings;
 mod users;
 mod verifier_accepts;
 mod verifier_refuses;

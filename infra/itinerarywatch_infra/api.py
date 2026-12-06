@@ -82,9 +82,10 @@ API_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
 API_THROTTLE_RATE = 10
 API_THROTTLE_BURST = 20
 # The DynamoDB actions the API's stores call (`store::DynamoStore` as `AccountStore`,
-# `OwnedWatchStore` and `WatchStore`), and no other: `GetItem` and `Query` to read, `PutItem` to
-# make a user, its identity and a watch, and `DeleteItem` to delete a watch, or the user item of a
-# login that lost its race (D108). It scans nothing. `tests/test_api.py` reads the crates' source.
+# `OwnedWatchStore` and `WatchStore`, and as the history's `Store`, which the sailings' routes
+# only read, E0.8-T01-S02), and no other: `GetItem` and `Query` to read, `PutItem` to make a user,
+# its identity and a watch, and `DeleteItem` to delete a watch, or the user item of a login that
+# lost its race (D108). It scans nothing. `tests/test_api.py` reads the crates' source.
 API_TABLE_ACTIONS = (
     "dynamodb:DeleteItem",
     "dynamodb:GetItem",

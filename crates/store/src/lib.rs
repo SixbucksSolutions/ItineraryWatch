@@ -99,8 +99,9 @@ use watch::{
 type Item = HashMap<String, AttributeValue>;
 
 /// The longest a sailing key's text MAY be, in bytes, well inside `DynamoDB`'s 1,024 for a sort
-/// key (docs/history-table.md).
-const MAX_KEY_BYTES: usize = 900;
+/// key (docs/history-table.md). The API refuses a sailing's path whose key is longer
+/// (E0.8-T01-S02), since no item can be stored under it.
+pub const MAX_KEY_BYTES: usize = 900;
 
 /// The highest version's number that `V#<nnnnnn>` holds.
 const MAX_VERSION: u32 = 999_999;

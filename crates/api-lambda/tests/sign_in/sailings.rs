@@ -1,0 +1,1333 @@
+//! The sailing routes (E0.8-T01-S02; D75, D76, D104, D113, D120): `GET /sailings/{line}/{ship}/{date}`
+//! and `GET /sailings?watch={id}`, over memory stores seeded through `history::record_check`.
+//!
+//! RFC 2119 keywords; the capitals are load-bearing.
+//!
+//! - **Two users never cross**, on both routes and both ways: a sailing is readable only through a
+//!   search one of the caller's own watches holds, and a watch is listable only by its owner.
+//! - **A removed listing is still readable**, with `listed: false` and its spans.
+//! - **Every record that is not the caller's gives one 404**, identical to any other the API gives
+//!   for a missing record (D113): its status, its headers and its body.
+//! - **The sailing's answer is `private` with a `max-age` to the next 12:00:00 UTC**, and every
+//!   other answer stays `private, no-store`.
+//! - **No body holds an address**, and no body holds a user's id.
+
+use std::collections::BTreeMap;
+
+use account::UserId;
+use api_lambda::{ApiRequest, ApiResponse};
+use history::{
+    Check, Listing, MemoryStore, Outcome, SearchId, Span, Store, UtcSeconds, Write, record_check,
+};
+use sailing::{
+    CruiseLine, Date, Day, Failure, FailureReason, Itinerary, Port, Sailing, SailingKey,
+};
+use serde_json::{Value, json};
+use watch::WatchStore;
+
+use crate::common::{Harness, NOW, Reply, Token, other_key, random_id};
+use crate::watches::{CELEBRITY, CELEBRITY_OTHER, NORWEGIAN, id_of, search, v06_watch};
+
+/// Bob's own search: a Celebrity search that no watch of Alice's holds.
+const CELEBRITY_BOB: &str =
+    "https://www.celebritycruises.com/cruises?search=nights:11|visiting:ALAS";
+/// A Celebrity search of Alice's that has never been checked.
+const CELEBRITY_NEVER: &str =
+    "https://www.celebritycruises.com/cruises?search=nights:5|visiting:ALAS";
+/// A Celebrity search of Alice's whose only listing has no version stored.
+const CELEBRITY_GHOST: &str =
+    "https://www.celebritycruises.com/cruises?search=nights:13|visiting:ALAS";
+
+/// Seconds into the day at which Celebrity's search of Alice's was read.
+const CELEBRITY_READ: i64 = 6 * 3600 + 5 * 60 + 7;
+/// Seconds into the day at which Norwegian's search was read.
+const NORWEGIAN_READ: i64 = 7 * 3600 + 15 * 60 + 30;
+/// Seconds into the day at which Alice's other Celebrity search was read.
+const OTHER_READ: i64 = 5 * 3600;
+/// Seconds into the day at which Bob's search was read.
+const BOB_READ: i64 = 9 * 3600 + 1;
+
+/// Seconds from the Unix epoch to the start of 2027-01-15 UTC, the day of `NOW`.
+const NOW_DAY_START: u64 = 1_799_971_200;
+
+/// The days checks are made on: day 1 is 2027-01-10, day 4 is 2027-01-13.
+fn day(number: u8) -> Date {
+    Date::new(2027, 1, 9 + number).expect("A real date")
+}
+
+/// A date in 2028 or 2027, as a sailing departs.
+fn date(year: u16, month: u8, day: u8) -> Date {
+    Date::new(year, month, day).expect("A real date")
+}
+
+/// The days from the Unix epoch to `date`, by the civil calendar's days-from-civil algorithm.
+fn days_from_epoch(date: Date) -> i64 {
+    let month = i64::from(date.month());
+    let year = i64::from(date.year()) - i64::from(month <= 2);
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + i64::from(date.day()) - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+/// The Unix time `seconds` into `date`.
+fn epoch(date: Date, seconds: i64) -> i64 {
+    days_from_epoch(date) * 86_400 + seconds
+}
+
+/// The RFC 3339 UTC text, with `Z`, of `seconds` into `date`.
+fn stamp(date: Date, seconds: i64) -> String {
+    format!(
+        "{date}T{:02}:{:02}:{:02}Z",
+        seconds / 3600,
+        seconds % 3600 / 60,
+        seconds % 60
+    )
+}
+
+/// A sailing of `line` and `ship` on `departure`, with one port.
+fn sailing(line: CruiseLine, ship: &str, departure: Date, port: &str) -> Sailing {
+    Sailing {
+        cruise_line: line,
+        ship: ship.to_owned(),
+        departure,
+        itinerary: Itinerary {
+            code: "EC12D059".to_owned(),
+            title: "12 Night Ultimate Southern Caribbean".to_owned(),
+        },
+        days: vec![Day::port(
+            departure,
+            Port {
+                name: port.to_owned(),
+                arrival: None,
+                departure: None,
+            },
+        )],
+    }
+}
+
+/// A Celebrity sailing.
+fn celebrity(ship: &str, departure: Date, port: &str) -> Sailing {
+    sailing(CruiseLine::Celebrity, ship, departure, port)
+}
+
+/// Celebrity Beyond, 2028-01-03: listed all four days, never changed.
+fn beyond() -> Sailing {
+    celebrity("Celebrity Beyond", date(2028, 1, 3), "Nassau")
+}
+
+/// Celebrity Eclipse, 2028-01-10: listed on days 1 and 2, removed on day 3.
+fn removed() -> Sailing {
+    celebrity("Celebrity Eclipse", date(2028, 1, 10), "Nassau")
+}
+
+/// Celebrity Eclipse, 2028-01-17, with `port`: Aruba on day 1, Curacao from day 2.
+fn eclipse(port: &str) -> Sailing {
+    celebrity("Celebrity Eclipse", date(2028, 1, 17), port)
+}
+
+/// Celebrity Eclipse, 2028-01-24: listed on day 1, gone on day 2, listed again on days 3 and 4.
+fn relisted() -> Sailing {
+    celebrity("Celebrity Eclipse", date(2028, 1, 24), "Nassau")
+}
+
+/// A ship whose name holds a space and a `#`, on the same day as the Eclipse's second sailing.
+fn hash_ship() -> Sailing {
+    celebrity("Ship #1", date(2028, 1, 17), "Nassau")
+}
+
+/// A ship whose name holds a space and a `%`.
+fn percent_ship() -> Sailing {
+    celebrity("Odyssey 100%", date(2028, 2, 14), "Nassau")
+}
+
+/// A ship whose name is a literal `%23`, which is not a `#`.
+fn literal_ship() -> Sailing {
+    celebrity("Ship %23", date(2028, 3, 3), "Nassau")
+}
+
+/// A sailing that Alice's and Bob's searches both list.
+fn shared() -> Sailing {
+    celebrity("Celebrity Edge", date(2028, 2, 1), "Nassau")
+}
+
+/// A sailing that only Bob's search lists.
+fn bobs_sailing() -> Sailing {
+    celebrity("Celebrity Apex", date(2028, 3, 5), "Nassau")
+}
+
+/// A sailing of Norwegian's search.
+fn norwegian() -> Sailing {
+    sailing(
+        CruiseLine::Norwegian,
+        "Norwegian Prima",
+        date(2028, 1, 20),
+        "Nassau",
+    )
+}
+
+/// A sailing with a listing and no version.
+fn ghost() -> Sailing {
+    celebrity("Celebrity Ghost", date(2028, 3, 1), "Nassau")
+}
+
+/// What Celebrity's search of Alice's read on day `number`.
+fn celebrity_read(number: u8) -> Vec<Sailing> {
+    match number {
+        1 => vec![
+            beyond(),
+            removed(),
+            eclipse("Aruba"),
+            relisted(),
+            hash_ship(),
+            percent_ship(),
+            literal_ship(),
+            shared(),
+        ],
+        2 => vec![
+            beyond(),
+            removed(),
+            eclipse("Curacao"),
+            hash_ship(),
+            percent_ship(),
+            literal_ship(),
+            shared(),
+        ],
+        _ => vec![
+            beyond(),
+            eclipse("Curacao"),
+            relisted(),
+            hash_ship(),
+            percent_ship(),
+            literal_ship(),
+            shared(),
+        ],
+    }
+}
+
+/// Records one check of `search`, read `seconds` into `day`.
+fn record(history: &mut MemoryStore, search: &SearchId, day: Date, seconds: i64, outcome: Outcome) {
+    let check = Check {
+        day,
+        read_at: UtcSeconds(epoch(day, seconds)),
+        requests: 1,
+        outcome,
+    };
+    record_check(history, search, &check).expect("The check is recorded");
+}
+
+/// A listing of `key`, listed now, for a search that no check made.
+fn orphan_listing(key: SailingKey) -> Listing {
+    Listing {
+        key,
+        version_seen: 1,
+        spans: vec![Span {
+            first: day(1),
+            last: day(1),
+        }],
+        listed: true,
+        last_change: None,
+    }
+}
+
+/// The names of an object's keys, sorted.
+fn keys_of(value: &Value) -> Vec<String> {
+    let mut keys: Vec<String> = value
+        .as_object()
+        .expect("An object")
+        .keys()
+        .cloned()
+        .collect();
+    keys.sort_unstable();
+    keys
+}
+
+/// The two users, their watches and the history behind them.
+struct Rig {
+    harness: Harness,
+    history: MemoryStore,
+    alice: UserId,
+    bob: UserId,
+    /// Alice's watch of Celebrity's and Norwegian's searches.
+    both: String,
+    /// Alice's watch of her other Celebrity search.
+    other: String,
+    /// Alice's watch of a search that was never checked.
+    never: String,
+    /// Alice's watch of a search whose only listing has no version.
+    ghosts: String,
+    /// Bob's watch of his own search.
+    bobs: String,
+}
+
+/// The searches' ids.
+struct Ids {
+    celebrity: SearchId,
+    norwegian: SearchId,
+    other: SearchId,
+    bob: SearchId,
+    ghost: SearchId,
+}
+
+fn ids() -> Ids {
+    Ids {
+        celebrity: id_of(CruiseLine::Celebrity, CELEBRITY),
+        norwegian: id_of(CruiseLine::Norwegian, NORWEGIAN),
+        other: id_of(CruiseLine::Celebrity, CELEBRITY_OTHER),
+        bob: id_of(CruiseLine::Celebrity, CELEBRITY_BOB),
+        ghost: id_of(CruiseLine::Celebrity, CELEBRITY_GHOST),
+    }
+}
+
+impl Rig {
+    /// Two users, five watches made through `POST /watches`, and four days of checks.
+    ///
+    /// Celebrity's search of Alice's (days 1 to 4) lists the sailings above; Norwegian's reads on
+    /// days 1 and 2 and fails on day 3; Alice's other search reads on days 3 and 4 and lists the
+    /// Eclipse's second sailing; Bob's reads on days 2 to 4 and lists the shared sailing and his
+    /// own. Each day's searches are recorded in an order that leaves Celebrity's of Alice's last.
+    fn new() -> Self {
+        let mut harness = Harness::new();
+        let alice = harness.login_as(&Token::alice());
+        let bob = harness.login_as(&Token::bob());
+        let both = harness.make_watch(
+            &Token::alice(),
+            "Both lines",
+            &[
+                search("celebrity", CELEBRITY),
+                search("norwegian", NORWEGIAN),
+            ],
+        );
+        let other = harness.make_watch(
+            &Token::alice(),
+            "Other",
+            &[search("celebrity", CELEBRITY_OTHER)],
+        );
+        let never = harness.make_watch(
+            &Token::alice(),
+            "Never",
+            &[search("celebrity", CELEBRITY_NEVER)],
+        );
+        let ghosts = harness.make_watch(
+            &Token::alice(),
+            "Ghosts",
+            &[search("celebrity", CELEBRITY_GHOST)],
+        );
+        let bobs = harness.make_watch(
+            &Token::bob(),
+            "Bob's",
+            &[search("celebrity", CELEBRITY_BOB)],
+        );
+
+        let ids = ids();
+        let mut history = MemoryStore::new();
+        for number in 1..=4 {
+            let on = day(number);
+            if number <= 2 {
+                record(
+                    &mut history,
+                    &ids.norwegian,
+                    on,
+                    NORWEGIAN_READ,
+                    Outcome::Read(vec![norwegian()]),
+                );
+            } else if number == 3 {
+                record(
+                    &mut history,
+                    &ids.norwegian,
+                    on,
+                    NORWEGIAN_READ,
+                    Outcome::Failed(Failure {
+                        reason: FailureReason::Unreachable,
+                        detail: "Detail-text-the-API-must-not-show".to_owned(),
+                    }),
+                );
+            }
+            if number >= 3 {
+                record(
+                    &mut history,
+                    &ids.other,
+                    on,
+                    OTHER_READ,
+                    Outcome::Read(vec![eclipse("Curacao")]),
+                );
+            }
+            if number >= 2 {
+                record(
+                    &mut history,
+                    &ids.bob,
+                    on,
+                    BOB_READ,
+                    Outcome::Read(vec![shared(), bobs_sailing()]),
+                );
+            }
+            record(
+                &mut history,
+                &ids.celebrity,
+                on,
+                CELEBRITY_READ,
+                Outcome::Read(celebrity_read(number.min(3))),
+            );
+        }
+        // A listing whose sailing has no version: only a check cut off halfway leaves one.
+        history
+            .put(&ids.ghost, &Write::Listing(orphan_listing(ghost().key())))
+            .expect("The listing is stored");
+
+        Self {
+            harness,
+            history,
+            alice,
+            bob,
+            both,
+            other,
+            never,
+            ghosts,
+            bobs,
+        }
+    }
+
+    /// Handles `method` and `target` (a path, and a query when it holds a `?`) at `now`, and
+    /// checks the answer as every answer of these routes is checked.
+    fn call_at(&mut self, method: &str, target: &str, token: Option<&Token>, now: u64) -> Reply {
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        let request = ApiRequest {
+            method: method.to_owned(),
+            path: path.to_owned(),
+            query: query.to_owned(),
+            authorization: token.map(Token::bearer),
+            body: None,
+        };
+        let response = self.harness.api.handle(
+            &mut self.harness.store,
+            &mut self.harness.watches,
+            &self.history,
+            &mut self.harness.queue,
+            &request,
+            now,
+        );
+        self.check(target, &response);
+        Reply(response)
+    }
+
+    /// `GET target` at the fixed time.
+    fn get(&mut self, target: &str, token: Option<&Token>) -> Reply {
+        self.call_at("GET", target, token, NOW)
+    }
+
+    /// `GET target` as Alice.
+    fn alice_gets(&mut self, target: &str) -> Reply {
+        self.get(target, Some(&Token::alice()))
+    }
+
+    /// `GET target` as Bob.
+    fn bob_gets(&mut self, target: &str) -> Reply {
+        self.get(target, Some(&Token::bob()))
+    }
+
+    /// What holds for every answer of these routes: JSON, a cache header that is `private`, no
+    /// address, no user id, no token or subject, and an error's shape.
+    fn check(&self, target: &str, response: &ApiResponse) {
+        let context = format!("GET {target} gave {}", response.status);
+        let content_type = response
+            .header("content-type")
+            .unwrap_or_else(|| panic!("A Content-Type is sent, {context}"));
+        assert!(content_type.starts_with("application/json"), "{context}");
+        let json: Value = serde_json::from_str(&response.body)
+            .unwrap_or_else(|error| panic!("The body is JSON ({error}), {context}"));
+        let cache = response
+            .header("cache-control")
+            .unwrap_or_else(|| panic!("Cache-Control is sent, {context}"));
+        if response.status == 200 && target.starts_with("/sailings/") {
+            assert!(cache.starts_with("private, max-age="), "{cache}, {context}");
+        } else {
+            assert_eq!(cache, "private, no-store", "{context}");
+        }
+        if response.status >= 400 {
+            assert_eq!(keys_of(&json), ["error", "message"], "{context}");
+        }
+        let body = &response.body;
+        assert!(!body.contains('@'), "The body holds an address, {context}");
+        for id in [&self.alice, &self.bob] {
+            assert!(
+                !body.contains(&id.to_string()),
+                "The body holds a user's id, {context}"
+            );
+        }
+        assert!(
+            !body.contains("user_test") && !body.contains("Detail-text-the-API-must-not-show"),
+            "The body holds a subject or a failure's detail, {context}"
+        );
+    }
+}
+
+/// The path of a sailing of `line`, with `ship` already percent-encoded.
+fn path(line: &str, ship: &str, date: &str) -> String {
+    format!("/sailings/{line}/{ship}/{date}")
+}
+
+/// The path of Celebrity Eclipse's sailing of 2028-01-17.
+fn eclipse_path() -> String {
+    path("celebrity", "Celebrity%20Eclipse", "2028-01-17")
+}
+
+/// The query route of a watch.
+fn watch_path(id: &str) -> String {
+    format!("/sailings?watch={id}")
+}
+
+/// Asserts that `reply` is the same 404 as `baseline`: status, headers and body.
+fn assert_same_404(reply: &Reply, baseline: &Reply, what: &str) {
+    assert_eq!(reply.status(), 404, "{what}: {}", reply.body());
+    assert_eq!(reply.error_code(), "not_found", "{what}");
+    assert_eq!(reply.status(), baseline.status(), "{what}");
+    assert_eq!(reply.0.headers, baseline.0.headers, "{what}");
+    assert_eq!(reply.body(), baseline.body(), "{what}");
+}
+
+/// Sorts a JSON list of listings by their `url`.
+fn by_url(value: &Value) -> Vec<Value> {
+    let mut listings = value.as_array().expect("A list").clone();
+    listings.sort_by_key(|listing| listing["url"].as_str().expect("A URL").to_owned());
+    listings
+}
+
+/// A listing as the sailing route gives it, with spans of day numbers.
+fn listing(url: &str, listed: bool, spans: &[(u8, u8)]) -> Value {
+    let spans: Vec<Value> = spans
+        .iter()
+        .map(|(first, last)| json!({"first": day(*first).to_string(), "last": day(*last).to_string()}))
+        .collect();
+    json!({"cruiseLine": "celebrity", "url": url, "listed": listed, "spans": spans})
+}
+
+/// A sailing's entry in `GET /sailings?watch=`, with the days as day numbers.
+fn entry(sailing: &Sailing, listed: bool, first: u8, last: u8, latest: u32) -> Value {
+    json!({
+        "line": serde_json::to_value(sailing.cruise_line).expect("A line"),
+        "ship": sailing.ship,
+        "date": sailing.departure.to_string(),
+        "listed": listed,
+        "firstListed": day(first).to_string(),
+        "lastListed": day(last).to_string(),
+        "latestVersion": latest,
+    })
+}
+
+/// A token for `token`'s user that is valid at `now`.
+fn token_at(token: Token, now: u64) -> Token {
+    token
+        .with("iat", json!(now))
+        .with("nbf", json!(now - 5))
+        .with("exp", json!(now + 60))
+}
+
+#[test]
+fn the_clock_helpers_agree_with_the_fixed_now() {
+    assert_eq!(epoch(date(2027, 1, 15), 0), 1_799_971_200);
+    assert_eq!(
+        u64::try_from(epoch(date(2027, 1, 15), 8 * 3600)).expect("Positive"),
+        NOW
+    );
+    assert_eq!(NOW_DAY_START + 8 * 3600, NOW);
+    assert_eq!(stamp(day(1), CELEBRITY_READ), "2027-01-10T06:05:07Z");
+}
+
+// What the sailing route answers.
+
+#[test]
+fn a_changed_sailing_has_two_versions_and_its_two_listings() {
+    let mut rig = Rig::new();
+
+    let reply = rig.alice_gets(&eclipse_path());
+
+    assert_eq!(reply.status(), 200, "{}", reply.body());
+    let body = reply.json();
+    assert_eq!(
+        keys_of(&body),
+        ["date", "line", "listings", "ship", "versions"]
+    );
+    assert_eq!(body["line"], "celebrity");
+    assert_eq!(body["ship"], "Celebrity Eclipse");
+    assert_eq!(body["date"], "2028-01-17");
+    let versions = body["versions"].as_array().expect("A list of versions");
+    assert_eq!(versions.len(), 2, "Oldest first");
+    for version in versions {
+        assert_eq!(
+            keys_of(version),
+            ["changes", "firstRead", "lastRead", "number", "sailing"]
+        );
+    }
+    assert_eq!(
+        versions[0],
+        json!({
+            "number": 1,
+            "sailing": serde_json::to_value(eclipse("Aruba")).expect("JSON"),
+            "firstRead": stamp(day(1), CELEBRITY_READ),
+            "lastRead": stamp(day(1), CELEBRITY_READ),
+            "changes": [],
+        })
+    );
+    assert_eq!(versions[1]["number"], 2);
+    assert_eq!(
+        versions[1]["sailing"],
+        serde_json::to_value(eclipse("Curacao")).expect("JSON")
+    );
+    assert_eq!(versions[1]["firstRead"], stamp(day(2), CELEBRITY_READ));
+    assert_eq!(versions[1]["lastRead"], stamp(day(4), CELEBRITY_READ));
+    let changes = versions[1]["changes"]
+        .as_array()
+        .expect("A list of strings");
+    assert!(!changes.is_empty(), "The second version says what changed");
+    let words: Vec<&str> = changes
+        .iter()
+        .map(|change| change.as_str().expect("A string"))
+        .collect();
+    assert!(words.iter().all(|change| !change.is_empty()), "{words:?}");
+    assert!(
+        words
+            .iter()
+            .any(|change| change.contains("Curacao") || change.contains("Aruba")),
+        "The change names the port that changed: {words:?}"
+    );
+    assert_eq!(
+        by_url(&body["listings"]),
+        by_url(&json!([
+            listing(CELEBRITY, true, &[(1, 4)]),
+            listing(CELEBRITY_OTHER, true, &[(3, 4)]),
+        ])),
+        "Each of Alice's searches that lists it, with its spans"
+    );
+    for listing in body["listings"].as_array().expect("A list") {
+        assert_eq!(keys_of(listing), ["cruiseLine", "listed", "spans", "url"]);
+        for span in listing["spans"].as_array().expect("Spans") {
+            assert_eq!(keys_of(span), ["first", "last"]);
+        }
+    }
+}
+
+#[test]
+fn a_sailing_that_never_changed_has_one_version_read_to_the_last_day() {
+    let mut rig = Rig::new();
+
+    let reply = rig.alice_gets(&path("celebrity", "Celebrity%20Beyond", "2028-01-03"));
+
+    assert_eq!(reply.status(), 200, "{}", reply.body());
+    assert_eq!(
+        reply.json(),
+        json!({
+            "line": "celebrity",
+            "ship": "Celebrity Beyond",
+            "date": "2028-01-03",
+            "versions": [{
+                "number": 1,
+                "sailing": serde_json::to_value(beyond()).expect("JSON"),
+                "firstRead": stamp(day(1), CELEBRITY_READ),
+                "lastRead": stamp(day(4), CELEBRITY_READ),
+                "changes": [],
+            }],
+            "listings": [listing(CELEBRITY, true, &[(1, 4)])],
+        })
+    );
+}
+
+#[test]
+fn a_removed_listing_is_still_readable_with_its_spans() {
+    let mut rig = Rig::new();
+
+    let reply = rig.alice_gets(&path("celebrity", "Celebrity%20Eclipse", "2028-01-10"));
+
+    assert_eq!(reply.status(), 200, "{}", reply.body());
+    let body = reply.json();
+    assert_eq!(body["date"], "2028-01-10");
+    assert_eq!(body["versions"].as_array().expect("Versions").len(), 1);
+    assert_eq!(
+        body["listings"],
+        json!([listing(CELEBRITY, false, &[(1, 2)])]),
+        "No longer listed, and when it was"
+    );
+}
+
+#[test]
+fn a_sailing_listed_again_keeps_both_spans() {
+    let mut rig = Rig::new();
+
+    let reply = rig.alice_gets(&path("celebrity", "Celebrity%20Eclipse", "2028-01-24"));
+
+    assert_eq!(reply.status(), 200, "{}", reply.body());
+    assert_eq!(
+        reply.json()["listings"],
+        json!([listing(CELEBRITY, true, &[(1, 1), (3, 4)])])
+    );
+}
+
+#[test]
+fn a_norwegian_sailing_is_read_by_its_line() {
+    let mut rig = Rig::new();
+
+    let reply = rig.alice_gets(&path("norwegian", "Norwegian%20Prima", "2028-01-20"));
+
+    assert_eq!(reply.status(), 200, "{}", reply.body());
+    let body = reply.json();
+    assert_eq!(body["line"], "norwegian");
+    assert_eq!(
+        body["listings"],
+        json!([{
+            "cruiseLine": "norwegian",
+            "url": NORWEGIAN,
+            "listed": true,
+            "spans": [{"first": day(1).to_string(), "last": day(2).to_string()}],
+        }]),
+        "The failed check on day 3 does not move the span"
+    );
+}
+
+#[test]
+fn a_ship_is_one_percent_decoded_segment_and_decoded_once() {
+    let mut rig = Rig::new();
+
+    for (encoded, ship, date) in [
+        ("Celebrity%20Eclipse", "Celebrity Eclipse", "2028-01-17"),
+        ("Ship%20%231", "Ship #1", "2028-01-17"),
+        ("Odyssey%20100%25", "Odyssey 100%", "2028-02-14"),
+        ("Ship%20%2523", "Ship %23", "2028-03-03"),
+    ] {
+        let reply = rig.alice_gets(&path("celebrity", encoded, date));
+
+        assert_eq!(reply.status(), 200, "{encoded}: {}", reply.body());
+        assert_eq!(reply.json()["ship"], ship, "{encoded}");
+        assert_eq!(reply.json()["date"], date, "{encoded}");
+    }
+}
+
+#[test]
+fn a_ship_may_have_any_character_escaped() {
+    let mut rig = Rig::new();
+
+    for encoded in [
+        "Celebrity%20Eclipse",
+        "%43elebrity%20Eclipse",
+        "Celebrity%20Eclips%65",
+    ] {
+        let reply = rig.alice_gets(&path("celebrity", encoded, "2028-01-17"));
+
+        assert_eq!(reply.status(), 200, "{encoded}: {}", reply.body());
+        assert_eq!(reply.json()["ship"], "Celebrity Eclipse", "{encoded}");
+    }
+}
+
+#[test]
+fn the_sailings_cache_header_ends_at_the_next_noon_utc() {
+    let mut rig = Rig::new();
+    let midnight = NOW_DAY_START;
+
+    // Seconds into 2027-01-15 UTC, and the seconds to the next 12:00:00 UTC strictly after.
+    for (offset, expected) in [
+        (0, 43_200),
+        (8 * 3600, 14_400),
+        (11 * 3600 + 59 * 60, 60),
+        (11 * 3600 + 59 * 60 + 59, 1),
+        (12 * 3600, 86_400),
+        (12 * 3600 + 1, 86_399),
+        (23 * 3600 + 59 * 60 + 59, 43_201),
+        (24 * 3600, 43_200),
+        (36 * 3600, 86_400),
+        (36 * 3600 - 1, 1),
+    ] {
+        let now = midnight + offset;
+        let token = token_at(Token::alice(), now);
+
+        let reply = rig.call_at("GET", &eclipse_path(), Some(&token), now);
+
+        assert_eq!(reply.status(), 200, "At {offset}s: {}", reply.body());
+        assert_eq!(
+            reply.header("cache-control"),
+            Some(format!("private, max-age={expected}").as_str()),
+            "At {offset}s into the day"
+        );
+    }
+}
+
+#[test]
+fn only_the_sailings_answer_is_cached() {
+    let mut rig = Rig::new();
+    let watch = rig.both.clone();
+    let responses = [
+        rig.alice_gets(&watch_path(&watch)),
+        rig.alice_gets("/sailings/celebrity/Nobody/2030-01-01"),
+        rig.bob_gets(&eclipse_path()),
+        rig.get(&eclipse_path(), None),
+        rig.alice_gets("/watches"),
+    ];
+
+    for reply in &responses {
+        assert_eq!(reply.header("cache-control"), Some("private, no-store"));
+    }
+}
+
+// What the watch route answers.
+
+#[test]
+fn a_watch_lists_its_searches_in_id_order_with_their_latest_checks_and_sailings() {
+    let mut rig = Rig::new();
+    let watch = rig.both.clone();
+
+    let reply = rig.alice_gets(&watch_path(&watch));
+
+    assert_eq!(reply.status(), 200, "{}", reply.body());
+    let celebrity_search = json!({
+        "cruiseLine": "celebrity",
+        "url": CELEBRITY,
+        "latestCheck": {
+            "day": day(4).to_string(),
+            "readAt": stamp(day(4), CELEBRITY_READ),
+            "outcome": "read",
+            "sailings": celebrity_read(3).len(),
+        },
+        "sailings": [
+            entry(&beyond(), true, 1, 4, 1),
+            entry(&removed(), false, 1, 2, 1),
+            entry(&eclipse("Curacao"), true, 1, 4, 2),
+            entry(&hash_ship(), true, 1, 4, 1),
+            entry(&relisted(), true, 1, 4, 1),
+            entry(&shared(), true, 1, 4, 1),
+            entry(&percent_ship(), true, 1, 4, 1),
+            entry(&literal_ship(), true, 1, 4, 1),
+        ],
+    });
+    let norwegian_search = json!({
+        "cruiseLine": "norwegian",
+        "url": NORWEGIAN,
+        "latestCheck": {
+            "day": day(3).to_string(),
+            "readAt": stamp(day(3), NORWEGIAN_READ),
+            "outcome": "failed",
+            "reason": "unreachable",
+        },
+        "sailings": [entry(&norwegian(), true, 1, 2, 1)],
+    });
+    let ids = ids();
+    let mut ordered = vec![
+        (ids.celebrity.as_str().to_owned(), celebrity_search),
+        (ids.norwegian.as_str().to_owned(), norwegian_search),
+    ];
+    ordered.sort_by(|a, b| a.0.cmp(&b.0));
+    let searches: Vec<Value> = ordered.into_iter().map(|(_, search)| search).collect();
+    assert_eq!(reply.json(), json!({"searches": searches}));
+}
+
+#[test]
+fn a_watch_field_is_named_exactly() {
+    let mut rig = Rig::new();
+    let watch = rig.both.clone();
+
+    let body = rig.alice_gets(&watch_path(&watch)).json();
+
+    assert_eq!(keys_of(&body), ["searches"]);
+    for search in body["searches"].as_array().expect("Searches") {
+        assert_eq!(
+            keys_of(search),
+            ["cruiseLine", "latestCheck", "sailings", "url"]
+        );
+        let check = &search["latestCheck"];
+        match check["outcome"].as_str().expect("An outcome") {
+            "read" => assert_eq!(keys_of(check), ["day", "outcome", "readAt", "sailings"]),
+            "failed" => assert_eq!(keys_of(check), ["day", "outcome", "readAt", "reason"]),
+            other => panic!("An outcome of {other}"),
+        }
+        for sailing in search["sailings"].as_array().expect("Sailings") {
+            assert_eq!(
+                keys_of(sailing),
+                [
+                    "date",
+                    "firstListed",
+                    "lastListed",
+                    "latestVersion",
+                    "line",
+                    "listed",
+                    "ship"
+                ]
+            );
+        }
+    }
+}
+
+#[test]
+fn a_search_never_checked_has_a_null_latest_check_and_no_sailings() {
+    let mut rig = Rig::new();
+    let watch = rig.never.clone();
+
+    let reply = rig.alice_gets(&watch_path(&watch));
+
+    assert_eq!(reply.status(), 200, "{}", reply.body());
+    assert_eq!(
+        reply.json(),
+        json!({"searches": [{
+            "cruiseLine": "celebrity",
+            "url": CELEBRITY_NEVER,
+            "latestCheck": null,
+            "sailings": [],
+        }]})
+    );
+}
+
+#[test]
+fn a_search_lists_the_sailings_it_has_a_listing_of_and_no_other() {
+    let mut rig = Rig::new();
+    let watch = rig.other.clone();
+
+    let reply = rig.alice_gets(&watch_path(&watch));
+
+    assert_eq!(reply.status(), 200, "{}", reply.body());
+    assert_eq!(
+        reply.json(),
+        json!({"searches": [{
+            "cruiseLine": "celebrity",
+            "url": CELEBRITY_OTHER,
+            "latestCheck": {
+                "day": day(4).to_string(),
+                "readAt": stamp(day(4), OTHER_READ),
+                "outcome": "read",
+                "sailings": 1,
+            },
+            "sailings": [entry(&eclipse("Curacao"), true, 3, 4, 2)],
+        }]})
+    );
+}
+
+#[test]
+fn the_watch_route_follows_the_watch_so_it_is_never_cached() {
+    let mut rig = Rig::new();
+    let watch = rig.both.clone();
+
+    let reply = rig.alice_gets(&watch_path(&watch));
+
+    assert_eq!(reply.header("cache-control"), Some("private, no-store"));
+}
+
+// Two users never cross.
+
+#[test]
+fn another_users_sailing_is_the_same_404_as_a_free_one() {
+    let mut rig = Rig::new();
+    let free = rig.bob_gets("/sailings/celebrity/Nobody/2030-01-01");
+    free.assert_error(404, "not_found");
+
+    for (target, what) in [
+        (eclipse_path(), "Eclipse's second sailing"),
+        (
+            path("celebrity", "Celebrity%20Eclipse", "2028-01-10"),
+            "A removed one",
+        ),
+        (
+            path("norwegian", "Norwegian%20Prima", "2028-01-20"),
+            "Norwegian's",
+        ),
+        (
+            path("celebrity", "Ship%20%231", "2028-01-17"),
+            "A ship with a hash",
+        ),
+    ] {
+        let reply = rig.bob_gets(&target);
+
+        assert_same_404(&reply, &free, what);
+    }
+}
+
+#[test]
+fn bob_reads_his_own_and_alice_does_not() {
+    let mut rig = Rig::new();
+    let apex = path("celebrity", "Celebrity%20Apex", "2028-03-05");
+
+    let bobs = rig.bob_gets(&apex);
+    let alices = rig.alice_gets(&apex);
+
+    assert_eq!(bobs.status(), 200, "{}", bobs.body());
+    assert_eq!(bobs.json()["ship"], "Celebrity Apex");
+    assert_eq!(
+        bobs.json()["listings"],
+        json!([listing(CELEBRITY_BOB, true, &[(2, 4)])])
+    );
+    let free = rig.alice_gets("/sailings/celebrity/Nobody/2030-01-01");
+    assert_same_404(&alices, &free, "Bob's sailing, asked by Alice");
+}
+
+#[test]
+fn a_shared_sailing_shows_each_user_only_their_own_listings() {
+    let mut rig = Rig::new();
+    let edge = path("celebrity", "Celebrity%20Edge", "2028-02-01");
+
+    let alices = rig.alice_gets(&edge);
+    let bobs = rig.bob_gets(&edge);
+
+    assert_eq!(alices.status(), 200, "{}", alices.body());
+    assert_eq!(bobs.status(), 200, "{}", bobs.body());
+    assert_eq!(
+        alices.json()["listings"],
+        json!([listing(CELEBRITY, true, &[(1, 4)])])
+    );
+    assert_eq!(
+        bobs.json()["listings"],
+        json!([listing(CELEBRITY_BOB, true, &[(2, 4)])])
+    );
+    assert!(!alices.body().contains(CELEBRITY_BOB));
+    assert!(!bobs.body().contains(&format!("\"{CELEBRITY}\"")));
+    assert_eq!(
+        alices.json()["versions"],
+        bobs.json()["versions"],
+        "A sailing has one history, whoever reads it"
+    );
+}
+
+#[test]
+fn a_user_who_holds_the_same_search_reads_what_it_listed() {
+    let mut rig = Rig::new();
+    let free = rig.bob_gets("/sailings/celebrity/Nobody/2030-01-01");
+    assert_same_404(&rig.bob_gets(&eclipse_path()), &free, "Before Bob holds it");
+
+    let bobs_copy = rig.harness.make_watch(
+        &Token::bob(),
+        "Same as Alice's",
+        &[search("celebrity", CELEBRITY)],
+    );
+
+    let reply = rig.bob_gets(&eclipse_path());
+    assert_eq!(reply.status(), 200, "{}", reply.body());
+    assert_eq!(
+        reply.json()["listings"],
+        json!([listing(CELEBRITY, true, &[(1, 4)])]),
+        "Only the search Bob holds: Alice's other search is not shown"
+    );
+    let removed_one = rig.bob_gets(&path("celebrity", "Celebrity%20Eclipse", "2028-01-10"));
+    assert_eq!(removed_one.status(), 200, "{}", removed_one.body());
+    assert_eq!(removed_one.json()["listings"][0]["listed"], false);
+    let listed = rig.bob_gets(&watch_path(&bobs_copy));
+    assert_eq!(listed.status(), 200, "{}", listed.body());
+    assert_eq!(listed.json()["searches"][0]["url"], CELEBRITY);
+}
+
+#[test]
+fn removing_the_watch_that_held_a_search_ends_the_readers_access() {
+    let mut rig = Rig::new();
+    let free = rig.alice_gets("/sailings/celebrity/Nobody/2030-01-01");
+    assert_eq!(rig.alice_gets(&eclipse_path()).status(), 200);
+    let other = rig.other.clone();
+    let both = rig.both.clone();
+
+    // Alice's other watch lists the sailing too, so removing one watch leaves it readable.
+    let removal = rig.harness.delete_watch(&other, &Token::alice());
+    assert_eq!(removal.status(), 204);
+    assert_eq!(rig.alice_gets(&eclipse_path()).status(), 200);
+
+    let removal = rig.harness.delete_watch(&both, &Token::alice());
+    assert_eq!(removal.status(), 204);
+    assert_same_404(
+        &rig.alice_gets(&eclipse_path()),
+        &free,
+        "No watch holds it now",
+    );
+}
+
+#[test]
+fn another_users_watch_is_the_same_404_as_a_free_id() {
+    let mut rig = Rig::new();
+    let free = rig.bob_gets(&watch_path(&random_id()));
+    free.assert_error(404, "not_found");
+    let alices = [
+        rig.both.clone(),
+        rig.other.clone(),
+        rig.never.clone(),
+        rig.ghosts.clone(),
+    ];
+
+    for id in &alices {
+        let reply = rig.bob_gets(&watch_path(id));
+
+        assert_same_404(&reply, &free, "Alice's watch, asked by Bob");
+    }
+    let bobs = rig.bobs.clone();
+    let reply = rig.alice_gets(&watch_path(&bobs));
+    assert_same_404(&reply, &free, "Bob's watch, asked by Alice");
+}
+
+#[test]
+fn each_user_lists_only_their_own_searches_and_sailings() {
+    let mut rig = Rig::new();
+    let (both, bobs) = (rig.both.clone(), rig.bobs.clone());
+
+    let alices = rig.alice_gets(&watch_path(&both));
+    let bobs_reply = rig.bob_gets(&watch_path(&bobs));
+
+    assert_eq!(bobs_reply.status(), 200, "{}", bobs_reply.body());
+    assert_eq!(
+        bobs_reply.json(),
+        json!({"searches": [{
+            "cruiseLine": "celebrity",
+            "url": CELEBRITY_BOB,
+            "latestCheck": {
+                "day": day(4).to_string(),
+                "readAt": stamp(day(4), BOB_READ),
+                "outcome": "read",
+                "sailings": 2,
+            },
+            "sailings": [
+                entry(&shared(), true, 2, 4, 1),
+                entry(&bobs_sailing(), true, 2, 4, 1),
+            ],
+        }]})
+    );
+    for text in [
+        "Celebrity Eclipse",
+        "Celebrity Beyond",
+        "Norwegian",
+        CELEBRITY,
+        NORWEGIAN,
+    ] {
+        assert!(!bobs_reply.body().contains(text), "Bob's body holds {text}");
+    }
+    for text in ["Celebrity Apex", CELEBRITY_BOB] {
+        assert!(!alices.body().contains(text), "Alice's body holds {text}");
+    }
+}
+
+#[test]
+fn a_caller_with_no_user_gets_the_one_404_on_both_routes() {
+    let mut rig = Rig::new();
+    let carol = Token::for_user("user_test03", Some("carol@example.com"));
+    let free = rig.alice_gets("/sailings/celebrity/Nobody/2030-01-01");
+    let watch = rig.both.clone();
+
+    let sailing = rig.get(&eclipse_path(), Some(&carol));
+    let watch = rig.get(&watch_path(&watch), Some(&carol));
+
+    assert_same_404(&sailing, &free, "A sailing, asked with no user");
+    assert_same_404(&watch, &free, "A watch, asked with no user");
+}
+
+// The one 404.
+
+#[test]
+fn a_sailing_nobody_has_listed_a_malformed_path_and_a_sailing_with_no_versions_are_one_404() {
+    let mut rig = Rig::new();
+    let free = rig.alice_gets("/sailings/celebrity/Nobody/2030-01-01");
+    free.assert_error(404, "not_found");
+    let other_missing = rig.alice_gets(&format!("/watches/{}", random_id()));
+    assert_same_404(
+        &free,
+        &other_missing,
+        "The API's other 404 for a missing record",
+    );
+    let unrouted = rig.alice_gets("/nope");
+    assert_same_404(&free, &unrouted, "The API's 404 for no route");
+
+    let eclipse = "Celebrity%20Eclipse";
+    for target in [
+        // A well-formed sailing no search lists, in each part.
+        path("celebrity", eclipse, "2028-01-18"),
+        path("norwegian", eclipse, "2028-01-17"),
+        path("celebrity", "Celebrity%20Eclips", "2028-01-17"),
+        path("celebrity", "celebrity%20eclipse", "2028-01-17"),
+        // A listing with no version.
+        path("celebrity", "Celebrity%20Ghost", "2028-03-01"),
+        // A bad date.
+        path("celebrity", eclipse, "2028-13-01"),
+        path("celebrity", eclipse, "2028-02-30"),
+        path("celebrity", eclipse, "2028-1-17"),
+        path("celebrity", eclipse, "20280117"),
+        path("celebrity", eclipse, "not-a-date"),
+        path("celebrity", eclipse, "2028-01-17T00:00:00Z"),
+        // An unknown line.
+        path("royal_caribbean", eclipse, "2028-01-17"),
+        path("cunard", eclipse, "2028-01-17"),
+        // A bad percent escape.
+        path("celebrity", "Celebrity%2", "2028-01-17"),
+        path("celebrity", "Celebrity%ZZEclipse", "2028-01-17"),
+        path("celebrity", "Celebrity%", "2028-01-17"),
+        path("celebrity", "%FF", "2028-01-17"),
+        // An empty ship.
+        path("celebrity", "", "2028-01-17"),
+        // Another number of segments.
+        format!("{}/extra", eclipse_path()),
+        format!("{}/", eclipse_path()),
+        "/sailings/celebrity/2028-01-17".to_owned(),
+        "/sailings/celebrity".to_owned(),
+        "/sailings/".to_owned(),
+    ] {
+        let reply = rig.alice_gets(&target);
+
+        assert_same_404(&reply, &free, &target);
+    }
+}
+
+#[test]
+fn a_watch_that_is_not_the_callers_or_not_an_id_is_one_404() {
+    let mut rig = Rig::new();
+    let free = rig.alice_gets("/sailings/celebrity/Nobody/2030-01-01");
+    let other_missing = rig.alice_gets(&format!("/watches/{}", random_id()));
+    assert_same_404(&free, &other_missing, "The API's other 404");
+    rig.harness.watches.put_watch(v06_watch(CELEBRITY));
+    let real = rig.both.clone();
+
+    for target in [
+        watch_path(&random_id()),
+        watch_path(&rig.bobs.clone()),
+        watch_path("family-caribbean"),
+        watch_path("not-a-uuid"),
+        watch_path(""),
+        watch_path(&real.to_uppercase()),
+        watch_path(&format!("{real}x")),
+        watch_path(&format!("{real}%2F")),
+        "/sailings".to_owned(),
+        "/sailings?".to_owned(),
+        "/sailings?other=1".to_owned(),
+        format!("/sailings?id={real}"),
+        "/sailings/".to_owned(),
+    ] {
+        let reply = rig.alice_gets(&target);
+
+        assert_same_404(&reply, &free, &target);
+    }
+}
+
+#[test]
+fn the_404s_status_headers_and_body_say_nothing_of_which_case_it_is() {
+    let mut rig = Rig::new();
+    let reply = rig.bob_gets(&eclipse_path());
+
+    reply.assert_error(404, "not_found");
+    assert_eq!(reply.header("cache-control"), Some("private, no-store"));
+    assert!(reply.header("allow").is_none());
+    let json = reply.json();
+    assert_eq!(keys_of(&json), ["error", "message"]);
+    for text in [
+        "Eclipse",
+        "Alice",
+        "celebrity",
+        "2028",
+        "watch",
+        "listing",
+        "version",
+    ] {
+        assert!(
+            !reply.body().contains(text),
+            "The 404's body mentions {text}: {}",
+            reply.body()
+        );
+    }
+}
+
+// Authentication and methods.
+
+#[test]
+fn authentication_comes_before_any_404() {
+    let mut rig = Rig::new();
+    let both = rig.both.clone();
+    let baseline = rig.get("/watches", None);
+    baseline.assert_error(401, "unauthorized");
+    let bad = Token::alice().signed_by(other_key());
+    let expired = Token::alice().with("exp", json!(NOW - 10));
+
+    let targets = [
+        eclipse_path(),
+        "/sailings/celebrity/Nobody/2030-01-01".to_owned(),
+        path("celebrity", "Celebrity%20Eclipse", "not-a-date"),
+        path("celebrity", "", "2028-01-17"),
+        watch_path(&both),
+        watch_path(&random_id()),
+        watch_path("not-a-uuid"),
+        "/sailings".to_owned(),
+    ];
+    for target in &targets {
+        for token in [None, Some(&bad), Some(&expired)] {
+            let reply = rig.get(target, token);
+
+            assert_eq!(reply.status(), baseline.status(), "{target}");
+            assert_eq!(reply.0.headers, baseline.0.headers, "{target}");
+            assert_eq!(reply.body(), baseline.body(), "{target}");
+        }
+    }
+}
+
+#[test]
+fn another_method_is_405_with_allow_get_on_each_route() {
+    let mut rig = Rig::new();
+    let both = rig.both.clone();
+
+    for target in [eclipse_path(), watch_path(&both), "/sailings".to_owned()] {
+        for method in ["POST", "PUT", "PATCH", "DELETE"] {
+            for token in [Some(Token::alice()), None] {
+                let reply = rig.call_at(method, &target, token.as_ref(), NOW);
+
+                reply.assert_error(405, "method_not_allowed");
+                assert_eq!(reply.header("allow"), Some("GET"), "{method} {target}");
+            }
+        }
+    }
+}
+
+// What a body holds.
+
+#[test]
+fn no_body_holds_an_address_or_a_users_id() {
+    let mut rig = Rig::new();
+    let (both, other, never, bobs) = (
+        rig.both.clone(),
+        rig.other.clone(),
+        rig.never.clone(),
+        rig.bobs.clone(),
+    );
+    let targets = [
+        eclipse_path(),
+        path("celebrity", "Celebrity%20Edge", "2028-02-01"),
+        path("celebrity", "Celebrity%20Apex", "2028-03-05"),
+        watch_path(&both),
+        watch_path(&other),
+        watch_path(&never),
+        watch_path(&bobs),
+    ];
+
+    // `Rig::check` asserts, for each answer, that no `@` and no user id is in its body.
+    let mut seen = BTreeMap::new();
+    for target in &targets {
+        for token in [Token::alice(), Token::bob()] {
+            let reply = rig.get(target, Some(&token));
+            *seen.entry(reply.status()).or_insert(0_u32) += 1;
+        }
+    }
+
+    assert_eq!(seen.get(&200), Some(&8), "{seen:?}");
+    assert_eq!(seen.get(&404), Some(&6), "{seen:?}");
+}
+
+#[test]
+fn reading_changes_nothing_in_the_history() {
+    let mut rig = Rig::new();
+    let ids = ids();
+    let before = (
+        rig.history.checks(&ids.celebrity).expect("Readable"),
+        rig.history.changes(&ids.celebrity).expect("Readable"),
+        rig.history
+            .versions(&eclipse("Aruba").key())
+            .expect("Readable"),
+        rig.history.writes(),
+        rig.harness.queue.sent.len(),
+    );
+    let both = rig.both.clone();
+
+    rig.alice_gets(&eclipse_path());
+    rig.alice_gets(&watch_path(&both));
+    rig.bob_gets(&eclipse_path());
+
+    let after = (
+        rig.history.checks(&ids.celebrity).expect("Readable"),
+        rig.history.changes(&ids.celebrity).expect("Readable"),
+        rig.history
+            .versions(&eclipse("Aruba").key())
+            .expect("Readable"),
+        rig.history.writes(),
+        rig.harness.queue.sent.len(),
+    );
+    assert_eq!(before, after, "A read writes nothing and queues no check");
+    assert_eq!(rig.harness.watches.watches().expect("Readable").len(), 5);
+}

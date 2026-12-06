@@ -18,6 +18,9 @@ pub struct ApiRequest {
     pub method: String,
     /// The path, `rawPath`, exact: not decoded and with no query string.
     pub path: String,
+    /// The query string, `rawQueryString`, exact: not decoded, with no `?`, and empty when there
+    /// is none. Only `GET /sailings` reads it (E0.8-T01-S02).
+    pub query: String,
     /// The `Authorization` header's value as received, if any.
     pub authorization: Option<String>,
     /// The body's bytes, decoded from base64 when `isBase64Encoded` is true, if any.
@@ -31,6 +34,7 @@ impl fmt::Debug for ApiRequest {
         f.debug_struct("ApiRequest")
             .field("method", &self.method)
             .field("path", &self.path)
+            .field("query", &self.query)
             .field("authorization", &self.authorization.as_ref().map(|_| ".."))
             .field("body", &self.body.as_ref().map(Vec::len))
             .finish()
@@ -52,8 +56,9 @@ impl std::error::Error for BadEvent {}
 
 impl ApiRequest {
     /// The request in `event`: `requestContext.http.method` and `rawPath`, which MUST be strings;
-    /// `headers`, an object of strings if present, whose names are compared lower-cased; and
-    /// `body`, a string if present, decoded from standard base64 when `isBase64Encoded` is true.
+    /// `rawQueryString`, a string if present, and empty when absent or null; `headers`, an object
+    /// of strings if present, whose names are compared lower-cased; and `body`, a string if
+    /// present, decoded from standard base64 when `isBase64Encoded` is true.
     ///
     /// # Errors
     ///
@@ -70,6 +75,11 @@ impl ApiRequest {
             .get("rawPath")
             .and_then(Value::as_str)
             .ok_or(BadEvent("The event has no `rawPath` string."))?;
+        let query = match event.get("rawQueryString") {
+            None | Some(Value::Null) => "",
+            Some(Value::String(query)) => query.as_str(),
+            Some(_) => return Err(BadEvent("The event's `rawQueryString` is not a string.")),
+        };
         let headers = match event.get("headers") {
             None | Some(Value::Null) => &Map::new(),
             Some(Value::Object(headers)) => headers,
@@ -107,6 +117,7 @@ impl ApiRequest {
         Ok(Self {
             method: method.to_owned(),
             path: path.to_owned(),
+            query: query.to_owned(),
             authorization,
             body,
         })
@@ -166,6 +177,14 @@ impl ApiResponse {
         }
     }
 
+    /// A JSON response with `status` and `body` whose `Cache-Control` is `cache_control`, in place
+    /// of `private, no-store`: a sailing's history only (E0.8-T01-S02, D83, D120).
+    pub(crate) fn json_cached(status: u16, body: &Value, cache_control: String) -> Self {
+        let mut response = Self::json(status, body);
+        response.headers[0].1 = cache_control;
+        response
+    }
+
     /// A 204 with no body and no `Content-Type`, as `DELETE /watches/{id}` answers.
     pub(crate) fn no_content() -> Self {
         Self {
@@ -215,6 +234,7 @@ mod tests {
         let request = ApiRequest::from_event(&event()).expect("A request");
         assert_eq!(request.method, "PATCH");
         assert_eq!(request.path, "/users/abc");
+        assert_eq!(request.query, "a=1");
         assert_eq!(request.authorization.as_deref(), Some("Bearer a.b.c"));
         assert_eq!(request.body.as_deref(), Some(&b"{\"timeZone\":null}"[..]));
     }
@@ -246,13 +266,19 @@ mod tests {
         object.remove("headers");
         object.remove("body");
         object.remove("isBase64Encoded");
+        object.remove("rawQueryString");
         let request = ApiRequest::from_event(&bare).expect("A request");
+        assert_eq!(request.query, "");
         assert_eq!(request.authorization, None);
         assert_eq!(request.body, None);
         let mut null = event();
         null["headers"] = Value::Null;
         null["body"] = Value::Null;
-        assert!(ApiRequest::from_event(&null).is_ok());
+        null["rawQueryString"] = Value::Null;
+        assert_eq!(
+            ApiRequest::from_event(&null).map(|request| request.query),
+            Ok(String::new())
+        );
     }
 
     #[test]
@@ -280,6 +306,7 @@ mod tests {
             ("/headers/authorization", json!(5)),
             ("/body", json!({"a": 1})),
             ("/isBase64Encoded", json!("true")),
+            ("/rawQueryString", json!(["watch=x"])),
         ] {
             let mut case = event();
             *case.pointer_mut(pointer).expect("A field") = value;

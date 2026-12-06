@@ -1,6 +1,6 @@
 [package]
 name = "api-lambda"
-description = "The API Lambda function: the HTTP API's sign-in, its users' and watches' routes and v0.7's demo page, behind Clerk's session token (E0.7-T02-S01, E0.7-T03-S01, D104, D106)."
+description = "The API Lambda function: the HTTP API's sign-in, its users', watches' and sailings' routes and v0.7's demo page, behind Clerk's session token (E0.7-T02-S01, E0.7-T03-S01, E0.8-T01-S02, D104, D106, D120)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -24,7 +24,8 @@ checker = { path = "../checker" }
 checker-lambda = { path = "../checker-lambda" }
 # The dispatcher's library: the `Queue` trait, its message and `SqsQueue`, shared rather than copied.
 dispatcher-lambda = { path = "../dispatcher-lambda" }
-# A search's id, and the instant the UTC day is read from.
+# A search's id, the instant the UTC day is read from, and the history the sailings' routes read
+# through its `Store` (E0.8-T01-S02).
 history = { path = "../history" }
 # `PATCH /users/{id}` checks a time zone against the IANA database compiled into the binary.
 jiff.workspace = true
@@ -37,10 +38,15 @@ serde.workspace = true
 serde_json.workspace = true
 # The SHA-256 of the demo page's inline script, for its Content-Security-Policy.
 sha2.workspace = true
-# The table's `AccountStore` and `OwnedWatchStore`.
+# The table's `AccountStore`, `OwnedWatchStore` and history `Store`, and the sailing key's text and
+# its longest, which a sailing's path is checked against.
 store = { path = "../store" }
+# What changed between a sailing's versions, in the words a summary uses (D97).
+summary = { path = "../summary" }
 # The store's calls run on the runtime's blocking pool, and the SDK's on its handle.
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+# A time in the sailings' answers, as RFC 3339 in UTC.
+utc = { path = "../utc" }
 # The address in the session token's `email` claim, and the owned watches and their store.
 watch = { path = "../watch" }
 

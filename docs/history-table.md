@@ -471,3 +471,12 @@ the identity item points at the user, and the user does not point back.
 | A watch's day | `GetItem` of `WATCH#<watch id>`, `DAY#<YYYY-MM-DD>` |
 | The owner's day | `GetItem` of `OWNER`, `DAY#<YYYY-MM-DD>` |
 | A search's alert state | `GetItem` of `SEARCH#<id>`, `ALERT` |
+| A sailing's history, for `GET /sailings/{line}/{ship}/{date}` (E0.8-T01-S02) | The user the caller's identity points at; every watch, kept to the caller's own; for each distinct search of theirs on the sailing's line, its checks and its listings (`history::Store::search_state`); and, only if one of those listings is `LISTED#<sailing key>`, the sailing's versions, oldest first |
+| A watch's sailings, for `GET /sailings?watch={id}` (E0.8-T01-S02) | The user the caller's identity points at; the watch by its id; and for each of its searches, its checks, its checks and listings again (`history::Store::search_state`), and each listed sailing's latest version |
+
+**The API's sailings' routes only read** (E0.8-T01-S02, D120): each of their reads is one of the
+`GetItem`s and `Query`s above, which the API function's role already holds, and they MUST NOT
+write an item. **A sailing's versions MUST be read only once the caller's own listing of it is
+found**, so that no read is made for a sailing the caller may not see. The sailing key in their
+reads is built from the path's line, ship and date (D75), and **a key the table cannot hold, over
+900 bytes, MUST be answered 404 before any read of the history**.

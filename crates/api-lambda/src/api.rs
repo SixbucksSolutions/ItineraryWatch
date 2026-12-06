@@ -1,9 +1,11 @@
-//! The routes: `GET /`, `POST /login`, `GET` and `PATCH /users/{id}`, and the watches' five
-//! (`GET` and `POST /watches`, `GET`, `PATCH` and `DELETE /watches/{id}`), which
-//! [`crate::watches`] answers.
+//! The routes: `GET /`, `POST /login`, `GET` and `PATCH /users/{id}`, the watches' five (`GET`
+//! and `POST /watches`, `GET`, `PATCH` and `DELETE /watches/{id}`), which [`crate::watches`]
+//! answers, and the sailings' two (`GET /sailings/{line}/{ship}/{date}` and
+//! `GET /sailings?watch={id}`), which [`crate::sailings`] answers.
 
 use account::{AccountStore, MadeUser, TimeZone, User, UserId};
 use dispatcher_lambda::{Failed, Queue};
+use history::Store;
 use serde_json::{Map, Value, json};
 use watch::{EmailAddress, OwnedWatchStore, Watch};
 
@@ -11,7 +13,7 @@ use crate::config::{ConfigError, TokenSettings, check_publishable_key};
 use crate::event::{ApiRequest, ApiResponse, CACHE_CONTROL};
 use crate::page::page;
 use crate::token::{Caller, Refusal, Verifier};
-use crate::watches;
+use crate::{sailings, watches};
 
 /// The route pattern of a path no route has, for the log line.
 const NO_ROUTE: &str = "other";
@@ -74,6 +76,10 @@ enum Route<'a> {
     Watches,
     /// `/watches/{id}`, with the segment as sent.
     Watch(&'a str),
+    /// `/sailings/{line}/{ship}/{date}`, with the three segments as sent.
+    Sailing(&'a str, &'a str, &'a str),
+    /// `/sailings`, whose query names a watch.
+    Sailings,
 }
 
 impl Route<'_> {
@@ -85,13 +91,15 @@ impl Route<'_> {
             Self::User(_) => "/users/{id}",
             Self::Watches => "/watches",
             Self::Watch(_) => "/watches/{id}",
+            Self::Sailing(..) => "/sailings/{line}/{ship}/{date}",
+            Self::Sailings => "/sailings",
         }
     }
 
     /// The methods the route answers, as an `Allow` header lists them.
     const fn allow(&self) -> &'static str {
         match self {
-            Self::Page => "GET",
+            Self::Page | Self::Sailing(..) | Self::Sailings => "GET",
             Self::Login => "POST",
             Self::User(_) => "GET, PATCH",
             Self::Watches => "GET, POST",
@@ -100,16 +108,28 @@ impl Route<'_> {
     }
 }
 
-/// The route of `path`: exact, with no trailing slash, and `/users/` or `/watches/` followed by
-/// one segment.
+/// The route of `path`: exact, with no trailing slash; `/users/` or `/watches/` followed by one
+/// non-empty segment; and `/sailings/` followed by exactly three segments, which MAY be empty, so
+/// that the route's own 404 comes after authentication.
 fn route(path: &str) -> Option<Route<'_>> {
     match path {
         "/" => Some(Route::Page),
         "/login" => Some(Route::Login),
         "/watches" => Some(Route::Watches),
+        "/sailings" => Some(Route::Sailings),
         _ => segment(path, "/users/")
             .map(Route::User)
-            .or_else(|| segment(path, "/watches/").map(Route::Watch)),
+            .or_else(|| segment(path, "/watches/").map(Route::Watch))
+            .or_else(|| sailing_segments(path)),
+    }
+}
+
+/// `/sailings/{line}/{ship}/{date}`: the three segments after `/sailings/`, each as sent.
+fn sailing_segments(path: &str) -> Option<Route<'_>> {
+    let mut parts = path.strip_prefix("/sailings/")?.split('/');
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(line), Some(ship), Some(date), None) => Some(Route::Sailing(line, ship, date)),
+        _ => None,
     }
 }
 
@@ -137,6 +157,15 @@ pub(crate) enum Answer {
     Watches(Vec<Watch>),
     /// The caller's watch was removed: 204.
     Removed,
+    /// A sailing's history: 200, cached by the caller's browser for `max_age` seconds.
+    Sailing {
+        /// The answer's body.
+        body: Value,
+        /// The seconds until the next 12:00:00 UTC.
+        max_age: u64,
+    },
+    /// The sailings a watch's searches have listed: 200.
+    Sailings(Value),
 }
 
 /// What a watch's write queued.
@@ -154,7 +183,7 @@ pub(crate) struct Queued {
 pub(crate) enum Failure {
     /// The token was refused, or lacks what the route needs: 401, with the log's name.
     Unauthorized(&'static str),
-    /// No such user or watch, or not the caller's: 404.
+    /// No such user, watch or sailing, or not the caller's: 404.
     NotFound,
     /// The body is not the route's shape: 400.
     InvalidBody,
@@ -204,12 +233,14 @@ impl Api {
     }
 
     /// Answers one request at `now`, in Unix seconds, over the users in `accounts`, the watches in
-    /// `watches` and the checks queue `queue`. **It never panics on any input; a store error is a
-    /// 500 with no detail.**
-    pub fn handle<A, W, Q>(
+    /// `watches`, the searches' and sailings' history in `history`, which it only reads, and the
+    /// checks queue `queue`. **It never panics on any input; a store error is a 500 with no
+    /// detail.**
+    pub fn handle<A, W, H, Q>(
         &self,
         accounts: &mut A,
         watches: &mut W,
+        history: &H,
         queue: &mut Q,
         request: &ApiRequest,
         now: u64,
@@ -217,17 +248,19 @@ impl Api {
     where
         A: AccountStore,
         W: OwnedWatchStore,
+        H: Store,
         Q: Queue,
     {
-        self.respond(accounts, watches, queue, request, now)
+        self.respond(accounts, watches, history, queue, request, now)
             .response
     }
 
     /// Answers one request as [`Api::handle`] does, with what the log line needs.
-    pub fn respond<A, W, Q>(
+    pub fn respond<A, W, H, Q>(
         &self,
         accounts: &mut A,
         watches: &mut W,
+        history: &H,
         queue: &mut Q,
         request: &ApiRequest,
         now: u64,
@@ -235,6 +268,7 @@ impl Api {
     where
         A: AccountStore,
         W: OwnedWatchStore,
+        H: Store,
         Q: Queue,
     {
         let Some(route) = route(&request.path) else {
@@ -266,6 +300,12 @@ impl Api {
             (Route::Watch(id), "DELETE") => {
                 caller().and_then(|caller| watches::remove(accounts, watches, &caller, id))
             }
+            (Route::Sailing(line, ship, date), "GET") => caller().and_then(|caller| {
+                sailings::sailing(accounts, watches, history, &caller, (line, ship, date), now)
+            }),
+            (Route::Sailings, "GET") => caller().and_then(|caller| {
+                sailings::of_watch(accounts, watches, history, &caller, &request.query)
+            }),
             _ => {
                 let mut response = ApiResponse::error(
                     405,
@@ -374,6 +414,12 @@ fn answered(answer: Answer, route: &'static str) -> Handled {
             }
         }
         Answer::Removed => Handled::of(ApiResponse::no_content(), route, None),
+        Answer::Sailing { body, max_age } => Handled::of(
+            ApiResponse::json_cached(200, &body, format!("private, max-age={max_age}")),
+            route,
+            None,
+        ),
+        Answer::Sailings(body) => Handled::of(ApiResponse::json(200, &body), route, None),
     }
 }
 
@@ -510,7 +556,8 @@ fn unauthorized() -> ApiResponse {
     )
 }
 
-/// The one 404, for a path no route has, and a user or a watch that is not the caller's alike.
+/// The one 404, for a path no route has, and a user, a watch or a sailing that is not the caller's
+/// alike (D113).
 fn not_found() -> ApiResponse {
     ApiResponse::error(404, "not_found", "Nothing is here.")
 }
@@ -526,6 +573,20 @@ mod tests {
         assert!(matches!(route("/users/abc"), Some(Route::User("abc"))));
         assert!(matches!(route("/watches"), Some(Route::Watches)));
         assert!(matches!(route("/watches/abc"), Some(Route::Watch("abc"))));
+        assert!(matches!(route("/sailings"), Some(Route::Sailings)));
+        assert!(matches!(
+            route("/sailings/celebrity/Celebrity%20Eclipse/2028-01-17"),
+            Some(Route::Sailing(
+                "celebrity",
+                "Celebrity%20Eclipse",
+                "2028-01-17"
+            ))
+        ));
+        // Empty segments are routed, so that their 404 comes after authentication.
+        assert!(matches!(
+            route("/sailings/celebrity//2028-01-17"),
+            Some(Route::Sailing("celebrity", "", "2028-01-17"))
+        ));
         for path in [
             "/watches/",
             "/watches/a/b",
@@ -542,6 +603,13 @@ mod tests {
             "//",
             "/index.html",
             "/login?x=1",
+            "/sailings/",
+            "/sailings/celebrity",
+            "/sailings/celebrity/Eclipse",
+            "/sailings/celebrity/Eclipse/2028-01-17/",
+            "/sailings/celebrity/Eclipse/2028-01-17/x",
+            "/Sailings",
+            "/sailings?watch=x",
         ] {
             assert!(route(path).is_none(), "{path}");
         }

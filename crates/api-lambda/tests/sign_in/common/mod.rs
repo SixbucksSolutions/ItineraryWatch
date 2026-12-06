@@ -1,7 +1,7 @@
 //! What the API's tests share: a test RSA key made at test time, a builder of tokens signed by
 //! it (or by nothing, or by the wrong thing), a harness that sends requests through
-//! `Api::handle` over the stores and a fake queue, and the checks every response of every test
-//! goes through.
+//! `Api::handle` over the stores, the history and a fake queue, and the checks every response of
+//! every test goes through.
 //!
 //! **No key here is Clerk's, and none is written to disk or committed**: each test binary makes its
 //! two keys once, in memory, and throws them away.
@@ -19,6 +19,7 @@ use aws_lc_rs::signature::{self, KeyPair as _};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use dispatcher_lambda::{Delivery, Message, Queue};
+use history::MemoryStore;
 use serde_json::{Map, Value, json};
 use watch::MemoryWatchStore;
 
@@ -281,15 +282,19 @@ pub(crate) fn caller_of(token: &Token) -> Caller {
 }
 
 /// A request for `method` and `path`, with the token as its `Authorization` header and a body.
+/// **A `?` in `path` starts its query string**, which API Gateway gives apart from the path, as
+/// `rawQueryString`: `/sailings?watch=<id>` is the path `/sailings` and the query `watch=<id>`.
 pub(crate) fn request(
     method: &str,
     path: &str,
     token: Option<&Token>,
     body: Option<&str>,
 ) -> ApiRequest {
+    let (path, query) = path.split_once('?').unwrap_or((path, ""));
     ApiRequest {
         method: method.to_owned(),
         path: path.to_owned(),
+        query: query.to_owned(),
         authorization: token.map(Token::bearer),
         body: body.map(|text| text.as_bytes().to_vec()),
     }
@@ -441,7 +446,7 @@ impl Queue for FakeQueue {
     }
 }
 
-/// The API over [`settings`], and the stores and queue it handles requests over.
+/// The API over [`settings`], and the stores, the history and the queue it handles requests over.
 pub(crate) struct Harness<A: AccountStore = MemoryAccountStore> {
     /// The handler under test.
     pub(crate) api: Api,
@@ -449,6 +454,9 @@ pub(crate) struct Harness<A: AccountStore = MemoryAccountStore> {
     pub(crate) store: A,
     /// The watches' store behind it.
     pub(crate) watches: MemoryWatchStore,
+    /// The history behind it, which the API only reads: a test seeds it through the `history`
+    /// crate's own `record_check`.
+    pub(crate) history: MemoryStore,
     /// The checks queue behind it.
     pub(crate) queue: FakeQueue,
 }
@@ -468,6 +476,7 @@ impl<A: AccountStore> Harness<A> {
             api,
             store,
             watches: MemoryWatchStore::new(),
+            history: MemoryStore::new(),
             queue: FakeQueue::default(),
         }
     }
@@ -477,6 +486,7 @@ impl<A: AccountStore> Harness<A> {
         let response = self.api.handle(
             &mut self.store,
             &mut self.watches,
+            &self.history,
             &mut self.queue,
             request,
             NOW,
@@ -491,6 +501,7 @@ impl<A: AccountStore> Harness<A> {
         let handled = self.api.respond(
             &mut self.store,
             &mut self.watches,
+            &self.history,
             &mut self.queue,
             request,
             NOW,
@@ -570,16 +581,29 @@ fn facts_of(request: &ApiRequest) -> TokenFacts {
 /// The checks that hold for every response of every test: the cache header, the content type, a
 /// JSON body, an error's shape, and that no body but the caller's own user holds an address, and
 /// none holds the token, its parts, the subject or a store's error text.
+///
+/// **The cache header is `private, no-store`, but for a sailing's history**: a 200 of
+/// `GET /sailings/{line}/{ship}/{date}` carries `private, max-age=<n>`, `n` the seconds until the
+/// next 12:00:00 UTC (D83, D120, 8), which is from 1 to 86,400.
 pub(crate) fn check_every_response(request: &ApiRequest, response: &ApiResponse) {
     let context = format!(
         "{} {} gave {}",
         request.method, request.path, response.status
     );
-    assert_eq!(
-        response.header("cache-control"),
-        Some("private, no-store"),
-        "Cache-Control, {context}"
-    );
+    let cache_control = response.header("cache-control");
+    if response.status == 200 && request.method == "GET" && request.path.starts_with("/sailings/") {
+        let seconds = cache_control
+            .and_then(|value| value.strip_prefix("private, max-age="))
+            .and_then(|seconds| seconds.parse::<u64>().ok())
+            .unwrap_or_else(|| panic!("Cache-Control is private with a max-age, {context}"));
+        assert!((1..=86_400).contains(&seconds), "The max-age, {context}");
+    } else {
+        assert_eq!(
+            cache_control,
+            Some("private, no-store"),
+            "Cache-Control, {context}"
+        );
+    }
     let body = &response.body;
     if response.status == 204 {
         assert!(body.is_empty(), "A 204 has no body, {context}");
