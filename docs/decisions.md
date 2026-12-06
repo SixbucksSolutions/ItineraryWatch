@@ -2664,10 +2664,20 @@ function, with API Gateway's CORS headers added. The stack's only route is `$def
 `OPTIONS` too, so API Gateway forwards a preflight to the function rather than answering it, and a
 browser refuses a preflight that is not `2xx`. **Every call from the web app with a token would fail.**
 
-- **The HTTP API MUST have an `OPTIONS /{proxy+}` route with no integration**, AWS's documented
-  remedy, so that API Gateway answers each preflight itself from its CORS configuration (D126). The
-  function MUST NOT answer `OPTIONS`: a preflight then never runs it, and never waits on its cold
+- **The HTTP API MUST have an `OPTIONS /{proxy+}` route with no integration**, so that API Gateway
+  answers each preflight itself from its CORS configuration (D126). The function MUST NOT answer
+  `OPTIONS` while that route works: a preflight then never runs it, and never waits on its cold
   start (#74).
+- **Correction, 2026-12-05: no AWS page documents a route with no integration.** AWS's CORS page
+  says to add an `OPTIONS /{proxy+}` route that requires no authorization and to attach an
+  integration to it, and that the route outranks `$default`; it does not say what API Gateway does
+  with a preflight on a route that has none. **The preflight sent after the deploy is the proof,
+  not the documentation.**
+- **If that preflight is not `2xx`, the fallback is the function answering `OPTIONS` with `204`**,
+  in a PR of its own, with the route removed. API Gateway puts its CORS headers on the function's
+  answer, as it did on the `405`, so that is certain to work. Attaching the `$default` integration
+  to the route was refused as the fallback: whether API Gateway would then still answer a preflight
+  itself is undocumented too.
 - **No IAM change is needed**: `itinerarywatch-cfn-exec-2`'s `HttpApiChildren` statement allows
   `apigateway:POST` on `/apis/*/*`, which covers creating a route.
 - **It is E0.8-T01-S01's own work, finished in a second PR on card #77**, since S01 was to deliver
