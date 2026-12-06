@@ -2847,3 +2847,25 @@ his screenshots before he saved it.
 4. **The Google Cloud project's own name and id are not shown to users** and are not recorded here.
 
 **Signing in with Google is untested until E0.8-T05-S01's demo**, as with Clerk's sign-in (D135).
+
+## D137: E0.8-T03-S01's calls on the watch pages
+
+The architect's calls on PR #91, which E0.8-T03-S01's dev lead put to it.
+
+1. **`invalid_body`'s words, "ItineraryWatch could not read that form. Reload the page and try
+   again.", apply on every route**, `/settings`' `PATCH /users/{id}` included.
+2. **A page MUST NOT tell a 404 from other failures by its words.** `Result`'s failure MUST carry
+   whether the answer was the one 404 (D113), as a `notFound` flag, so that changing a sentence can
+   never change what a page does. E0.8-T03-S02 adds it, once #91 is merged, and moves the watch page
+   and the sailing page onto it.
+3. **A page gets its id by resolving `context.pathname` with the router again**, rather than from
+   `PageProps`. Accepted as built.
+4. **The `max-lines` rule of oxlint is off in test files**, as `max-lines-per-function` already
+   was: a test file's length is its number of cases.
+5. **The words are accepted as built**: the six 400 sentences in `web/src/api.ts`' `WORDS`, and a
+   check's sentence, such as "Checked for 2028-12-01, read 2028-12-01 10:00am: 1 sailing found.".
+6. **A browser zone with no abbreviation in `Intl`'s `en-US` short names is labelled with its GMT
+   offset**, such as `GMT+9`.
+
+**A time in the user's stored zone stays unlabelled, and only the browser's zone is labelled**, as
+D120, 6 reads; labelling both would be a new call for Terry, and was not made.

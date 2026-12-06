@@ -9,8 +9,10 @@
 //   here. A network failure, a refused token and an answer of the wrong shape are too.
 // - **A token Clerk does not give, `null` or a rejection, is a sign-in that has ended**, not a
 //   network failure: its failure carries `signIn`, so that the page offers "Sign in".
-// - **Only what a page shows is kept from an answer**: a user's id and time zone, never its address,
-//   and a watch's id and title.
+// - **Only what a page shows is kept from an answer**: a user's id and time zone, never its address;
+//   a watch's id, title and searches; and what `watch-api.ts`' readers keep of its sailings.
+
+import { type Call, type WatchApi, watchCalls } from "./watch-api.ts";
 import { type SailingHistory, sailingHistoryPath, sailingOf } from "./sailing-history.ts";
 
 /** The headers the client sends: the token and, with a body, its type. */
@@ -46,8 +48,8 @@ export type Result<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: string; readonly signIn: boolean };
 
-/** The API's routes the web app calls so far. */
-export interface Api {
+/** The API's routes the web app calls so far, the watches' from `watch-api.ts` (E0.8-T03-S01). */
+export interface Api extends WatchApi {
   /** `POST /login`: the caller's user, made on the first login. */
   readonly login: () => Promise<Result<User>>;
   /** `GET /users/{id}`: the caller's own user. */
@@ -82,7 +84,27 @@ export const WORDS = {
   busy: "ItineraryWatch is busy. Try again in a moment.",
   server: "ItineraryWatch could not answer just now. Try again later.",
   unexpected: "ItineraryWatch gave an answer this page does not understand. Try again later.",
+  // A watch's 400s (E0.8-T03-S01), each a sentence a person can act on.
+  invalidBody: "ItineraryWatch could not read that form. Reload the page and try again.",
+  invalidTitle:
+    "Give the watch a title of 1 to 100 characters that is not only spaces and holds no tab or other control character.",
+  noSearches: "Enter a search URL for at least one cruise line.",
+  twoSearchesForOneLine: "A watch can hold only one search for each cruise line.",
+  unsupportedCruiseLine:
+    "ItineraryWatch does not read that cruise line. Use Celebrity Cruises or Norwegian Cruise Line.",
+  invalidSearch:
+    "One of the search URLs is not a search on its own cruise line's site. Run the search on www.celebritycruises.com for Celebrity Cruises or www.ncl.com for Norwegian Cruise Line, then copy the whole address from your browser.",
 } as const;
+
+/** The words for each 400 a watch's body can get, by its error's code (E0.8-T03-S01). */
+const WATCH_REFUSALS: ReadonlyMap<string, string> = new Map([
+  ["invalid_body", WORDS.invalidBody],
+  ["invalid_title", WORDS.invalidTitle],
+  ["no_searches", WORDS.noSearches],
+  ["two_searches_for_one_line", WORDS.twoSearchesForOneLine],
+  ["unsupported_cruise_line", WORDS.unsupportedCruiseLine],
+  ["invalid_search", WORDS.invalidSearch],
+]);
 
 /** Whether `value` is a JSON object, whose fields are each still to be checked. */
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -134,6 +156,10 @@ export function wordsFor(status: number, code: string | undefined): string {
   if (status === 400 && code === "invalid_time_zone") {
     return WORDS.invalidTimeZone;
   }
+  const refusal = status === 400 && code !== undefined ? WATCH_REFUSALS.get(code) : undefined;
+  if (refusal !== undefined) {
+    return refusal;
+  }
   if (status === 409 && code === "no_user") {
     return WORDS.noUser;
   }
@@ -176,12 +202,12 @@ function outcomeOf<T>(
  * before it is sent, and sends it with `send`.
  */
 export function apiClient(origin: string, tokens: () => Promise<string | null>, send: Fetch): Api {
-  async function call<T>(
+  const call: Call = async <T>(
     method: string,
     path: string,
     body: unknown,
     read: (value: unknown) => T | undefined,
-  ): Promise<Result<T>> {
+  ): Promise<Result<T>> => {
     let token: string | null;
     try {
       token = await tokens();
@@ -213,7 +239,7 @@ export function apiClient(origin: string, tokens: () => Promise<string | null>, 
       json = undefined;
     }
     return outcomeOf(response.status, json, read);
-  }
+  };
 
   return {
     login: () => call("POST", "/login", undefined, userOf),
@@ -222,5 +248,6 @@ export function apiClient(origin: string, tokens: () => Promise<string | null>, 
     watches: () => call("GET", "/watches", undefined, watchesOf),
     sailing: (line, ship, date, user) =>
       call("GET", sailingHistoryPath(line, ship, date, user), undefined, sailingOf),
+    ...watchCalls(call),
   };
 }

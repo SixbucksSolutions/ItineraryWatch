@@ -59,7 +59,8 @@ export class FakeFetch {
       return Promise.reject(new TypeError("Failed to fetch"));
     }
     const text = answer.text ?? (answer.body === undefined ? "" : JSON.stringify(answer.body));
-    return Promise.resolve(new Response(text, { status: answer.status }));
+    // A 204 MUST have no body at all, or `Response` refuses it (E0.8-T03-S01).
+    return Promise.resolve(new Response(text === "" ? null : text, { status: answer.status }));
   };
 }
 
@@ -75,13 +76,15 @@ export function fakeApi(auth: Auth, send: Fetch): Api {
 
 /**
  * A page's context over a fake Clerk, or one that could not be loaded, and a fake `fetch`, at
- * `pathname`, in a browser whose zone is `browserZone`, or names none when it is `null`.
+ * `pathname`, in a browser whose zone is `browserZone`, or names none when it is `null`. Each path
+ * the page sends the browser to is given to `navigate`.
  */
 export function fakeContext(
   clerk: ClerkLike | "unavailable",
   send: Fetch,
   pathname = "/",
   browserZone: string | null = "Asia/Tokyo",
+  navigate: (path: string) => void = ignore,
 ): Context {
   const session = startSession(
     () =>
@@ -95,6 +98,7 @@ export function fakeContext(
     origin: APP_ORIGIN,
     pathname,
     browserZone: () => browserZone ?? undefined,
+    navigate,
   };
 }
 
