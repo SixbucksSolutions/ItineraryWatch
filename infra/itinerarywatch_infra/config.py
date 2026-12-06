@@ -145,23 +145,21 @@ API_WARMING_SCHEDULE_ROLE_NAME = f"{NAME_PREFIX}-api-warming-schedule"
 API_ISSUER_VARIABLE = "ITINERARYWATCH_CLERK_ISSUER"
 API_PUBLIC_KEY_VARIABLE = "ITINERARYWATCH_CLERK_PUBLIC_KEY"
 API_AUTHORIZED_PARTIES_VARIABLE = "ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"
-API_PUBLISHABLE_KEY_VARIABLE = "ITINERARYWATCH_CLERK_PUBLISHABLE_KEY"
 API_QUEUE_VARIABLE = "ITINERARYWATCH_QUEUE_URL"
 # The API's custom domain (D105, D115). Its ACM certificate is the owner's, made before the deploy
 # and imported by its id (`apiCertificateId`), which has no default: with none, the API is made
 # with no custom domain, and is unreachable, since its default endpoint is off.
 DEFAULT_API_DOMAIN = "api.itinerarywatch.com"
 # Clerk's production instance for Terry's (D114). These are configuration, not secrets (D3, D106):
-# the issuer, the publishable key and the PEM public key, which MUST reach the function with its
-# newlines (D111), exactly as D114 and `fixtures/clerk/public-key.pem` hold it. The authorized
-# parties default to the web app's origin alone, `webOrigin`: the API serves no page since
-# E0.8-T04-S01 removed v0.7's demo page (D106, D120, 9, D139), so no page of its own asks Clerk for
-# a token.
+# the issuer and the PEM public key, which MUST reach the function with its newlines (D111),
+# exactly as D114 and `fixtures/clerk/public-key.pem` hold it. The function holds no publishable
+# key since E0.8-T04-S01 (D139): only the demo page read it. The authorized parties default to the
+# web app's origin alone, `webOrigin`: the API serves no page since E0.8-T04-S01 removed v0.7's
+# demo page (D106, D120, 9, D139), so no page of its own asks Clerk for a token.
 DEFAULT_CLERK_ISSUER = "https://clerk.itinerarywatch.com"
 # The web app's origin (D40, E0.8-T01-S01): the one origin API Gateway's CORS allows, and the
 # authorized parties' default. `web/instance.json` names the API's origin from the other side.
 DEFAULT_WEB_ORIGIN = "https://itinerarywatch.com"
-DEFAULT_CLERK_PUBLISHABLE_KEY = "pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA"
 DEFAULT_CLERK_PUBLIC_KEY = (
     "-----BEGIN PUBLIC KEY-----\n"
     "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA2kyq6lXQeWjHxPc4j8RR\n"
@@ -193,7 +191,6 @@ CONTEXT_API_CERTIFICATE_ID = "apiCertificateId"
 CONTEXT_CLERK_ISSUER = "clerkIssuer"
 CONTEXT_CLERK_PUBLIC_KEY = "clerkPublicKey"
 CONTEXT_CLERK_AUTHORIZED_PARTIES = "clerkAuthorizedParties"
-CONTEXT_CLERK_PUBLISHABLE_KEY = "clerkPublishableKey"
 CONTEXT_WEB_ORIGIN = "webOrigin"
 
 _REPOSITORY_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -222,8 +219,6 @@ _ORIGIN_PATTERN = re.compile(rf"https://{_DOMAIN_LABEL}(?:\.{_DOMAIN_LABEL})*")
 # address, no single label, no non-ASCII host, no whitespace, no port, path, query, fragment or
 # trailing slash passes. It refuses everything `summary::WebOrigin::parse` refuses, and more.
 _WEB_ORIGIN_PATTERN = re.compile(rf"https://(?P<host>{_DOMAIN_PATTERN.pattern})")
-# A publishable key as `crates/api-lambda` accepts one: `pk_live_` or `pk_test_`, then base64.
-_PUBLISHABLE_KEY_PATTERN = re.compile(r"pk_(?:live|test)_[A-Za-z0-9+/=]{1,512}")
 # An SPKI public key in PEM, as Clerk gives it: its label, base64 lines of at most 64
 # characters, each ended by a newline, and the closing label with its newline.
 _PUBLIC_KEY_PATTERN = re.compile(
@@ -305,7 +300,6 @@ class ApiConfig:
     issuer: str
     public_key: str
     authorized_parties: tuple[str, ...]
-    publishable_key: str
     web_origin: str
 
 
@@ -497,10 +491,10 @@ def api_config(scope: Construct) -> ApiConfig:
     Synthesis stops on a domain that is not a lowercase domain name, a certificate id that is
     not a lowercase UUID (D115), an issuer or an authorized party that is not `https://` and a
     lowercase host, a web origin that is not `https://` and a lowercase domain name of two or more
-    labels, which the notifier reads too (D124), an empty list of parties, a publishable key that
-    is not `pk_live_` or `pk_test_` and base64, or a public key that is not an SPKI PEM key with its
-    newlines (D111), so that a deploy never carries a configuration the function refuses. With no
-    `apiCertificateId`, the certificate is None, and the API has no custom domain. With no
+    labels, which the notifier reads too (D124), an empty list of parties, or a public key that is
+    not an SPKI PEM key with its newlines (D111), so that a deploy never carries a configuration
+    the function refuses. With no `apiCertificateId`, the certificate is None, and the API has no
+    custom domain. With no
     `clerkAuthorizedParties`, the parties are the web origin alone (E0.8-T04-S01, D139): the API's
     own origin is no longer one, since the API serves no page. A list that is not a JSON list of
     origins, or is empty, still stops synthesis, as the function refuses the same.
@@ -538,12 +532,6 @@ def api_config(scope: Construct) -> ApiConfig:
         if _ORIGIN_PATTERN.fullmatch(party) is None:
             why = f"{party!r} is not `https://` and a lowercase host, with no path or port."
             raise _invalid(CONTEXT_CLERK_AUTHORIZED_PARTIES, why)
-    publishable_key = _context_text(
-        scope, CONTEXT_CLERK_PUBLISHABLE_KEY, DEFAULT_CLERK_PUBLISHABLE_KEY
-    )
-    if _PUBLISHABLE_KEY_PATTERN.fullmatch(publishable_key) is None:
-        why = "it is not `pk_live_` or `pk_test_` followed by base64 characters."
-        raise _invalid(CONTEXT_CLERK_PUBLISHABLE_KEY, why)
     public_key = _context_text(scope, CONTEXT_CLERK_PUBLIC_KEY, DEFAULT_CLERK_PUBLIC_KEY)
     if _PUBLIC_KEY_PATTERN.fullmatch(public_key) is None:
         why = (
@@ -557,6 +545,5 @@ def api_config(scope: Construct) -> ApiConfig:
         issuer=issuer,
         public_key=public_key,
         authorized_parties=tuple(parties),
-        publishable_key=publishable_key,
         web_origin=web_origin,
     )

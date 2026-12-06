@@ -152,7 +152,6 @@ def test_the_crate_reads_the_variables_the_stack_sets() -> None:
         "ISSUER_VARIABLE": "ITINERARYWATCH_CLERK_ISSUER",
         "PUBLIC_KEY_VARIABLE": "ITINERARYWATCH_CLERK_PUBLIC_KEY",
         "AUTHORIZED_PARTIES_VARIABLE": "ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES",
-        "PUBLISHABLE_KEY_VARIABLE": "ITINERARYWATCH_CLERK_PUBLISHABLE_KEY",
     }
     assert "pub use dispatcher_lambda::QUEUE_VARIABLE;" in config
     dispatcher = _crate_text("dispatcher-lambda/src/lib.rs")
@@ -415,7 +414,7 @@ def test_the_public_key_reaches_the_function_byte_for_byte_with_its_newlines() -
 
 
 def test_the_environment_holds_terrys_clerk_settings_the_table_and_the_queue() -> None:
-    """D114's issuer and publishable key, the authorized party, and the queue's URL.
+    """D114's issuer, the authorized party, and the queue's URL, and no publishable key.
 
     The one party is the web app's origin: the API serves no page since E0.8-T04-S01 removed v0.7's
     demo page, so its own origin is none (D106, D120, 9, D139).
@@ -427,11 +426,18 @@ def test_the_environment_holds_terrys_clerk_settings_the_table_and_the_queue() -
     assert (
         environment["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"] == '["https://itinerarywatch.com"]'
     )
-    assert (
-        environment["ITINERARYWATCH_CLERK_PUBLISHABLE_KEY"]
-        == "pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA"
-    )
+    # Only v0.7's demo page read the publishable key, and the web app keeps its own (D139).
+    assert "ITINERARYWATCH_CLERK_PUBLISHABLE_KEY" not in environment
+    assert not any("PUBLISHABLE" in name for name in environment)
     assert environment["ITINERARYWATCH_QUEUE_URL"] == {"Ref": _checks_queue(template)}
+
+
+def test_a_publishable_key_in_context_changes_nothing() -> None:
+    """The function holds no publishable key (D139), so the old context key is no longer read."""
+    variables = _function(_template({"clerkPublishableKey": "pk_live_abc"}))[1]["Environment"][
+        "Variables"
+    ]
+    assert variables == _function(_template())[1]["Environment"]["Variables"]
 
 
 def test_the_clerk_fixture_is_what_the_stack_sets_by_default() -> None:
@@ -442,13 +448,12 @@ def test_the_clerk_fixture_is_what_the_stack_sets_by_default() -> None:
     """
     environment = _function(_template())[1]["Environment"]["Variables"]
     settings = json.loads(SETTINGS_FIXTURE.read_text(encoding="utf-8"))
-    assert set(settings) == {"issuer", "authorizedParties", "publishableKey"}
+    assert set(settings) == {"issuer", "authorizedParties"}
     assert environment["ITINERARYWATCH_CLERK_ISSUER"] == settings["issuer"]
     assert (
         json.loads(environment["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"])
         == settings["authorizedParties"]
     )
-    assert environment["ITINERARYWATCH_CLERK_PUBLISHABLE_KEY"] == settings["publishableKey"]
     assert environment["ITINERARYWATCH_CLERK_PUBLIC_KEY"].encode() == PEM_FIXTURE.read_bytes()
 
 
@@ -487,8 +492,6 @@ def test_a_public_key_past_lambdas_4_kb_fails_synthesis() -> None:
         ("clerkAuthorizedParties", "[1]"),
         ("clerkAuthorizedParties", '["https://ItineraryWatch.com"]'),
         ("clerkAuthorizedParties", '["http://itinerarywatch.com"]'),
-        ("clerkPublishableKey", "sk_live_abc"),
-        ("clerkPublishableKey", 'pk_live_abc"'),
         ("apiDomainName", "API.itinerarywatch.com"),
         ("apiDomainName", "localhost"),
         ("webOrigin", "http://itinerarywatch.com"),

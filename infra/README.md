@@ -770,17 +770,19 @@ which `app_stack.py` calls with the data table and the checks queue).
   reservation would take from the account's unreserved pool, which agentspace shares (D46), only to
   turn requests the throttle lets through into 500s. The checker's and the notifier's reservations
   are about a run's side effects; a request's are each conditioned writes (D108, D111).
-- **Its environment is six variables** (`crates/api-lambda`, `config_from`):
+- **Its environment is five variables** (`crates/api-lambda`, `config_from`):
   `ITINERARYWATCH_TABLE`, the data table; `ITINERARYWATCH_CLERK_ISSUER`,
-  `ITINERARYWATCH_CLERK_PUBLIC_KEY`, `ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES` and
-  `ITINERARYWATCH_CLERK_PUBLISHABLE_KEY`, from the context keys `clerkIssuer`, `clerkPublicKey`,
-  `clerkAuthorizedParties` and `clerkPublishableKey`, whose defaults are Terry's Clerk instance
-  (D114); and `ITINERARYWATCH_QUEUE_URL`, the checks queue's URL. **Each is configuration, not a
-  secret** (D3), and no Clerk secret key is set. **The public key is the PEM text itself, with its
-  newlines**, which `tests/test_api.py` checks byte for byte against D114 and
-  `fixtures/clerk/public-key.pem`, the file `crates/api-lambda`'s own test parses. **Synthesis
-  checks the six together against Lambda's 4 KB of variables**, with the queue's URL measured at
-  its deployed length, and refuses a value of the wrong shape, as the crate would at start.
+  `ITINERARYWATCH_CLERK_PUBLIC_KEY` and `ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES`, from the context
+  keys `clerkIssuer`, `clerkPublicKey` and `clerkAuthorizedParties`, whose defaults are Terry's
+  Clerk instance (D114); and `ITINERARYWATCH_QUEUE_URL`, the checks queue's URL. **Each is
+  configuration, not a secret** (D3), and no Clerk secret key is set. **No Clerk publishable key is
+  set either** since E0.8-T04-S01 (D139): only v0.7's demo page read it, and the web app keeps its
+  own copy (`web/instance.json`). A `clerkPublishableKey` still in a self-hoster's context is not
+  read. **The public key is the PEM text itself, with its newlines**, which `tests/test_api.py`
+  checks byte for byte against D114 and `fixtures/clerk/public-key.pem`, the file
+  `crates/api-lambda`'s own test parses. **Synthesis checks the five together against Lambda's 4 KB
+  of variables**, with the queue's URL measured at its deployed length, and refuses a value of the
+  wrong shape, as the crate would at start.
 - **The authorized parties default to the web app's origin alone**, `["<webOrigin>"]`,
   `["https://itinerarywatch.com"]` for Terry (E0.8-T04-S01, D120 9, D139). The API's own origin,
   `https://api.itinerarywatch.com`, was the second until then, since v0.7's demo page was served
@@ -2043,7 +2045,6 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
 | `clerkIssuer` | `https://clerk.itinerarywatch.com` | The instance's Clerk Frontend API URL, `https://` and a lowercase host with no path |
 | `clerkPublicKey` | Terry's instance's RSA public key, D114's PEM | The instance's Clerk public key, as PEM text with its newlines, which a JSON string in `cdk.json` writes as `\n` |
 | `clerkAuthorizedParties` | `["<webOrigin>"]` | A non-empty JSON list of the origins a session token's `azp` MAY name; the default follows `webOrigin`, and a list given here replaces it whole |
-| `clerkPublishableKey` | `pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA` | The instance's Clerk publishable key |
 | `webOrigin` | `https://itinerarywatch.com`, in `cdk.json` too | The web app's origin, `https://` and a lowercase domain name of two or more labels, with no port, path or trailing slash: the one origin the API's CORS allows, the default authorized party, and the origin of the summaries' sailing links (`ITINERARYWATCH_WEB_ORIGIN`). The web app's own configuration is `web/instance.json` (`web/README.md`) |
 
 - **The self-hoster's repository MUST have GitHub's immutable OIDC subject switched on**
@@ -2063,8 +2064,8 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
   sender at any other domain than `emailDomain`, a subdomain included, stops it.
 - **The API's values are checked at synthesis too**, against the rules `crates/api-lambda` applies
   at start: a certificate id that is not a lowercase UUID, an issuer, a web origin or an origin not
-  of its shape, a key that is not a PEM public key or a publishable key that is not `pk_live_` or
-  `pk_test_` and base64 stops it, and so do the variables together over Lambda's 4 KB.
+  of its shape, a key that is not a PEM public key, or a list of parties that is empty or not a JSON
+  list of origins, stops it, and so do the variables together over Lambda's 4 KB.
 - **A self-hoster's own repository holds its own `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ZONE_ID`**,
   or neither, when its DNS is not on Cloudflare: the CNAME step then skips, and its owner points the
   CNAME at `ApiDomainTarget` by hand.

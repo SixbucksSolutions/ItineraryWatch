@@ -48,7 +48,6 @@ from itinerarywatch_infra.config import (
     API_ISSUER_VARIABLE,
     API_NAME,
     API_PUBLIC_KEY_VARIABLE,
-    API_PUBLISHABLE_KEY_VARIABLE,
     API_QUEUE_VARIABLE,
     API_WARMING_SCHEDULE_NAME,
     API_WARMING_SCHEDULE_ROLE_NAME,
@@ -183,7 +182,6 @@ def api_environment(config: ApiConfig, queue: sqs.IQueue) -> dict[str, str]:
         API_AUTHORIZED_PARTIES_VARIABLE: json.dumps(
             list(config.authorized_parties), separators=(",", ":")
         ),
-        API_PUBLISHABLE_KEY_VARIABLE: config.publishable_key,
         API_QUEUE_VARIABLE: queue.queue_url,
     }
     check_api_environment_size(environment)

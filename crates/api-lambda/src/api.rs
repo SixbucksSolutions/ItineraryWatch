@@ -9,7 +9,7 @@ use history::Store;
 use serde_json::{Map, Value, json};
 use watch::{EmailAddress, OwnedWatchStore, Watch};
 
-use crate::config::{ConfigError, TokenSettings, check_publishable_key};
+use crate::config::{ConfigError, TokenSettings};
 use crate::event::{ApiRequest, ApiResponse};
 use crate::token::{Caller, Refusal, Verifier};
 use crate::{sailings, watches};
@@ -213,14 +213,13 @@ impl From<Refusal> for Failure {
 }
 
 impl Api {
-    /// The API for `settings` and Clerk's `publishable_key`, each checked as the variables are.
+    /// The API for `settings`, checked as the variables are.
     ///
     /// # Errors
     ///
     /// A [`ConfigError`] naming the variable whose setting breaks its rule.
-    pub fn new(settings: &TokenSettings, publishable_key: &str) -> Result<Self, ConfigError> {
+    pub fn new(settings: &TokenSettings) -> Result<Self, ConfigError> {
         let verifier = Verifier::new(settings)?;
-        check_publishable_key(publishable_key)?;
         Ok(Self { verifier })
     }
 

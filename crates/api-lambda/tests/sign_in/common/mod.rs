@@ -26,8 +26,6 @@ use watch::MemoryWatchStore;
 pub(crate) const ISSUER: &str = "https://clerk.example.com";
 /// The one authorized party: the origin of the web app that asks Clerk for a token.
 pub(crate) const ORIGIN: &str = "https://api.example.com";
-/// A publishable key in Clerk's shape, which is public by design.
-pub(crate) const PUBLISHABLE_KEY: &str = "pk_test_Y2xlcmsuZXhhbXBsZS5jb20k";
 /// The fixed time every request is handled at, in Unix seconds: the tests have no clock.
 pub(crate) const NOW: u64 = 1_800_000_000;
 
@@ -475,7 +473,7 @@ impl Harness<MemoryAccountStore> {
 impl<A: AccountStore> Harness<A> {
     /// An API over `store`.
     pub(crate) fn with_store(store: A) -> Self {
-        let api = Api::new(&settings(), PUBLISHABLE_KEY).expect("The settings are good");
+        let api = Api::new(&settings()).expect("The settings are good");
         Self {
             api,
             store,

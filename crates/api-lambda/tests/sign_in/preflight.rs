@@ -18,8 +18,7 @@ use watch::{
 };
 
 use crate::common::{
-    Harness, NOW, PUBLISHABLE_KEY, Token, check_every_response, other_key, random_id, request,
-    settings,
+    Harness, NOW, Token, check_every_response, other_key, random_id, request, settings,
 };
 use crate::watches::{CELEBRITY, search};
 
@@ -391,7 +390,7 @@ impl Queue for Untouchable {
 
 #[test]
 fn options_touches_no_store_and_no_queue() {
-    let api = Api::new(&settings(), PUBLISHABLE_KEY).expect("The settings are good");
+    let api = Api::new(&settings()).expect("The settings are good");
     let mut accounts = Untouchable::default();
     let mut watches = Untouchable::default();
     let history = Untouchable::default();
@@ -426,7 +425,7 @@ fn options_touches_no_store_and_no_queue() {
 #[test]
 fn the_untouchable_store_counts_a_call() {
     // Proves each counter above can find a call before its zero is believed.
-    let api = Api::new(&settings(), PUBLISHABLE_KEY).expect("The settings are good");
+    let api = Api::new(&settings()).expect("The settings are good");
     let mut accounts = Untouchable::default();
     let mut watches = Untouchable::default();
     let history = Untouchable::default();

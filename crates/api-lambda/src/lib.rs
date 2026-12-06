@@ -12,8 +12,9 @@
 //! - **The configuration MUST be checked whole before any request is answered**
 //!   ([`config_from`]): the table ([`TABLE_VARIABLE`]), Clerk's issuer ([`ISSUER_VARIABLE`]), its
 //!   PEM public key ([`PUBLIC_KEY_VARIABLE`]), the authorized parties
-//!   ([`AUTHORIZED_PARTIES_VARIABLE`]), the publishable key ([`PUBLISHABLE_KEY_VARIABLE`]) and
-//!   the checks queue's URL ([`QUEUE_VARIABLE`]). **A refusal names the variable and MUST NOT
+//!   ([`AUTHORIZED_PARTIES_VARIABLE`]) and the checks queue's URL ([`QUEUE_VARIABLE`]). **The
+//!   function holds no Clerk publishable key** since E0.8-T04-S01 (D139): only the demo page read
+//!   it, and the web app keeps its own copy. **A refusal names the variable and MUST NOT
 //!   hold its value.**
 //! - **The warming ping, exactly [`WARMING_PING`], `{"warm":true}`, is answered at once and is not
 //!   a request** (D129, #74, E0.8-T02-S03): [`Payload::read`] recognises it before reading a
@@ -100,7 +101,7 @@ mod watches;
 pub use api::{Api, Handled};
 pub use config::{
     AUTHORIZED_PARTIES_VARIABLE, Config, ConfigError, ISSUER_VARIABLE, PUBLIC_KEY_VARIABLE,
-    PUBLISHABLE_KEY_VARIABLE, QUEUE_VARIABLE, TABLE_VARIABLE, TokenSettings, config_from,
+    QUEUE_VARIABLE, TABLE_VARIABLE, TokenSettings, config_from,
 };
 pub use event::{ApiRequest, ApiResponse, BadEvent, Payload, WARMING_PING, is_warming_ping};
 pub use sailings::{FRESH_UNTIL, max_age};

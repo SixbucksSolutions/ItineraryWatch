@@ -482,7 +482,7 @@ stack's (D3). Every value in it is public:
 | Key | Terry's | Change it to |
 | --- | --- | --- |
 | `apiOrigin` | `https://api.itinerarywatch.com` | The API's origin, `https://` and the stack's `apiDomainName`. The Content Security Policy allows connections to it alone |
-| `clerkPublishableKey` | `pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA` | The instance's Clerk publishable key, the stack's `clerkPublishableKey` |
+| `clerkPublishableKey` | `pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA` | The instance's Clerk publishable key. The API holds none (E0.8-T04-S01, D139): only this app uses it |
 | `clerkFrontendApiOrigin` | `https://clerk.itinerarywatch.com` | The instance's Clerk Frontend API's origin, the stack's `clerkIssuer`. The Content Security Policy allows connections to it |
 
 - **`src/instance.ts` checks it in the build and the tests**: each origin MUST be `https://` and a
