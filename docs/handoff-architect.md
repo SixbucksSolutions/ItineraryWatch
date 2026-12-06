@@ -35,7 +35,18 @@ RFC 2119 keywords; the capitals are load-bearing.
    order for its lease, and on Terry's word **its dev lead, "ItineraryWatch v0.8 T05 dev lead
    (EC2)", has run since 5:48pm EST at Opus/high**, with `v0.8-T05` in
    `scripts/milestones.json`. **T04 is live**: #93's code deployed with 1133f02's run at 5:44pm.
-7. **Check the first summary that carries sailing links** (D120, 2; D138), due from the notifier's
+   **The demo's steps a to f passed by 6:47pm EST**, each relayed to the dev lead, and its
+   record writer was told to start, with step g left due. Then: review and merge the record's PR,
+   the keeper moves #87, archive the dev lead on Terry's own yes, remove `v0.8-T05`, and tell the
+   keeper to send `stop`. **v0.8 is not accepted after T05**: T06 comes first (D141).
+7. **Start v0.8's T06, sailings by UUIDv4 id, on Terry's "Start T06"** (D140, D141, D142;
+   E0.8-T06-S01 in [docs/epics/v0.8.md](epics/v0.8.md)). Terry asked for it during the demo; a
+   sailing's versions stay numbered (D142). **On 2026-12-06 the keeper was asked for its story
+   card, epic card #76's new description and its plan lease**; add the card's number to `v0.8`'s
+   tickets when it comes. v0.8's cap stays at Terry's 32.2 hours (D131) unless he raises it; the
+   architect proposed 35.95. After T06's deploy, Terry checks it with the architect as D141 says,
+   and the outcome is added to `docs/runs/v0.8-web-app.md`. Then Terry's acceptance of v0.8.
+8. **Check the first summary that carries sailing links** (D120, 2; D138), due from the notifier's
    run at 10:30am UTC on 2026-12-07, when Terry has one: each link opens its sailing's page.
 
 ## How the work is run
