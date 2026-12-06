@@ -8,7 +8,23 @@ the API at `https://api.itinerarywatch.com` and Clerk's Frontend API at
 `https://clerk.itinerarywatch.com` only (D13, D120 4). E0.8-T01-S01 made it, with the signed-out
 home page at `/`, which says what ItineraryWatch is. E0.8-T02-S01 added signing in through Clerk's
 Account Portal, the signed-in `/` with the caller's watches, and `/settings`, the caller's time zone
-([Signing in](#signing-in)). The privacy policy at `/privacy` is E0.8-T02-S02's.
+([Signing in](#signing-in)). E0.8-T02-S02 added the privacy policy at `/privacy`, linked from
+every page.
+
+## Its pages
+
+| Path | Page | Component | Made by |
+| --- | --- | --- | --- |
+| `/` | `home` | `src/pages/Home.svelte`: signed out, what ItineraryWatch is and "Sign in"; signed in, the caller's watches | E0.8-T01-S01, E0.8-T02-S01 |
+| `/settings` | `settings` | `src/pages/Settings.svelte`: the caller's time zone | E0.8-T02-S01 |
+| `/privacy` | `privacy` | `src/pages/Privacy.svelte`: the instance's privacy policy, signed in or out, and the privacy policy of its Google OAuth app (D120 10) | E0.8-T02-S02 |
+| Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page | E0.8-T01-S01 |
+
+- **Every page MUST link to `/privacy`**, from the footer in `src/App.svelte`, signed in or out:
+  Google asks that an OAuth app's privacy policy be prominent in its interface (E0.8-T02-S02).
+- **The privacy policy is Terry's instance's, and MUST be true of it**: each statement in it is
+  checked against this repository, and its text MUST NOT change without Terry's approval (D120 10,
+  D132). Its contact is `privacy@itinerarywatch.com`, which Terry approved with the text (D134).
 
 ## What is here
 
@@ -134,6 +150,10 @@ form of its own.
     story; zxcvbn's own matching code adds more. They are inlined as string literals in
     `clerk.no-rhc.mjs`, which is already bundled, so Vite cannot tree-shake them, and they serve
     only Clerk's password UI, which this app never loads.
+  - **Every upgrade of `@clerk/clerk-js` MUST re-check, before it merges, that the `no-rhc` build
+    still exists and that a real sign-in still works** (D135), since Clerk does not document
+    `no-rhc` for a web app. The build's check SHOULD also confirm that its code still adds no
+    script, style, image or frame from another host.
   - **Its telemetry runs on a development instance only** (its code checks the instance type), so
     nothing is sent to `clerk-telemetry.com` from this production instance.
 - **"Sign in"** calls Clerk's `redirectToSignIn` with `redirectUrl` the page's own path on the app's
@@ -377,6 +397,10 @@ stack's (D3). Every value in it is public:
 - **The custom domain is in `wrangler.jsonc`**: a self-hoster puts their own in its one route, and
   the stack's `webOrigin` MUST be that domain's origin, since the API's CORS allows it alone
   (`infra/README.md`).
+- **`src/pages/Privacy.svelte` is Terry's instance's privacy policy**, and names its domain, its
+  operator's services and its contact. **A self-hoster MUST replace it with their own instance's
+  policy** before their instance serves anyone, and, if they publish a Google OAuth app, before
+  they submit it.
 - **A self-hoster's repository holds its own `CLOUDFLARE_WORKERS_TOKEN` and
   `CLOUDFLARE_ACCOUNT_ID`**, with the same two permissions on its own account and zone, or neither:
   the deploy step then skips with a notice, and `dist/` MAY be served some other way, so long as

@@ -11,6 +11,10 @@ describe("resolve", () => {
     expect(resolve("/settings")).toEqual({ page: "settings", params: {} });
   });
 
+  it("shows the privacy policy at /privacy", () => {
+    expect(resolve("/privacy")).toEqual({ page: "privacy", params: {} });
+  });
+
   it.each([
     "",
     "/watches",
@@ -18,11 +22,12 @@ describe("resolve", () => {
     "//",
     "/ ",
     "/%E0%A4%A",
-    "/privacy",
     "/HOME",
     "/settings/",
     "/Settings",
     "/settings/x",
+    "/privacy/",
+    "/Privacy",
   ])("shows Not found at %j", (pathname) => {
     expect(resolve(pathname)).toEqual({ page: "notFound", params: {} });
   });

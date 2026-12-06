@@ -32,3 +32,6 @@
 <main>
   <Page {context} />
 </main>
+<footer class="site">
+  <a href="/privacy">Privacy policy</a>
+</footer>

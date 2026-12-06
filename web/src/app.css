@@ -17,6 +17,12 @@ header.site {
   padding-bottom: 0.5rem;
 }
 
+footer.site {
+  border-top: 1px solid currentcolor;
+  margin-top: 2rem;
+  padding-top: 0.5rem;
+}
+
 header.site a {
   color: inherit;
   font-weight: bold;
