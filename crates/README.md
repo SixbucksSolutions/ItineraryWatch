@@ -498,7 +498,11 @@ cargo lambda build --release --arm64 --locked
 - **Every refusal MUST be the same 401**, `{"error": "unauthorized", ...}` with a fixed message,
   and **authentication MUST come before the route's 404** for `/login`, `/users/{id}`, `/watches`,
   `/watches/{id}`, `/sailings` and `/sailings/{line}/{ship}/{date}`. A known path with another
-  method is a 405 with `Allow`, before authentication; any other path is a 404.
+  method is a 405 with `Allow`, before authentication; any other path is a 404. **A path is
+  routed as API Gateway hands it over, already percent-decoded, and the function MUST NOT decode
+  any part of it again** (D128): live requests from the host on 2026-12-05 found that HTTP API's
+  payload 2.0 decodes `rawPath`, reserved characters included (`GET /%77atches` was answered as
+  `/watches`, and `DELETE /users/a%2Fb` as a path of three segments).
 - **`POST /login` needs a valid `email` claim**, and answers the caller's user: found through its
   identity, or made with its identity item last (`make_user`), its address refreshed when the
   claim's differs. **`GET` and `PATCH /users/{id}` MUST read only the user the caller's identity
@@ -536,12 +540,16 @@ cargo lambda build --release --arm64 --locked
   which `Api::handle` is given read-only, and the caller's user and watches: **neither MAY write,
   queue or make a request to a cruise line**, and each read is a `GetItem` or a `Query` the
   function's role already holds. **`GET /sailings/{line}/{ship}/{date}?user={id}` builds the
-  sailing key from its three segments** (D75): `{line}` `celebrity` or `norwegian`, `{ship}` one
-  segment percent-encoded as `summary::WebOrigin::sailing_url` writes it (D124), which the route
-  decodes as UTF-8, and `{date}` `YYYY-MM-DD`; a malformed escape, an empty name, a key over
-  `store::MAX_KEY_BYTES` and any other line or date are the one 404. Whether API Gateway hands
-  the function a path already decoded is to be settled by a live check. **Its query MUST be
-  exactly `user=<the caller's own user id>`** (D125), the id `POST /login` returns, so that a
+  sailing key from its three segments** (D75): `{line}` `celebrity` or `norwegian`, `{ship}` the
+  ship's name, and `{date}` `YYYY-MM-DD`; an empty name, a key over `store::MAX_KEY_BYTES` and
+  any other line or date are the one 404. **The ship's name is percent-decoded exactly once, end
+  to end** (D124, D128): `summary::WebOrigin::sailing_url` encodes it as one segment, API Gateway
+  decodes it, as the live requests of 2026-12-05 found, and **the route takes `{ship}` as given,
+  never decoding it again**, so a segment that still holds `%20` names another ship and gets the
+  one 404. **A ship whose name holds `/` cannot be reached** (D128): API Gateway makes its `%2F` a
+  segment break, the path is no route, and it gets the one 404; no ship of either line's has one.
+  **Its query MUST be exactly `user=<the caller's own user id>`** (D125), the id `POST /login`
+  returns, so that a
   browser's cache, which does not key on `Authorization`, keys each user's answer apart: it is
   checked after authentication, against the user the caller's identity points at; a missing,
   empty, malformed or other id and any other parameter are the one 404; and the id is never

@@ -30,8 +30,11 @@
 //!   that has listed it**, listed today or not (D120, 5), **and every other case is the one 404**:
 //!   a malformed path, a caller with no user, a sailing no search of the caller's has listed and a
 //!   sailing with no version alike (D113). **Its key MUST be built from the path's three
-//!   segments** (D75), never taken from the path whole: the ship's segment is decoded from the
-//!   percent-encoding `summary::WebOrigin::sailing_url` writes (D124). **Its query MUST be exactly
+//!   segments** (D75), never taken from the path whole. **The ship's name is percent-decoded
+//!   exactly once, end to end** (D124, D128): `summary::WebOrigin::sailing_url` encodes it, API
+//!   Gateway decodes the whole `rawPath` before the function sees it, as live requests from the
+//!   host found on 2026-12-05, and **the function MUST NOT decode it again**, so a ship whose name
+//!   holds `/` cannot be reached and gets the one 404. **Its query MUST be exactly
 //!   `user=<the caller's own user id>`** (D125), so that a browser's cache keys each user's answer
 //!   apart; it is checked after authentication against the user the caller's identity points at,
 //!   anything else is the one 404, and the id MUST NOT be logged.

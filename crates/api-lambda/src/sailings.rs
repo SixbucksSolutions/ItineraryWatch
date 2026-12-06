@@ -1,5 +1,5 @@
 //! The sailings' routes (E0.8-T01-S02; D66, D75, D76, D83, D97, D108, D112, D113, D117, D120,
-//! D124, D125): `GET /sailings/{line}/{ship}/{date}?user={id}`, a sailing's history, and
+//! D124, D125, D128): `GET /sailings/{line}/{ship}/{date}?user={id}`, a sailing's history, and
 //! `GET /sailings?watch={id}`, the sailings a watch's searches have listed.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
@@ -7,13 +7,23 @@
 //! - **Both routes read only the history table**, through the `history` crate's [`Store`], and
 //!   the caller's user and watches; **neither MAY write, queue or read a cruise line** (D120, 5).
 //! - **The sailing key MUST be built from the path's three segments** (D75), never taken from the
-//!   path whole: `{line}` the snake-case line (`celebrity`, `norwegian`), `{ship}` the ship's name
-//!   as one percent-encoded segment, as `summary::WebOrigin::sailing_url` encodes it (D124), and
-//!   `{date}` `YYYY-MM-DD`. The segment is percent-decoded once here, as UTF-8, from the path the
-//!   request event holds; whether API Gateway has already decoded that path is to be settled by a
-//!   live check. A line that is not one, a malformed escape, a name that is empty or not UTF-8, a
-//!   key over [`store::MAX_KEY_BYTES`] and a date that is not a real one written `YYYY-MM-DD` are
-//!   each the one 404.
+//!   path whole: `{line}` the snake-case line (`celebrity`, `norwegian`), `{ship}` the ship's name,
+//!   and `{date}` `YYYY-MM-DD`. A line that is not one, an empty name, a key over
+//!   [`store::MAX_KEY_BYTES`] and a date that is not a real one written `YYYY-MM-DD` are each the
+//!   one 404.
+//! - **The ship's name MUST be percent-decoded exactly once, end to end** (D124, D128): the
+//!   summary encodes it as one segment (`summary::WebOrigin::sailing_url`), and **API Gateway
+//!   decodes it**, since HTTP API's payload 2.0 hands the function a `rawPath` already
+//!   percent-decoded, reserved characters included. **So the function MUST NOT decode `{ship}`
+//!   again**: it takes the segment as given, and a segment holding `%20` names a ship whose name
+//!   holds the three characters `%20`. Live requests from the host on 2026-12-05, with no token,
+//!   found it (D128): `GET /%77atches` at 9:54:42pm EST was answered the function's `401` for
+//!   `/watches`, so `%77` had become `w`; `DELETE /users/a%2Fb` at 9:55:30pm EST was answered the
+//!   function's `404`, not the `405` that `/users/{id}` answers before authentication, so `%2F`
+//!   had become a segment break; and `GET /watches` at 9:54:53pm EST was answered `401`, as
+//!   expected. **A ship whose name holds `/` cannot be reached** (D128): API Gateway turns its
+//!   `%2F` into a segment break, the path is no route, and it gets the one 404. No ship of either
+//!   line's has one, and this is accepted.
 //! - **Its query MUST be exactly `user=<the caller's own user id>`** (D125), the id `POST /login`
 //!   returns, so that a browser's cache, which does not key on `Authorization`, keys each user's
 //!   answer apart. A missing, empty, malformed or other id, any other parameter, and a caller with
@@ -85,49 +95,21 @@ pub const fn max_age(now: u64) -> u64 {
 }
 
 /// The sailing key the path's segments name, or `None` for the one 404: `line` a snake-case cruise
-/// line, `ship` one percent-encoded segment that decodes to a non-empty UTF-8 name, and `date` a
-/// real date written `YYYY-MM-DD`, whose key fits in the table's sort key.
+/// line, `ship` a non-empty name taken exactly as given, never percent-decoded (API Gateway has
+/// decoded it, D128), and `date` a real date written `YYYY-MM-DD`, whose key fits in the table's
+/// sort key.
 pub(crate) fn sailing_key(line: &str, ship: &str, date: &str) -> Option<SailingKey> {
     let cruise_line: CruiseLine = serde_json::from_value(Value::String(line.to_owned())).ok()?;
-    let ship = percent_decoded(ship).filter(|ship| !ship.is_empty())?;
+    if ship.is_empty() {
+        return None;
+    }
     let departure: Date = date.parse().ok()?;
     let key = SailingKey {
         cruise_line,
-        ship,
+        ship: ship.to_owned(),
         departure,
     };
     (store::encode_sailing_key(&key).len() <= store::MAX_KEY_BYTES).then_some(key)
-}
-
-/// A path segment percent-decoded once, as UTF-8: `None` for a `%` not followed by two hex digits,
-/// or bytes that are not UTF-8. A `+` stays a `+`, as it does in a path. It decodes what
-/// `summary::WebOrigin::sailing_url` encodes (D124).
-fn percent_decoded(segment: &str) -> Option<String> {
-    let bytes = segment.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        if bytes[at] == b'%' {
-            let high = hex_digit(*bytes.get(at + 1)?)?;
-            let low = hex_digit(*bytes.get(at + 2)?)?;
-            decoded.push((high << 4) | low);
-            at += 3;
-        } else {
-            decoded.push(bytes[at]);
-            at += 1;
-        }
-    }
-    String::from_utf8(decoded).ok()
-}
-
-/// A hex digit's value, in either case.
-const fn hex_digit(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
 }
 
 /// The value of a query that is exactly one parameter `name` with a non-empty value, as
@@ -377,31 +359,44 @@ mod tests {
     #[test]
     fn the_key_is_built_from_the_three_segments() {
         assert_eq!(
-            sailing_key("celebrity", "Celebrity%20Eclipse", "2028-01-17"),
+            sailing_key("celebrity", "Celebrity Eclipse", "2028-01-17"),
             Some(key("Celebrity Eclipse"))
         );
-        // Either case of hex digit, a literal character, a `+` kept, and the key's own escapes'
-        // characters, which the store encodes again.
+        // The key's own escapes' characters, which the store encodes, and a name outside ASCII.
         assert_eq!(
-            sailing_key("celebrity", "Celebrity%20eclipse%2b+", "2028-01-17"),
-            Some(key("Celebrity eclipse++"))
-        );
-        assert_eq!(
-            sailing_key("celebrity", "A%7cB%23C%25D", "2028-01-17"),
+            sailing_key("celebrity", "A|B#C%D", "2028-01-17"),
             Some(key("A|B#C%D"))
         );
         assert_eq!(
-            sailing_key("celebrity", "Caf%C3%A9", "2028-01-17"),
-            Some(key("Café"))
+            sailing_key("celebrity", "Café 号", "2028-01-17"),
+            Some(key("Café 号"))
         );
-        // Decoded once only.
-        assert_eq!(
-            sailing_key("celebrity", "A%2520B", "2028-01-17"),
-            Some(key("A%20B"))
-        );
-        let norwegian = sailing_key("norwegian", "Norwegian%20Joy", "2028-02-29")
+        let norwegian = sailing_key("norwegian", "Norwegian Joy", "2028-02-29")
             .expect("A Norwegian sailing on a leap day");
         assert_eq!(norwegian.cruise_line, CruiseLine::Norwegian);
+    }
+
+    /// API Gateway has decoded the path once already (D128), so the segment is taken literally:
+    /// what looks like a percent escape is the name's own text, a malformed one included.
+    #[test]
+    fn the_ship_segment_is_taken_literally_and_never_decoded() {
+        for ship in [
+            "Celebrity%20Eclipse",
+            "%43elebrity Eclipse",
+            "Ship %2523",
+            "Caf%C3%A9",
+            "Celebrity eclipse%2b+",
+            "%",
+            "A%2",
+            "A%zz",
+            "A%FF",
+        ] {
+            assert_eq!(
+                sailing_key("celebrity", ship, "2028-01-17"),
+                Some(key(ship)),
+                "{ship}"
+            );
+        }
     }
 
     #[test]
@@ -411,10 +406,6 @@ mod tests {
             ("carnival", "Eclipse", "2028-01-17"),
             ("", "Eclipse", "2028-01-17"),
             ("celebrity", "", "2028-01-17"),
-            ("celebrity", "%", "2028-01-17"),
-            ("celebrity", "A%2", "2028-01-17"),
-            ("celebrity", "A%zz", "2028-01-17"),
-            ("celebrity", "A%FF", "2028-01-17"),
             ("celebrity", "Eclipse", "2028-1-17"),
             ("celebrity", "Eclipse", "2028-02-30"),
             ("celebrity", "Eclipse", "20280117"),
@@ -432,7 +423,7 @@ mod tests {
         let over = format!("{fits}a");
         assert_eq!(sailing_key("celebrity", &over, "2028-01-17"), None);
         // A `|` is three bytes in the key, not one.
-        let escaped = format!("{}%7C", "a".repeat(store::MAX_KEY_BYTES - 23));
+        let escaped = format!("{}|", "a".repeat(store::MAX_KEY_BYTES - 23));
         assert_eq!(sailing_key("celebrity", &escaped, "2028-01-17"), None);
     }
 

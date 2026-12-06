@@ -583,6 +583,15 @@ mod tests {
         assert!(matches!(route("/watches/abc"), Some(Route::Watch("abc"))));
         assert!(matches!(route("/sailings"), Some(Route::Sailings)));
         assert!(matches!(
+            route("/sailings/celebrity/Celebrity Eclipse/2028-01-17"),
+            Some(Route::Sailing(
+                "celebrity",
+                "Celebrity Eclipse",
+                "2028-01-17"
+            ))
+        ));
+        // A segment is given to its route as API Gateway hands it over, never decoded (D128).
+        assert!(matches!(
             route("/sailings/celebrity/Celebrity%20Eclipse/2028-01-17"),
             Some(Route::Sailing(
                 "celebrity",
@@ -616,6 +625,8 @@ mod tests {
             "/sailings/celebrity/Eclipse",
             "/sailings/celebrity/Eclipse/2028-01-17/",
             "/sailings/celebrity/Eclipse/2028-01-17/x",
+            // A ship named `A/B`, whose `%2F` API Gateway has made a segment break (D128).
+            "/sailings/celebrity/A/B/2028-01-17",
             "/Sailings",
             "/sailings?watch=x",
         ] {

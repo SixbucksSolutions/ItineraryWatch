@@ -16,9 +16,11 @@ const AUTHORIZATION: &str = "authorization";
 pub struct ApiRequest {
     /// The method, as `requestContext.http.method` gives it, such as `GET`.
     pub method: String,
-    /// The path, `rawPath`, as the event holds it, with no query string. The API decodes no part
-    /// of it but a sailing's ship segment (`crate::sailings`); whether API Gateway has already
-    /// percent-decoded it is to be settled by a live check.
+    /// The path, `rawPath`, as the event holds it, with no query string. **API Gateway has
+    /// already percent-decoded it**, reserved characters included, so a `%2F` arrives as a
+    /// segment break, and **the API MUST NOT decode any part of it again** (D128). Live requests
+    /// from the host on 2026-12-05 found it: `GET /%77atches` at 9:54:42pm EST was answered as
+    /// `/watches`, and `DELETE /users/a%2Fb` at 9:55:30pm EST as a path of three segments.
     pub path: String,
     /// The query string, `rawQueryString`, as the event holds it, with no `?`, and empty when
     /// there is none. Only the sailings' routes read it (E0.8-T01-S02, D125).
