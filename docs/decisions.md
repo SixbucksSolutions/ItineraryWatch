@@ -2777,3 +2777,25 @@ The architect's calls on PR #88, which D129 left to the story and its dev lead p
 **The SDK clients are still built for each request**, so an authenticated request in a warm
 environment still opens a connection to DynamoDB. D129 accepts this; building them once per
 environment is the next lever, if the re-measurement shows it matters.
+
+## D134: The privacy policy is approved as drafted
+
+**Terry, 2026-12-06**: "approved", of the privacy policy E0.8-T02-S02 drafted (PR #87), sent to
+him in full with its seven proposals (D132):
+
+1. **The contact is a `privacy@` address at the domain, received by Cloudflare Email Routing** and
+   forwarded to a destination Terry picks, which MUST NOT be written down anywhere. Setting up
+   Email Routing is Terry's; until he does, the policy's line that Cloudflare forwards that mail is
+   not yet true. The apex held no MX and no SPF record on 2026-12-06, so its records clash with
+   nothing.
+2. **A user's account is removed by hand on request**: the account, its watches and their
+   summaries' records, the Clerk account, and the address's registration with SES.
+3. **A copy of a user's records is given on request.**
+4. **Search URLs and the shared history are kept indefinitely** after an account is removed (D10).
+5. **Before a change to how a user's address or Google data is used, the operator emails each user
+   and asks for their agreement.**
+6. **The operator is unnamed.** Terry MAY name Sixbucks Solutions LLC if Google's reviewer asks.
+7. **Effective 2026-12-06.**
+
+**The address goes into the page and `web/README.md` in one commit on PR #87, after this
+approval**, and #87 merges after E0.8-T02-S01, with a link to `/privacy` on every page.
