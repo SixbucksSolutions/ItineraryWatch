@@ -2916,3 +2916,32 @@ The architect's calls, put to it by E0.8-T04-S01's dev lead before building.
    would land on the API's JSON 404. **Terry saved all three, after sign-up, after sign-in and
    after logo click, as `https://itinerarywatch.com/` on Clerk's Production instance at 5:28pm EST
    on 2026-12-06**, walked through by the architect from his screenshots.
+
+## D140: A sailing is a top-level object with a UUIDv4 id
+
+**Terry, 2026-12-06**, during v0.8's demo: "For URL's, I'd like sailings to be like watches. Top
+level objects identified by GUID". This replaces the path D121 and D124 gave a sailing, the line,
+ship and date in `/sailings/{line}/{ship}/{date}`, as D104 replaced slugs for users and watches.
+
+- **A sailing MUST have a UUIDv4 id the service makes**, as a user and a watch do (D104). **Its
+  routes MUST be `GET /sailings/{id}` in the API and `/sailings/{id}` in the web app**, and a
+  summary's link MUST be `<web origin>/sailings/{id}`. `GET /sailings?watch={id}` MUST return
+  each sailing's id.
+- **The architect's design calls, each of which Terry MAY overrule:**
+  1. **The id MUST be random, made the first time a search lists the sailing, and MUST NOT change
+     after.** It MUST NOT be derived from the line, ship and date: a derived id, a UUIDv5 say,
+     would not be a UUIDv4, and would let anyone who knows a sailing work out its URL.
+  2. **Every sailing already stored MUST get its id in the same change**, by a one-time backfill,
+     so that no page and no summary meets a sailing without one. The rehearsal's table gets its
+     own ids the same way.
+  3. **The old path MUST answer the one 404 (D113) once the change is live, with no redirect.**
+     Only Terry's own summaries carry it, since SES is in its sandbox until v1.0, and a redirect
+     would keep the line, ship and date route alive for one reader.
+  4. **D125's `?user=` MUST stay on the new route**, for the same reason as before: the browser's
+     cache does not key on `Authorization`.
+  5. **An id MUST be checked by the one UUIDv4 parser D108 names**, and a malformed, a free or
+     another user's sailing's id MUST answer the one 404, as a watch's does.
+  6. **D124's rule for encoding a ship's name in a path no longer applies to a sailing's URL.**
+- **Where it lands is Terry's call**: a further turn of v0.8, before his acceptance, or a story in
+  v0.9. **Step g of v0.8's demo is unchanged**: the first real summary, due from the notifier's
+  10:30am UTC run on 2026-12-07, carries the old path, and its links are checked as they are.
