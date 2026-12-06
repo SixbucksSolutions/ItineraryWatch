@@ -21,6 +21,8 @@ from itinerarywatch_infra.api import (
     API_THROTTLE_BURST,
     API_THROTTLE_RATE,
     API_TIMEOUT_SECONDS,
+    API_WARMING_EXPRESSION,
+    API_WARMING_INPUT,
     HTTP_API_MAX_INTEGRATION_TIMEOUT_SECONDS,
     LAMBDA_ENVIRONMENT_LIMIT_BYTES,
     environment_size,
@@ -29,6 +31,8 @@ from itinerarywatch_infra.app_stack import (
     DYNAMODB_CALL_TIMEOUT_SECONDS,
 )
 from itinerarywatch_infra.config import (
+    API_WARMING_SCHEDULE_NAME,
+    API_WARMING_SCHEDULE_ROLE_NAME,
     CONTEXT_API_CERTIFICATE_ID,
     CONTEXT_WEB_ORIGIN,
     DEFAULT_CLERK_PUBLIC_KEY,
@@ -45,6 +49,8 @@ APP = "itinerarywatch-app"
 BOUNDARY_ARN = f"arn:aws:iam::{ACCOUNT}:policy/itinerarywatch-boundary"
 FUNCTION = "itinerarywatch-api"
 EXECUTION_ROLE = "itinerarywatch-api-execution"
+WARMING_SCHEDULE = "itinerarywatch-api-warming"
+WARMING_ROLE = "itinerarywatch-api-warming-schedule"
 LOG_GROUP = f"/aws/lambda/{FUNCTION}"
 DATA_TABLE = "itinerarywatch-data"
 PROJECT_TAG = {"Key": "project", "Value": "itinerarywatch"}
@@ -257,13 +263,96 @@ def test_the_function_is_built_from_the_crate_on_arm64() -> None:
     assert PROJECT_TAG in log_group["Tags"]
 
 
-def test_the_function_has_no_reserved_concurrency_and_no_async_settings() -> None:
-    """The stage's throttle is the cost guard, and API Gateway invokes it synchronously."""
+def test_the_function_has_no_reserved_concurrency_and_never_retries_a_ping() -> None:
+    """The stage's throttle is the cost guard; the warming schedule's invocation is not retried.
+
+    API Gateway invokes the function synchronously, so Lambda's asynchronous retries never apply
+    to a request; the schedule invokes it asynchronously (D129), and its two retries are off.
+    """
     template = _template()
     function_id, function = _function(template)
     assert "ReservedConcurrentExecutions" not in function
-    for config in template.find_resources("AWS::Lambda::EventInvokeConfig").values():
-        assert config["Properties"]["FunctionName"] != {"Ref": function_id}
+    configs = template.find_resources("AWS::Lambda::EventInvokeConfig")
+    assert [
+        config["Properties"]
+        for config in configs.values()
+        if config["Properties"]["FunctionName"] == {"Ref": function_id}
+    ] == [
+        {"FunctionName": {"Ref": function_id}, "MaximumRetryAttempts": 0, "Qualifier": "$LATEST"},
+    ]
+
+
+# The warming schedule (E0.8-T02-S03, D129, #74).
+
+
+def test_the_warming_schedule_pings_the_function_every_3_minutes_with_no_retry() -> None:
+    """`rate(3 minutes)`, the ping, no flexible window or retry, the default group, its own role."""
+    template = _template()
+    function_id, _ = _function(template)
+    role_id, _ = _named(template, "AWS::IAM::Role", "RoleName", WARMING_ROLE)
+    _, schedule = _named(template, "AWS::Scheduler::Schedule", "Name", WARMING_SCHEDULE)
+    assert schedule["ScheduleExpression"] == "rate(3 minutes)"
+    assert "ScheduleExpressionTimezone" not in schedule
+    assert schedule["FlexibleTimeWindow"] == {"Mode": "OFF"}
+    assert schedule["State"] == "ENABLED"
+    assert schedule["Target"] == {
+        "Arn": {"Fn::GetAtt": [function_id, "Arn"]},
+        "RoleArn": {"Fn::GetAtt": [role_id, "Arn"]},
+        "Input": '{"warm":true}',
+        "RetryPolicy": {"MaximumRetryAttempts": 0},
+    }
+    assert "GroupName" not in schedule
+    assert "StartDate" not in schedule
+    assert "EndDate" not in schedule
+
+
+def test_the_warming_input_is_the_ping_the_crate_recognises_exactly() -> None:
+    """The schedule's input is the crate's `WARMING_PING`, byte for byte, and parses to it."""
+    ping = re.search(
+        r'pub const WARMING_PING: &str = r#"(.*)"#;', _crate_text("api-lambda/src/event.rs")
+    )
+    assert ping is not None
+    assert ping.group(1) == API_WARMING_INPUT == '{"warm":true}'
+    assert json.loads(API_WARMING_INPUT) == {"warm": True}
+    _, schedule = _named(_template(), "AWS::Scheduler::Schedule", "Name", WARMING_SCHEDULE)
+    assert schedule["Target"]["Input"] == ping.group(1)
+    # The binary answers it, and a near miss is still the 400 it was (D129).
+    main = _crate_text("api-lambda/src/main.rs")
+    assert "Payload::WarmingPing =>" in main
+    assert 'tracing::info!("Request other other: status {}", response.status);' in main
+
+
+def test_the_warming_schedules_role_may_invoke_the_api_function_and_nothing_else() -> None:
+    """Only EventBridge Scheduler in this account assumes it; one permission, the boundary, tag."""
+    template = _template()
+    function_id, _ = _function(template)
+    _, role = _named(template, "AWS::IAM::Role", "RoleName", WARMING_ROLE)
+    assert role["AssumeRolePolicyDocument"]["Statement"] == [
+        {
+            "Action": "sts:AssumeRole",
+            "Condition": {"StringEquals": {"aws:SourceAccount": ACCOUNT}},
+            "Effect": "Allow",
+            "Principal": {"Service": "scheduler.amazonaws.com"},
+        },
+    ]
+    assert [policy["PolicyName"] for policy in role["Policies"]] == ["InvokeApi"]
+    assert role["Policies"][0]["PolicyDocument"]["Statement"] == [
+        {
+            "Action": "lambda:InvokeFunction",
+            "Effect": "Allow",
+            "Resource": {"Fn::GetAtt": [function_id, "Arn"]},
+        },
+    ]
+    assert "ManagedPolicyArns" not in role
+    assert _resolved(role["PermissionsBoundary"]) == BOUNDARY_ARN
+    assert PROJECT_TAG in role["Tags"]
+
+
+def test_the_warming_schedule_and_its_role_have_the_project_prefix() -> None:
+    """Both names start with `itinerarywatch-`, as the execution policy's statements need (D47)."""
+    assert WARMING_SCHEDULE == API_WARMING_SCHEDULE_NAME == "itinerarywatch-api-warming"
+    assert WARMING_ROLE == API_WARMING_SCHEDULE_ROLE_NAME == "itinerarywatch-api-warming-schedule"
+    assert API_WARMING_EXPRESSION == "rate(3 minutes)"
 
 
 def test_the_execution_role_holds_the_tables_calls_the_queues_send_and_its_logs() -> None:

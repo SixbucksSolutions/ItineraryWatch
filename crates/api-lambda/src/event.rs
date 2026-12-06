@@ -1,4 +1,17 @@
-//! API Gateway's HTTP API payload format 2.0: the request event in, the response out.
+//! API Gateway's HTTP API payload format 2.0: the request event in, the response out; and the
+//! warming ping (D129), the one payload the function takes that is not API Gateway's.
+//!
+//! RFC 2119 keywords; the capitals are load-bearing.
+//!
+//! - **The warming ping is exactly [`WARMING_PING`], `{"warm":true}`**: a JSON object with one
+//!   key, `warm`, whose value is the boolean `true`, and nothing else ([`is_warming_ping`]). The
+//!   stack's schedule `itinerarywatch-api-warming` sends it every 3 minutes to keep one execution
+//!   environment warm (D129, #74). **A payload API Gateway sends MUST NOT be mistaken for it**:
+//!   payload format 2.0 always holds `version`, `rawPath` and `requestContext`, so no event of it
+//!   is a one-key object.
+//! - **Every other payload is read as a request** ([`Payload::read`]), and one that is not a
+//!   payload format 2.0 request is still the 400 it was ([`ApiResponse::bad_event`]), a near miss
+//!   at the ping, such as `{"warm":false}` or `{"warm":true,"x":1}`, included.
 
 use std::fmt;
 
@@ -57,6 +70,48 @@ impl fmt::Display for BadEvent {
 }
 
 impl std::error::Error for BadEvent {}
+
+/// The warming ping's payload (D129, E0.8-T02-S03), as the stack's schedule sends it:
+/// `infra/itinerarywatch_infra/api.py` sets the same text as the schedule's input, and
+/// `infra/tests/test_api.py` checks the two are equal.
+pub const WARMING_PING: &str = r#"{"warm":true}"#;
+
+/// Whether `event` is the warming ping: exactly a JSON object with one key, `warm`, whose value is
+/// the boolean `true`. Anything else, `{"warm":false}`, `{"warm":"true"}`, `{"warm":true,"x":1}`
+/// and every API Gateway event alike, is not.
+#[must_use]
+pub fn is_warming_ping(event: &Value) -> bool {
+    event
+        .as_object()
+        .is_some_and(|object| object.len() == 1 && object.get("warm") == Some(&Value::Bool(true)))
+}
+
+/// What one invocation's payload is: the warming ping, a request, or neither.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Payload {
+    /// The warming ping ([`is_warming_ping`]), which the function answers at once, with no store,
+    /// queue or network call, and does not log as a request.
+    WarmingPing,
+    /// A payload format 2.0 request ([`ApiRequest::from_event`]).
+    Request(ApiRequest),
+    /// A payload that is neither, which the function answers with [`ApiResponse::bad_event`].
+    Malformed(BadEvent),
+}
+
+impl Payload {
+    /// The payload in `event`: the warming ping if it is exactly that, and otherwise what
+    /// [`ApiRequest::from_event`] reads, a request or the reason it is none.
+    #[must_use]
+    pub fn read(event: &Value) -> Self {
+        if is_warming_ping(event) {
+            return Self::WarmingPing;
+        }
+        match ApiRequest::from_event(event) {
+            Ok(request) => Self::Request(request),
+            Err(refusal) => Self::Malformed(refusal),
+        }
+    }
+}
 
 impl ApiRequest {
     /// The request in `event`: `requestContext.http.method` and `rawPath`, which MUST be strings;
@@ -330,6 +385,76 @@ mod tests {
             assert!(text.starts_with("The "), "{text}");
             assert!(!text.contains("a.b.c"), "{text}");
         }
+    }
+
+    #[test]
+    fn the_warming_ping_is_recognised_exactly() {
+        let ping: Value = serde_json::from_str(WARMING_PING).expect("JSON");
+        assert_eq!(ping, json!({"warm": true}));
+        assert!(is_warming_ping(&ping));
+        assert_eq!(Payload::read(&ping), Payload::WarmingPing);
+        // The schedule's input is a string, so spacing MUST NOT matter once it is parsed.
+        let spaced: Value = serde_json::from_str("{ \"warm\" : true }").expect("JSON");
+        assert_eq!(Payload::read(&spaced), Payload::WarmingPing);
+    }
+
+    #[test]
+    fn a_near_miss_at_the_ping_is_still_the_400() {
+        let near_misses = [
+            json!({"warm": false}),
+            json!({"warm": "true"}),
+            json!({"warm": 1}),
+            json!({"warm": null}),
+            json!({"Warm": true}),
+            json!({"warm ": true}),
+            json!({"warm": true, "x": 1}),
+            json!({"warm": {"warm": true}}),
+            json!([{"warm": true}]),
+            json!({}),
+            json!("warm"),
+            json!(true),
+            json!(null),
+        ];
+        for near_miss in near_misses {
+            assert!(!is_warming_ping(&near_miss), "{near_miss}");
+            assert!(
+                matches!(Payload::read(&near_miss), Payload::Malformed(_)),
+                "{near_miss}"
+            );
+        }
+        // The binary answers `Malformed` exactly as it answered a malformed event before (D129).
+        assert_eq!(
+            ApiResponse::bad_event().to_event()["statusCode"],
+            json!(400)
+        );
+    }
+
+    #[test]
+    fn no_api_gateway_event_is_taken_for_the_ping() {
+        // A request, a bare one, and one carrying `"warm": true` beside its own fields.
+        let mut bare = event();
+        let object = bare.as_object_mut().expect("An object");
+        for field in [
+            "headers",
+            "body",
+            "isBase64Encoded",
+            "rawQueryString",
+            "cookies",
+        ] {
+            object.remove(field);
+        }
+        let mut with_warm = event();
+        with_warm["warm"] = json!(true);
+        for case in [event(), bare, with_warm] {
+            assert!(!is_warming_ping(&case));
+            let Payload::Request(request) = Payload::read(&case) else {
+                panic!("A request: {case}");
+            };
+            assert_eq!(request, ApiRequest::from_event(&case).expect("A request"));
+        }
+        // And the ping is no request: the two never overlap.
+        let ping: Value = serde_json::from_str(WARMING_PING).expect("JSON");
+        assert!(ApiRequest::from_event(&ping).is_err());
     }
 
     #[test]

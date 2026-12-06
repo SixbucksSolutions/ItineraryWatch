@@ -10,7 +10,7 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 
 | Stack | Holds |
 | --- | --- |
-| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51); and the checker (E0.4-T03-S01), which is the function `itinerarywatch-checker`, its log group, its execution role `itinerarywatch-checker-execution`, the checks queue `itinerarywatch-checks.fifo` that triggers it, one search a message, and its dead-letter queue `itinerarywatch-checks-dlq.fifo`, and the dispatcher `itinerarywatch-dispatcher`, its log group, its execution role `itinerarywatch-dispatcher-execution`, the schedule `itinerarywatch-dispatcher-daily` that runs it once a day to queue the day's searches, and that schedule's role `itinerarywatch-dispatcher-schedule` (E0.7-T04-S01); and the rehearsal and the history function (E0.4-T03-S02), which are the functions `itinerarywatch-rehearsal` and `itinerarywatch-history`, their log groups, their execution roles `itinerarywatch-rehearsal-execution` and `itinerarywatch-history-execution`, and the role `itinerarywatch-github-history` that `rehearsal-run.yml`, `history-show.yml`, `check-run.yml` and `summary-run.yml` assume to invoke them, the checker and the notifier; and the notifier (E0.6-T03-S01), which is SES's domain identity `itinerarywatch.com` with Easy DKIM, whose three DKIM records are the stack's outputs, the function `itinerarywatch-notifier`, its log group, its execution role `itinerarywatch-notifier-execution`, the schedule `itinerarywatch-notifier-daily` that runs it once a day as the day's backstop, at 12:00 UTC, and that schedule's role `itinerarywatch-notifier-schedule`; and the API (E0.7-T04-S02), which is the HTTP API `itinerarywatch-api`, its `$default` stage and route, its custom domain `api.itinerarywatch.com` and that domain's API mapping when `apiCertificateId` is set, the function `itinerarywatch-api`, its log group and its execution role `itinerarywatch-api-execution` |
+| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51); and the checker (E0.4-T03-S01), which is the function `itinerarywatch-checker`, its log group, its execution role `itinerarywatch-checker-execution`, the checks queue `itinerarywatch-checks.fifo` that triggers it, one search a message, and its dead-letter queue `itinerarywatch-checks-dlq.fifo`, and the dispatcher `itinerarywatch-dispatcher`, its log group, its execution role `itinerarywatch-dispatcher-execution`, the schedule `itinerarywatch-dispatcher-daily` that runs it once a day to queue the day's searches, and that schedule's role `itinerarywatch-dispatcher-schedule` (E0.7-T04-S01); and the rehearsal and the history function (E0.4-T03-S02), which are the functions `itinerarywatch-rehearsal` and `itinerarywatch-history`, their log groups, their execution roles `itinerarywatch-rehearsal-execution` and `itinerarywatch-history-execution`, and the role `itinerarywatch-github-history` that `rehearsal-run.yml`, `history-show.yml`, `check-run.yml` and `summary-run.yml` assume to invoke them, the checker and the notifier; and the notifier (E0.6-T03-S01), which is SES's domain identity `itinerarywatch.com` with Easy DKIM, whose three DKIM records are the stack's outputs, the function `itinerarywatch-notifier`, its log group, its execution role `itinerarywatch-notifier-execution`, the schedule `itinerarywatch-notifier-daily` that runs it once a day as the day's backstop, at 12:00 UTC, and that schedule's role `itinerarywatch-notifier-schedule`; and the API (E0.7-T04-S02), which is the HTTP API `itinerarywatch-api`, its `$default` stage and route, its custom domain `api.itinerarywatch.com` and that domain's API mapping when `apiCertificateId` is set, the function `itinerarywatch-api`, its log group and its execution role `itinerarywatch-api-execution`, and the schedule `itinerarywatch-api-warming` that pings that function every 3 minutes to keep it warm, and that schedule's role `itinerarywatch-api-warming-schedule` (E0.8-T02-S03, D129) |
 | `itinerarywatch-deploy-role` | GitHub's OIDC provider for `token.actions.githubusercontent.com`, and the role `itinerarywatch-github-deploy`, which only this repository's `main` branch MAY assume |
 
 - **The deploy role's trust policy** has one statement: it accepts
@@ -753,7 +753,9 @@ which `app_stack.py` calls with the data table and the checks queue).
 - **`itinerarywatch-api` is a Rust Lambda function**, built from `crates/api-lambda` with
   `cargo lambda build --release --arm64 --bin api-lambda --locked`, on `provided.al2023` on arm64,
   with 256 MB and a 25-second timeout ("The API's timeout"). API Gateway invokes it synchronously,
-  so Lambda's asynchronous retries never apply.
+  so Lambda's asynchronous retries never apply to a request; **its warming schedule invokes it
+  asynchronously, and Lambda's two retries of a failed ping are turned off**
+  (`MaximumRetryAttempts` 0, "The warming schedule", below).
 - **It has no reserved concurrency.** The stage's throttle bounds what reaches it, and a
   reservation would take from the account's unreserved pool, which agentspace shares (D46), only to
   turn requests the throttle lets through into 500s. The checker's and the notifier's reservations
@@ -790,9 +792,63 @@ which `app_stack.py` calls with the data table and the checks queue).
   - **`SendToTheChecksQueue`**: `sqs:SendMessage` on the checks queue only.
   - **`WriteOwnLogs`**: `logs:CreateLogStream` and `logs:PutLogEvents` on its log group.
 - **API Gateway MAY invoke the function** through a Lambda permission on the HTTP API's own ARN,
-  and nothing else MAY; `itinerarywatch-github-history` gets nothing new, so no workflow invokes it.
+  and so MAY the warming schedule's role, below, and nothing else MAY;
+  `itinerarywatch-github-history` gets nothing new, so no workflow invokes it.
 - **The role carries `itinerarywatch-boundary`**, and every resource the tag `project:
   itinerarywatch`.
+
+#### The warming schedule (E0.8-T02-S03, D129, #74)
+
+**A cold start added about 500 ms to a request, and an environment was kept for 5 minutes of quiet
+and lost by 6** (`docs/research/cold-start.md`), so at the family's traffic nearly every first
+call of a visit met a cold function. **Terry chose a warming invocation every 3 minutes** (D129),
+which keeps one execution environment warm with two minutes of margin, for about two cents a month
+before the free tiers.
+
+- **The schedule, `itinerarywatch-api-warming`**, is an EventBridge Scheduler schedule in the
+  `default` group, `rate(3 minutes)`, with no flexible window, no retry and no time zone, since a
+  rate has no time of day. **It invokes `itinerarywatch-api` directly**, not through API Gateway,
+  so the stage's throttle and CORS play no part, **with the constant input `{"warm":true}`**.
+- **The function answers that ping at once** (`crates/README.md`, "`api-lambda`"): after it
+  checks its configuration, and before it reads a token, a store or the queue, it returns `null`
+  and logs nothing above debug. **A ping MUST NOT be logged as a failed request** (D129). Every
+  other payload that is not an API Gateway event, a near miss such as `{"warm":false}` included,
+  is still the `400` it was. **A misconfigured deploy writes an error line naming the variable to
+  the function's log within 3 minutes**, which Terry MAY read. Nothing monitors or alarms on it:
+  the asynchronous invocation has no destination, and no agent reads CloudWatch. Lambda's own
+  `START`, `END` and `REPORT` lines are still written for each ping, as for any invocation.
+- **The schedule's role, `itinerarywatch-api-warming-schedule`**, MAY invoke the API function
+  and nothing else (`InvokeApi`), only EventBridge Scheduler in this account MAY assume it
+  (`aws:SourceAccount`), and it carries `itinerarywatch-boundary`, whose `InvokeFunctions` allows
+  `lambda:InvokeFunction` on `itinerarywatch-*`.
+- **The schedule invokes asynchronously**, so the function's asynchronous invocation's settings
+  turn Lambda's two retries off (`AWS::Lambda::EventInvokeConfig`, `MaximumRetryAttempts` 0), as
+  the dispatcher's and the notifier's do: a failed ping is not sent again, and the next comes 3
+  minutes later. A request through API Gateway is synchronous, and is not touched by it.
+- **What it does not do**: a burst still meets a cold environment for each request past the
+  first that overlaps, a deploy that changes the function leaves the next call cold until the
+  next ping, and API Gateway is not warmed. **These are accepted** (D129).
+- **`tests/test_api.py` checks** the schedule, its expression, its target and input, that the
+  input is byte for byte the crate's `WARMING_PING`, the role's one permission, its trust, its
+  boundary and its tag, and the asynchronous invocation's settings.
+
+#### The warming schedule needs no policy change
+
+**The deploy policy was checked against the policy files before the schedule was built** (D47,
+D129), since `itinerarywatch-cfn-exec-2` is at IAM's limit of five versions (D117). **No statement
+of either execution policy or of the boundary changes**: the deploy makes three resources, each of
+a kind the stack already has, and calls only what the dispatcher's schedule, its role and its
+function's asynchronous settings already call.
+
+| Resource | Calls CloudFormation makes | Allowed by |
+| --- | --- | --- |
+| `AWS::Scheduler::Schedule` `itinerarywatch-api-warming` | `scheduler:CreateSchedule`, `GetSchedule`, `UpdateSchedule`, `DeleteSchedule` on `schedule/default/itinerarywatch-api-warming`; `iam:PassRole` of its role to `scheduler.amazonaws.com` | `Schedules` in `itinerarywatch-cfn-exec-2`; `PassRoles` |
+| `AWS::IAM::Role` `itinerarywatch-api-warming-schedule` | `iam:CreateRole` and `iam:PutRolePolicy` with the boundary; `iam:GetRole`, `GetRolePolicy`, `ListRolePolicies`, `ListAttachedRolePolicies`, `TagRole`, `UntagRole`, `UpdateRole`, `UpdateRoleDescription`, `UpdateAssumeRolePolicy`, `DeleteRolePolicy`, `DeleteRole` | `RolesWithBoundary`; `Roles` |
+| `AWS::Lambda::EventInvokeConfig` on `itinerarywatch-api` | `lambda:PutFunctionEventInvokeConfig`, `GetFunctionEventInvokeConfig`, `UpdateFunctionEventInvokeConfig`, `DeleteFunctionEventInvokeConfig` on the function and its `$LATEST` | `Functions` |
+
+**At run time** the schedule's role calls `lambda:InvokeFunction` on `itinerarywatch-api`, which
+the boundary's `InvokeFunctions` allows. `tests/test_policies.py` lists each call and checks it
+against the statement meant to allow it, and that the role is made only with the boundary.
 
 #### The API's timeout
 
@@ -873,8 +929,9 @@ against the statement meant to allow it:
   OpenAPI body in S3, **and the integration's `iam:PassRole`**, for an integration's credentials
   role, are never called, since the stack uses neither, and are left out.
 - **The function, its permission, its log group and its role** are of the checker's types with the
-  checker's settings, less the reserved concurrency and the asynchronous invocation's settings,
-  named `itinerarywatch-api*`, so they are allowed under `Functions`, `LogGroups`,
+  checker's settings, less the reserved concurrency and, until E0.8-T02-S03's warming schedule
+  ("The warming schedule needs no policy change"), the asynchronous invocation's settings, named
+  `itinerarywatch-api*`, so they are allowed under `Functions`, `LogGroups`,
   `RolesWithBoundary`, `Roles` and `PassRoles`, and no statement lets CloudFormation invoke it.
 - **At run time** the boundary's `TableData`, `WriteLogs` and `QueueMessages` (E0.7-T04-S01)
   allow what the role uses.
