@@ -4,6 +4,12 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 This folder holds the records of the runs:
 
+- [`v0.8-web-app.md`](v0.8-web-app.md): the demo of v0.8's web app, on 2026-12-06 UTC: Terry's
+  Google sign-in at `itinerarywatch.com`, his real watch, a throwaway watch made, renamed and
+  removed, his time zone set from the browser's, the rehearsal's steps 1 and 2 and the notifier's
+  step 2 in 3 runs, the summary email and the Eclipse sailing's history page opened from its link,
+  and the API's root answering 404, with the first real summary's links to be filled in from
+  2026-12-07 and T06's check after its deploy (E0.8-T05-S01, [docs/epics/v0.8.md](../epics/v0.8.md)).
 - [`v0.7-accounts.md`](v0.7-accounts.md): the demo of v0.7's accounts, on 2026-12-05 UTC: the second
   user's address verified in SES and invited from Clerk's dashboard, two users each logging in, each
   making, changing and removing a watch through the API that the other reads as 404, and Terry's
