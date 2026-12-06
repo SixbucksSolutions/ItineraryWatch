@@ -12,7 +12,7 @@
 <ul>
   <li>
     Your email address. ItineraryWatch receives it from Clerk, its sign-in service, each time you
-    sign in, and uses it to know which account is yours and to send your watches' summaries.
+    sign in, and uses it to send your watches' summaries and to show it to you.
   </li>
   <li>Your time zone, if you set one, for showing times to you.</li>
   <li>Your watches: each one's title and its search URLs.</li>
@@ -38,25 +38,27 @@
   search it is or its URL.
 </p>
 <p>
-  The operator of this instance can read everything it keeps. When a search cannot be read, the
-  operator is emailed about it, with the search's URL.
+  The operator of this instance can read everything it keeps, and can also see what Clerk keeps
+  about you, in Clerk's dashboard. When a search cannot be read, the operator is emailed about it,
+  with the search's URL.
 </p>
 
 <h2>What ItineraryWatch receives from Google</h2>
 <p>
-  If you sign in with Google, Google shares your Google account's email address, name and profile
-  picture with Clerk, under the openid, email and profile permissions, and Clerk keeps them with
-  your sign-in account. ItineraryWatch itself receives only your email address, and uses it only as
-  this policy says. It does not sell it, use it for advertising or to train AI models, or share it
-  with anyone but the services below. ItineraryWatch's use of information received from Google
-  follows the Google API Services User Data Policy, including its Limited Use requirements.
+  If you sign in with Google, Google shares your Google account's email address, name and picture
+  with Clerk, under the openid, email and profile permissions, and Clerk keeps them, as below.
+  ItineraryWatch itself receives only your email address, and uses it only as this policy says. It
+  does not sell it, use it for advertising or to train AI models, or share it with anyone but the
+  services below. ItineraryWatch's use and transfer of information received from Google follows the
+  Google API Services User Data Policy.
 </p>
 
 <h2>Who handles it</h2>
 <ul>
   <li>
-    Clerk runs sign-in and your session, and keeps your sign-in details: your email address, your
-    password if you set one, and your Google account's details if you sign in with Google. It sends
+    Clerk runs sign-in and your session. It keeps your email address, your password if you set one,
+    your Google account's email address, name and picture if you sign in with Google, and for each
+    session the browser, the device, the IP address and the approximate place it came from. It sends
     your invitation and your sign-in codes. Its sign-in pages are at accounts.itinerarywatch.com.
   </li>
   <li>Google, if you sign in with Google, confirms to Clerk who you are.</li>
@@ -80,22 +82,18 @@
 
 <h2>Cookies and tracking</h2>
 <p>
-  ItineraryWatch sets no cookie of its own, keeps nothing of its own in your browser, and tracks no
-  one: it has no analytics and no advertising, and its pages load no script but their own and
-  Clerk's.
+  ItineraryWatch sets no cookie of its own and tracks no one: it has no analytics and no
+  advertising, and its pages load no script from anywhere but itinerarywatch.com. Your browser keeps
+  a copy of the sailing histories you open until the next day's check, in its ordinary cache.
 </p>
-<p>Clerk sets its own cookies to keep you signed in, and uses them for nothing else:</p>
-<ul>
-  <li>
-    On clerk.itinerarywatch.com, Clerk's sign-in service, a cookie that holds your sign-in session,
-    which no page's script can read.
-  </li>
-  <li>
-    On itinerarywatch.com, a session token that lasts 60 seconds and is renewed while you are signed
-    in, which holds Clerk's id for you and your email address; and a cookie that records when your
-    sign-in last changed.
-  </li>
-</ul>
+<p>
+  Clerk sets the cookies it needs to keep you signed in, on itinerarywatch.com and on
+  clerk.itinerarywatch.com, its own address. Clerk says they are required for sign-in to work, and
+  that it does not use them to track you across websites. One of them, on itinerarywatch.com, holds
+  a session token that lasts 60 seconds and is renewed while a page is open; it holds Clerk's id for
+  you, your session's id and your email address. Your sign-in session itself is kept in a cookie on
+  clerk.itinerarywatch.com that no page's script can read.
+</p>
 
 <h2>Emails</h2>
 <p>
@@ -107,12 +105,14 @@
 <ul>
   <li>
     Your watches are kept until you remove them. You can remove any of your watches yourself, and it
-    is deleted at once; its summaries' records and the searches' shared history stay.
+    is deleted at once. Its summaries' records are kept until your account is removed, and the
+    searches' shared history stays.
   </li>
   <li>
     Your account is kept until you ask for it to be removed: ItineraryWatch has no way yet for you
     to remove it yourself. Ask at the contact address below, and the operator removes your account,
-    your watches and their summaries' records, and your account at Clerk.
+    your watches and their summaries' records, your account at Clerk, and your address's
+    registration with Amazon SES.
   </li>
   <li>
     The database keeps backups for 35 days, so a removed record can stay in them for up to 35 days.
@@ -140,6 +140,6 @@
 <h2>Changes</h2>
 <p>
   Changes to this policy are posted on this page, with a new effective date. If a change affects how
-  your email address or your information from Google is used, the operator emails you before it
-  takes effect.
+  your email address or your information from Google is used, the operator emails you, and asks for
+  your agreement, before it takes effect.
 </p>

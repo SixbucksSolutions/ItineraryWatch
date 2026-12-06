@@ -11,7 +11,7 @@ signed-out home page at `/`, which says what ItineraryWatch is. Sign-in is E0.8-
 
 | Path | Page | Component | Made by |
 | --- | --- | --- | --- |
-| `/` | `home` | `src/pages/Home.svelte`: what ItineraryWatch is, and a link to `/privacy` | E0.8-T01-S01 |
+| `/` | `home` | `src/pages/Home.svelte`: what ItineraryWatch is, and a link to `/privacy` | E0.8-T01-S01; the link to `/privacy`, E0.8-T02-S02 |
 | `/privacy` | `privacy` | `src/pages/Privacy.svelte`: the instance's privacy policy, signed in or out, and the privacy policy of its Google OAuth app (D120 10) | E0.8-T02-S02 |
 | Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page | E0.8-T01-S01 |
 
