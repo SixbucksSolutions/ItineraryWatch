@@ -180,8 +180,7 @@ pub(crate) fn check_token_settings(settings: &TokenSettings) -> Result<(), Confi
 /// Whether `text` is `https://` and a host of lowercase letters, digits, `-` and `.`, in labels
 /// that are not empty and neither start nor end with `-`, with nothing after it.
 ///
-/// **The rule also makes the text safe in the demo page's HTML and its Content-Security-Policy**:
-/// it holds no quote, angle bracket, space, semicolon or comma.
+/// The rule holds no quote, angle bracket, space, semicolon or comma, so no origin can carry one.
 fn is_origin(text: &str) -> bool {
     let Some(host) = text.strip_prefix("https://") else {
         return false;

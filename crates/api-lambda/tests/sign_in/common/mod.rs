@@ -10,7 +10,6 @@ use std::sync::OnceLock;
 
 use account::{AccountStore, Identity, MemoryAccountStore, User, UserId};
 use api_lambda::{Api, ApiRequest, ApiResponse, Caller, Handled, Refusal, TokenSettings, Verifier};
-use aws_lc_rs::digest;
 use aws_lc_rs::encoding::{AsDer, PublicKeyX509Der};
 use aws_lc_rs::hmac;
 use aws_lc_rs::rand::SystemRandom;
@@ -23,9 +22,9 @@ use history::MemoryStore;
 use serde_json::{Map, Value, json};
 use watch::MemoryWatchStore;
 
-/// The issuer every good token names, and the page loads `ClerkJS` from.
+/// The issuer every good token names.
 pub(crate) const ISSUER: &str = "https://clerk.example.com";
-/// The one authorized party: the origin of the page that asks Clerk for a token.
+/// The one authorized party: the origin of the web app that asks Clerk for a token.
 pub(crate) const ORIGIN: &str = "https://api.example.com";
 /// A publishable key in Clerk's shape, which is public by design.
 pub(crate) const PUBLISHABLE_KEY: &str = "pk_test_Y2xlcmsuZXhhbXBsZS5jb20k";
@@ -622,21 +621,14 @@ pub(crate) fn check_every_response(request: &ApiRequest, response: &ApiResponse)
     let content_type = response
         .header("content-type")
         .unwrap_or_else(|| panic!("A Content-Type is sent, {context}"));
-    if content_type == "text/html; charset=utf-8" {
-        assert!(
-            response.header("content-security-policy").is_some(),
-            "The page carries a Content-Security-Policy, {context}"
-        );
-    } else {
-        assert!(
-            content_type.starts_with("application/json"),
-            "The Content-Type is JSON or HTML, not {content_type}, {context}"
-        );
-        let json: Value = serde_json::from_str(body)
-            .unwrap_or_else(|error| panic!("The body is JSON ({error}), {context}"));
-        if response.status >= 400 {
-            assert_error_shape(&json, &context);
-        }
+    assert!(
+        content_type.starts_with("application/json"),
+        "The Content-Type is JSON, not {content_type}, {context}"
+    );
+    let json: Value = serde_json::from_str(body)
+        .unwrap_or_else(|error| panic!("The body is JSON ({error}), {context}"));
+    if response.status >= 400 {
+        assert_error_shape(&json, &context);
     }
 
     let facts = facts_of(request);
@@ -732,24 +724,6 @@ fn check_addresses(response: &ApiResponse, own: Option<&str>, context: &str) {
 pub(crate) fn assert_nothing_stored(store: &MemoryAccountStore) {
     assert_eq!(store.user_ids().len(), 0, "A user item was stored");
     assert_eq!(store.identity_count(), 0, "An identity item was stored");
-}
-
-/// The inline script's bytes in the page: those between `<script>` and `</script>`.
-pub(crate) fn inline_script(page: &str) -> &str {
-    let start = page
-        .find("<script>")
-        .expect("The page has an inline <script>")
-        + "<script>".len();
-    let length = page[start..]
-        .find("</script>")
-        .expect("The inline script ends");
-    &page[start..start + length]
-}
-
-/// The CSP's `sha256-` source for `script`, in standard base64, as a source expression.
-pub(crate) fn csp_hash_source(script: &str) -> String {
-    let digest = digest::digest(&digest::SHA256, script.as_bytes());
-    format!("'sha256-{}'", STANDARD.encode(digest.as_ref()))
 }
 
 /// A random version 4 UUID's text that no test user has.

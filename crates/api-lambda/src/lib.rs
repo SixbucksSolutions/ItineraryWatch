@@ -1,7 +1,7 @@
-//! The API Lambda function's library (E0.7-T02-S01, E0.7-T03-S01, E0.8-T01-S01, E0.8-T01-S02; D92,
-//! D104, D106, D108, D112, D113, D120, D127): API Gateway's HTTP API payload format 2.0 in and out
+//! The API Lambda function's library (E0.7-T02-S01, E0.7-T03-S01, E0.8-T01-S01, E0.8-T01-S02,
+//! E0.8-T04-S01; D92, D104, D106, D108, D112, D113, D120, D127, D139): API Gateway's HTTP API payload format 2.0 in and out
 //! ([`ApiRequest`], [`ApiResponse`]), Clerk's session token verified with no network call
-//! ([`Verifier`]), and the routes ([`Api`]): `GET /`, the demo page; `POST /login`; `GET` and
+//! ([`Verifier`]), and the routes ([`Api`]): `POST /login`; `GET` and
 //! `PATCH /users/{id}`; `GET` and `POST /watches`; `GET`, `PATCH` and `DELETE /watches/{id}`; read
 //! from the history alone, `GET /sailings/{line}/{ship}/{date}?user={id}`, a sailing's history, and
 //! `GET /sailings?watch={id}`, the sailings a watch's searches have listed; and `OPTIONS` on every
@@ -36,7 +36,8 @@
 //!   the token, any store, the history's included, or the queue, and carries `Cache-Control`
 //!   alone: no `Allow`, and no CORS header, since API Gateway adds the CORS configuration's
 //!   headers, its max-age of a day among them, to the function's answer. **No `Allow` list MAY
-//!   name `OPTIONS`.** A path no route has is the one 404 whatever the method, `OPTIONS` included.
+//!   name `OPTIONS`.** A path no route has, `/` since E0.8-T04-S01 included, is the one 404 whatever the method,
+//!   `OPTIONS` included.
 //! - **The API MUST read only the user its caller's identity points at** (D108), and answers 404
 //!   for any other id, a malformed one, and a caller with no user yet.
 //! - **A watch is read, changed and removed only by its owner, and every other case is the one
@@ -73,9 +74,9 @@
 //!   ([`max_age`]), by which the day's checks are done (D83, D117, D120, 8). No shared cache MAY
 //!   store either. Every error is JSON, `{"error": "<code>", "message": "<a sentence>"}`. A
 //!   removal and a preflight are each a 204 with no body.
-//! - **The demo page is one HTML document with one inline script** (D106), sent with a
-//!   Content-Security-Policy whose `script-src` holds that script's SHA-256, computed from the
-//!   same constant the page embeds. It MUST be removed when v0.8's web app ships.
+//! - **The API serves no page**: v0.7's demo page at `/` was removed by E0.8-T04-S01 (D120, 9,
+//!   D139), when the web app shipped. **`/` is no route**, so `GET`, `HEAD`, `OPTIONS`, `DELETE`
+//!   and every other method on it get the one 404 an unknown path gets (D113, D127).
 //! - **Every request's store and queue calls MUST end within [`REQUEST_DEADLINE`] of the
 //!   invocation's start** (E0.7-T04-S02, D111, D113), so that the function answers before API
 //!   Gateway's 29-second integration timeout: the binary gives its three stores and its queue that
@@ -92,7 +93,6 @@ use std::time::Duration;
 mod api;
 mod config;
 mod event;
-mod page;
 mod sailings;
 mod token;
 mod watches;
