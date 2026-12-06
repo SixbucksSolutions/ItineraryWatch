@@ -78,6 +78,7 @@ dependencies = [
  "summary",
  "tokio",
  "utc",
+ "uuid",
  "watch",
 ]
 

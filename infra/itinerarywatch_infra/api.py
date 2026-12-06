@@ -3,19 +3,18 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 An API Gateway HTTP API, payload format 2.0, whose one `$default` route sends every path and
-method to the function `itinerarywatch-api`, which answers 404 and 405 itself and verifies Clerk's
-session token itself (D106), so it has no authorizer. Its `$default` stage is throttled, as the
-guard on cost (D105). **Its default `execute-api` endpoint is off**, and there is no CDN (D104): the
-API is reached at its custom domain only, which is added once the owner's certificate's id is
-configured (`apiCertificateId`, D115); with none, the API is deployed and unreachable.
+method to the function `itinerarywatch-api`, which answers 404, 405 and the CORS preflight's 204
+itself (D127) and verifies Clerk's session token itself (D106), so it has no authorizer. Its
+`$default` stage is throttled, as the guard on cost (D105). **Its default `execute-api` endpoint is
+off**, and there is no CDN (D104): the API is reached at its custom domain only, which is added once
+the owner's certificate's id is configured (`apiCertificateId`, D115); with none, the API is
+deployed and unreachable.
 
 **CORS is API Gateway's own** (E0.8-T01-S01): the HTTP API's CORS configuration allows the web app's
 origin alone (`webOrigin`), and API Gateway puts the headers on each answer from the function, which
-sets none. **A preflight goes to an `OPTIONS /{proxy+}` route with no integration** (D127):
-`$default` catches `OPTIONS` too, and after S01's deploy it sent a preflight to the function, which
-answered 405. The function MUST NOT answer `OPTIONS`. That API Gateway answers a route with no
-integration from its CORS configuration is not documented, and the preflight after the deploy is
-what proves it.
+sets none. **A preflight reaches the function through `$default`**, which catches `OPTIONS` too,
+and the function answers it 204 (D127); an `OPTIONS /{proxy+}` route with no integration did not
+keep `OPTIONS` from it, and was removed.
 """
 
 import json
@@ -116,14 +115,6 @@ API_CORS_METHODS = (
 )
 API_CORS_HEADERS = ("Authorization", "Content-Type")
 API_CORS_MAX_AGE = Duration.days(1)
-# The preflight's route (D127). `$default` catches every method, `OPTIONS` included, so without a
-# more specific route API Gateway forwards a preflight to the function. AWS's documented remedy is
-# an `OPTIONS /{proxy+}` route with no authorization and an integration attached
-# (https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-cors.html). This one
-# deliberately has no integration, so that the function never sees `OPTIONS` on it. That API
-# Gateway answers such a route from the CORS configuration above is not documented: the preflight
-# from the host after the deploy is what proves it.
-API_PREFLIGHT_ROUTE_KEY = "OPTIONS /{proxy+}"
 
 # The longest queue URL the environment holds: SQS's in `us-east-2`, a 12-digit account id and the
 # queue's name. The stack's value is a token until deploy, so its size is checked as this one's.
@@ -218,16 +209,6 @@ def add_api(
             allow_credentials=False,
             max_age=API_CORS_MAX_AGE,
         ),
-    )
-    # Every preflight goes to this route, never to the function (D127): one `OPTIONS` route with no
-    # target and no authorizer. CDK's `HttpRoute` requires an integration, so it is the L1 route. A
-    # route takes no tags.
-    apigateway.CfnRoute(
-        http_api,
-        "PreflightRoute",
-        api_id=http_api.api_id,
-        route_key=API_PREFLIGHT_ROUTE_KEY,
-        authorization_type="NONE",
     )
     domain = _domain(stack, config)
     stage = apigateway.HttpStage(

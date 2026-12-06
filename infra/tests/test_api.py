@@ -15,7 +15,6 @@ from itinerarywatch_infra.api import (
     API_ANSWER_SECONDS,
     API_INTEGRATION_TIMEOUT_SECONDS,
     API_MANIFEST,
-    API_PREFLIGHT_ROUTE_KEY,
     API_REQUEST_DEADLINE_SECONDS,
     API_START_SECONDS,
     API_TABLE_ACTIONS,
@@ -500,40 +499,21 @@ def test_cors_allows_the_web_origin_alone_with_the_apis_methods_and_headers() ->
     assert "ExposeHeaders" not in api["CorsConfiguration"]
 
 
-def test_every_preflight_goes_to_a_route_with_no_integration() -> None:
-    """One `OPTIONS /{proxy+}` route, with no target and no authorizer (D127).
-
-    `$default` catches `OPTIONS` too: after S01's deploy it sent a preflight to the function, which
-    answered 405. AWS's documented remedy attaches an integration to this route; it deliberately has
-    none, so that the function never sees `OPTIONS` on it. That API Gateway answers it from the CORS
-    settings is not documented, and the preflight from the host after the deploy proves it.
-    """
-    template = _template()
-    api_id, _ = _only(template, "AWS::ApiGatewayV2::Api")
-    routes = template.find_resources("AWS::ApiGatewayV2::Route")
-    assert sorted(route["Properties"]["RouteKey"] for route in routes.values()) == [
-        "$default",
-        API_PREFLIGHT_ROUTE_KEY,
-    ]
-    assert API_PREFLIGHT_ROUTE_KEY == "OPTIONS /{proxy+}"
-    _, preflight = _named(template, "AWS::ApiGatewayV2::Route", "RouteKey", API_PREFLIGHT_ROUTE_KEY)
-    assert preflight == {
-        "ApiId": {"Ref": api_id},
-        "RouteKey": "OPTIONS /{proxy+}",
-        "AuthorizationType": "NONE",
-    }
-
-
 @pytest.mark.parametrize("context", [{}, WITH_DOMAIN, {"webOrigin": "https://example.com"}])
-def test_the_preflight_route_is_always_beside_a_cors_configuration(
+def test_every_preflight_goes_to_the_function_through_default(
     context: Mapping[str, object],
 ) -> None:
-    """The preflight's route is answered from the API's CORS settings, which every synth has."""
+    """`$default` is the only route, so a preflight reaches the function, which answers 204 (D127).
+
+    PR #84's `OPTIONS /{proxy+}` route with no integration did not keep `OPTIONS` from the function:
+    after its deploy, a preflight at 9:53:10pm EST on 2026-12-05 was still the function's 405. The
+    route is removed, and API Gateway adds the CORS configuration's headers to the function's 204.
+    """
     template = _template(context)
+    routes = template.find_resources("AWS::ApiGatewayV2::Route")
+    assert [route["Properties"]["RouteKey"] for route in routes.values()] == ["$default"]
     _, api = _only(template, "AWS::ApiGatewayV2::Api")
     assert api["CorsConfiguration"]["AllowOrigins"]
-    assert api["CorsConfiguration"]["AllowMethods"]
-    _named(template, "AWS::ApiGatewayV2::Route", "RouteKey", API_PREFLIGHT_ROUTE_KEY)
 
 
 def test_cors_follows_a_self_hosters_web_origin() -> None:

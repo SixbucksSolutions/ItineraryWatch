@@ -56,6 +56,8 @@ aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-
 # The tests encode a key as PEM and tokens' parts by hand.
 base64 = "0.22.1"
 serde_json.workspace = true
+# The preflight's tests spell `OwnedWatchStore`'s owner, a UUID, in a store that counts its calls.
+uuid.workspace = true
 
 [lints]
 workspace = true
