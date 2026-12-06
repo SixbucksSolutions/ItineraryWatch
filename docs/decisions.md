@@ -2906,3 +2906,11 @@ The architect's calls, put to it by E0.8-T04-S01's dev lead before building.
    `DELETE /` included, as D127 has it for any path the function does not route.
 3. **D106's exception for inline JavaScript ends with the page**: no inline script MAY remain in
    anything the API serves.
+4. **A leftover `clerkPublishableKey` in the CDK context is ignored, not refused**, as
+   `checkerSearches` is: `infra/README.md` says so, and a test pins it.
+5. **The deploy MAY briefly answer 500**: CloudFormation can update the function's environment
+   before its code, and the old code refuses a configuration with no publishable key for those
+   seconds. At the family's traffic this is accepted, and no two-step deploy is made.
+6. **PR #93 MUST NOT merge before Terry has saved Clerk's Account Portal fallbacks** at
+   `https://itinerarywatch.com/`: otherwise an invitation or a sign-in from Clerk's own pages
+   would land on the API's JSON 404.
