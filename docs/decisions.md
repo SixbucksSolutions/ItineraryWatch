@@ -2869,3 +2869,26 @@ The architect's calls on PR #91, which E0.8-T03-S01's dev lead put to it.
 
 **A time in the user's stored zone stays unlabelled, and only the browser's zone is labelled**, as
 D120, 6 reads; labelling both would be a new call for Terry, and was not made.
+
+## D138: E0.8-T03-S02's calls on the sailing page and the web origin
+
+The architect's calls on PR #92, which E0.8-T03-S02's dev lead put to it.
+
+1. **The stack's `webOrigin` check is stricter than the notifier's**, and that is accepted: it
+   refuses a single-label host, a last label that starts with a digit, a host over 253
+   characters, a port and a trailing slash, which the notifier would accept. Whatever the stack
+   accepts, the notifier and the API accept unchanged, so a bad value fails CI before a deploy
+   (D124, 2).
+2. **The lines are named "Celebrity Cruises" and "Norwegian Cruise Line" on every web page**,
+   while a summary's section headings stay "Celebrity" and "Norwegian".
+3. **`POST /login` still runs on a "Not found" sailing path**, as on every page load (D135, 3).
+   No sailing call is made for it.
+4. **A listing's days are labelled "(UTC days)"** (D76), since they sit beside read times shown in
+   the user's zone.
+5. **No Rust test pins that the notifier accepts each origin the stack accepts.** The architect read
+   `summary::WebOrigin::parse` against the stack's pattern on 2026-12-06 and found it accepts
+   `https://itinerarywatch.com`, the one value configured; a change to either check SHOULD add that
+   test.
+
+**Merging PR #92 turns on the sailing links in real summaries**, with the page they open in the
+same merge. The first summary that carries them is checked when it arrives (D120, 2).
