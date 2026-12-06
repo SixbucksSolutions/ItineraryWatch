@@ -2678,6 +2678,13 @@ browser refuses a preflight that is not `2xx`. **Every call from the web app wit
   answer, as it did on the `405`, so that is certain to work. Attaching the `$default` integration
   to the route was refused as the fallback: whether API Gateway would then still answer a preflight
   itself is undocumented too.
+- **Result, 9:53pm EST on 2026-12-05: the route did not work.** After PR #84's deploy, a preflight
+  and an `OPTIONS` with no `Origin` were both answered `405` by the function, the preflight with
+  API Gateway's CORS headers, so the route with no integration does not keep `OPTIONS` from it.
+  **The fallback is adopted: the function MUST answer `OPTIONS` with `204`**, before
+  authentication, with no body, on every path it routes, an unknown path staying the one `404`
+  (D113), and the route is removed. API Gateway adds the CORS headers. The paragraph above that
+  says the function MUST NOT answer `OPTIONS` held only while the route was meant to work.
 - **No IAM change is needed**: `itinerarywatch-cfn-exec-2`'s `HttpApiChildren` statement allows
   `apigateway:POST` on `/apis/*/*`, which covers creating a route.
 - **It is E0.8-T01-S01's own work, finished in a second PR on card #77**, since S01 was to deliver
