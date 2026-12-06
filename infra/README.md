@@ -519,11 +519,21 @@ the boundary (`RolesWithBoundary`, `Roles`), all named `itinerarywatch-*`. At ru
   arm64, with 256 MB and a 900-second timeout. **Its payload MUST be exactly `{}`, the day's run,
   or `{"rehearsal": n}`, `n` from 1 to 4**, and it refuses any other before anything is read or
   sent; `crates/README.md` says what each does and what it returns.
-- **Its environment is the checker's table and the sender**: `ITINERARYWATCH_TABLE`,
-  `itinerarywatch-data`, and `ITINERARYWATCH_SENDER`, `summaries@itinerarywatch.com`. It reads the
-  day's searches from the watches (E0.7-T02-S02). **It also reads `ITINERARYWATCH_WEB_ORIGIN`, an
-  optional `https` origin, which the stack does not set yet** (E0.8-T03-S02 does), so that no
-  summary links to a sailing's page before the page exists (`crates/README.md`).
+- **Its environment is the checker's table, the sender and the web app's origin**:
+  `ITINERARYWATCH_TABLE`, `itinerarywatch-data`; `ITINERARYWATCH_SENDER`,
+  `summaries@itinerarywatch.com`; and `ITINERARYWATCH_WEB_ORIGIN`, `https://itinerarywatch.com`.
+  It reads the day's searches from the watches (E0.7-T02-S02).
+- **`ITINERARYWATCH_WEB_ORIGIN` is `webOrigin`, the origin the API's CORS allows**, set since
+  E0.8-T03-S02, the story that made the sailing's history page: with it, each summary links every
+  sailing to `<webOrigin>/sailings/<line>/<ship>/<date>` (`crates/README.md`, D124). **A malformed
+  value fails every run of the notifier** (D124, 2), so **synthesis MUST refuse any `webOrigin`
+  that is not `https://` and a lowercase domain name of two or more labels**, ASCII only, the last
+  label starting with a letter, with no port, path, query, fragment, trailing slash or whitespace.
+  That refuses every shape `summary::WebOrigin::parse` refuses, and more; `tests/test_notifier.py`
+  checks each refused shape, and that `cdk.json`'s value is the one the function is given. **The
+  change needs no IAM change**: CloudFormation sets a function's variables with
+  `lambda:UpdateFunctionConfiguration`, which `itinerarywatch-cfn-exec`'s `lambda:Update*` holds
+  (D47).
 - **Its reserved concurrency is 1.** Two runs at once are safe, since every watch's day and the
   owner's are claimed with a conditional write, but SES's sandbox sends at most one email a
   second, and a run sends its emails one after another. **So `summary-run.yml` invoked while the
@@ -2022,7 +2032,7 @@ context, set in the `context` block of `cdk.json` or with `-c key=value` on the 
 | `clerkPublicKey` | Terry's instance's RSA public key, D114's PEM | The instance's Clerk public key, as PEM text with its newlines, which a JSON string in `cdk.json` writes as `\n` |
 | `clerkAuthorizedParties` | `["<webOrigin>", "https://<apiDomainName>"]` | A JSON list of the origins a session token's `azp` MAY name |
 | `clerkPublishableKey` | `pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA` | The instance's Clerk publishable key |
-| `webOrigin` | `https://itinerarywatch.com`, in `cdk.json` too | The web app's origin, `https://` and a lowercase host with no path or port: the one origin the API's CORS allows, and the first authorized party. The web app's own configuration is `web/instance.json` (`web/README.md`) |
+| `webOrigin` | `https://itinerarywatch.com`, in `cdk.json` too | The web app's origin, `https://` and a lowercase domain name of two or more labels, with no port, path or trailing slash: the one origin the API's CORS allows, the first authorized party, and the origin of the summaries' sailing links (`ITINERARYWATCH_WEB_ORIGIN`). The web app's own configuration is `web/instance.json` (`web/README.md`) |
 
 - **The self-hoster's repository MUST have GitHub's immutable OIDC subject switched on**
   (`use_immutable_subject: true` in that call), since the trust policy names that form only.

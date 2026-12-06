@@ -10,7 +10,8 @@ home page at `/`, which says what ItineraryWatch is. E0.8-T02-S01 added signing 
 Account Portal, the signed-in `/` with the caller's watches, and `/settings`, the caller's time zone
 ([Signing in](#signing-in)). E0.8-T02-S02 added the privacy policy at `/privacy`, linked from
 every page. E0.8-T03-S01 added the watch pages: a new watch, a watch, and its change
-([The watch pages](#the-watch-pages)).
+([The watch pages](#the-watch-pages)). E0.8-T03-S02 added a sailing's history page at
+`/sailings/{line}/{ship}/{date}` ([A sailing's history](#a-sailings-history)).
 
 ## Its pages
 
@@ -22,6 +23,7 @@ every page. E0.8-T03-S01 added the watch pages: a new watch, a watch, and its ch
 | `/watches/new` | `watchNew` | `src/pages/WatchForm.svelte`: a new watch's form, a title and one search URL a line | E0.8-T03-S01 |
 | `/watches/{id}` | `watch` | `src/pages/Watch.svelte`: the watch's title, its searches with their latest checks and listed sailings, "Change" and "Remove" | E0.8-T03-S01 |
 | `/watches/{id}/change` | `watchChange` | `src/pages/WatchForm.svelte`: the form, filled in from the watch | E0.8-T03-S01 |
+| `/sailings/{line}/{ship}/{date}` | `sailing` | `src/pages/Sailing.svelte`: a sailing's versions, newest first, and the caller's searches that listed it; a 404 is `NotFound.svelte` itself | E0.8-T03-S02 |
 | Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page | E0.8-T01-S01 |
 
 - **Every page MUST link to `/privacy`**, from the footer in `src/App.svelte`, signed in or out:
@@ -48,6 +50,9 @@ every page. E0.8-T03-S01 added the watch pages: a new watch, a watch, and its ch
 | `src/home.ts`, `src/settings.ts` | The state of `/` and of `/settings` |
 | `src/watch-api.ts` | The client's watch routes and `GET /sailings?watch={id}`, the supported lines and their names, and the readers that check each answer's shape |
 | `src/watch-form.ts`, `src/watch-page.ts` | The state of the watch's form, new or changed, and of a watch's page |
+| `src/sailing.ts` | The state of a sailing's history page, and its words for a stop, a version and a listing |
+| `src/sailing-history.ts` | The sailing route's path and query, and the reader that checks its answer whole |
+| `src/sailing-path.ts`, `src/time.ts` | A sailing page's path by D124's encoding, and the dates and times a person reads (D67, D120 6) |
 | `src/testing.ts`, `src/fake-clerk.ts` | The tests' fakes: a `fetch` that records each request, and a Clerk whose every token is new |
 | `src/headers.ts` | Cloudflare's `_headers` file: the cache rules and the security headers |
 | `src/App.svelte`, `src/pages/*.svelte` | The components: markup and wiring only |
@@ -184,6 +189,10 @@ form of its own.
   token, a record not found, an unknown time zone, a caller with no user yet, API Gateway's
   throttling (429), a server error, API Gateway's own 5xx, a network failure, a sign-in that has
   ended and an answer of the wrong shape each have a sentence.
+- **A page MUST tell the API's one 404 by its failure's `notFound` flag, never by its words** (D137
+  2): `src/api.ts`' `Result` sets `notFound` on a 404 alone, so that changing a sentence can never
+  change what a page does. The watch's page, its change and a sailing's history each draw the one
+  "Not found" page from it.
 - **"Sign out"** calls Clerk's `signOut` with `redirectUrl` the app's `/`, the signed-out home page.
 - **What a page shows**: the signed-in `/` lists the caller's watches from `GET /watches`, each by
   its title and linked to `/watches/{id}`, with "New watch" (`/watches/new`) and "Settings".
@@ -259,6 +268,41 @@ to sign in, comes back to the page after, and calls no API; a sign-in that ends 
   `location.assign` in `src/main.ts` and records the path in the tests. Every module but `main.ts`
   MUST NOT touch `location`.
 - **No page shows a user's address, or a watch's id but in a link's path.**
+
+## A sailing's history
+
+**`/sailings/{line}/{ship}/{date}` shows one sailing's history** (E0.8-T03-S02, D120), from the
+API's `GET /sailings/{line}/{ship}/{date}?user={id}` (`crates/README.md`, `api-lambda`).
+
+- **The router decodes the ship's segment once, with `decodeURIComponent`**, which is the inverse
+  of D124's encoding (`src/sailing-path.ts`' `encodeSegment`), so a name goes path, page, API path
+  and back unchanged; `src/sailing-view.test.ts` checks a name holding a space, `(`, `)`, `*`,
+  `'`, `!`, `%` and non-ASCII letters. **The API's path MUST be built with `sailingPath`**, never
+  `encodeURIComponent` for a ship.
+- **Two kinds of ship name cannot be reached, and land on "Not found"**: a name holding `/`, whose
+  `%2F` API Gateway decodes into a segment break (D128), and a name that is exactly `.` or `..`,
+  which D124 leaves unencoded and a browser removes from the path as a dot segment. No ship of
+  either line has either. `src/router.test.ts` pins the summary's own test link, byte for byte.
+- **A `{line}` that is not `celebrity` or `norwegian`, a `{date}` that is not `YYYY-MM-DD`, and a
+  segment that is not valid percent-encoding are the one "Not found" page**, and the page asks the
+  API for no sailing. **So is the API's 404** (D113): the page draws `NotFound.svelte` itself, so
+  there is one wording. Every other failure is shown in words (`src/api.ts`' `WORDS`).
+- **The call sends `?user=` with the id `POST /login` returned** (D125), never a Clerk id; the id
+  is neither logged nor shown. **The reader checks the answer whole** (`src/sailing-history.ts`):
+  any part not of the route's shape is "an answer this page does not understand", and so are
+  versions whose numbers do not rise, oldest first. A listing's URL MUST be `https://`, since the
+  page puts it in a link, as for a watch's search.
+- **What it shows**: the ship, its line and its date; **the versions newest first**, each with its
+  itinerary, its days and their stops worded as a summary words them (D97), "At sea", a port's
+  "arrives" and "departs", a scenic cruising's "starts" and "ends", each time the line's local time
+  with no zone (`localTime`, D57, D67) and left out when the record has none; when it was first and
+  last read, in the stored zone or else the browser's, labelled (`instant`, D120 6); and what
+  changed from the version before, in the API's words, with none for the first. Then **the
+  caller's searches that listed it**: each one's line, its URL, whether it lists the sailing now,
+  and the UTC days it listed it (D76).
+- **Signed out, the page asks the visitor to sign in**, comes back to the same path, and asks the
+  API for nothing. A 401 is shown in words; a token Clerk does not give offers "Sign in", as on
+  every page.
 
 ## How it deploys
 

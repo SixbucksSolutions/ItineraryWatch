@@ -7,8 +7,10 @@
 // page: the Worker serves `index.html` for every path it does not hold (D40), so this router, and
 // not the Worker, decides what is not found.
 
+import { LINES } from "./watch-api.ts";
+
 /** The name of each page the app has. */
-export type PageName = "home" | "settings" | "privacy" | "notFound" | WatchPageName;
+export type PageName = "home" | "settings" | "privacy" | "sailing" | "notFound" | WatchPageName;
 
 /** The watch pages' names (E0.8-T03-S01): `/watches/new`, `/watches/{id}` and its change. */
 export type WatchPageName = "watchNew" | "watch" | "watchChange";
@@ -35,6 +37,17 @@ const PATTERNS: readonly Pattern[] = [
   { page: "watchNew", path: /^\/watches\/new$/u },
   { page: "watch", path: /^\/watches\/(?<id>[^/]+)$/u },
   { page: "watchChange", path: /^\/watches\/(?!new\/)(?<id>[^/]+)\/change$/u },
+  // A sailing's history (E0.8-T03-S02, D124): `{line}` one of the lines `watch-api.ts`' `LINES`
+  // names, the one table of them, so that a line added there is routed here; `{ship}` one segment,
+  // which D124 encoded and `decoded` decodes once; and `{date}` `YYYY-MM-DD`. Any other line or
+  // date is "Not found", and the page calls nothing. Each line's name is lowercase letters only.
+  {
+    page: "sailing",
+    path: new RegExp(
+      `^/sailings/(?<line>${LINES.map(({ cruiseLine }) => cruiseLine).join("|")})/(?<ship>[^/]+)/(?<date>\\d{4}-\\d{2}-\\d{2})$`,
+      "u",
+    ),
+  },
 ];
 
 const NOT_FOUND: Route = { page: "notFound", params: {} };

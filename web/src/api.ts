@@ -13,6 +13,7 @@
 //   a watch's id, title and searches; and what `watch-api.ts`' readers keep of its sailings.
 
 import { type Call, type WatchApi, watchCalls } from "./watch-api.ts";
+import { type SailingHistory, sailingHistoryPath, sailingOf } from "./sailing-history.ts";
 
 /** The headers the client sends: the token and, with a body, its type. */
 export type SendHeaders = { readonly Authorization: string; readonly "Content-Type"?: string };
@@ -41,11 +42,18 @@ export interface WatchSummary {
 
 /**
  * A call's outcome: its value, or why it failed, in words, with `signIn` set when the failure is
- * that no one is signed in any more, so that the page offers "Sign in".
+ * that no one is signed in any more, so that the page offers "Sign in", and `notFound` set when
+ * the answer was the API's one 404 (D113). **A page MUST tell a 404 by `notFound`, never by its
+ * words** (D137 2), so that changing a sentence can never change what a page does.
  */
 export type Result<T> =
   | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: string; readonly signIn: boolean };
+  | {
+      readonly ok: false;
+      readonly error: string;
+      readonly signIn: boolean;
+      readonly notFound: boolean;
+    };
 
 /** The API's routes the web app calls so far, the watches' from `watch-api.ts` (E0.8-T03-S01). */
 export interface Api extends WatchApi {
@@ -57,6 +65,16 @@ export interface Api extends WatchApi {
   readonly setTimeZone: (id: string, zone: string | null) => Promise<Result<User>>;
   /** `GET /watches`: the caller's watches. */
   readonly watches: () => Promise<Result<readonly WatchSummary[]>>;
+  /**
+   * `GET /sailings/{line}/{ship}/{date}?user={id}` (E0.8-T03-S02): the sailing's history, for the
+   * caller's own user `user`, the id `POST /login` returned (D125).
+   */
+  readonly sailing: (
+    line: string,
+    ship: string,
+    date: string,
+    user: string,
+  ) => Promise<Result<SailingHistory>>;
 }
 
 /** The words for each failure the client can meet. */
@@ -178,11 +196,12 @@ function outcomeOf<T>(
       ok: false,
       error: wordsFor(status, typeof error === "string" ? error : undefined),
       signIn: false,
+      notFound: status === 404,
     };
   }
   const value = read(json);
   return value === undefined
-    ? { ok: false, error: WORDS.unexpected, signIn: false }
+    ? { ok: false, error: WORDS.unexpected, signIn: false, notFound: false }
     : { ok: true, value };
 }
 
@@ -201,10 +220,10 @@ export function apiClient(origin: string, tokens: () => Promise<string | null>, 
     try {
       token = await tokens();
     } catch {
-      return { ok: false, error: WORDS.sessionEnded, signIn: true };
+      return { ok: false, error: WORDS.sessionEnded, signIn: true, notFound: false };
     }
     if (token === null) {
-      return { ok: false, error: WORDS.signedOut, signIn: true };
+      return { ok: false, error: WORDS.signedOut, signIn: true, notFound: false };
     }
     let response: Response;
     try {
@@ -219,7 +238,7 @@ export function apiClient(origin: string, tokens: () => Promise<string | null>, 
             };
       response = await send(`${origin}${path}`, init);
     } catch {
-      return { ok: false, error: WORDS.network, signIn: false };
+      return { ok: false, error: WORDS.network, signIn: false, notFound: false };
     }
     let json: unknown;
     try {
@@ -235,6 +254,8 @@ export function apiClient(origin: string, tokens: () => Promise<string | null>, 
     user: (id) => call("GET", userPath(id), undefined, userOf),
     setTimeZone: (id, zone) => call("PATCH", userPath(id), { timeZone: zone }, userOf),
     watches: () => call("GET", "/watches", undefined, watchesOf),
+    sailing: (line, ship, date, user) =>
+      call("GET", sailingHistoryPath(line, ship, date, user), undefined, sailingOf),
     ...watchCalls(call),
   };
 }

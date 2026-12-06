@@ -33,10 +33,13 @@ from itinerarywatch_infra.app_stack import (
 )
 from itinerarywatch_infra.config import (
     CHECKS_BEFORE_BACKSTOP_MINUTES,
+    CONTEXT_WEB_ORIGIN,
     DEFAULT_EMAIL_DOMAIN,
     DEFAULT_EMAIL_SENDER,
+    DEFAULT_WEB_ORIGIN,
     MINUTES_A_DAY,
     NOTIFIER_BACKSTOP_MINUTES,
+    NOTIFIER_WEB_ORIGIN_VARIABLE,
 )
 
 if TYPE_CHECKING:
@@ -44,6 +47,7 @@ if TYPE_CHECKING:
 
 CRATES = NOTIFIER_MANIFEST.parent.parent
 WORKFLOWS = CRATES.parent / ".github" / "workflows"
+CDK_JSON = CRATES.parent / "infra" / "cdk.json"
 ACCOUNT = "123456789012"
 APP = "itinerarywatch-app"
 BOUNDARY_ARN = f"arn:aws:iam::{ACCOUNT}:policy/itinerarywatch-boundary"
@@ -246,13 +250,21 @@ def test_the_function_is_a_rust_function_on_arm64_with_one_invocation_at_a_time(
     assert PROJECT_TAG in function["Tags"]
 
 
-def test_the_function_is_told_the_table_and_the_sender() -> None:
-    """Its environment is the checker's table and the sender: no searches (D110), nothing else."""
+def test_the_function_is_told_the_table_the_sender_and_the_web_origin() -> None:
+    """Its environment is the checker's table, the sender and the web origin: no searches (D110).
+
+    The web origin turns on the summaries' sailing links (E0.8-T03-S02, D124).
+    """
     template = _template()
     _, function = _function(template)
     _, checker = _function(template, "itinerarywatch-checker")
     variables = function["Environment"]["Variables"]
-    assert sorted(variables) == ["ITINERARYWATCH_SENDER", "ITINERARYWATCH_TABLE"]
+    assert sorted(variables) == [
+        "ITINERARYWATCH_SENDER",
+        "ITINERARYWATCH_TABLE",
+        "ITINERARYWATCH_WEB_ORIGIN",
+    ]
+    assert variables["ITINERARYWATCH_WEB_ORIGIN"] == "https://itinerarywatch.com"
     assert (
         variables["ITINERARYWATCH_TABLE"]
         == checker["Environment"]["Variables"]["ITINERARYWATCH_TABLE"]
@@ -531,6 +543,121 @@ def test_synthesis_refuses_a_bad_domain_or_a_sender_not_at_it(
     """A malformed domain or address, or a sender at another domain, stops synthesis."""
     with pytest.raises((ValueError, TypeError), match=words):
         build({"aws:cdk:bundling-stacks": [], **context})
+
+
+# The web origin (E0.8-T03-S02, D124): the summaries' sailing links.
+
+
+def test_the_crate_reads_the_web_origins_variable_the_stack_sets() -> None:
+    """The variable's name is the notifier's own, `WEB_ORIGIN_VARIABLE`."""
+    crate = (CRATES / "notifier-lambda" / "src" / "web_origin.rs").read_text(encoding="utf-8")
+    assert f'pub const WEB_ORIGIN_VARIABLE: &str = "{NOTIFIER_WEB_ORIGIN_VARIABLE}";' in crate
+    assert NOTIFIER_WEB_ORIGIN_VARIABLE == "ITINERARYWATCH_WEB_ORIGIN"
+
+
+def test_cdk_jsons_web_origin_is_the_one_set_on_the_notifier() -> None:
+    """The committed `webOrigin`, Terry's web app's, is the notifier's, exactly as written."""
+    committed = json.loads(CDK_JSON.read_text(encoding="utf-8"))["context"][CONTEXT_WEB_ORIGIN]
+    assert committed == DEFAULT_WEB_ORIGIN == "https://itinerarywatch.com"
+    for context in ({}, {CONTEXT_WEB_ORIGIN: committed}):
+        _, function = _function(_template(context))
+        assert function["Environment"]["Variables"][NOTIFIER_WEB_ORIGIN_VARIABLE] == committed
+
+
+def test_a_self_hosters_web_origin_reaches_the_notifier_and_cors_alike() -> None:
+    """One `webOrigin` names the summaries' links and the one origin CORS allows."""
+    template = _template({CONTEXT_WEB_ORIGIN: "https://watch.example.com"})
+    _, function = _function(template)
+    assert function["Environment"]["Variables"][NOTIFIER_WEB_ORIGIN_VARIABLE] == (
+        "https://watch.example.com"
+    )
+    (api,) = template.find_resources("AWS::ApiGatewayV2::Api").values()
+    assert api["Properties"]["CorsConfiguration"]["AllowOrigins"] == ["https://watch.example.com"]
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://example.com",
+        "https://watch.example.com",
+        "https://xn--bcher-kva.example",
+        "https://a-b.example.com",
+        "https://example.co9",
+    ],
+)
+def test_a_web_origin_of_a_lowercase_domain_name_synthesizes(origin: str) -> None:
+    """`https://` and a lowercase domain name of two or more labels is the one shape accepted."""
+    _, function = _function(_template({CONTEXT_WEB_ORIGIN: origin}))
+    assert function["Environment"]["Variables"][NOTIFIER_WEB_ORIGIN_VARIABLE] == origin
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        # Each shape the notifier's own tests refuse (`crates/notifier-lambda`, `web_origin.rs`).
+        "http://example.com",
+        "https://example.com/app",
+        "https://example.com/?x=1",
+        "https://example.com?x=1",
+        "https://example.com#zz-top",
+        "https://zz-user@example.com",
+        "https://example.com//",
+        "example.com",
+        " ",
+        "https://",
+        # D124, 2 and 3: the scheme in lowercase only.
+        "HTTPS://example.com",
+        "Https://example.com",
+        # A host that is not a name: an IP address, IPv4 or IPv6.
+        "https://127.0.0.1",
+        "https://10.0.0.1",
+        "https://[::1]",
+        "https://[2001:db8::1]",
+        # A host that is not a lowercase ASCII domain name of two or more labels.
+        "https://localhost",
+        "https://Example.com",
+        "https://EXAMPLE.COM",
+        "https://exämple.com",
+        "https://example.cöm",
+        "https://例え.jp",
+        # A fullwidth `c`, which looks like the ASCII one.
+        "https://example." + chr(0xFF43) + "om",
+        "https://example..com",
+        "https://.example.com",
+        "https://example.com.",
+        "https://-example.com",
+        "https://example-.com",
+        "https://exa_mple.com",
+        "https://example.123",
+        "https://" + "a" * 64 + ".com",
+        "https://" + ("a" * 60 + ".") * 5 + "com",
+        # Whitespace, anywhere.
+        "",
+        "\t",
+        " https://example.com",
+        "https://example.com ",
+        "https://example.com\n",
+        "https://exa mple.com",
+        # A port, a path, a query, a fragment or a trailing slash.
+        "https://example.com:443",
+        "https://example.com:8443",
+        "https://example.com/",
+        "https://example.com/sailings",
+        "https://example.com?",
+        "https://example.com#",
+        # Not an origin at all.
+        "*",
+        "null",
+    ],
+)
+def test_synthesis_refuses_a_web_origin_the_notifier_could_refuse(origin: str) -> None:
+    """A bad `webOrigin` stops synthesis, so it never reaches a deploy (D124, 2 and 3).
+
+    The stack's check is stricter than `summary::WebOrigin::parse`: it refuses every shape the
+    notifier refuses, so that no value synthesizes that would fail the notifier's every run.
+    """
+    with pytest.raises(ValueError, match=CONTEXT_WEB_ORIGIN):
+        build({"aws:cdk:bundling-stacks": [], CONTEXT_WEB_ORIGIN: origin})
 
 
 # The GitHub role.

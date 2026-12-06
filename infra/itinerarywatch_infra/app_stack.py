@@ -38,6 +38,7 @@ from itinerarywatch_infra.config import (
     NOTIFIER_SCHEDULE_NAME,
     NOTIFIER_SCHEDULE_ROLE_NAME,
     NOTIFIER_SENDER_VARIABLE,
+    NOTIFIER_WEB_ORIGIN_VARIABLE,
     PROBE_EXECUTION_ROLE_NAME,
     PROBE_FUNCTION_NAME,
     PROBE_INVOKER_ROLE_NAME,
@@ -424,8 +425,11 @@ class AppStack(Stack):
         rehearsal = self._rehearsal()
         history = self._history()
         email = email_config(self)
+        # The API's settings, the web app's origin among them, which the notifier's sailing links
+        # name too (E0.8-T03-S02, D124).
+        api = api_config(self)
         identity = self._email_identity(email)
-        notifier = self._notifier(email, identity)
+        notifier = self._notifier(email, identity, api.web_origin)
         self._notifier_schedule(notifier, config)
         checker = self._checker(self.checks_queue, notifier)
         dispatcher = self._dispatcher(self.checks_queue)
@@ -437,7 +441,7 @@ class AppStack(Stack):
             self,
             table=self.data_table,
             queue=self.checks_queue,
-            config=api_config(self),
+            config=api,
         )
 
     def _data_table(self) -> dynamodb.Table:
@@ -975,6 +979,7 @@ class AppStack(Stack):
         self,
         email: EmailConfig,
         identity: ses.CfnEmailIdentity,
+        web_origin: str,
     ) -> lambda_.IFunction:
         log_group = logs.LogGroup(
             self,
@@ -1069,11 +1074,14 @@ class AppStack(Stack):
             # The schedule invokes it asynchronously, and Lambda retries a failed one twice by
             # default: none here, so that a run that failed is looked at before another sends.
             retry_attempts=0,
-            # The data table, as the checker is told it, and the sender. The searches are the
-            # watches' (D104).
+            # The data table, as the checker is told it, the sender, and the web app's origin, under
+            # which each summary links every sailing to its history page (E0.8-T03-S02, D124): the
+            # checked `webOrigin`, the origin the API's CORS allows. The searches are the watches'
+            # (D104).
             environment={
                 CHECKER_TABLE_VARIABLE: DATA_TABLE_NAME,
                 NOTIFIER_SENDER_VARIABLE: email.sender,
+                NOTIFIER_WEB_ORIGIN_VARIABLE: web_origin,
             },
             role=role,
             log_group=log_group,

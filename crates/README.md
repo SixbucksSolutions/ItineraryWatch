@@ -367,8 +367,10 @@ cargo lambda build --release --arm64 --locked
   `https` origin**: the scheme `https`, a host, an optional port, no userinfo, no path but one
   trailing `/` (dropped), no query and no fragment. Any other value fails the invocation, and the
   log names the variable and never its value. **A day's run and a rehearsal step read it alike**,
-  and render the same links. The application stack does not set it until E0.8-T03-S02, so that no
-  real summary links to a page that does not exist yet.
+  and render the same links. **The application stack sets it to `webOrigin`,
+  `https://itinerarywatch.com`, since E0.8-T03-S02**, the story that made the sailing's history
+  page, so that no real summary linked to a page that did not exist yet; synthesis refuses a
+  `webOrigin` this check could refuse (`infra/README.md`, D124).
 - **`{}` is the day's run**: the UTC day the clock reads as the invocation starts, **the day's
   searches, read from the watches** (`days_run`, `checker::days_searches`: every distinct search
   they hold, in the order of its id), and every watch and the owner from the data table. **A
