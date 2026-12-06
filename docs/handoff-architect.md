@@ -28,6 +28,10 @@ RFC 2119 keywords; the capitals are load-bearing.
    #85): the keeper makes its plan lease, the architect starts its dev lead, checks it at Opus/high
    (D94), adds `v0.8-T03` to `scripts/milestones.json` and tells the keeper (D82, D84). T03-S02
    sets `ITINERARYWATCH_WEB_ORIGIN`, so the summaries' sailing links go live (D124).
+   **Terry said "Start T03" at 2:41pm EST on 2026-12-06**; the architect asked the keeper for
+   its lease, and the dev lead's brief is at `/home/ubuntu/.cache/itinerarywatch-briefs/t03-brief.md`
+   on the host. If this session ended at the boundary, start the dev lead from that brief once the
+   keeper's GO-AHEAD is in.
 
 ## How the work is run
 
