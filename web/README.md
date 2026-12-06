@@ -23,6 +23,9 @@ privacy policy at `/privacy` E0.8-T02-S02's.
 | `src/App.svelte`, `src/pages/*.svelte` | The components: markup and wiring only |
 | `src/app.css` | The one stylesheet |
 | `src/*.test.ts` | Vitest's unit tests of the `.ts` modules |
+| `scripts/check-headers.ts` | The build's check that `dist/_headers` gives every hashed file its immutable rule |
+| `scripts/deploy.ts`, `scripts/redact.ts` | `npm run deploy`: `wrangler deploy`, each line it prints redacted, its exit status kept |
+| `scripts/*.test.ts`, `scripts/tsconfig.json` | The scripts' tests, and their type check, with Node's types |
 | `vite.config.ts` | Vite's and Vitest's configuration, and the plugin that writes `_headers` |
 | `wrangler.jsonc` | The Worker's configuration |
 | `tsconfig.json`, `.oxlintrc.json`, `biome.jsonc`, `.prettierrc.json`, `.prettierignore` | The checks' configuration |
@@ -50,13 +53,14 @@ a finding in any of them MUST fail it (D30).
 
 | Command | Runs |
 | --- | --- |
-| `npm run typecheck` | TypeScript 7's native compiler, `tsc` in the `typescript` package, with `--noEmit`, on the `.ts` modules, their tests and `vite.config.ts` |
+| `npm run typecheck` | TypeScript 7's native compiler, `tsc` in the `typescript` package, with `--noEmit`: `tsconfig.json` for the `.ts` modules, their tests and `vite.config.ts`, then `scripts/tsconfig.json` for the scripts |
 | `npm run lint:oxlint` | `oxlint` with its correctness, suspicious, perf and pedantic categories and its type-aware rules, from `oxlint-tsgolint` (D29, D30) |
 | `npm run lint:biome` | Biome's linter with its recommended rules; its formatter is off (D30) |
 | `npm run lint` | Both linters |
 | `npm run format:check` | Prettier, with its Svelte plugin, on every file but Markdown, the lockfile and the build |
 | `npm run test` | Vitest's unit tests, once |
 | `npm run build` | Vite's build, into `dist/` |
+| `npm run check:headers` | `node scripts/check-headers.ts`, run by Node's own type stripping: fails unless `dist/_headers` gives every file in `dist/assets/` its immutable rule |
 | `npm run check:worker` | `wrangler deploy --dry-run`: reads `wrangler.jsonc` and `dist/`, and stops before any call to Cloudflare's account |
 | `npm run check` | All of the above, in that order |
 
@@ -95,9 +99,15 @@ a finding in any of them MUST fail it (D30).
 
 ## How it deploys
 
-**`.github/workflows/deploy.yml` deploys it on each push to `main`, after the AWS deploy and the
-API's CNAME** (D120 3): it runs `npm ci --ignore-scripts` and `npm run build` in `web/`, from the
-same commit CI checked on the pull request, then `npm run deploy`, which is `wrangler deploy`.
+**`.github/workflows/deploy.yml` deploys it on each push to `main`, in its job `web`, after the AWS
+job and only when that job succeeded** (D120 3): it runs `npm ci --ignore-scripts`,
+`npm run build` and `npm run check:headers` in `web/`, from the same commit CI checked on the pull
+request, then `npm run deploy`, which runs `wrangler deploy` through `scripts/deploy.ts`.
+
+- **The `web` job MUST hold no AWS credential and no OIDC token**: its permissions are
+  `contents: read` alone, with its own checkout and Node. The AWS job's credentials step exports
+  the deploy role's keys to every later step of that job, and the build runs the code of hundreds of
+  npm packages.
 
 - **The Worker, `itinerarywatch-web`, has assets and no code** (D40), so it makes no outbound
   request. `wrangler.jsonc` sets:
@@ -113,11 +123,40 @@ same commit CI checked on the pull request, then `npm run deploy`, which is `wra
   `CLOUDFLARE_ACCOUNT_ID`. **When either is not set, the step skips with a `::notice::` naming the
   missing one, and the job succeeds.** Otherwise wrangler's exit status is the step's, so **a failed
   Cloudflare call fails the job**. Neither value is printed or passed on a command line, and GitHub
-  masks both. `infra/tests/test_workflows.py` pins the steps and the secrets.
+  masks both. `infra/tests/test_workflows.py` pins the job, its steps and the secrets.
+- **The deploy log MUST NOT show the account's name, an address or an id**, since the repository
+  is public (D92). Three things hold it:
+  - **`WRANGLER_LOG=warn`**, in the deploy step: wrangler then prints only its warnings and errors.
+    After a refused call (codes 9106 and 10000) wrangler 4.171.0 runs `whoami`, which prints the account's
+    name and id in a table, and the user's address when the token can read it, all at its `log`
+    level, which `warn` silences; its error itself is printed at `error`.
+  - **`scripts/deploy.ts` redacts every line wrangler prints** (`scripts/redact.ts`): each email
+    address, and each 32-character hexadecimal id, the form of Cloudflare's account, user and zone
+    ids. Wrangler prints the Cloudflare API's own error text verbatim, which no reading of
+    wrangler's code can bound, and an account's default name is "the owner's address's Account".
+  - **`WRANGLER_WRITE_LOGS=false`**, so wrangler writes no log file of its own on the runner.
+- **What wrangler 4.171.0's code prints at `warn` and above on a failed call**, read for this
+  story, path by path:
+  - **An authentication failure or a missing permission (codes 9106 and 10000, which wrangler
+    treats alike)**: the error, "A request to the Cloudflare API (`<path>`) failed.", with the API's
+    messages and codes. The path holds the account id, which GitHub masks and `redact` replaces.
+    Then `whoami`, all at `log`: silenced.
+  - **A custom domain's failure**: "Trigger configuration ... was only partially updated", with the
+    hostname and the API's messages, or wrangler's own "Publishing to Custom Domain ... was skipped"
+    after a refused prompt, which CI never shows. No name, address or id but in the API's text.
+  - **A wrong account id**: the API's refusal, whose text MAY repeat the id; GitHub masks the
+    secret's exact value and `redact` replaces any 32-character id. If its code is 10000, `whoami`
+    follows, silenced; its warning that the id matches none of the token's accounts is at `log`.
+  - **Wrangler's own warnings in a deploy** (the `workers.dev` and preview settings, routes left
+    from before) name the Worker and its routes only.
+  - **The API's message text is Cloudflare's**, printed verbatim, and is the one part no code
+    review can bound: `redact` is the guard on it.
 - **No agent MAY hold, read, print or ask for the token** (D116, D120 3), and no agent MAY run
   `wrangler deploy` or any other wrangler command that calls Cloudflare. `npm run check:worker` is
   a dry run, and calls nothing.
 - **Wrangler's telemetry is off** in both workflows (`WRANGLER_SEND_METRICS`).
+- **`npm run deploy` MUST NOT be run by an agent**: it calls Cloudflare with the token in its
+  environment.
 
 ### The token's permissions, from Cloudflare's documentation
 
@@ -145,6 +184,12 @@ Each comes from these pages of Cloudflare's documentation, read on 2026-12-05:
     <https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/subdomain/methods/create/>.
   - Attaching a custom domain, `PUT /accounts/{account_id}/workers/domains`:
     <https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/update/>.
+  - **Wrangler 4.171.0 does not call that last one.** Its code attaches the custom domain with
+    `POST /accounts/{account_id}/workers/scripts/{script_name}/domains/changeset` and
+    `PUT /accounts/{account_id}/workers/scripts/{script_name}/domains/records`, which are not in
+    Cloudflare's public API reference, so their permissions are not documented. They are under the
+    Worker's own path, as the documented calls that take `Workers Scripts Write` are, and the
+    custom domain's zone is covered by `Workers Routes Write` below.
 - **`Workers Routes Write` on the zone**: "Changing Routes or Custom Domains (`wrangler deploy`)"
   takes "`Workers Routes Write` for every affected zone", in "Use granular permissions with
   Wrangler": <https://developers.cloudflare.com/workers/authorization/>.
@@ -159,22 +204,30 @@ Each comes from these pages of Cloudflare's documentation, read on 2026-12-05:
   deploy uses. With `CLOUDFLARE_ACCOUNT_ID` set, wrangler 4.171.0's own code takes the
   account from it and looks up no account or user, so neither read permission is needed; this is
   from wrangler's code, read for this story, and not from its documentation.
+- **The token MUST NOT be given User Details Read.** With it, the `whoami` that wrangler runs after
+  a refused call can read the user's address, and wrangler 4.171.0 prints it ("associated with the
+  email ..."); the guards above keep it out of the log, and the token keeps it out of reach.
 - **No DNS permission is given.** Cloudflare makes the custom domain's DNS record itself
   (<https://developers.cloudflare.com/workers/configuration/routing/custom-domains/>), so the token
   cannot edit any DNS record directly.
 
 **If the first deploy is refused for a permission**, as D117 warns a new kind of resource MAY be,
 its log names the call, and the architect brings the one permission it needs to Terry. The token
-MUST NOT be widened to a template to save the round trip.
+MUST NOT be widened to a template to save the round trip, and MUST NOT be given User Details Read
+in any case.
 
 ### Making the token and the secrets, by Terry, once
 
-1. In Cloudflare's dashboard: My Profile, then API Tokens, then Create Token, then a custom token
+1. **Terry SHOULD first check that the Cloudflare account's name holds no email address**, since
+   Cloudflare names a new account after its owner's address by default. If it does, he renames it
+   first: the name could reach the public log in a message from Cloudflare's API that wrangler
+   prints, beyond what `redact` catches.
+2. In Cloudflare's dashboard: My Profile, then API Tokens, then Create Token, then a custom token
    (<https://developers.cloudflare.com/fundamentals/api/get-started/create-token/>). Add the two
    permissions in the table above. Under Account Resources, Include Terry's account; under Zone
    Resources, Include, Specific zone, **`itinerarywatch.com` only**. Nothing else is added.
    Continue to summary, then Create Token.
-2. **Store it only as the repository secret `CLOUDFLARE_WORKERS_TOKEN`**, and nowhere else: not in
+3. **Store it only as the repository secret `CLOUDFLARE_WORKERS_TOKEN`**, and nowhere else: not in
    a file, a card, a message or a password manager an agent can read. `gh` prompts for the value,
    so that it is in no command line or shell history:
 
@@ -182,7 +235,7 @@ MUST NOT be widened to a template to save the round trip.
    gh secret set CLOUDFLARE_WORKERS_TOKEN --repo SixbucksSolutions/ItineraryWatch
    ```
 
-3. **Store the account's id as the repository secret `CLOUDFLARE_ACCOUNT_ID`** (D92): in the
+4. **Store the account's id as the repository secret `CLOUDFLARE_ACCOUNT_ID`** (D92): in the
    dashboard, Workers & Pages, then Account Details, then the copy button beside Account ID
    (<https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/>).
 
@@ -192,8 +245,10 @@ MUST NOT be widened to a template to save the round trip.
 
 ### A record already at the zone's apex
 
-**Before the first deploy, Terry SHOULD check that `itinerarywatch.com` itself holds no A, AAAA or
-CNAME record in Cloudflare's DNS**, since the custom domain needs that name:
+**Before an instance's first deploy, its owner SHOULD check that the custom domain's name holds no
+A, AAAA or CNAME record in Cloudflare's DNS**, since the custom domain needs that name. **For
+Terry's, the architect checked at 8:51pm EST on 2026-12-05: `itinerarywatch.com` held none.** The
+warning stands for any later instance, and for a record added by hand later:
 
 - **Cloudflare's documentation says only that a custom domain cannot be made on a name that holds
   a CNAME record** (<https://developers.cloudflare.com/workers/configuration/routing/custom-domains/>),

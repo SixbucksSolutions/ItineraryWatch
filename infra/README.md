@@ -704,10 +704,18 @@ which `app_stack.py` calls with the data table and the checks queue).
   `webOrigin`, `https://itinerarywatch.com` (`web/README.md`): that one origin; the methods `GET`,
   `POST`, `PATCH` and `DELETE`; the headers `Authorization` and `Content-Type`; no credentials,
   since the token is a header and never a cookie (D106); and a preflight `max-age` of 86,400
-  seconds. **API Gateway answers each preflight itself and adds the headers to each answer from the
-  function**, which sets none of its own: once CORS is configured, API Gateway ignores an
-  integration's CORS headers. `tests/test_api.py` pins the configuration, and that the crate sets
-  no `Access-Control-` header.
+  seconds. **AWS documents that, once CORS is configured, API Gateway answers a preflight `OPTIONS`
+  itself, even with no `OPTIONS` route, adds the configured headers to each answer from the
+  integration, and ignores an integration's own CORS headers**
+  (<https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-cors.html>); the function
+  sets none. `tests/test_api.py` pins the configuration, and that the crate sets no
+  `Access-Control-` header.
+  - **The stack's only route is `$default`, with no authorizer.** The same page says `$default`
+    catches every method, `OPTIONS` included, and gives its remedy for `$default` with an
+    authorizer. **Whether API Gateway answers the preflight itself on this API is to be confirmed
+    by one `OPTIONS` request from the host after the deploy**, with an `Origin` of the web origin
+    and an `Access-Control-Request-Method`. If the function answers it instead, with its 405, an
+    `OPTIONS /{proxy+}` route is AWS's remedy, and a later story builds it.
 - **Its one stage, `$default`, deploys every change itself and is throttled to 10 requests a
   second, with bursts of 20**, for every route. That throttle is the API's guard on cost: a request
   over it is API Gateway's 429, which invokes nothing.
@@ -1082,13 +1090,17 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   uv run --locked python -I ../scripts/api_cname.py "$RUNNER_TEMP/cdk-outputs.json"
   ```
 
-  **Last, it builds the web app in `web/` and deploys it to Cloudflare Workers** (E0.8-T01-S01,
-  D40, D120 3), from `web/`: `npm ci --ignore-scripts`, `npm run build`, and `npm run deploy`,
-  which is `wrangler deploy`. `web/README.md` says what it deploys and with which token.
-
   **It MUST run on `infra/`'s pinned Python, through `uv`**, never the runner's `python3`, which
   MAY be older than the script's syntax allows.
 
+- **A second job, `web`, then builds the web app in `web/` and deploys it to Cloudflare Workers**
+  (E0.8-T01-S01, D40, D120 3): `npm ci --ignore-scripts`, `npm run build`,
+  `npm run check:headers` and `npm run deploy`, which runs `wrangler deploy`. It `needs:` the AWS
+  job, so it runs only when that job succeeded, after the API's CORS is live. **It MUST hold no AWS
+  credential and no OIDC token**: its permissions are `contents: read` alone, and it has its own
+  checkout and Node. `configure-aws-credentials` exports the role's keys to every later step of
+  its own job, so the web build, which runs the code of hundreds of npm packages, MUST NOT run in
+  that job. `web/README.md` says what it deploys and with which token.
 - **Only `itinerarywatch-app` is deployed.** The job MUST NOT use `--all` and MUST NOT name
   `itinerarywatch-deploy-role`: that stack holds the role the job assumes, and CI MUST NOT change
   its own access. A change to it is Terry's, as in step 6 above.
@@ -1140,8 +1152,8 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
 | `AWS_ACCOUNT_ID`, a secret | `probe-run.yml`, `check-run.yml`, `rehearsal-run.yml`, `history-show.yml` and `summary-run.yml` | The account's id |
 | `CLOUDFLARE_API_TOKEN`, a secret | `deploy.yml`'s CNAME step only | A Cloudflare API token that MAY edit the DNS of the zone `itinerarywatch.com` and nothing else (D116) |
 | `CLOUDFLARE_ZONE_ID`, a variable | `deploy.yml`'s CNAME step only | The zone's id, 32 hexadecimal characters, which is not secret and holds no account id |
-| `CLOUDFLARE_WORKERS_TOKEN`, a secret | `deploy.yml`'s web app step only, as wrangler's `CLOUDFLARE_API_TOKEN` | A Cloudflare API token that MAY deploy Workers in the account and their routes in the zone `itinerarywatch.com`, with the permissions `web/README.md` lists, and nothing else (D120 3) |
-| `CLOUDFLARE_ACCOUNT_ID`, a secret | `deploy.yml`'s web app step only | The Cloudflare account's id, a secret so that GitHub masks it (D92) |
+| `CLOUDFLARE_WORKERS_TOKEN`, a secret | `deploy.yml`'s `web` job's deploy step only, as wrangler's `CLOUDFLARE_API_TOKEN` | A Cloudflare API token that MAY deploy Workers in the account and their routes in the zone `itinerarywatch.com`, with the permissions `web/README.md` lists, and nothing else (D120 3) |
+| `CLOUDFLARE_ACCOUNT_ID`, a secret | `deploy.yml`'s `web` job's deploy step only | The Cloudflare account's id, a secret so that GitHub masks it (D92) |
 
 - **`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_WORKERS_TOKEN` are the two credentials GitHub keeps**
   (D116, D120 3), and **each MUST be stored there only**: not in a file, a card, a message or an
