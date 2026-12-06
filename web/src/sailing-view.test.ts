@@ -2,9 +2,10 @@
 import { describe, expect, it } from "vitest";
 
 import { resolve } from "./router.ts";
-import { LINE_NAMES, sailingParams, stopText } from "./sailing.ts";
+import { sailingParams, stopText } from "./sailing.ts";
 import type { Stop } from "./sailing-history.ts";
 import { sailingPath } from "./sailing-path.ts";
+import { LINES } from "./watch-api.ts";
 
 /** A made-up ship's name holding a space, `(`, `)`, `*`, `'`, `!`, `%` and non-ASCII letters. */
 const ODD_SHIP = "Ægir's (Mk*II)! 100% Ö";
@@ -17,8 +18,8 @@ function again(path: string): string | undefined {
 
 describe("the sailing's path", () => {
   it("names each line the router accepts, and no other", () => {
-    for (const line of Object.keys(LINE_NAMES)) {
-      expect(resolve(sailingPath(line, "A Ship", "2028-01-17")).page).toBe("sailing");
+    for (const { cruiseLine } of LINES) {
+      expect(resolve(sailingPath(cruiseLine, "A Ship", "2028-01-17")).page).toBe("sailing");
     }
     expect(resolve(sailingPath("carnival", "A Ship", "2028-01-17")).page).toBe("notFound");
   });

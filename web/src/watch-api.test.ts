@@ -136,6 +136,7 @@ describe("the watch routes", () => {
       ok: false,
       error: WORDS.unexpected,
       signIn: false,
+      notFound: false,
     });
   });
 });
@@ -152,7 +153,7 @@ describe("a watch's refusals, in words", () => {
     const message = "A message from the API that MUST NOT be shown.";
     const fake = new FakeFetch({ status: 400, body: { error: code, message } });
     const result = await api(fake.fetch).createWatch({ title: "T", searches: [] });
-    expect(result).toEqual({ ok: false, error: words, signIn: false });
+    expect(result).toEqual({ ok: false, error: words, signIn: false, notFound: false });
     expect(JSON.stringify(result)).not.toContain(message);
   });
 

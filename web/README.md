@@ -189,6 +189,10 @@ form of its own.
   token, a record not found, an unknown time zone, a caller with no user yet, API Gateway's
   throttling (429), a server error, API Gateway's own 5xx, a network failure, a sign-in that has
   ended and an answer of the wrong shape each have a sentence.
+- **A page MUST tell the API's one 404 by its failure's `notFound` flag, never by its words** (D137
+  2): `src/api.ts`' `Result` sets `notFound` on a 404 alone, so that changing a sentence can never
+  change what a page does. The watch's page, its change and a sailing's history each draw the one
+  "Not found" page from it.
 - **"Sign out"** calls Clerk's `signOut` with `redirectUrl` the app's `/`, the signed-out home page.
 - **What a page shows**: the signed-in `/` lists the caller's watches from `GET /watches`, each by
   its title and linked to `/watches/{id}`, with "New watch" (`/watches/new`) and "Settings".

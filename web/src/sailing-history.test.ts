@@ -94,6 +94,7 @@ describe("GET /sailings/{line}/{ship}/{date}", () => {
       ok: false,
       error: WORDS.notFound,
       signIn: false,
+      notFound: true,
     });
     expect(fake.sent[0]?.url).toBe(
       `${API_ORIGIN}/sailings/celebrity/Ship/2028-01-09?user=a%26b%3Dc`,

@@ -155,7 +155,7 @@ export class WatchForm {
     }
     const watch = await session.api.watch(this.#id);
     if (!watch.ok) {
-      const notFound = watch.error === WORDS.notFound;
+      const { notFound } = watch;
       this.#set({
         ...done,
         notFound,

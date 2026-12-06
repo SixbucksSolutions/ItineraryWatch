@@ -11,7 +11,7 @@
 // - **"Remove" removes only after a confirmation on the page**, and the browser goes to `/` on the
 //   204. Signed out, the page asks the user to sign in, comes back here after, and calls nothing.
 // - **No address and no raw id is shown**: an id is only in a link's path.
-import { type Api, WORDS } from "./api.ts";
+import type { Api } from "./api.ts";
 import { type Context, signIn } from "./context.ts";
 import { watchHref } from "./home.ts";
 import { resolve } from "./router.ts";
@@ -207,7 +207,7 @@ export class WatchPage {
       session.api.watchSailings(this.#id),
     ]);
     if (!watch.ok) {
-      const notFound = watch.error === WORDS.notFound;
+      const { notFound } = watch;
       this.#set({
         ...done,
         notFound,

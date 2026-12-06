@@ -14,7 +14,6 @@
 //   other failure is shown in words** (`api.ts`' `WORDS`), never as the API's JSON.
 // - **Signed out, the page asks the user to sign in**, comes back here after, and calls nothing.
 //   **"Sign in" MUST also be offered when a call finds no one signed in any more**, mid-page.
-import { WORDS } from "./api.ts";
 import type {
   SailingHistory,
   SailingListing,
@@ -24,13 +23,8 @@ import type {
 } from "./sailing-history.ts";
 import { type Context, signIn } from "./context.ts";
 import { resolve } from "./router.ts";
+import { lineName as nameOfLine, lineOf } from "./watch-api.ts";
 import { instant, localTime, type Zones } from "./time.ts";
-
-/** Each line the API knows, by its snake-case name, with the name a person reads. */
-export const LINE_NAMES: Readonly<Record<string, string>> = {
-  celebrity: "Celebrity Cruises",
-  norwegian: "Norwegian Cruise Line",
-};
 
 /** A day of a version, as the page shows it. */
 export interface DayView {
@@ -105,7 +99,8 @@ export const NOT_FOUND: SailingView = { ...LOADING, loading: false, notFound: tr
 
 /** The line's name for a person, or its own name for a line this page does not know. */
 export function lineName(line: string): string {
-  return LINE_NAMES[line] ?? line;
+  const known = lineOf(line);
+  return known === undefined ? line : nameOfLine(known);
 }
 
 /** `value`, a time of day or `null`, as `h:mmam`, or `undefined` when there is none. */
@@ -259,11 +254,9 @@ export class Sailing {
     const { line, ship, date } = sailing;
     const history = await session.api.sailing(line, ship, date, session.user.id);
     if (!history.ok) {
-      // A 404 is the only failure `wordsFor` gives `WORDS.notFound`, and it is the one page.
+      // The API's one 404 is the one page (D113), told by its flag, never its words (D137 2).
       this.#set(
-        history.error === WORDS.notFound
-          ? NOT_FOUND
-          : { ...done, canSignIn: history.signIn, error: history.error },
+        history.notFound ? NOT_FOUND : { ...done, canSignIn: history.signIn, error: history.error },
       );
       return;
     }
