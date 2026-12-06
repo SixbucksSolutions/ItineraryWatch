@@ -2820,3 +2820,30 @@ The architect's calls on PR #89, which E0.8-T02-S01's dev lead put to it.
 
 **A real sign-in is untested until E0.8-T05-S01's demo**, as the epic requires: no agent MAY sign
 in to Clerk.
+
+## D136: Email Routing and Google's consent screen are live
+
+**Terry set both up on 2026-12-06**, walked through by the architect, who checked each page from
+his screenshots before he saved it.
+
+1. **Cloudflare Email Routing receives `privacy@itinerarywatch.com`** and forwards it to the
+   destination Terry chose, which MUST NOT be written down anywhere (D134). The catch-all is off,
+   so no other address at the domain receives mail. **A test message to `privacy@` reached its
+   destination on 2026-12-06**, so the privacy policy's line that Cloudflare forwards that mail is
+   now true.
+2. **Google's consent screen (Google Auth Platform) is set for the domain:**
+   - **Branding:** the app name ItineraryWatch, no logo, the home page `https://itinerarywatch.com/`,
+     the privacy policy `https://itinerarywatch.com/privacy`, no terms of service, and one
+     authorized domain, `itinerarywatch.com`, which also covers Clerk's callback on
+     `clerk.itinerarywatch.com`.
+   - **Data Access:** `openid`, `.../auth/userinfo.email` and `.../auth/userinfo.profile`, all
+     non-sensitive, and no sensitive or restricted scope. This matches what the privacy policy
+     says Google shares.
+   - **Audience:** External, and **published, In production**, so the family's own Google accounts
+     can sign in, not only listed test users.
+3. **A logo MUST NOT be added** without a decision here: on a published app it starts Google's
+   brand verification. **A sensitive or restricted scope MUST NOT be added** without one either,
+   since it starts Google's app verification and changes what the privacy policy says.
+4. **The Google Cloud project's own name and id are not shown to users** and are not recorded here.
+
+**Signing in with Google is untested until E0.8-T05-S01's demo**, as with Clerk's sign-in (D135).
