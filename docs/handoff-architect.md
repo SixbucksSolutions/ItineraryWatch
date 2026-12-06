@@ -30,6 +30,8 @@ RFC 2119 keywords; the capitals are load-bearing.
    `docs/runs/v0.8-web-app.md`, with no address, token or Clerk id. The keeper makes its plan
    lease, the architect starts its dev lead, checks it at Opus/high (D94), adds `v0.8-T05` to
    `scripts/milestones.json` and tells the keeper (D82, D84). Then step f: Terry's acceptance.
+   **Terry said "Start T05" at 5:36pm EST on 2026-12-06**; its brief is at
+   `/home/ubuntu/.cache/itinerarywatch-briefs/t05-brief.md` on the host.
 7. **Check the first summary that carries sailing links** (D120, 2; D138), due from the notifier's
    run at 10:30am UTC on 2026-12-07, when Terry has one: each link opens its sailing's page.
 
