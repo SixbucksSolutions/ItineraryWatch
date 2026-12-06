@@ -2749,3 +2749,11 @@ with both searches healthy and nothing failed.
 32.2 hours. By 12:39pm EST it had used 15.42 hours with 4 of its 11 stories done, about 11 of them
 idle (overnight, and waiting on Terry), and T02 to T05 need about 16.75 hours by D107's rule. The
 turns' caps are unchanged: `v0.8-T02` is 3.75 hours, its budget of 150 minutes plus half.
+
+## D132: Agents draft all policy text in full, for Terry's approval
+
+**Terry, 2026-12-06**: "You can draft all policy text for my approvals." **Every policy text**
+(v0.8's privacy policy, and any terms, consent-screen wording or notice later) **MUST reach Terry
+as a complete draft**, written by the story's writer and checked by the architect, with each choice
+he must make proposed rather than left as a gap, such as the contact the privacy policy names.
+**No policy text MAY merge without his approval** (D121), which this does not change.
