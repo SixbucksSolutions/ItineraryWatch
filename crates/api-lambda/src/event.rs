@@ -190,7 +190,7 @@ pub struct ApiResponse {
     pub status: u16,
     /// The headers, each name once.
     pub headers: Vec<(String, String)>,
-    /// The body: JSON, the demo page's HTML, or empty for a 204.
+    /// The body: JSON, or empty for a 204.
     pub body: String,
 }
 

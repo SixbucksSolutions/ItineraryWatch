@@ -482,7 +482,7 @@ stack's (D3). Every value in it is public:
 | Key | Terry's | Change it to |
 | --- | --- | --- |
 | `apiOrigin` | `https://api.itinerarywatch.com` | The API's origin, `https://` and the stack's `apiDomainName`. The Content Security Policy allows connections to it alone |
-| `clerkPublishableKey` | `pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA` | The instance's Clerk publishable key, the stack's `clerkPublishableKey` |
+| `clerkPublishableKey` | `pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA` | The instance's Clerk publishable key. The API holds none (E0.8-T04-S01, D139): only this app uses it |
 | `clerkFrontendApiOrigin` | `https://clerk.itinerarywatch.com` | The instance's Clerk Frontend API's origin, the stack's `clerkIssuer`. The Content Security Policy allows connections to it |
 
 - **`src/instance.ts` checks it in the build and the tests**: each origin MUST be `https://` and a
@@ -492,6 +492,11 @@ stack's (D3). Every value in it is public:
 - **The custom domain is in `wrangler.jsonc`**: a self-hoster puts their own in its one route, and
   the stack's `webOrigin` MUST be that domain's origin, since the API's CORS allows it alone
   (`infra/README.md`).
+- **The web origin is also the one `azp` the API accepts** (E0.8-T04-S01, D139): the stack's
+  `clerkAuthorizedParties` defaults to `["<webOrigin>"]`, so a session token minted for any other
+  origin, the API's own included, is refused with the one 401. **The API serves no page**: v0.7's
+  demo page at its `/` was removed, and `GET https://api.itinerarywatch.com/` answers the API's
+  one 404, so this app is the only page that calls the API with a session token.
 - **`src/pages/Privacy.svelte` is Terry's instance's privacy policy**, and names its domain, its
   operator's services and its contact. **A self-hoster MUST replace it with their own instance's
   policy** before their instance serves anyone, and, if they publish a Google OAuth app, before

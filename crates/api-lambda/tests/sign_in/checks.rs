@@ -50,10 +50,7 @@ fn a_clean_error_and_the_callers_own_user_pass() {
 #[should_panic(expected = "Cache-Control")]
 fn a_missing_cache_control_is_found() {
     let asked = request("GET", "/", None, None);
-    check_every_response(
-        &asked,
-        &response(200, None, "text/html; charset=utf-8", "<html>"),
-    );
+    check_every_response(&asked, &response(200, None, "application/json", "{}"));
 }
 
 #[test]

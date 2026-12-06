@@ -13,9 +13,6 @@ pub const PUBLIC_KEY_VARIABLE: &str = "ITINERARYWATCH_CLERK_PUBLIC_KEY";
 /// The authorized parties: a non-empty JSON list of the origins whose pages MAY call the API,
 /// each `https://` and a host, such as `["https://api.example.com"]`.
 pub const AUTHORIZED_PARTIES_VARIABLE: &str = "ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES";
-/// Clerk's publishable key, which the demo page carries (D106): `pk_live_` or `pk_test_`, then
-/// base64 characters.
-pub const PUBLISHABLE_KEY_VARIABLE: &str = "ITINERARYWATCH_CLERK_PUBLISHABLE_KEY";
 /// The checks queue's URL, the dispatcher's variable (`dispatcher_lambda::QUEUE_VARIABLE`): an
 /// `https` SQS URL whose path ends in `.fifo`, to which a search no watch held before is sent
 /// (E0.7-T03-S01, D104). **It holds the account id, a secret (D92), so it MUST NOT be logged or
@@ -35,8 +32,6 @@ pub struct Config {
     pub table: String,
     /// What a session token is verified against.
     pub token: TokenSettings,
-    /// Clerk's publishable key, for the demo page.
-    pub publishable_key: String,
     /// The checks queue's URL. **It MUST NOT be logged or answered** (D92).
     pub queue_url: String,
 }
@@ -47,7 +42,6 @@ impl fmt::Debug for Config {
         f.debug_struct("Config")
             .field("table", &self.table)
             .field("token", &self.token)
-            .field("publishable_key", &self.publishable_key)
             .field("queue_url", &"..")
             .finish()
     }
@@ -99,7 +93,6 @@ pub fn config_from(lookup: impl Fn(&str) -> Option<String>) -> Result<Config, Co
     let issuer = read(ISSUER_VARIABLE)?;
     let public_key_pem = read(PUBLIC_KEY_VARIABLE)?;
     let authorized_parties = parse_authorized_parties(&read(AUTHORIZED_PARTIES_VARIABLE)?)?;
-    let publishable_key = read(PUBLISHABLE_KEY_VARIABLE)?;
     let queue_url = read(QUEUE_VARIABLE)?;
     let token = TokenSettings {
         issuer,
@@ -107,7 +100,6 @@ pub fn config_from(lookup: impl Fn(&str) -> Option<String>) -> Result<Config, Co
         authorized_parties,
     };
     check_token_settings(&token)?;
-    check_publishable_key(&publishable_key)?;
     if !dispatcher_lambda::is_fifo_queue_url(&queue_url) {
         return Err(ConfigError::new(
             QUEUE_VARIABLE,
@@ -117,7 +109,6 @@ pub fn config_from(lookup: impl Fn(&str) -> Option<String>) -> Result<Config, Co
     Ok(Config {
         table,
         token,
-        publishable_key,
         queue_url,
     })
 }
@@ -178,10 +169,8 @@ pub(crate) fn check_token_settings(settings: &TokenSettings) -> Result<(), Confi
 }
 
 /// Whether `text` is `https://` and a host of lowercase letters, digits, `-` and `.`, in labels
-/// that are not empty and neither start nor end with `-`, with nothing after it.
-///
-/// **The rule also makes the text safe in the demo page's HTML and its Content-Security-Policy**:
-/// it holds no quote, angle bracket, space, semicolon or comma.
+/// that are not empty and neither start nor end with `-`, with nothing after it, and the host at
+/// most 253 bytes long. `infra/`'s `api_config` refuses the same origins at synthesis.
 fn is_origin(text: &str) -> bool {
     let Some(host) = text.strip_prefix("https://") else {
         return false;
@@ -196,22 +185,6 @@ fn is_origin(text: &str) -> bool {
                     .bytes()
                     .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
         })
-}
-
-/// Refuses a publishable key that is not `pk_live_` or `pk_test_` then base64 characters. **The
-/// rule makes it safe in the demo page's HTML**, which carries it in an attribute.
-pub(crate) fn check_publishable_key(key: &str) -> Result<(), ConfigError> {
-    let rest = key
-        .strip_prefix("pk_live_")
-        .or_else(|| key.strip_prefix("pk_test_"));
-    let base64 = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'=');
-    match rest {
-        Some(rest) if !rest.is_empty() && rest.len() <= 512 && rest.bytes().all(base64) => Ok(()),
-        _ => Err(ConfigError::new(
-            PUBLISHABLE_KEY_VARIABLE,
-            "is not `pk_live_` or `pk_test_` followed by base64 characters",
-        )),
-    }
 }
 
 #[cfg(test)]
@@ -236,10 +209,6 @@ mod tests {
                 AUTHORIZED_PARTIES_VARIABLE,
                 r#"["https://api.example.com", "https://example.com"]"#.to_owned(),
             ),
-            (
-                PUBLISHABLE_KEY_VARIABLE,
-                "pk_test_Y2xlcmsuZXhhbXBsZS5jb20k".to_owned(),
-            ),
             (QUEUE_VARIABLE, QUEUE_URL.to_owned()),
         ])
     }
@@ -258,7 +227,6 @@ mod tests {
             config.token.authorized_parties,
             ["https://api.example.com", "https://example.com"]
         );
-        assert_eq!(config.publishable_key, "pk_test_Y2xlcmsuZXhhbXBsZS5jb20k");
         assert_eq!(config.queue_url, QUEUE_URL);
         assert!(!format!("{config:?}").contains("example-account"));
     }
@@ -270,7 +238,6 @@ mod tests {
             ISSUER_VARIABLE,
             PUBLIC_KEY_VARIABLE,
             AUTHORIZED_PARTIES_VARIABLE,
-            PUBLISHABLE_KEY_VARIABLE,
             QUEUE_VARIABLE,
         ] {
             let mut all = variables();
@@ -357,26 +324,6 @@ mod tests {
             "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
         ] {
             refused(PUBLIC_KEY_VARIABLE, value);
-        }
-    }
-
-    #[test]
-    fn a_publishable_key_is_checked_for_its_shape() {
-        for value in [
-            "",
-            "pk_live_",
-            "sk_live_abc",
-            "sk_test_abc",
-            "pk_prod_abc",
-            "pk_live_abc\"",
-            "pk_live_abc def",
-            "pk_live_<script>",
-            "pk_live_abc&amp;",
-        ] {
-            refused(PUBLISHABLE_KEY_VARIABLE, value);
-        }
-        for value in ["pk_live_abc+/=", "pk_test_Y2xlcmsuZXhhbXBsZS5jb20k"] {
-            assert_eq!(check_publishable_key(value), Ok(()), "{value}");
         }
     }
 

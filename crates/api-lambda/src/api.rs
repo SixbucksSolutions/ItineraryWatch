@@ -1,4 +1,4 @@
-//! The routes: `GET /`, `POST /login`, `GET` and `PATCH /users/{id}`, the watches' five (`GET`
+//! The routes: `POST /login`, `GET` and `PATCH /users/{id}`, the watches' five (`GET`
 //! and `POST /watches`, `GET`, `PATCH` and `DELETE /watches/{id}`), which [`crate::watches`]
 //! answers, and the sailings' two (`GET /sailings/{line}/{ship}/{date}` and
 //! `GET /sailings?watch={id}`), which [`crate::sailings`] answers.
@@ -9,21 +9,18 @@ use history::Store;
 use serde_json::{Map, Value, json};
 use watch::{EmailAddress, OwnedWatchStore, Watch};
 
-use crate::config::{ConfigError, TokenSettings, check_publishable_key};
-use crate::event::{ApiRequest, ApiResponse, CACHE_CONTROL};
-use crate::page::page;
+use crate::config::{ConfigError, TokenSettings};
+use crate::event::{ApiRequest, ApiResponse};
 use crate::token::{Caller, Refusal, Verifier};
 use crate::{sailings, watches};
 
 /// The route pattern of a path no route has, for the log line.
 const NO_ROUTE: &str = "other";
 
-/// The API: its verifier and its demo page.
+/// The API: its verifier.
 #[derive(Clone, Debug)]
 pub struct Api {
     verifier: Verifier,
-    html: String,
-    policy: String,
 }
 
 /// What [`Api::respond`] did, for the log line: the response, the route's pattern, the refusal's
@@ -66,8 +63,6 @@ impl Handled {
 
 /// A route, from the path alone.
 enum Route<'a> {
-    /// `/`, the demo page.
-    Page,
     /// `/login`.
     Login,
     /// `/users/{id}`, with the segment as sent.
@@ -86,7 +81,6 @@ impl Route<'_> {
     /// The pattern, for the log line.
     const fn pattern(&self) -> &'static str {
         match self {
-            Self::Page => "/",
             Self::Login => "/login",
             Self::User(_) => "/users/{id}",
             Self::Watches => "/watches",
@@ -99,7 +93,7 @@ impl Route<'_> {
     /// The methods the route answers, as an `Allow` header lists them.
     const fn allow(&self) -> &'static str {
         match self {
-            Self::Page | Self::Sailing(..) | Self::Sailings => "GET",
+            Self::Sailing(..) | Self::Sailings => "GET",
             Self::Login => "POST",
             Self::User(_) => "GET, PATCH",
             Self::Watches => "GET, POST",
@@ -113,7 +107,6 @@ impl Route<'_> {
 /// that the route's own 404 comes after authentication.
 fn route(path: &str) -> Option<Route<'_>> {
     match path {
-        "/" => Some(Route::Page),
         "/login" => Some(Route::Login),
         "/watches" => Some(Route::Watches),
         "/sailings" => Some(Route::Sailings),
@@ -220,26 +213,14 @@ impl From<Refusal> for Failure {
 }
 
 impl Api {
-    /// The API for `settings` and Clerk's `publishable_key`, each checked as the variables are.
+    /// The API for `settings`, checked as the variables are.
     ///
     /// # Errors
     ///
     /// A [`ConfigError`] naming the variable whose setting breaks its rule.
-    pub fn new(settings: &TokenSettings, publishable_key: &str) -> Result<Self, ConfigError> {
+    pub fn new(settings: &TokenSettings) -> Result<Self, ConfigError> {
         let verifier = Verifier::new(settings)?;
-        check_publishable_key(publishable_key)?;
-        let (html, policy) = page(&settings.issuer, publishable_key);
-        Ok(Self {
-            verifier,
-            html,
-            policy,
-        })
-    }
-
-    /// The demo page's HTML and its Content-Security-Policy header value, as `GET /` sends them.
-    #[must_use]
-    pub fn page(&self) -> (&str, &str) {
-        (&self.html, &self.policy)
+        Ok(Self { verifier })
     }
 
     /// Answers one request at `now`, in Unix seconds, over the users in `accounts`, the watches in
@@ -291,7 +272,6 @@ impl Api {
         let body = request.body.as_deref();
         let caller = || self.caller(request, now);
         let outcome = match (&route, request.method.as_str()) {
-            (Route::Page, "GET") => return Handled::of(self.page_response(), pattern, None),
             (Route::Login, "POST") => self.login(accounts, request, now).map(Answer::User),
             (Route::User(id), "GET") => caller()
                 .and_then(|caller| own_user(accounts, &caller, id))
@@ -345,22 +325,6 @@ impl Api {
                 let (response, refusal) = failed(failure);
                 Handled::of(response, pattern, refusal)
             }
-        }
-    }
-
-    /// The demo page, with its policy.
-    fn page_response(&self) -> ApiResponse {
-        ApiResponse {
-            status: 200,
-            headers: vec![
-                (CACHE_CONTROL.0.to_owned(), CACHE_CONTROL.1.to_owned()),
-                (
-                    "Content-Type".to_owned(),
-                    "text/html; charset=utf-8".to_owned(),
-                ),
-                ("Content-Security-Policy".to_owned(), self.policy.clone()),
-            ],
-            body: self.html.clone(),
         }
     }
 
@@ -586,10 +550,10 @@ fn not_found() -> ApiResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::event::CACHE_CONTROL;
 
     #[test]
     fn a_path_is_routed_exactly() {
-        assert!(matches!(route("/"), Some(Route::Page)));
         assert!(matches!(route("/login"), Some(Route::Login)));
         assert!(matches!(route("/users/abc"), Some(Route::User("abc"))));
         assert!(matches!(route("/watches"), Some(Route::Watches)));
@@ -632,6 +596,9 @@ mod tests {
             "/users/a/",
             "//",
             "/index.html",
+            // The demo page's path: `/` is no route since E0.8-T04-S01 (D120 9, D139), so it is
+            // the one 404.
+            "/",
             "/login?x=1",
             "/sailings/",
             "/sailings/celebrity",
@@ -672,7 +639,6 @@ mod tests {
     #[test]
     fn no_allow_list_names_options() {
         for path in [
-            "/",
             "/login",
             "/users/abc",
             "/watches",

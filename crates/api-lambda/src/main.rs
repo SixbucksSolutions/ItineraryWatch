@@ -9,7 +9,7 @@
 //! - **The warming ping MUST NOT be logged as a failed request** (D129, #74): the schedule
 //!   `itinerarywatch-api-warming` invokes the function every 3 minutes with exactly
 //!   [`api_lambda::WARMING_PING`], `{"warm":true}`. **It is answered after the configuration's
-//!   four checks**, so that a misconfigured deploy writes an error line naming the variable to the
+//!   checks**, so that a misconfigured deploy writes an error line naming the variable to the
 //!   function's log within 3 minutes, which Terry MAY read; nothing monitors or alarms on it.
 //!   **It is answered before any SDK client is built**: it returns `null`, which nothing
 //!   reads, reads no token, store or queue, makes no network call, and logs one debug line, which
@@ -57,7 +57,7 @@ async fn handle(event: LambdaEvent<Value>) -> Result<Value, Error> {
         tracing::error!("{refusal}");
         Error::from(refusal)
     })?;
-    let api = Api::new(&config.token, &config.publishable_key).map_err(|refusal| {
+    let api = Api::new(&config.token).map_err(|refusal| {
         tracing::error!("{refusal}");
         Error::from(refusal)
     })?;

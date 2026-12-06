@@ -6,8 +6,11 @@ use std::collections::BTreeSet;
 
 use serde_json::json;
 
+use api_lambda::ApiResponse;
+
 use crate::common::{
     Harness, ISSUER, Token, assert_nothing_stored, other_key, public_key_secrets, random_id,
+    request,
 };
 
 /// One token for each way the verifier refuses.
@@ -41,7 +44,7 @@ fn every_way_of_being_refused_gets_the_same_401() {
         assert_eq!(reply.body(), first.body());
     }
     for authorization in ["Basic dXNlcjpwYXNz", "Bearer", "Bearer garbage", ""] {
-        let mut request = crate::common::request("POST", "/login", None, None);
+        let mut request = request("POST", "/login", None, None);
         request.authorization = Some(authorization.to_owned());
         let reply = harness.send(&request);
         reply.assert_error(401, "unauthorized");
@@ -193,14 +196,67 @@ fn a_user_route_with_another_method_is_405_and_allows_get_and_patch() {
     }
 }
 
+/// Every method a request to `/` might carry, `OPTIONS` and `HEAD` included.
+const ROOT_METHODS: [&str; 8] = [
+    "GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE", "TRACE",
+];
+
 #[test]
-fn post_to_the_page_is_405_and_allows_get() {
+fn the_root_is_the_one_404_an_unknown_path_is_for_every_method() {
+    // E0.8-T04-S01 removed v0.7's demo page (D120 9, D139): `/` is no route, so no method is
+    // answered there, `OPTIONS` (D127) and a method no route has (405) included.
     let mut harness = Harness::new();
+    let unknown = harness.get("/nope", None);
+    unknown.assert_error(404, "not_found");
+    for method in ROOT_METHODS {
+        for token in [
+            None,
+            Some(Token::alice()),
+            Some(Token::alice().signed_by(other_key())),
+        ] {
+            let request = request(method, "/", token.as_ref(), Some("{}"));
 
-    let reply = harness.call("POST", "/", None, Some("{}"));
+            let handled = harness.respond(&request);
 
-    reply.assert_error(405, "method_not_allowed");
-    assert!(allowed(&reply).contains("GET"));
+            assert_eq!(handled.response, unknown.0, "{method} /");
+            assert_eq!(handled.route, "other", "{method} /");
+            assert_eq!(handled.refusal, None, "{method} /");
+            assert_eq!(handled.queued, 0, "{method} /");
+            assert_eq!(handled.response.header("allow"), None, "{method} /");
+            assert_eq!(
+                handled.response.header("content-type"),
+                unknown.header("content-type")
+            );
+        }
+    }
+}
+
+#[test]
+fn the_root_no_longer_serves_a_page_or_a_policy() {
+    // Proves the check below can find a page before its absence is believed.
+    let page = ApiResponse {
+        status: 200,
+        headers: vec![
+            (
+                "Content-Type".to_owned(),
+                "text/html; charset=utf-8".to_owned(),
+            ),
+            (
+                "Content-Security-Policy".to_owned(),
+                "default-src 'self'".to_owned(),
+            ),
+        ],
+        body: "<html></html>".to_owned(),
+    };
+    assert!(page.header("content-security-policy").is_some());
+    assert!(page.body.contains("<html"));
+
+    let reply = Harness::new().get("/", None);
+
+    assert_eq!(reply.status(), 404);
+    assert_eq!(reply.header("content-security-policy"), None);
+    assert_eq!(reply.header("content-type"), Some("application/json"));
+    assert!(!reply.body().contains("<html"));
 }
 
 #[test]

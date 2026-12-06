@@ -73,7 +73,6 @@ dependencies = [
  "sailing",
  "serde",
  "serde_json",
- "sha2",
  "store",
  "summary",
  "tokio",

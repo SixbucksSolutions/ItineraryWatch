@@ -18,15 +18,13 @@ use watch::{
 };
 
 use crate::common::{
-    Harness, NOW, PUBLISHABLE_KEY, Token, check_every_response, other_key, random_id, request,
-    settings,
+    Harness, NOW, Token, check_every_response, other_key, random_id, request, settings,
 };
 use crate::watches::{CELEBRITY, search};
 
 /// One path for each route the API has, with the route's `Allow` list.
 fn routes() -> Vec<(String, &'static str)> {
     vec![
-        ("/".to_owned(), "GET"),
         ("/login".to_owned(), "POST"),
         (format!("/users/{}", random_id()), "GET, PATCH"),
         ("/watches".to_owned(), "GET, POST"),
@@ -89,7 +87,6 @@ fn options_with_a_good_token_or_a_body_is_the_same_204() {
     let mut harness = Harness::new();
     let id = harness.login_as(&Token::alice());
     for path in [
-        "/".to_owned(),
         "/login".to_owned(),
         format!("/users/{id}"),
         "/watches".to_owned(),
@@ -108,7 +105,6 @@ fn the_log_line_names_the_route_pattern_never_the_path() {
     let user = random_id();
     let watch = random_id();
     for (path, pattern) in [
-        ("/".to_owned(), "/"),
         ("/login".to_owned(), "/login"),
         (format!("/users/{user}"), "/users/{id}"),
         ("/watches".to_owned(), "/watches"),
@@ -130,6 +126,8 @@ fn options_on_an_unknown_path_is_the_one_404() {
     let known_404 = harness.get("/nope", None);
     for path in [
         "/nope".to_owned(),
+        // The demo page's path, no route since E0.8-T04-S01 (D139).
+        "/".to_owned(),
         "/login/".to_owned(),
         "/users".to_owned(),
         "/users/".to_owned(),
@@ -174,9 +172,6 @@ fn every_other_method_a_route_does_not_answer_is_still_405_with_its_allow() {
 fn every_method_a_route_answers_still_needs_a_token() {
     let mut harness = Harness::new();
     for (path, allow) in routes() {
-        if path == "/" {
-            continue;
-        }
         for method in allow.split(", ") {
             harness
                 .call(method, &path, None, Some("{}"))
@@ -395,7 +390,7 @@ impl Queue for Untouchable {
 
 #[test]
 fn options_touches_no_store_and_no_queue() {
-    let api = Api::new(&settings(), PUBLISHABLE_KEY).expect("The settings are good");
+    let api = Api::new(&settings()).expect("The settings are good");
     let mut accounts = Untouchable::default();
     let mut watches = Untouchable::default();
     let history = Untouchable::default();
@@ -430,7 +425,7 @@ fn options_touches_no_store_and_no_queue() {
 #[test]
 fn the_untouchable_store_counts_a_call() {
     // Proves each counter above can find a call before its zero is believed.
-    let api = Api::new(&settings(), PUBLISHABLE_KEY).expect("The settings are good");
+    let api = Api::new(&settings()).expect("The settings are good");
     let mut accounts = Untouchable::default();
     let mut watches = Untouchable::default();
     let history = Untouchable::default();

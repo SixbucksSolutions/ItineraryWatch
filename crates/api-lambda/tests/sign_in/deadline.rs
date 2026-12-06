@@ -11,7 +11,7 @@ use sailing::CruiseLine;
 use store::DynamoStore;
 use watch::MemoryWatchStore;
 
-use crate::common::{FakeQueue, Harness, NOW, PUBLISHABLE_KEY, Token, request, settings};
+use crate::common::{FakeQueue, Harness, NOW, Token, request, settings};
 use crate::watches::{CELEBRITY, body, id_of, search};
 
 /// How long the tests' deadline is.
@@ -60,7 +60,7 @@ fn a_login_whose_dynamodb_never_answers_is_a_500_at_the_deadline() {
         runtime.handle().clone(),
     )
     .with_deadline(started + SHORT);
-    let api = Api::new(&settings(), PUBLISHABLE_KEY).expect("The settings are good");
+    let api = Api::new(&settings()).expect("The settings are good");
 
     let handled = api.respond(
         &mut accounts,
@@ -138,7 +138,6 @@ fn the_stacks_clerk_settings_for_terrys_instance_are_accepted() {
             .to_owned()
     };
     let issuer = text("issuer");
-    let publishable_key = text("publishableKey");
     let parties = settings["authorizedParties"].to_string();
     let variables = |name: &str| {
         Some(match name {
@@ -146,7 +145,6 @@ fn the_stacks_clerk_settings_for_terrys_instance_are_accepted() {
             "ITINERARYWATCH_CLERK_ISSUER" => issuer.clone(),
             "ITINERARYWATCH_CLERK_PUBLIC_KEY" => pem.clone(),
             "ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES" => parties.clone(),
-            "ITINERARYWATCH_CLERK_PUBLISHABLE_KEY" => publishable_key.clone(),
             "ITINERARYWATCH_QUEUE_URL" => {
                 "https://sqs.us-east-2.amazonaws.com/example-account/itinerarywatch-checks.fifo"
                     .to_owned()
@@ -156,5 +154,10 @@ fn the_stacks_clerk_settings_for_terrys_instance_are_accepted() {
     };
     let config = config_from(variables).expect("The stack's configuration");
     assert_eq!(config.token.public_key_pem, pem);
-    Api::new(&config.token, &config.publishable_key).expect("The key and settings are accepted");
+    // The web app's origin alone since E0.8-T04-S01 (D139): the API's own is no party.
+    assert_eq!(
+        config.token.authorized_parties,
+        ["https://itinerarywatch.com"]
+    );
+    Api::new(&config.token).expect("The key and settings are accepted");
 }

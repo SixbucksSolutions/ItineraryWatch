@@ -1,19 +1,18 @@
-//! What `config_from` reads from the environment's six variables, and refuses: a missing one,
+//! What `config_from` reads from the environment's five variables, and refuses: a missing one,
 //! and a list of origins that is not a JSON list of texts.
 
 use api_lambda::{
-    AUTHORIZED_PARTIES_VARIABLE, ISSUER_VARIABLE, PUBLIC_KEY_VARIABLE, PUBLISHABLE_KEY_VARIABLE,
-    QUEUE_VARIABLE, TABLE_VARIABLE, config_from,
+    AUTHORIZED_PARTIES_VARIABLE, ISSUER_VARIABLE, PUBLIC_KEY_VARIABLE, QUEUE_VARIABLE,
+    TABLE_VARIABLE, config_from,
 };
 
-use crate::common::{ISSUER, ORIGIN, PUBLISHABLE_KEY, key};
+use crate::common::{ISSUER, ORIGIN, key};
 
-const VARIABLES: [&str; 6] = [
+const VARIABLES: [&str; 5] = [
     TABLE_VARIABLE,
     ISSUER_VARIABLE,
     PUBLIC_KEY_VARIABLE,
     AUTHORIZED_PARTIES_VARIABLE,
-    PUBLISHABLE_KEY_VARIABLE,
     QUEUE_VARIABLE,
 ];
 
@@ -23,7 +22,6 @@ fn value_of(name: &str, origins: &str) -> Option<String> {
         ISSUER_VARIABLE => Some(ISSUER.to_owned()),
         PUBLIC_KEY_VARIABLE => Some(key().public_pem.clone()),
         AUTHORIZED_PARTIES_VARIABLE => Some(origins.to_owned()),
-        PUBLISHABLE_KEY_VARIABLE => Some(PUBLISHABLE_KEY.to_owned()),
         QUEUE_VARIABLE => Some(
             "https://sqs.us-east-2.amazonaws.com/example-account/itinerarywatch-checks.fifo"
                 .to_owned(),
@@ -33,14 +31,13 @@ fn value_of(name: &str, origins: &str) -> Option<String> {
 }
 
 #[test]
-fn the_six_variables_make_the_configuration() {
+fn the_five_variables_make_the_configuration() {
     let origins = format!("[\"{ORIGIN}\"]");
     let config = config_from(|name| value_of(name, &origins)).expect("The variables are good");
     assert_eq!(config.table, "itinerarywatch-test");
     assert_eq!(config.token.issuer, ISSUER);
     assert_eq!(config.token.public_key_pem, key().public_pem);
     assert_eq!(config.token.authorized_parties, [ORIGIN]);
-    assert_eq!(config.publishable_key, PUBLISHABLE_KEY);
 }
 
 #[test]
