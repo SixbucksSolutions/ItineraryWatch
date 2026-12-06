@@ -17,7 +17,7 @@ signed-out home page at `/`, which says what ItineraryWatch is. Sign-in is E0.8-
 
 - **The privacy policy is Terry's instance's, and MUST be true of it**: each statement in it is
   checked against this repository, and its text MUST NOT change without Terry's approval (D120 10,
-  D132). Its contact is [Contact address: proposed, awaiting Terry's approval].
+  D132). Its contact is `privacy@itinerarywatch.com`, which Terry approved with the text (D134).
 
 ## What is here
 

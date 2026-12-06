@@ -134,7 +134,7 @@
 <h2>Contact</h2>
 <p>
   For a question about this policy, or to ask for a copy of your records or for their removal, email
-  [Contact address: proposed, awaiting Terry's approval].
+  privacy@itinerarywatch.com.
 </p>
 
 <h2>Changes</h2>
