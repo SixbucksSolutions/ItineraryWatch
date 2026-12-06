@@ -521,7 +521,9 @@ the boundary (`RolesWithBoundary`, `Roles`), all named `itinerarywatch-*`. At ru
   sent; `crates/README.md` says what each does and what it returns.
 - **Its environment is the checker's table and the sender**: `ITINERARYWATCH_TABLE`,
   `itinerarywatch-data`, and `ITINERARYWATCH_SENDER`, `summaries@itinerarywatch.com`. It reads the
-  day's searches from the watches (E0.7-T02-S02).
+  day's searches from the watches (E0.7-T02-S02). **It also reads `ITINERARYWATCH_WEB_ORIGIN`, an
+  optional `https` origin, which the stack does not set yet** (E0.8-T03-S02 does), so that no
+  summary links to a sailing's page before the page exists (`crates/README.md`).
 - **Its reserved concurrency is 1.** Two runs at once are safe, since every watch's day and the
   owner's are claimed with a conditional write, but SES's sandbox sends at most one email a
   second, and a run sends its emails one after another. **So `summary-run.yml` invoked while the

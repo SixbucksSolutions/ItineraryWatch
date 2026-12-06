@@ -7,7 +7,7 @@ use history::ChangeKind;
 use report::{CruiseLine, FailureReason};
 use sailing::{Date, Sailing, Stop, TimeOfDay};
 
-use crate::DayChange;
+use crate::{DayChange, WebOrigin};
 
 /// The cruise line's name, as a section and a line under "Not checked today:" name it.
 pub(crate) const fn line_name(line: CruiseLine) -> &'static str {
@@ -136,37 +136,50 @@ fn itinerary(sailing: &Sailing) -> String {
 /// One change's lines, its heading and, for a changed sailing, its differences, each indented two
 /// spaces. The change MUST have passed `check_change`, so that its records are where its kind
 /// says.
+#[cfg(test)]
 pub(crate) fn change_lines(change: &DayChange, lines: &mut Vec<String>) {
+    change_lines_with(change, None, lines);
+}
+
+/// [`change_lines`], with, when `link` gives the web origin and the search's line, the sailing's
+/// history page's URL on a line of its own after the heading and before the differences.
+pub(crate) fn change_lines_with(
+    change: &DayChange,
+    link: Option<(&WebOrigin, CruiseLine)>,
+    lines: &mut Vec<String>,
+) {
     let key = &change.change.key;
-    match (change.change.kind, &change.before, &change.after) {
-        (ChangeKind::Changed, Some(before), Some(after)) => {
-            lines.push(format!(
+    let (heading, differing) = match (change.change.kind, &change.before, &change.after) {
+        (ChangeKind::Changed, Some(before), Some(after)) => (
+            format!(
                 "Changed: {}, departs {}: {}",
                 key.ship,
                 key.departure,
                 itinerary(after)
-            ));
-            lines.extend(
-                differences(before, after)
-                    .into_iter()
-                    .map(|line| format!("  {line}")),
-            );
-        }
-        (ChangeKind::New, _, Some(after)) => lines.push(format!(
-            "New: {}, {}: {}",
-            key.ship,
-            dates(after),
-            itinerary(after)
-        )),
-        (ChangeKind::Removed, Some(before), _) => lines.push(format!(
-            "Removed: {}, {}: {}",
-            key.ship,
-            dates(before),
-            itinerary(before)
-        )),
+            ),
+            differences(before, after),
+        ),
+        (ChangeKind::New, _, Some(after)) => (
+            format!("New: {}, {}: {}", key.ship, dates(after), itinerary(after)),
+            Vec::new(),
+        ),
+        (ChangeKind::Removed, Some(before), _) => (
+            format!(
+                "Removed: {}, {}: {}",
+                key.ship,
+                dates(before),
+                itinerary(before)
+            ),
+            Vec::new(),
+        ),
         // `check_change` refuses every other shape before any text is made.
-        _ => {}
+        _ => return,
+    };
+    lines.push(heading);
+    if let Some((origin, line)) = link {
+        lines.push(origin.sailing_url(line, key));
     }
+    lines.extend(differing.into_iter().map(|line| format!("  {line}")));
 }
 
 /// Every difference between a changed sailing's two records, one line each, unindented: its

@@ -27,6 +27,11 @@
 //!   removed sailing with its dates and itinerary; for a changed one, its itinerary if that
 //!   changed, then each day and each stop added or removed, each time changed with its old and new
 //!   value, and stops reordered, a day of several stops (D59) stop by stop.
+//! - **With a web origin, each sailing's line is followed by its history page's URL on a line of
+//!   its own** (E0.8-T01-S03, D120): [`summarize_with_links`],
+//!   `<origin>/sailings/<line>/<ship>/<date>`, for a new, a changed and a removed sailing alike,
+//!   since a removed sailing's history is kept (D10). **With no origin the text is exactly
+//!   [`summarize`]'s.**
 //! - **The email is plain text**, its links written out in full (D96).
 //! - **Dates and times follow D67**: a date `YYYY-MM-DD`, a time `h:mm` then `am` or `pm`, with
 //!   no leading zero and no space. A port's or a scenic cruising's time is the line's local time,
@@ -68,11 +73,21 @@
 //! ItineraryWatch checks each search once a day and writes only when something changed.
 //! ```
 //!
-//! (The URL and the sailings are examples, not data.)
+//! (The URL and the sailings are examples, not data.) With a web origin, such as
+//! `https://example.com`, a line follows each sailing's own:
+//!
+//! ```text
+//! Changed: Celebrity Eclipse, departs 2028-01-17: 12 Night Southern Caribbean (EC12D059)
+//! https://example.com/sailings/celebrity/Celebrity%20Eclipse/2028-01-17
+//!   2028-01-21: Oranjestad, Aruba: departs 10:00pm, was 11:00pm
+//! ```
 
+mod origin;
 mod words;
 
 use std::fmt;
+
+pub use origin::{WebOrigin, WebOriginError};
 
 use history::{Change, ChangeKind};
 use report::CruiseLine;
@@ -304,6 +319,27 @@ pub fn summarize(
     day: Date,
     searches: &[SearchDay],
 ) -> Result<Option<Summary>, SummaryError> {
+    summarize_with_links(title, day, searches, None)
+}
+
+/// [`summarize`], with each sailing's line followed by its history page's URL when `origin` is
+/// given (E0.8-T01-S03, D120).
+///
+/// **The URL is on a line of its own, `<origin>/sailings/<line>/<ship>/<date>`**
+/// ([`WebOrigin::sailing_url`]), after the sailing's heading line and before a changed sailing's
+/// differences, for a new, a changed and a removed sailing alike: a removed sailing's history is
+/// kept (D10). Each section keeps its search URL (D96). **With `origin` `None` the text is exactly
+/// [`summarize`]'s**, and the summary stays plain text.
+///
+/// # Errors
+///
+/// The same as [`summarize`].
+pub fn summarize_with_links(
+    title: &str,
+    day: Date,
+    searches: &[SearchDay],
+    origin: Option<&WebOrigin>,
+) -> Result<Option<Summary>, SummaryError> {
     let title = title.trim();
     if title.is_empty() {
         return Err(SummaryError::EmptyTitle);
@@ -352,7 +388,11 @@ pub fn summarize(
                 )
             });
             for change in ordered {
-                words::change_lines(change, &mut lines);
+                words::change_lines_with(
+                    change,
+                    origin.map(|origin| (origin, search.line)),
+                    &mut lines,
+                );
             }
         }
         lines.push(String::new());
