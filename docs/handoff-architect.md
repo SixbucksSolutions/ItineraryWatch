@@ -41,9 +41,10 @@ RFC 2119 keywords; the capitals are load-bearing.
    keeper to send `stop`. **v0.8 is not accepted after T05**: T06 comes first (D141).
 7. **Start v0.8's T06, sailings by UUIDv4 id, on Terry's "Start T06"** (D140, D141, D142;
    E0.8-T06-S01 in [docs/epics/v0.8.md](epics/v0.8.md)). Terry asked for it during the demo; a
-   sailing's versions stay numbered (D142). **On 2026-12-06 the keeper was asked for its story
-   card, epic card #76's new description and its plan lease**; add the card's number to `v0.8`'s
-   tickets when it comes. v0.8's cap stays at Terry's 32.2 hours (D131) unless he raises it; the
+   sailing's versions stay numbered (D142). **Its story card is #88**, in Ready For Work and in
+   `v0.8`'s tickets, and epic card #76's description is refreshed. **The keeper makes its plan
+   lease at the turn boundary, in D80's order**, once T05's dev lead is archived, on Terry's
+   "Start T06" relayed to it. v0.8's cap stays at Terry's 32.2 hours (D131) unless he raises it; the
    architect proposed 35.95. After T06's deploy, Terry checks it with the architect as D141 says,
    and the outcome is added to `docs/runs/v0.8-web-app.md`. Then Terry's acceptance of v0.8.
 8. **Check the first summary that carries sailing links** (D120, 2; D138), due from the notifier's
