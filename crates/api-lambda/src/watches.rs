@@ -213,7 +213,10 @@ pub(crate) fn remove<A: AccountStore, W: OwnedWatchStore>(
 }
 
 /// The user the caller's identity points at, if it has one (D108).
-fn user_of<A: AccountStore>(accounts: &A, caller: &Caller) -> Result<Option<UserId>, Failure> {
+pub(crate) fn user_of<A: AccountStore>(
+    accounts: &A,
+    caller: &Caller,
+) -> Result<Option<UserId>, Failure> {
     Ok(accounts
         .user_for_identity(caller.identity())
         .map_err(|_| Failure::Store)?
@@ -222,7 +225,7 @@ fn user_of<A: AccountStore>(accounts: &A, caller: &Caller) -> Result<Option<User
 
 /// The caller's user and the watch id `text`: 404 when `text` is not a `UUIDv4` in lowercase with
 /// hyphens, the one form the API makes, or the caller has no user.
-fn target<A: AccountStore>(
+pub(crate) fn target<A: AccountStore>(
     accounts: &A,
     caller: &Caller,
     text: &str,

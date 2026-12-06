@@ -457,9 +457,11 @@ the identity item points at the user, and the user does not point back.
 | To read | How |
 | --- | --- |
 | A search's checks, oldest first | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `CHECK#` |
+| A search's latest check | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `CHECK#`, newest first, limit 1 |
 | Whether a day is checked | `GetItem` of `SEARCH#<id>`, `CHECK#<YYYY-MM-DD>` |
 | A search's attempt on a day | `GetItem` of `SEARCH#<id>`, `ATTEMPT#<YYYY-MM-DD>` |
 | A search's listings | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `LISTED#` |
+| A search's listing of one sailing | `GetItem` of `SEARCH#<id>`, `LISTED#<sailing key>` |
 | A search's changes on one day | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `CHANGE#<YYYY-MM-DD>#` |
 | A sailing's latest version | `Query` on `pk = SAILING#<sailing key>`, `sk` beginning with `V#`, newest first, limit 1 |
 | A sailing's versions, oldest first | `Query` on `pk = SAILING#<sailing key>`, `sk` beginning with `V#` |
@@ -471,3 +473,12 @@ the identity item points at the user, and the user does not point back.
 | A watch's day | `GetItem` of `WATCH#<watch id>`, `DAY#<YYYY-MM-DD>` |
 | The owner's day | `GetItem` of `OWNER`, `DAY#<YYYY-MM-DD>` |
 | A search's alert state | `GetItem` of `SEARCH#<id>`, `ALERT` |
+| A sailing's history, for `GET /sailings/{line}/{ship}/{date}?user={id}` (E0.8-T01-S02, D125) | The user the caller's identity points at, which the query's id MUST name; every watch, kept to the caller's own; for each distinct search of theirs on the sailing's line, its listing of the sailing (`history::Store::listing`); and, only if one is found, the sailing's versions, oldest first |
+| A watch's sailings, for `GET /sailings?watch={id}` (E0.8-T01-S02) | The user the caller's identity points at; the watch by its id; and for each of its searches, its latest check (`history::Store::latest_check`), its listings (`history::Store::listings`), and each listed sailing's latest version |
+
+**The API's sailings' routes only read** (E0.8-T01-S02, D120): each of their reads is one of the
+`GetItem`s and `Query`s above, which the API function's role already holds, and they MUST NOT
+write an item. **A sailing's versions MUST be read only once the caller's own listing of it is
+found**, so that no read is made for a sailing the caller may not see. The sailing key in their
+reads is built from the path's line, ship and date (D75), and **a key the table cannot hold, over
+900 bytes, MUST be answered 404 before any read of the history**.

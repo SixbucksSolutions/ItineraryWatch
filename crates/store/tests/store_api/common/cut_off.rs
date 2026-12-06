@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use history::{Change, CheckRecord, SearchId, SearchState, Store, Version, Write};
+use history::{Change, CheckRecord, Listing, SearchId, SearchState, Store, Version, Write};
 use sailing::{Date, SailingKey};
 
 /// A store around `S` that can be cut off.
@@ -93,6 +93,18 @@ where
 
     fn search_state(&self, search: &SearchId) -> Result<SearchState, Self::Error> {
         self.inner.search_state(search).map_err(CutOffError::Inner)
+    }
+
+    fn listing(&self, search: &SearchId, key: &SailingKey) -> Result<Option<Listing>, Self::Error> {
+        self.inner.listing(search, key).map_err(CutOffError::Inner)
+    }
+
+    fn listings(&self, search: &SearchId) -> Result<BTreeMap<SailingKey, Listing>, Self::Error> {
+        self.inner.listings(search).map_err(CutOffError::Inner)
+    }
+
+    fn latest_check(&self, search: &SearchId) -> Result<Option<CheckRecord>, Self::Error> {
+        self.inner.latest_check(search).map_err(CutOffError::Inner)
     }
 
     fn latest_versions(
