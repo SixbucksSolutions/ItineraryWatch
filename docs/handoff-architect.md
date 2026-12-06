@@ -3,7 +3,7 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 > **Written 2026-11-29 by ItineraryWatch's first architect on the host, and kept up to date by each
-> architect since; last at the close of v0.7's turns, on 2026-12-05 about 6:30pm EST.** One
+> architect since; last at the close of v0.8's T01, on 2026-12-06 about 11:50am EST.** One
 > architect session works a full day (D64), and Terry runs `/clear` on it between epics (D65), so
 > this file is how the architect starts each epic, in the same session or a new one. It assumes
 > you have read [AGENTS.md](../AGENTS.md). Where this file and AGENTS.md or `docs/decisions.md`
@@ -24,9 +24,12 @@ RFC 2119 keywords; the capitals are load-bearing.
 4. **Send the keeper one line with `SendMessage`** saying the architect has started, or, after a
    `/clear`, that it is back with fresh context.
 5. **Do v0.7's step f if it is not yet written**, then ask Terry to accept v0.7: see
-   [docs/handoff-v0.7-to-v0.8.md](handoff-v0.7-to-v0.8.md), "Start here", step 4.
-6. **Then lay out v0.8 with Terry** (D18, D42): see that file's "v0.8: the questions to settle
-   first".
+   [docs/handoff-v0.7-to-v0.8.md](handoff-v0.7-to-v0.8.md), "Start here", step 4. It has been due
+   since 12:00pm UTC on 2026-12-06.
+6. **Then start v0.8's T02 on Terry's word** ([docs/epics/v0.8.md](epics/v0.8.md), cards #81 to
+   #83): the keeper makes its plan lease, the architect starts its dev lead, checks it at Opus/high
+   (D94), adds `v0.8-T02` to `scripts/milestones.json` and tells the keeper (D82, D84). T02-S03
+   builds the warming schedule Terry chose (D129).
 
 ## How the work is run
 
@@ -111,6 +114,7 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 | v0.5 Norwegian | Epic card #27, [docs/epics/v0.5.md](epics/v0.5.md), approved (D87). **Done (D95)**: Terry walked through the demo on 2026-12-01 and accepted it; the keeper moves #27 to Ready For Review and stops `v0.5`, and completing #27 and #48 to #54 is Terry's. T01 (#48 to #50; PRs #48 to #50): Celebrity's two checks (D88), Norwegian's search URL and canonical form, and the research on Norwegian's days, `docs/research/norwegian-days.md`, which found the events call and changed the read (D89). T02 (#51; PR #51): the Norwegian adapter (D90), one live read of 27 requests. T03 (#52, #53; PRs #52 to #54): the checker checks one search an invocation, with a schedule a search 15 minutes apart (D91), Terry's Norwegian search configured, and the probe on the adapter, its one run recorded in `docs/runs/v0.5-norwegian.md`. T04 (#54; PR #57): the demo's runs and record, `docs/runs/v0.5-norwegian.md`. Every turn's dev lead is archived and its milestone removed |
 | v0.6 Summaries | Epic card #28, [docs/epics/v0.6.md](epics/v0.6.md), its six questions settled with Terry (D96), proposed (D97) and approved (D98). **Done (D103)**: Terry accepted it on 2026-12-02 after T04's demo, and moved #28 and #56 to #62 to Completed himself. T01 (#56 to #59; PRs #59 to #62): the `summary`, `alert` and `watch` crates, the watch items, and Norwegian in the rehearsal (D99). T02 (#60; PR #63): the notifier, `notifier-lambda` (D100). T03 (#61; PRs #64, #65): the SES identity, the notifier on AWS at 10:30am UTC and `summary-run.yml` (D101). T04 (#62; PRs #66, #67): the demo, after the boundary's send lost its tag condition (D102), recorded in `docs/runs/v0.6-summaries.md`. Every turn's dev lead is archived and its milestone removed |
 | v0.7 Accounts | [docs/epics/v0.7.md](epics/v0.7.md), approved (D105), cards #63 to #73. All eleven stories merged in five turns, PRs #68 to #80 (D108 to D119): the API at `https://api.itinerarywatch.com`, sign-in through Clerk, the checks from a queue, and Terry's watch moved to his user. The demo ran on 2026-12-05 ([docs/runs/v0.7-accounts.md](runs/v0.7-accounts.md)); its step f is due after 12:00pm UTC on 2026-12-06, and then accepting v0.7 is Terry's. Every turn's dev lead is archived and its milestone removed |
+| v0.8 Web app | [docs/epics/v0.8.md](epics/v0.8.md), approved (D122), epic card #76, cards #77 to #87. **T01 is done** (D123 to D129): PRs #81 to #86 merged by 2026-12-06 12:17am EST, cards #77 to #80 in Ready For Review, its dev lead archived at 11:49am EST and `v0.8-T01` removed. The web app is live at `https://itinerarywatch.com/` (a signed-out page only) from the Worker `itinerarywatch-web`, deployed by `deploy.yml`'s `web` job with Terry's token (D126); the API answers the CORS preflight with 204 (D127); API Gateway decodes paths before the function (D128); the sailing routes are deployed and unused until T03; the summaries' sailing links wait for T03-S02 to set the web origin (D124); and the cold start is measured, `docs/research/cold-start.md`, its fix chosen (D129). The `v0.7` milestone was stopped on Terry's word before v0.7's acceptance (D123) |
 | AWS | The Sixbucks account (D46) bootstrapped by Terry (D48): the scoped policies (D47), `CDKToolkit-itinwatch`, the OIDC role `itinerarywatch-github-deploy`, and the repository variables `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN`. The application stack holds the two tables, the probe, the checker and its two schedules (D91), the rehearsal and history functions, the notifier with its schedule `itinerarywatch-notifier-daily` at 10:30am UTC (D101), SES's identity for `itinerarywatch.com` with Easy DKIM, verified on 2026-12-02, and the GitHub roles `itinerarywatch-github-probe` and `itinerarywatch-github-history`. SES is in its sandbox until v1.0; Terry's own address is its one verified recipient, and the watch `jan-2028-caribbean` and the owner item are in `itinerarywatch-data`. Policy versions: `itinerarywatch-cfn-exec-2` v2 (D101) and `itinerarywatch-boundary` v2 (D102). The account's Lambda limit is 1,000 |
 | The domain | `itinerarywatch.com` on Cloudflare Registrar and DNS, transfer-locked (D39) |
 | The host | The architect's lease at `s` between turns (D80), kept across turns and epics for a full day and released only on Terry's word (D63, D64), or by agentspace's backstop (D70); each turn's lease is sized from its plan and released once its work is merged. The disk is 50 GiB, at 23% on 2026-12-02, and survives a stop |
@@ -127,6 +131,10 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   (D122), eleven stories in five turns. Its epic card goes to In Progress and its stories to Ready For
   Work; **no turn starts until Terry says so.** Step f of v0.7 is still due after 12:00pm UTC on
   2026-12-06.
+- **v0.8's T01 is done** (2026-12-06): see "Where it stands". **Lessons from it**: a fix that rests
+  on undocumented behaviour is proved by a request after its deploy, not by the documentation
+  (D127's route did not work); and **every request an agent sends to the deployed API MUST be
+  approved first** (D128).
 - **v0.7 Accounts is laid out and approved** ([docs/epics/v0.7.md](epics/v0.7.md), D104, D105):
   eleven stories in five turns. Its epic card goes to In Progress and its stories to Ready For
   Work; no turn starts until Terry says so, and T01-S01's Clerk finding goes to Terry before T02.
