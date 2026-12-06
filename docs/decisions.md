@@ -2576,3 +2576,14 @@ plan block as D121 proposed them, with every design call in it.
   card #76, in In Progress from 6:45pm EST, and story cards #77 to #87 in Ready For Work**: T01
   #77 to #80, T02 #81 to #83, T03 #84 and #85, T04 #86, T05 #87. The `v0.8` milestone is added
   with them.
+
+## D123: The `v0.7` milestone leaves swimcoach before v0.7 is accepted
+
+**Terry, 2026-12-05, through the keeper**: remove v0.7 from the swimcoach updates. This replaces
+D122's rule that the `v0.7` milestone keeps running until he accepts v0.7.
+
+- **The `v0.7` entry MUST be removed from `scripts/milestones.json` before the keeper sends `stop`
+  for `ItineraryWatch` / `v0.7`**, as rule 3 of "Releases and turns in an agentspace project"
+  requires. The `v0.8` and `v0.8-T01` milestones keep running.
+- **v0.7's epic card, #29, stays where it is.** Only the milestone changes: v0.7 is still accepted
+  on Terry's word after step f ([docs/handoff-v0.7-to-v0.8.md](handoff-v0.7-to-v0.8.md)).
