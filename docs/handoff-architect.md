@@ -37,8 +37,7 @@ RFC 2119 keywords; the capitals are load-bearing.
    914e2c9) merged by 10:55am EST on 2026-12-07, the last deploy green at 11:03am. Cards #93 to
    #95 in Ready For Review. Its dev lead is archived and `v0.9-T02` removed from
    `scripts/milestones.json`. Terry is an admin (D154), and from #103's deploy the notifier alerts
-   the admins and no longer reads `OWNER`, `META`. **Terry deletes the `OWNER`, `META` item,
-   walked through one step per turn, if he has not yet**: check with him before anything else.
+   the admins and no longer reads `OWNER`, `META`, which Terry deleted (D156).
    **No turn starts until Terry says "Start T03"**: then ask the keeper for T03's lease and its
    GO-AHEAD, start the T03 dev lead with a full brief (E0.9-T03-S01 `/admin` on the web, over
    D152's and D155's routes; E0.9-T03-S02 the setup guide), check its model and effort (D94), add

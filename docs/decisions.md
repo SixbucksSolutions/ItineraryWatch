@@ -3437,5 +3437,6 @@ overrule any of them.
   is in progress**: it reads the answer with the new names, and the old notifier's would be
   refused.
 - **T02 is done**: PRs #101, #102 and #103 merged and deployed green, cards #93 to #95 in Ready For
-  Review, its dev lead archived and `v0.9-T02` removed from `scripts/milestones.json`. Terry
-  deletes the `OWNER`, `META` item now that no deployed code reads it (D154).
+  Review, its dev lead archived and `v0.9-T02` removed from `scripts/milestones.json`. **Terry
+  deleted the `OWNER`, `META` item by 3:25pm EST on 2026-12-07** (D154), with a conditioned
+  `DeleteItem`, and a `GetItem` of its keys alone then printed nothing.
