@@ -3084,3 +3084,7 @@ merges, with the first real summary's links still to check.
 - **Then, as D84 has it**: the keeper moves epic card #76 out of In Progress; the `v0.8` milestone
   is removed from `scripts/milestones.json` before the keeper sends its `stop`; and moving story
   cards #77 to #88 to Completed is Terry's.
+- **Correction, Terry, the same evening**: "0.8 is approved when all tickets move to Completed.
+  Will click approve after the merge lands." **v0.8's acceptance takes effect when Terry moves its
+  cards to Completed** on the board, after the record's PR merges, not on the merge itself. The
+  `v0.8` milestone and epic card #76 wait for that.
