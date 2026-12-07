@@ -309,15 +309,18 @@ DISPATCHER_BINARY = "dispatcher-lambda"
 # The dispatcher makes no request to a cruise line: its time is its calls, each bounded as the
 # checker's are (`DYNAMODB_CALL_TIMEOUT`, 15 s a call with its retries; its SQS client has the same
 # bounds, `dispatcher_lambda::sqs_config`). A run makes:
+#   The settings, read first (E0.9-T02-S03, D152): one Query on `SETTINGS`       1 call
 #   The watches, listed once: one Query, a call for each page of them            1 call a page
-#   One SendMessageBatch for each 10 of the day's searches (`BATCH_SIZE`)       1 call a batch
+#   One SendMessageBatch for each 10 of the day's searches but a paused line's  1 call a batch
+#     (`BATCH_SIZE`)
 # The watches and their searches are not configuration, so no sum bounds every run, and the timeout
 # is Lambda's longest, 900 s, as the notifier's is. Terry's instance, with its one watch and two
-# searches, makes 1 + 1 = 2 calls: 30 s at their full 15 s each, and with 30 s for the start, the
-# clients and the answer, 60 s. 900 s holds 58 calls at their full 15 s, one page of watches and 57
-# batches, 570 searches; a call within the region takes tens of milliseconds, so it holds
-# thousands. A run cut off by the timeout has sent the batches before it, and fails, and the
-# searches it did not queue are checked the next day, or queued by the API as they are added.
+# searches, makes 1 + 1 + 1 = 3 calls: 45 s at their full 15 s each, and with 30 s for the start,
+# the clients and the answer, 75 s. 900 s holds 58 calls at their full 15 s, the settings, one page
+# of watches and 56 batches, 560 searches; a call within the region takes tens of milliseconds, so
+# it holds thousands. A run cut off by the timeout has sent the batches before it, and fails, and
+# the searches it did not queue are checked the next day, or queued by the API as they are added.
+DISPATCHER_SETTINGS_CALLS = 1
 DISPATCHER_WATCHES_CALLS = 1
 DISPATCHER_BATCH_SIZE = 10
 DISPATCHER_HEADROOM_SECONDS = 30
@@ -328,7 +331,8 @@ DISPATCHER_MEMORY_MIB = 256
 # the schedule makes. Its schedule's invocation is asynchronous, so a throttle never loses it.
 DISPATCHER_RESERVED_CONCURRENCY = 1
 DISPATCHER_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
-# The one DynamoDB action the dispatcher calls: the watches' Query, on the data table alone.
+# The one DynamoDB action the dispatcher calls: the settings' and the watches' Query, on the data
+# table alone.
 DISPATCHER_TABLE_ACTIONS = ("dynamodb:Query",)
 # The one SQS action it calls, for `SendMessageBatch`, on the checks queue alone.
 DISPATCHER_QUEUE_ACTIONS = ("sqs:SendMessage",)
