@@ -153,13 +153,16 @@ fn a_user_body_with_an_admin_that_is_not_a_boolean_is_found() {
 
 #[test]
 #[should_panic(expected = "A user body's keys")]
-fn a_user_body_with_no_admin_is_found() {
-    for asked in [
-        request("POST", "/login", Some(&Token::alice()), None),
-        request("GET", "/users/x", Some(&Token::alice()), None),
-    ] {
-        check_every_response(&asked, &json_response(200, &user_body_with_admin(None)));
-    }
+fn a_login_answer_with_no_admin_is_found() {
+    let asked = request("POST", "/login", Some(&Token::alice()), None);
+    check_every_response(&asked, &json_response(200, &user_body_with_admin(None)));
+}
+
+#[test]
+#[should_panic(expected = "A user body's keys")]
+fn a_user_read_with_no_admin_is_found() {
+    let asked = request("GET", "/users/x", Some(&Token::alice()), None);
+    check_every_response(&asked, &json_response(200, &user_body_with_admin(None)));
 }
 
 #[test]
