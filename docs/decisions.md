@@ -3122,3 +3122,12 @@ merges, with the first real summary's links still to check.
      hold a search, nor any watch's title or any address.**
    - **A search no watch holds is not checked, and is not listed.** No history beyond the latest
      check and the last success is shown; a sailing's own page holds that.
+3. **Every admin gets the failure alerts.** Terry: "yes, every admin should get alerts. In reality
+   that'll probably be me but this gives options."
+   - **`POST /login` MUST copy the admin claim (1) onto the caller's user item**, set or cleared on
+     every login, and **the notifier MUST email every user whose item marks them an admin**, each
+     at their own address and in their own time zone (D96, 5), since the notifier cannot ask Clerk.
+   - **The `OWNER` item is retired**, with its hand-put step in the setup (D104, D113). The epic
+     says how the owner's day and the alert state carry over.
+   - **An admin whose claim Terry removes in Clerk keeps getting alerts until they next sign in.**
+     Accepted at the instance's scale.
