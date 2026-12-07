@@ -3002,3 +3002,35 @@ stay numbered".
   by many sailings, **is not modelled**, and no epic adds it: its codes differ by line and by
   sailing. A later epic that wants it MUST propose it on its own.
 - **T06's story is unchanged by this.**
+
+## D143: E0.8-T06-S01's calls on sailing ids and their backfill
+
+The architect's calls on the plan E0.8-T06-S01's dev lead put to it before building, adding to
+D140 and D141. **No IAM policy outside the stack changes.**
+
+1. **A sailing's id is two items**: `SAILING#<sailing key>` / `ID`, beside its versions, holding
+   `id` and `key`, and the lookup `SAILINGID#<uuid>` / `META`, holding the same. **The prefix
+   `SAILINGID#` MUST be added to `docs/history-table.md`'s list** before anything writes it.
+2. **Exactly one id, by D104's identity pattern**: a consistent read of the id item; if there is
+   none, a random UUIDv4, the lookup put on `attribute_not_exists(pk)`, then the id item put on
+   the same condition as the commit point. A writer that loses reads the winner's id and deletes
+   its own lookup. **A read by id MUST answer the one 404 unless the id item names the same id**,
+   so a leftover lookup never resolves.
+3. **`history::record_check` makes the ids**, for every sailing a read check lists, before its
+   other writes, in the live table and the rehearsal's alike. No link MAY name a rehearsal id
+   (D141, 3).
+4. **The backfill is a function of its own, `itinerarywatch-sailing-ids`**, with its own role
+   under the boundary, holding `Scan`, `GetItem`, `PutItem` and `DeleteItem` on the data table
+   alone. It takes `{"backfill":true}` only, finds every sailing by its first version, makes the
+   ids it lacks by point 2, and answers counts only. Giving the checker a third payload was refused:
+   it would add `Scan` to the checker's role.
+5. **`deploy.yml` runs it in a job of its own**, `needs:` the AWS deploy, assuming
+   `itinerarywatch-github-history`, whose `InvokeFunction` list gains the function. **The web app's
+   job MUST need it**, so the web app goes live only on a store where every sailing has an id. It
+   runs on every deploy, finding nothing to do after the first; a later story MAY remove it. **The
+   job MUST NOT set an `environment:`**: the role trusts the subject of a run on `main`, and an
+   environment would change it.
+6. **`GET /sailings/{id}` answers the sailing's body with its `id`**, and **`GET /sailings?watch=`
+   gives each sailing's `id`, or `null` for one with none**, which the web app shows unlinked.
+7. **The notifier reads each link's id from the live table's id item**, for a day's run and a
+   rehearsal step alike; a sailing with none gets no link and the run warns (D141, 4).
