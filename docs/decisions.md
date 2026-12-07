@@ -3339,3 +3339,8 @@ D113, D127, D150 and the epic's design calls. Terry MAY overrule any of them.
   D89's, from the adapter crates' constants; if depending on an adapter crate would pull its HTTP
   client into `api-lambda`, the constants MAY move to a crate without one, and a test SHOULD tie
   each answer to its constant.
+- **The API's queue-at-once (D113) MUST NOT queue a paused line's new search either** (D147, 5),
+  a seventh call the dev lead put after the first six. In S03, a `POST` or `PATCH /watches` with a
+  new search to queue reads `SETTINGS` with one Query, which the API's role holds, and only then;
+  when the item cannot be read, that write queues nothing, logs it by code, and answers as it
+  would have, so the next day's dispatcher decides. The write stays the commit point (D113).
