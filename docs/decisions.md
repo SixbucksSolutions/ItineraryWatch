@@ -3131,3 +3131,9 @@ merges, with the first real summary's links still to check.
      says how the owner's day and the alert state carry over.
    - **An admin whose claim Terry removes in Clerk keeps getting alerts until they next sign in.**
      Accepted at the instance's scale.
+4. **One instance-wide setting: how often the admins are reminded while a search keeps failing**,
+   every day, every N days from 2 to 30, or never, **7 by default**, stored in the table and
+   changed by any admin on `/admin`. Terry: "recommendation approved". **The first failing day, a
+   change of reason and the recovery are always sent**, a day's alerts in one email, as D96, 4
+   has them. Not chosen: a setting per admin, which would track each search's last alert per
+   admin.
