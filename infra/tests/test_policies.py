@@ -596,9 +596,10 @@ def test_the_boundary_sends_through_identities_with_no_tag_condition(action: str
 
 
 # The deploy of E0.9-T01-S02 (D147, 9 and 10) removes two functions, their log groups, their roles
-# and the probe's GitHub role, and updates the history role's one inline policy. Every call
-# CloudFormation makes to do it is already allowed, so that neither policy file changes for it, and
-# `itinerarywatch-cfn-exec-2`, at IAM's limit of five versions (D117), is left alone.
+# and the probe's GitHub role, and updates the history role's one inline policy and its
+# description. Every call CloudFormation makes to do it is already allowed, so that neither policy
+# file changes for it, and `itinerarywatch-cfn-exec-2`, at IAM's limit of five versions (D117), is
+# left alone.
 REMOVED_FUNCTIONS = ("itinerarywatch-probe", "itinerarywatch-sailing-ids")
 REMOVED_EXECUTION_ROLES = ("itinerarywatch-probe-execution", "itinerarywatch-sailing-ids-execution")
 REMOVED_GITHUB_ROLE = "itinerarywatch-github-probe"
@@ -670,6 +671,9 @@ REMOVAL_CALLS = [
     # The history role's `InvokeHistoryFunctions` policy, rewritten without the backfill's ARN.
     ("iam:PutRolePolicy", HISTORY_ROLE),
     ("iam:GetRolePolicy", HISTORY_ROLE),
+    # The history role's description, which no longer names `deploy.yml`'s `sailing-ids` job.
+    ("iam:UpdateRole", HISTORY_ROLE),
+    ("iam:UpdateRoleDescription", HISTORY_ROLE),
 ]
 
 
