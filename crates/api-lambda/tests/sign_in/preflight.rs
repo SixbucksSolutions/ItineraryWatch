@@ -1,7 +1,7 @@
-//! The CORS preflight (E0.8-T01-S01, D127): `OPTIONS` on every path the API routes is a 204 with
-//! no body, before authentication and before the 405, and it reads no token, no store, no history
-//! and no queue. An unknown path stays the one 404, and every other method's 405 and `Allow` are
-//! unchanged.
+//! The CORS preflight (E0.8-T01-S01, D127, D152): `OPTIONS` on every path, an unknown one included
+//! since E0.9-T02-S01, is a 204 with no body, before routing, authentication and the 405, and it
+//! reads no token, no store, no history and no queue. Every other method on an unknown path stays
+//! the one 404, and every other method's 405 and `Allow` are unchanged.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -115,9 +115,12 @@ fn the_log_line_names_the_route_pattern_never_the_path() {
 }
 
 #[test]
-fn options_on_an_unknown_path_is_the_one_404() {
+fn options_on_an_unknown_path_is_the_same_204() {
+    // D152 changed D127's "an unknown path staying the one 404" for `OPTIONS`, so that a preflight
+    // never tells one path from another.
     let mut harness = Harness::new();
-    let known_404 = harness.get("/nope", None);
+    let known = harness.respond(&request("OPTIONS", "/login", None, None));
+    assert_preflight(&known.response, "OPTIONS /login");
     for path in [
         "/nope".to_owned(),
         // The demo page's path, no route since E0.8-T04-S01 (D139).
@@ -142,8 +145,11 @@ fn options_on_an_unknown_path_is_the_one_404() {
 
             let handled = harness.respond(&request);
 
-            assert_eq!(handled.response, known_404.0, "OPTIONS {path:?}");
+            assert_preflight(&handled.response, &format!("OPTIONS {path:?}"));
+            assert_eq!(handled.response, known.response, "OPTIONS {path:?}");
             assert_eq!(handled.route, "other", "OPTIONS {path:?}");
+            assert_eq!(handled.refusal, None, "OPTIONS {path:?}");
+            assert_eq!(handled.queued, 0, "OPTIONS {path:?}");
         }
     }
 }

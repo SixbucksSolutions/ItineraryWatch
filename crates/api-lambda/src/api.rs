@@ -2,7 +2,9 @@
 //! and `POST /watches`, `GET`, `PATCH` and `DELETE /watches/{id}`), which [`crate::watches`]
 //! answers, and the sailings' two (`GET /sailings/{id}` and `GET /sailings?watch={id}`), which
 //! [`crate::sailings`] answers. **`/sailings/{line}/{ship}/{date}` is no route** since
-//! E0.8-T06-S01 (D140, 3): it is the one 404, with no redirect.
+//! E0.8-T06-S01 (D140, 3): it is the one 404, with no redirect. The admin routes' four (`GET
+//! /admin/searches`, `GET /admin/lines`, `GET` and `PATCH /admin/settings`, E0.9-T02-S01), which
+//! [`crate::admin`] answers, each after [`Api::admin`]'s check.
 
 use account::{AccountStore, MadeUser, TimeZone, User, UserId};
 use dispatcher_lambda::{Failed, Queue};
@@ -14,7 +16,7 @@ use watch::{EmailAddress, OwnedWatchStore, Watch};
 use crate::config::{ConfigError, TokenSettings};
 use crate::event::{ApiRequest, ApiResponse};
 use crate::token::{Caller, Refusal, Verifier};
-use crate::{sailings, watches};
+use crate::{admin, sailings, watches};
 
 /// The route pattern of a path no route has, for the log line.
 const NO_ROUTE: &str = "other";
@@ -82,6 +84,12 @@ enum Route<'a> {
     Sailing(&'a str),
     /// `/sailings`, whose query names a watch.
     Sailings,
+    /// `/admin/searches`.
+    AdminSearches,
+    /// `/admin/lines`.
+    AdminLines,
+    /// `/admin/settings`.
+    AdminSettings,
 }
 
 impl Route<'_> {
@@ -94,29 +102,39 @@ impl Route<'_> {
             Self::Watch(_) => "/watches/{id}",
             Self::Sailing(_) => "/sailings/{id}",
             Self::Sailings => "/sailings",
+            Self::AdminSearches => "/admin/searches",
+            Self::AdminLines => "/admin/lines",
+            Self::AdminSettings => "/admin/settings",
         }
     }
 
-    /// The methods the route answers, as an `Allow` header lists them.
-    const fn allow(&self) -> &'static str {
+    /// The methods the route answers, as an `Allow` header lists them; `None` for an admin
+    /// route, **which answers a method it does not serve with the one 404**, with no 405 and no
+    /// `Allow`, exactly as a path no route has (D152), so that no one can tell it exists.
+    const fn allow(&self) -> Option<&'static str> {
         match self {
-            Self::Sailing(_) | Self::Sailings => "GET",
-            Self::Login => "POST",
-            Self::User(_) => "GET, PATCH",
-            Self::Watches => "GET, POST",
-            Self::Watch(_) => "GET, PATCH, DELETE",
+            Self::Sailing(_) | Self::Sailings => Some("GET"),
+            Self::Login => Some("POST"),
+            Self::User(_) => Some("GET, PATCH"),
+            Self::Watches => Some("GET, POST"),
+            Self::Watch(_) => Some("GET, PATCH, DELETE"),
+            Self::AdminSearches | Self::AdminLines | Self::AdminSettings => None,
         }
     }
 }
 
 /// The route of `path`: exact, with no trailing slash; and `/users/`, `/watches/` or `/sailings/`
 /// followed by one non-empty segment. **`/sailings/{line}/{ship}/{date}`, the path before
-/// E0.8-T06-S01, is three segments, and so no route** (D140, 3).
+/// E0.8-T06-S01, is three segments, and so no route** (D140, 3). The admin paths are exact, as
+/// `/login` is (E0.9-T02-S01).
 fn route(path: &str) -> Option<Route<'_>> {
     match path {
         "/login" => Some(Route::Login),
         "/watches" => Some(Route::Watches),
         "/sailings" => Some(Route::Sailings),
+        "/admin/searches" => Some(Route::AdminSearches),
+        "/admin/lines" => Some(Route::AdminLines),
+        "/admin/settings" => Some(Route::AdminSettings),
         _ => segment(path, "/users/")
             .map(Route::User)
             .or_else(|| segment(path, "/watches/").map(Route::Watch))
@@ -124,12 +142,14 @@ fn route(path: &str) -> Option<Route<'_>> {
     }
 }
 
-/// The answer to `OPTIONS`, the CORS preflight's method, on a path [`route`] knows (D127): a 204
-/// with no body and only `Cache-Control`, before authentication and before the 405. **It reads
-/// no token, no store, the history's included, and no queue.** It carries no `Allow` and no CORS header: API Gateway adds
-/// the CORS configuration's headers to it, its max-age of a day among them, which is what lets a
-/// browser cache the preflight. `None` for every other method, which the route answers as before.
-/// The method is matched exactly, as every route's is.
+/// The answer to `OPTIONS`, the CORS preflight's method, **on every path, one no route has
+/// included** (D127, D152): a 204 with no body and only `Cache-Control`, before the path is
+/// routed, before authentication and before the 405, so that a preflight never tells one path
+/// from another, an admin path from an unknown one included. **It reads no token, no store, the
+/// history's and the settings' included, and no queue.** It carries no `Allow` and no CORS
+/// header: API Gateway adds the CORS configuration's headers to it, its max-age of a day among
+/// them, which is what lets a browser cache the preflight. `None` for every other method, which
+/// the path answers as before. The method is matched exactly, as every route's is.
 fn preflight(method: &str) -> Option<ApiResponse> {
     (method == "OPTIONS").then(ApiResponse::no_content)
 }
@@ -167,6 +187,8 @@ pub(crate) enum Answer {
     },
     /// The sailings a watch's searches have listed: 200.
     Sailings(Value),
+    /// An admin route's answer: 200.
+    Admin(Value),
 }
 
 /// What a watch's write queued.
@@ -196,6 +218,14 @@ pub(crate) enum Failure {
     /// body held.
     InvalidWatch {
         /// The error's code, such as `invalid_title`.
+        code: &'static str,
+        /// The sentence.
+        message: String,
+    },
+    /// A settings body breaks a rule: 400, with its code and a sentence that holds nothing the
+    /// body held (E0.9-T02-S01, D150).
+    InvalidSettings {
+        /// The error's code, such as `reminder_days_out_of_range`.
         code: &'static str,
         /// The sentence.
         message: String,
@@ -274,13 +304,19 @@ impl Api {
         Q: Queue,
         S: SettingsStore,
     {
-        let Some(route) = route(&request.path) else {
+        let route = route(&request.path);
+        // The preflight comes first, on every path, an unknown one included (D152).
+        if let Some(response) = preflight(&request.method) {
+            return Handled::of(
+                response,
+                route.as_ref().map_or(NO_ROUTE, Route::pattern),
+                None,
+            );
+        }
+        let Some(route) = route else {
             return Handled::of(not_found(), NO_ROUTE, None);
         };
         let pattern = route.pattern();
-        if let Some(response) = preflight(&request.method) {
-            return Handled::of(response, pattern, None);
-        }
         let body = request.body.as_deref();
         let caller = || self.caller(request, now);
         let outcome = match (&route, request.method.as_str()) {
@@ -312,7 +348,25 @@ impl Api {
             (Route::Sailings, "GET") => caller().and_then(|caller| {
                 sailings::of_watch(accounts, watches, history, &caller, &request.query)
             }),
+            // Every admin route makes the admin check first, before it reads anything (D147, 1).
+            (Route::AdminSearches, "GET") => self
+                .admin(request, now)
+                .and_then(|_| admin::searches(watches, history, settings)),
+            (Route::AdminLines, "GET") => self
+                .admin(request, now)
+                .and_then(|_| admin::lines(watches, history, settings, now)),
+            (Route::AdminSettings, "GET") => self
+                .admin(request, now)
+                .and_then(|_| admin::settings(settings)),
+            // The check comes before the body is read, so a bad body is the one 404 too.
+            (Route::AdminSettings, "PATCH") => self
+                .admin(request, now)
+                .and_then(|_| admin::change_settings(settings, body)),
             _ => {
+                // An admin path's unserved method is the one 404, with no `Allow` (D152).
+                let Some(allow) = route.allow() else {
+                    return Handled::of(not_found(), pattern, None);
+                };
                 let mut response = ApiResponse::error(
                     405,
                     "method_not_allowed",
@@ -320,7 +374,7 @@ impl Api {
                 );
                 response
                     .headers
-                    .push(("Allow".to_owned(), route.allow().to_owned()));
+                    .push(("Allow".to_owned(), allow.to_owned()));
                 return Handled::of(response, pattern, None);
             }
         };
@@ -346,13 +400,7 @@ impl Api {
     /// same in headers and body as every other 404: one who is signed in and not an admin, and one
     /// whose token is missing or refused alike, so that no one else can tell an admin route
     /// exists. It reads no store: **the token alone decides** (the v0.9 epic's design calls).
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "No admin route exists until E0.9-T02-S01, which calls it from each one"
-        )
-    )]
+    /// Every admin route calls it first (E0.9-T02-S01).
     fn admin(&self, request: &ApiRequest, now: u64) -> Result<Caller, Failure> {
         match self.caller(request, now) {
             Ok(caller) if caller.is_admin() => Ok(caller),
@@ -437,7 +485,9 @@ fn answered(answer: Answer, route: &'static str) -> Handled {
             route,
             None,
         ),
-        Answer::Sailings(body) => Handled::of(ApiResponse::json(200, &body), route, None),
+        Answer::Sailings(body) | Answer::Admin(body) => {
+            Handled::of(ApiResponse::json(200, &body), route, None)
+        }
     }
 }
 
@@ -463,7 +513,9 @@ fn failed(failure: Failure) -> (ApiResponse, Option<&'static str>) {
             ),
             None,
         ),
-        Failure::InvalidWatch { code, message } => (ApiResponse::error(400, code, &message), None),
+        Failure::InvalidWatch { code, message } | Failure::InvalidSettings { code, message } => {
+            (ApiResponse::error(400, code, &message), None)
+        }
         Failure::NoUser => (
             ApiResponse::error(
                 409,
@@ -775,6 +827,15 @@ mod tests {
         assert!(matches!(route("/watches/abc"), Some(Route::Watch("abc"))));
         assert!(matches!(route("/sailings"), Some(Route::Sailings)));
         assert!(matches!(
+            route("/admin/searches"),
+            Some(Route::AdminSearches)
+        ));
+        assert!(matches!(route("/admin/lines"), Some(Route::AdminLines)));
+        assert!(matches!(
+            route("/admin/settings"),
+            Some(Route::AdminSettings)
+        ));
+        assert!(matches!(
             route("/sailings/3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13"),
             Some(Route::Sailing("3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13"))
         ));
@@ -812,6 +873,16 @@ mod tests {
             "/sailings/celebrity/Eclipse/2028-01-17/",
             "/Sailings",
             "/sailings?watch=x",
+            // The admin paths are exact (E0.9-T02-S01).
+            "/admin",
+            "/admin/",
+            "/admin/searches/",
+            "/admin/searches/x",
+            "/admin/Lines",
+            "/ADMIN/settings",
+            "/admin/settings/",
+            "/admin/users",
+            "/admin//settings",
         ] {
             assert!(route(path).is_none(), "{path}");
         }
@@ -850,7 +921,16 @@ mod tests {
             "/sailings/3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13",
         ] {
             let route = route(path).expect("A known path");
-            assert!(!route.allow().contains("OPTIONS"), "{path}");
+            let allow = route.allow().expect("An `Allow` list");
+            assert!(!allow.contains("OPTIONS"), "{path}");
+        }
+    }
+
+    #[test]
+    fn an_admin_path_has_no_allow_list() {
+        for path in ["/admin/searches", "/admin/lines", "/admin/settings"] {
+            let route = route(path).expect("A known path");
+            assert_eq!(route.allow(), None, "{path}");
         }
     }
 

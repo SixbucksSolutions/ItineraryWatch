@@ -12,6 +12,11 @@
 //! body.
 
 mod admin;
+mod admin_routes;
+mod admin_routes_lines;
+mod admin_routes_searches;
+mod admin_routes_settings;
+mod admin_routes_support;
 mod checks;
 mod common;
 mod config;
