@@ -3344,3 +3344,27 @@ D113, D127, D150 and the epic's design calls. Terry MAY overrule any of them.
   new search to queue reads `SETTINGS` with one Query, which the API's role holds, and only then;
   when the item cannot be read, that write queues nothing, logs it by code, and answers as it
   would have, so the next day's dispatcher decides. The write stays the commit point (D113).
+
+## D153: T02-S02's five calls on alerts to every admin, one changed
+
+**The architect, 2026-12-07**, on five calls the T02 dev lead made for E0.9-T02-S02, within D100,
+D113, D152 and the epic. Four are accepted as made; the first is changed. Terry MAY overrule any of
+them.
+
+- **Changed: an alerting search's new state MUST be stored only when this run claimed the admins'
+  day and every admin's email carrying its alert was accepted.** The dev lead proposed at least
+  one. D100's rule is that no alert MAY be lost and a duplicate is accepted, and an admin whose
+  send failed has lost it; so after any failed send the alerting states are not stored, and the
+  next day alerts every admin again. The day itself is `sent` when at least one admin's email was
+  accepted and `send_failed` when every one failed (D113's rule, unchanged). **Accepted risk:** an
+  admin whose sends SES refuses every day makes every admin get the alert again daily until it is
+  put right; the run's answer and log say which position failed.
+- **With no admin, the day is not claimed and no search's state is stored**, alerting or not, as
+  with no owner today; the next day decides again from the old states.
+- **A paused line's search is not decided for the alert at all**, checked that day or not: no
+  alert, no state written, and it is reported as paused. The users' summaries follow D152.
+- **The rehearsal's watch sends to every admin**; with no admin it sends nothing and says so.
+- **The notifier's answer names `admins` in place of `owner`**, with no address and no user id;
+  recipients are positions in user-id order. `scripts/history_summary.py` and its tests follow.
+  The owner record and its read are removed if that stays small; otherwise the PR MUST say they
+  are left unused.
