@@ -3069,3 +3069,18 @@ line, ship and departure underneath. On the architect's advice he said "v4 is fi
   UUIDv4 parser** for no gain.
 - **An id derived from the sailing**, a UUIDv5 or a hashed UUIDv8, stays refused as D140, 1 has
   it: anyone who knows a sailing could work out its URL.
+
+## D146: v0.8 is accepted, with step g due
+
+**Terry, 2026-12-06**: "Accept, g due", answering whether v0.8 is accepted once T06's record
+merges, with the first real summary's links still to check.
+
+- **v0.8 is accepted when the PR that records T06's check merges.** T06's check passed by about
+  8:52pm EST: a sailing opens at `/sailings/<uuid>`, the old path answers the web app's 404 page,
+  and a rehearsal's summary links by the live table's id and leaves a sailing the live table lacks
+  unlinked.
+- **Step g stays due** (D144, 2): the first real summary's id links are checked when one arrives,
+  and the record is brought up to date then. It does not reopen v0.8.
+- **Then, as D84 has it**: the keeper moves epic card #76 out of In Progress; the `v0.8` milestone
+  is removed from `scripts/milestones.json` before the keeper sends its `stop`; and moving story
+  cards #77 to #88 to Completed is Terry's.
