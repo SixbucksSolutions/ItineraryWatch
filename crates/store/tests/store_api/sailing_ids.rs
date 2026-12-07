@@ -1,7 +1,7 @@
 //! A sailing's id over `DynamoDB` (E0.8-T06-S01; D140, D141, D143): the items' keys and
 //! attributes as `docs/history-table.md` sets them, one id under two first writers, a leftover
-//! lookup that never resolves, a check's ids, and the backfill's `Scan`. They run against
-//! `DynamoDB` Local, and skip without it.
+//! lookup that never resolves, and a check's ids. They run against `DynamoDB` Local, and skip
+//! without it.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -14,7 +14,7 @@ use sailing::{Date, SailingKey};
 use store::{DynamoStore, StoreError};
 use uuid::Uuid;
 
-use crate::common::{key, read, sailing, search, version};
+use crate::common::{key, read, sailing, search};
 
 /// A store that, at its first put of an id item, lets `rival` run the whole of
 /// `ensure_sailing_id` on the same table first: two first writers of one sailing, interleaved.
@@ -298,33 +298,4 @@ fn a_check_gives_each_sailing_it_lists_an_id_and_its_versions_read_past_it() {
             1
         );
     }
-}
-
-#[test]
-fn the_backfill_scan_finds_each_sailing_once_by_its_first_version() {
-    let harness = start!();
-    let (mut store, table) = harness.store_and_table();
-    let id = search("abc123");
-    let one = sailing("Odd #1 | 100%", 10);
-    let two = sailing("Celebrity Eclipse", 12);
-    for (each, number) in [(&one, 1), (&one, 2), (&two, 1)] {
-        store
-            .put(&id, &Write::Version(version(each, number, 2)))
-            .expect("The version is stored");
-    }
-    // A sailing with no first version, which the table never holds, is not found.
-    store
-        .put(
-            &id,
-            &Write::Version(version(&sailing("Celebrity Edge", 14), 2, 2)),
-        )
-        .expect("The version is stored");
-    ensure_sailing_id(&mut store, &two.key()).expect("Made");
-    store
-        .put_search(&id, sailing::CruiseLine::Celebrity, "https://example.com/a")
-        .expect("Stored");
-    let mut expected = vec![one.key(), two.key()];
-    expected.sort();
-    assert_eq!(store.sailing_keys().expect("Scanned"), expected);
-    assert!(harness.keys(&table).len() > expected.len());
 }

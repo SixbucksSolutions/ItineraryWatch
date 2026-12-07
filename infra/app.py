@@ -42,7 +42,7 @@ def build(context: Mapping[str, object] | None = None) -> cdk.App:
     # context is absent, as in the tests.
     qualifier = bootstrap_qualifier(app)
     config = deploy_role_config(app)
-    # The probe role trusts the same repository and branch as the deploy role, by the same
+    # The history role trusts the same repository and branch as the deploy role, by the same
     # immutable subject (D50, D51).
     AppStack(
         app,

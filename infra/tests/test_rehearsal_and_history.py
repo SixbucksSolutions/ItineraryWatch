@@ -2,8 +2,7 @@
 
 They also pin the four workflows that assume that role by hand: `rehearsal-run.yml`,
 `history-show.yml`, `check-run.yml`, the checker's (E0.4-T04-S01), and `summary-run.yml`, the
-notifier's (E0.6-T03-S01), whose own rules `test_notifier.py` pins. `deploy.yml`'s `sailing-ids`
-job assumes it too (E0.8-T06-S01, D143), and `test_sailing_ids.py` pins it.
+notifier's (E0.6-T03-S01), whose own rules `test_notifier.py` pins.
 """
 
 import hashlib
@@ -57,9 +56,7 @@ HISTORY = "itinerarywatch-history"
 HISTORY_ROLE = "itinerarywatch-history-execution"
 CHECKER = "itinerarywatch-checker"
 NOTIFIER = "itinerarywatch-notifier"
-SAILING_IDS = "itinerarywatch-sailing-ids"
 INVOKER_ROLE = "itinerarywatch-github-history"
-PROBE = "itinerarywatch-probe"
 DATA_TABLE = "itinerarywatch-data"
 TERRY = (
     "https://www.celebritycruises.com/cruises?search=nights:9~11,gte12|startDate:2028-01-01~"
@@ -468,12 +465,10 @@ def test_every_role_carries_the_boundary_and_the_tag(name: str) -> None:
 
 
 def test_the_invoker_trusts_only_main_by_the_immutable_subject() -> None:
-    """Exactly the probe invoker's trust: GitHub's OIDC, main only, StringEquals (D50, D51)."""
+    """GitHub's OIDC, main only, StringEquals, by the immutable subject (D50, D51)."""
     template = _template()
     _, role = _role(template, INVOKER_ROLE)
-    _, probe_invoker = _role(template, "itinerarywatch-github-probe")
     trust = role["AssumeRolePolicyDocument"]
-    assert trust == probe_invoker["AssumeRolePolicyDocument"]
     assert trust["Statement"] == [
         {
             "Action": "sts:AssumeRoleWithWebIdentity",
@@ -493,14 +488,27 @@ def test_the_invoker_trusts_only_main_by_the_immutable_subject() -> None:
     assert "*" not in text
     assert "StringLike" not in text
     assert role["MaxSessionDuration"] == ONE_HOUR_IN_SECONDS
+    # The provider is the deploy-role stack's; the application stack references it.
     template.resource_count_is("AWS::IAM::OIDCProvider", 0)
+    assert "Custom::AWSCDKOpenIdConnectProvider" not in json.dumps(template.to_json())
 
 
-def test_the_invoker_may_only_invoke_its_five_functions() -> None:
-    """Its one permission is `lambda:InvokeFunction` on the five functions' ARNs, no other.
+def test_without_an_account_the_provider_arn_uses_the_pseudo_parameter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CI synthesizes with no account; the provider's ARN then names CloudFormation's account."""
+    monkeypatch.delenv("CDK_DEFAULT_ACCOUNT")
+    _, role = _role(_template(), INVOKER_ROLE)
+    federated = role["AssumeRolePolicyDocument"]["Statement"][0]["Principal"]["Federated"]
+    assert _resolved(federated) == f"arn:aws:iam::{ACCOUNT}:oidc-provider/{OIDC_HOST}"
+    assert {"Ref": "AWS::AccountId"} in federated["Fn::Join"][1]
 
-    The notifier was added by E0.6-T03-S01, for `summary-run.yml`, and the sailing ids' backfill by
-    E0.8-T06-S01, for `deploy.yml`'s `sailing-ids` job (D143, 5).
+
+def test_the_invoker_may_only_invoke_its_four_functions() -> None:
+    """Its one permission is `lambda:InvokeFunction` on the four functions' ARNs, no other.
+
+    The notifier was added by E0.6-T03-S01, for `summary-run.yml`. The sailing ids' backfill, added
+    by E0.8-T06-S01 for `deploy.yml`, was removed by E0.9-T01-S02 (D147, 9).
     """
     template = _template()
     _, role = _role(template, INVOKER_ROLE)
@@ -515,34 +523,12 @@ def test_the_invoker_may_only_invoke_its_five_functions() -> None:
     resources = sorted(json.dumps(resource) for resource in statement["Resource"])
     assert resources == sorted(
         json.dumps({"Fn::GetAtt": [_function(template, name)[0], "Arn"]})
-        for name in (CHECKER, REHEARSAL, HISTORY, NOTIFIER, SAILING_IDS)
+        for name in (CHECKER, REHEARSAL, HISTORY, NOTIFIER)
     )
-    assert _function(template, PROBE)[0] not in json.dumps(role)
-
-
-def test_the_probe_invoker_is_unchanged() -> None:
-    """The probe's role still MAY invoke the probe alone."""
-    template = _template()
-    _, role = _role(template, "itinerarywatch-github-probe")
-    assert role["Policies"] == [
-        {
-            "PolicyDocument": {
-                "Statement": [
-                    {
-                        "Action": "lambda:InvokeFunction",
-                        "Effect": "Allow",
-                        "Resource": {"Fn::GetAtt": [_function(template, PROBE)[0], "Arn"]},
-                    },
-                ],
-                "Version": "2012-10-17",
-            },
-            "PolicyName": "InvokeProbe",
-        },
-    ]
 
 
 def test_the_invoker_follows_the_configured_repository() -> None:
-    """A self-hoster's repository and branch reach the invoker's trust, as the probe's do."""
+    """A self-hoster's repository and branch reach the invoker's trust, as the deploy role's do."""
     _, role = _role(
         _template(
             {
@@ -575,7 +561,7 @@ def test_every_name_this_story_sets_has_the_project_prefix() -> None:
     assert all(name.startswith("itinerarywatch-") for name in names)
 
 
-# The workflows' shared rules, as `probe-run.yml` sets them.
+# The workflows' shared rules.
 
 
 @pytest.mark.parametrize(

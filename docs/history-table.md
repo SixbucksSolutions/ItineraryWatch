@@ -11,9 +11,9 @@ by the application stack (E0.4-T01-S03); [infra/README.md](../infra/README.md), 
 says how.
 
 - **The table is keyed by two strings, `pk` (partition) and `sk` (sort), and has no index.** Every
-  read in this epic is a `GetItem` or a `Query` on one `pk`, so none is needed. The one exception
-  since E0.8-T06-S01 is the sailing ids' backfill, which finds every sailing with one `Scan`
-  ("A sailing's id and its lookup"), and needs no index either.
+  read in this epic is a `GetItem` or a `Query` on one `pk`, so none is needed. The one `Scan` is
+  the rehearsal's step 1, which empties its own table. (E0.8-T06-S01's sailing ids' backfill was
+  a second, and E0.9-T01-S02 removed it, D147, 9.)
 - **The rehearsal's table, `itinerarywatch-rehearsal`, MUST have the same layout**, so that the
   same store code reads and writes both. The rehearsal's step 1 empties it by deleting every item.
 - **v0.6's watches, owner and days go into the same table** (E0.6-T01-S03, D96), and so do v0.7's
@@ -273,11 +273,6 @@ line, ship and date. It is two items, which hold the same attributes:
 - **No link MAY name a rehearsal table's id** (D141, 3): a summary's link reads the data table's
   id item, for a day's run and a rehearsal step alike, and a sailing the data table does not hold
   gets no link.
-- **The backfill, `itinerarywatch-sailing-ids`, makes the ids of every sailing already stored**
-  (D143, 4): it finds each sailing by its first version, a `Scan` of the table with the filter
-  `begins_with(pk, "SAILING#") AND sk = "V#000001"` and the projection `pk` alone, every page,
-  and makes each one's id by the steps above. It is safe to run again, and makes nothing when every
-  sailing has one. **It is the only reader of the data table that MAY `Scan` it.**
 
 ### A search's alert state
 
@@ -529,7 +524,6 @@ the identity item points at the user, and the user does not point back.
 | A sailing's versions, oldest first | `Query` on `pk = SAILING#<sailing key>`, `sk` beginning with `V#` |
 | A sailing's id, by its key | `GetItem`, consistent, of `SAILING#<sailing key>`, `ID` |
 | A sailing, by its id | `GetItem` of `SAILINGID#<uuid>`, `META`, for the key it names; then `GetItem` of that key's `SAILING#<sailing key>`, `ID`. **The sailing is found only when the id item names the same id**, so a leftover lookup never resolves (D143, 2) |
-| Every sailing, for the backfill | `Scan`, every page, filter `begins_with(pk, :sailing) AND sk = :first` (`SAILING#`, `V#000001`), projection `pk` |
 | Every watch | `Query` on `pk = WATCHES`, `sk` beginning with `WATCH#`, every page |
 | One watch by its id | `GetItem` of `WATCHES`, `WATCH#<watch id>` |
 | A user | `GetItem` of `USER#<uuid>`, `META` |

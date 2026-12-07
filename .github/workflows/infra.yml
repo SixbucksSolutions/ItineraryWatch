@@ -117,9 +117,8 @@ jobs:
           "$RUNNER_TEMP/cargo-lambda-venv/bin/zig" version
 
       # Synthesis needs no credential and no account: with none, the templates use CloudFormation's
-      # own account pseudo parameter. It builds each of the application stack's Rust functions, the
-      # sailing ids' backfill among them (E0.8-T06-S01), each with `cargo lambda build --release
-      # --arm64 --bin <name> --locked`.
+      # own account pseudo parameter. It builds each of the application stack's Rust functions, each
+      # with `cargo lambda build --release --arm64 --bin <name> --locked`.
       - name: Synthesize the stacks
         env:
           CDK_DISABLE_VERSION_CHECK: "1"

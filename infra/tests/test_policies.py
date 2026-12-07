@@ -595,102 +595,99 @@ def test_the_boundary_sends_through_identities_with_no_tag_condition(action: str
     )
 
 
-PROBE_FUNCTION = f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:itinerarywatch-probe"
-PROBE_LOG_GROUP = f"arn:aws:logs:us-east-2:{ACCOUNT}:log-group:/aws/lambda/itinerarywatch-probe"
-PROBE_EXECUTION_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-probe-execution"
-PROBE_INVOKER_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-github-probe"
+# The deploy of E0.9-T01-S02 (D147, 9 and 10) removes two functions, their log groups, their roles
+# and the probe's GitHub role, and updates the history role's one inline policy. Every call
+# CloudFormation makes to do it is already allowed, so that neither policy file changes for it, and
+# `itinerarywatch-cfn-exec-2`, at IAM's limit of five versions (D117), is left alone.
+REMOVED_FUNCTIONS = ("itinerarywatch-probe", "itinerarywatch-sailing-ids")
+REMOVED_EXECUTION_ROLES = ("itinerarywatch-probe-execution", "itinerarywatch-sailing-ids-execution")
+REMOVED_GITHUB_ROLE = "itinerarywatch-github-probe"
+HISTORY_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-github-history"
 
 
-@pytest.mark.parametrize(
-    ("action", "resource"),
-    [
-        # AWS::Lambda::Function: what CloudFormation calls to create, read, update and delete a
-        # function with no VPC, layer, code signing, KMS key or concurrency setting.
-        ("lambda:CreateFunction", PROBE_FUNCTION),
-        ("lambda:GetFunction", PROBE_FUNCTION),
-        ("lambda:GetFunctionCodeSigningConfig", PROBE_FUNCTION),
-        ("lambda:GetFunctionRecursionConfig", PROBE_FUNCTION),
-        ("lambda:GetRuntimeManagementConfig", PROBE_FUNCTION),
-        ("lambda:GetFunctionScalingConfig", PROBE_FUNCTION),
-        ("lambda:PutFunctionRecursionConfig", PROBE_FUNCTION),
-        ("lambda:PutRuntimeManagementConfig", PROBE_FUNCTION),
-        ("lambda:TagResource", PROBE_FUNCTION),
-        ("lambda:UntagResource", PROBE_FUNCTION),
-        ("lambda:ListTags", PROBE_FUNCTION),
-        ("lambda:UpdateFunctionCode", PROBE_FUNCTION),
-        ("lambda:UpdateFunctionConfiguration", PROBE_FUNCTION),
-        ("lambda:DeleteFunction", PROBE_FUNCTION),
-        ("iam:PassRole", PROBE_EXECUTION_ROLE),
-        ("s3:GetObject", f"arn:aws:s3:::cdk-itinwatch-assets-{ACCOUNT}-us-east-2/a.zip"),
-        ("s3:GetObjectVersion", f"arn:aws:s3:::cdk-itinwatch-assets-{ACCOUNT}-us-east-2/a.zip"),
-        # AWS::Logs::LogGroup with a name, a retention and tags.
-        ("logs:CreateLogGroup", PROBE_LOG_GROUP),
-        ("logs:PutRetentionPolicy", PROBE_LOG_GROUP),
-        ("logs:DeleteRetentionPolicy", PROBE_LOG_GROUP),
-        ("logs:TagResource", f"{PROBE_LOG_GROUP}:*"),
-        ("logs:UntagResource", f"{PROBE_LOG_GROUP}:*"),
-        ("logs:ListTagsForResource", f"{PROBE_LOG_GROUP}:*"),
-        ("logs:GetDataProtectionPolicy", PROBE_LOG_GROUP),
-        ("logs:DeleteLogGroup", PROBE_LOG_GROUP),
-        ("logs:DescribeLogGroups", "*"),
-        ("logs:DescribeIndexPolicies", "*"),
-        ("logs:DescribeResourcePolicies", "*"),
-        # AWS::IAM::Role, for both of the probe's roles, with inline policies and tags.
-        ("iam:CreateRole", PROBE_EXECUTION_ROLE),
-        ("iam:CreateRole", PROBE_INVOKER_ROLE),
-        ("iam:PutRolePolicy", PROBE_EXECUTION_ROLE),
-        ("iam:PutRolePolicy", PROBE_INVOKER_ROLE),
-        ("iam:DeleteRolePolicy", PROBE_INVOKER_ROLE),
-        ("iam:GetRole", PROBE_INVOKER_ROLE),
-        ("iam:GetRolePolicy", PROBE_INVOKER_ROLE),
-        ("iam:ListRolePolicies", PROBE_INVOKER_ROLE),
-        ("iam:ListAttachedRolePolicies", PROBE_INVOKER_ROLE),
-        ("iam:TagRole", PROBE_INVOKER_ROLE),
-        ("iam:UntagRole", PROBE_INVOKER_ROLE),
-        ("iam:UpdateRole", PROBE_INVOKER_ROLE),
-        ("iam:UpdateRoleDescription", PROBE_INVOKER_ROLE),
-        ("iam:UpdateAssumeRolePolicy", PROBE_INVOKER_ROLE),
-        ("iam:DeleteRole", PROBE_INVOKER_ROLE),
+def _function_arn(name: str) -> str:
+    return f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:{name}"
+
+
+def _log_group_arn(name: str) -> str:
+    return f"arn:aws:logs:us-east-2:{ACCOUNT}:log-group:/aws/lambda/{name}"
+
+
+def _role_arn(name: str) -> str:
+    return f"arn:aws:iam::{ACCOUNT}:role/{name}"
+
+
+REMOVAL_CALLS = [
+    *[
+        (action, _function_arn(name))
+        for name in REMOVED_FUNCTIONS
+        for action in (
+            # AWS::Lambda::Function: its delete handler and the reads CloudFormation makes first.
+            "lambda:DeleteFunction",
+            "lambda:GetFunction",
+            "lambda:ListTags",
+            # The reserved concurrency, which the backfill's function held.
+            "lambda:DeleteFunctionConcurrency",
+            "lambda:GetFunctionConcurrency",
+            # AWS::Lambda::EventInvokeConfig, which the backfill's function held.
+            "lambda:DeleteFunctionEventInvokeConfig",
+            "lambda:GetFunctionEventInvokeConfig",
+        )
     ],
-)
-def test_the_execution_policy_allows_the_probes_deploy(action: str, resource: str) -> None:
-    """Each call CloudFormation makes for the probe's four resources is allowed (E0.2-T04-S01).
+    *[
+        (action, f"{_function_arn(name)}:$LATEST")
+        for name in REMOVED_FUNCTIONS
+        for action in (
+            "lambda:DeleteFunctionEventInvokeConfig",
+            "lambda:GetFunctionEventInvokeConfig",
+        )
+    ],
+    # AWS::Logs::LogGroup, which goes with the stack (`RemovalPolicy.DESTROY`).
+    *[
+        (action, _log_group_arn(name))
+        for name in REMOVED_FUNCTIONS
+        for action in (
+            "logs:DeleteLogGroup",
+            "logs:DeleteRetentionPolicy",
+            "logs:GetDataProtectionPolicy",
+        )
+    ],
+    # AWS::IAM::Role, with inline policies and no managed one: the delete handler's calls.
+    *[
+        (action, _role_arn(name))
+        for name in (*REMOVED_EXECUTION_ROLES, REMOVED_GITHUB_ROLE)
+        for action in (
+            "iam:DeleteRole",
+            "iam:DeleteRolePolicy",
+            "iam:DetachRolePolicy",
+            "iam:GetRole",
+            "iam:GetRolePolicy",
+            "iam:ListRolePolicies",
+            "iam:ListAttachedRolePolicies",
+            "iam:ListInstanceProfilesForRole",
+        )
+    ],
+    # The history role's `InvokeHistoryFunctions` policy, rewritten without the backfill's ARN.
+    ("iam:PutRolePolicy", HISTORY_ROLE),
+    ("iam:GetRolePolicy", HISTORY_ROLE),
+]
 
-    The actions are those the CloudFormation registry schemas of the three resource types list for
-    their handlers, less those for settings the probe does not use.
-    """
+
+@pytest.mark.parametrize(("action", "resource"), REMOVAL_CALLS)
+def test_the_execution_policy_allows_the_removal_of_the_probe_and_the_backfill(
+    action: str, resource: str
+) -> None:
+    """Each call the deploy makes to delete the two functions and three roles is allowed."""
     assert _allows(EXECUTION, action, resource)
 
 
-@pytest.mark.parametrize("role", [PROBE_EXECUTION_ROLE, PROBE_INVOKER_ROLE])
-def test_the_probes_roles_are_created_only_with_the_boundary(role: str) -> None:
-    """Creating either probe role, or putting its policy, needs the boundary condition (D47)."""
-    for action in ("iam:CreateRole", "iam:PutRolePolicy"):
-        assert _conditions(EXECUTION, action, role) == [
+@pytest.mark.parametrize("role", [*REMOVED_EXECUTION_ROLES, REMOVED_GITHUB_ROLE])
+def test_the_removed_roles_policies_are_deleted_only_with_the_boundary(role: str) -> None:
+    """Deleting a role's inline policy needs the boundary on the role, which each carries (D47)."""
+    for action in ("iam:DeleteRolePolicy", "iam:DetachRolePolicy"):
+        assert _conditions(EXECUTION, action, _role_arn(role)) == [
             {"StringEquals": {"iam:PermissionsBoundary": BOUNDARY_ARN}},
         ]
-
-
-def test_the_probes_execution_role_is_passed_only_to_lambda() -> None:
-    """The probe's execution role MAY be passed to Lambda, which the condition names."""
-    passing = _allows(EXECUTION, "iam:PassRole", PROBE_EXECUTION_ROLE)
-    assert len(passing) == 1
-    assert "lambda.amazonaws.com" in passing[0]["Condition"]["StringEquals"]["iam:PassedToService"]
-
-
-@pytest.mark.parametrize(
-    ("action", "resource"),
-    [
-        # The invoker role's one permission (D51).
-        ("lambda:InvokeFunction", PROBE_FUNCTION),
-        # The function's own role, writing its log streams.
-        ("logs:CreateLogStream", f"{PROBE_LOG_GROUP}:log-stream:2026/11/29/[$LATEST]abc"),
-        ("logs:PutLogEvents", f"{PROBE_LOG_GROUP}:log-stream:2026/11/29/[$LATEST]abc"),
-    ],
-)
-def test_the_boundary_allows_what_the_probes_roles_use(action: str, resource: str) -> None:
-    """The boundary does not cut down either probe role's permissions (D47, D51)."""
-    assert _allows(PERMISSIONS_BOUNDARY_NAME, action, resource)
 
 
 DATA_TABLE = f"arn:aws:dynamodb:us-east-2:{ACCOUNT}:table/itinerarywatch-data"
@@ -866,7 +863,7 @@ CHECKER_SCHEDULE = (
 
 # What CloudFormation calls for the checker's function, log group, roles and schedule.
 CHECKER_DEPLOY = [
-    # AWS::Lambda::Function, as the probe's, with reserved concurrency and environment
+    # AWS::Lambda::Function, with reserved concurrency and environment
     # variables, which Lambda encrypts with its own key, so that no KMS permission is needed.
     ("lambda:CreateFunction", CHECKER_FUNCTION),
     ("lambda:GetFunction", CHECKER_FUNCTION),
@@ -894,7 +891,7 @@ CHECKER_DEPLOY = [
     ("lambda:DeleteFunctionEventInvokeConfig", f"{CHECKER_FUNCTION}:$LATEST"),
     ("lambda:PutFunctionEventInvokeConfig", CHECKER_FUNCTION),
     ("lambda:DeleteFunctionEventInvokeConfig", CHECKER_FUNCTION),
-    # AWS::Logs::LogGroup, as the probe's.
+    # AWS::Logs::LogGroup.
     ("logs:CreateLogGroup", CHECKER_LOG_GROUP),
     ("logs:PutRetentionPolicy", CHECKER_LOG_GROUP),
     ("logs:DeleteRetentionPolicy", CHECKER_LOG_GROUP),
@@ -1651,6 +1648,7 @@ def test_the_execution_policy_cannot_invoke_the_api_or_use_the_table() -> None:
 @pytest.mark.parametrize(
     "action",
     [
+        "acm:RequestCertificate",
         "acm:DescribeCertificate",
         "acm:ListTagsForCertificate",
         "acm:AddTagsToCertificate",
@@ -1667,7 +1665,8 @@ def test_no_deploy_can_read_change_or_delete_a_certificate(action: str) -> None:
 
     No stack makes a certificate, and no handler of `AWS::ApiGatewayV2::DomainName` or
     `AWS::ApiGatewayV2::ApiMapping` lists an ACM action, so the deploy MUST NOT be able to retag or
-    delete the owner's certificate, whatever its tags.
+    delete the owner's certificate, whatever its tags. `acm:RequestCertificate`, which was left in
+    `UnscopedInRegion` after D115, was dropped by E0.9-T01-S02 (D117, D147, 8).
     """
     certificate = (
         f"arn:aws:acm:us-east-2:{ACCOUNT}:certificate/52d0e0c9-0000-4000-8000-000000000000"
@@ -1676,6 +1675,15 @@ def test_no_deploy_can_read_change_or_delete_a_certificate(action: str) -> None:
     assert not [
         s for s in _statements(EXECUTION) if s["Sid"] in {"Certificates", "OwnCertificates"}
     ]
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_no_policy_holds_any_acm_action(name: str) -> None:
+    """No execution policy or boundary statement names an `acm:` action, wildcard or not."""
+    for statement in _statements(name):
+        actions = statement.get("Action", [])
+        for action in [actions] if isinstance(actions, str) else actions:
+            assert not action.lower().startswith("acm:"), (name, statement["Sid"], action)
 
 
 # The API's warming schedule (E0.8-T02-S03, D129, #74): a schedule, its role and the function's

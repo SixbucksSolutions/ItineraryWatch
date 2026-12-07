@@ -70,7 +70,6 @@
       "Sid": "UnscopedInRegion",
       "Effect": "Allow",
       "Action": [
-        "acm:RequestCertificate",
         "logs:DescribeLogGroups",
         "logs:DescribeIndexPolicies",
         "logs:DescribeResourcePolicies",
