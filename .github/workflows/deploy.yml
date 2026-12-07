@@ -353,7 +353,8 @@ jobs:
 
       # The build writes web/dist/, its configuration and _headers, and the Worker's configuration
       # web/wrangler.generated.json, whose one route is the instance's domain, from
-      # ITINERARYWATCH_INSTANCE; the check proves that _headers gives every hashed file its immutable rule (web/README.md).
+      # ITINERARYWATCH_INSTANCE; the check proves that _headers gives every hashed file its
+      # immutable rule (web/README.md).
       - name: Build the web app
         run: |
           npm run build
@@ -361,11 +362,12 @@ jobs:
 
       # D40, D120 3: `wrangler deploy --config wrangler.generated.json`, the configuration the build
       # wrote from web/wrangler.jsonc with the instance's domain as the Worker's custom domain,
-      # through web/scripts/deploy.ts. A secret cannot be tested in `if:`, so the step tests its environment and skips with a notice,
-      # naming only the missing secret, when either is not set. Otherwise wrangler's exit status is
-      # the step's. `WRANGLER_LOG=warn` keeps wrangler to its warnings and errors: after a refused
-      # call it runs `whoami`, whose account table, at its `log` level, would print the account's
-      # name. Both secrets are masked; neither is printed or passed on the command line.
+      # through web/scripts/deploy.ts. A secret cannot be tested in `if:`, so the step tests its
+      # environment and skips with a notice, naming only the missing secret, when either is not set.
+      # Otherwise wrangler's exit status is the step's. `WRANGLER_LOG=warn` keeps wrangler to its
+      # warnings and errors: after a refused call it runs `whoami`, whose account table, at its `log`
+      # level, would print the account's name. Both secrets are masked; neither is printed or passed
+      # on the command line.
       - name: Deploy the web app
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
