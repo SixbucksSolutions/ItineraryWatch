@@ -10,10 +10,10 @@
   "emailSender": "summaries@example.com",
   "awsRegion": "eu-west-1",
   "checkerScheduleTime": "09:30",
-  "apiCertificateId": "1a4919b8-3d5d-4391-b04f-c178c46fc9f1",
-  "cloudflareZoneId": "6b7eafbd9b288406b0e1f5e1994f8e92",
+  "apiCertificateId": "00000000-0000-4000-8000-000000000001",
+  "cloudflareZoneId": "0123456789abcdef0123456789abcdef",
   "githubRepository": "example-owner/itinerarywatch",
-  "githubOwnerId": "1234567",
-  "githubRepositoryId": "7654321",
+  "githubOwnerId": "999999990001",
+  "githubRepositoryId": "999999990002",
   "bootstrapQualifier": "example"
 }

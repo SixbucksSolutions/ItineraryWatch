@@ -21,9 +21,11 @@ argument. The zone's id is not secret.
 - **The record is DNS only**: `proxied: false` and `ttl: 1`, Cloudflare's automatic TTL. No CDN
   (D104).
 - **It skips with a `::notice::` and exits 0** when the outputs name no custom domain (a `null`
-  `apiCertificateId`), or when the token is not set.
+  `apiCertificateId`), when the token is not set, or when the instance's `cloudflareZoneId` is
+  `null`, for an instance whose DNS is not on Cloudflare.
 - **It exits 1 with an `::error::`** when the outputs file cannot be read, a value is not of its
-  shape, `ITINERARYWATCH_INSTANCE` is not set or holds no zone's id of its shape, or a Cloudflare
+  shape, `ITINERARYWATCH_INSTANCE` is not set, lacks `cloudflareZoneId` or holds one that is
+  neither `null` nor a zone's id of its shape, or a Cloudflare
   call fails: an HTTP error, `success` not true, a body that is not JSON, a
   connection error or a timeout. A wrong record is never silent.
 - **It MUST NOT print the token or any of Cloudflare's response bodies**, which can carry account
@@ -184,11 +186,12 @@ def _say(line: str) -> None:
     sys.stdout.write(line + "\n")
 
 
-def zone_of(environment: dict[str, str]) -> str:
+def zone_of(environment: dict[str, str]) -> str | None:
     """Return the zone's id from the instance's values, or refuse one missing or not of its shape.
 
     The instance's JSON was checked whole by synthesis before the deploy; this reads the one value,
-    and checks it again, since it becomes part of the calls' URLs.
+    and checks it again, since it becomes part of the calls' URLs. `null` is no zone: the instance's
+    DNS is not on Cloudflare.
     """
     text = environment.get(INSTANCE_VARIABLE, "")
     if not text.strip():
@@ -199,11 +202,18 @@ def zone_of(environment: dict[str, str]) -> str:
     except json.JSONDecodeError:
         message = f"{INSTANCE_VARIABLE} is not JSON."
         raise RefusedError(message) from None
-    zone = values.get(ZONE_KEY) if isinstance(values, dict) else None
+    if not isinstance(values, dict) or ZONE_KEY not in values:
+        message = (
+            f"{INSTANCE_VARIABLE}'s {ZONE_KEY} is missing; it is `null` for DNS not on Cloudflare."
+        )
+        raise RefusedError(message)
+    zone = values[ZONE_KEY]
+    if zone is None:
+        return None
     if not isinstance(zone, str) or _ZONE_PATTERN.fullmatch(zone) is None:
         message = (
-            f"{INSTANCE_VARIABLE}'s {ZONE_KEY} is missing or is not a zone's id, 32 lowercase"
-            " hexadecimal characters."
+            f"{INSTANCE_VARIABLE}'s {ZONE_KEY} is not a zone's id, 32 lowercase hexadecimal"
+            " characters, or `null`."
         )
         raise RefusedError(message)
     return zone
@@ -221,7 +231,14 @@ def run(outputs_path: Path, environment: dict[str, str], api: str = CLOUDFLARE_A
         if not token:
             _say(f"::notice::{TOKEN_VARIABLE} is not set; the CNAME {domain} was not checked.")
             return 0
-        done = point(domain, target, zone_of(environment), token, api)
+        zone = zone_of(environment)
+        if zone is None:
+            _say(
+                f"::notice::{INSTANCE_VARIABLE}'s {ZONE_KEY} is null, so its DNS is not on"
+                f" Cloudflare; the CNAME {domain} was not checked."
+            )
+            return 0
+        done = point(domain, target, zone, token, api)
     except RefusedError as refusal:
         _say(f"::error::{refusal}")
         return 1

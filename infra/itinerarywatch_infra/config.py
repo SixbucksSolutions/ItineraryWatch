@@ -276,7 +276,7 @@ class Instance:
     aws_region: str
     checker_schedule_time: str
     api_certificate_id: str | None
-    cloudflare_zone_id: str
+    cloudflare_zone_id: str | None
     github_repository: str
     github_owner_id: str
     github_repository_id: str
@@ -462,6 +462,20 @@ class _Reader:
             raise _invalid(key, why)
         return value
 
+    def zone_id(self) -> str | None:
+        # `null` when the instance's DNS is not on Cloudflare: the deploy's CNAME step then skips
+        # with a notice (D116). A missing key is still refused, as the certificate's id is.
+        key = KEY_CLOUDFLARE_ZONE_ID
+        if key not in self._values:
+            message = (
+                f"{INSTANCE_VARIABLE}'s {key} is missing; it is `null` for an instance whose DNS is"
+                " not on Cloudflare."
+            )
+            raise InstanceError(message)
+        if self._values[key] is None:
+            return None
+        return self.matching(key, _ZONE_ID_PATTERN)
+
 
 def _web_origin(reader: _Reader, domain: str) -> str:
     # The web app's origin, which the notifier reads too (D124, D138), and the web app's own domain.
@@ -582,7 +596,7 @@ def parse_instance(text: str | None) -> Instance:
     aws_region = reader.matching(KEY_AWS_REGION, _REGION_PATTERN)
     checker_schedule_time = _schedule_time(reader)
     api_certificate_id = reader.certificate_id()
-    cloudflare_zone_id = reader.matching(KEY_CLOUDFLARE_ZONE_ID, _ZONE_ID_PATTERN)
+    cloudflare_zone_id = reader.zone_id()
     github_repository = reader.matching(KEY_GITHUB_REPOSITORY, _REPOSITORY_PATTERN)
     github_owner_id = reader.github_id(KEY_GITHUB_OWNER_ID)
     github_repository_id = reader.github_id(KEY_GITHUB_REPOSITORY_ID)

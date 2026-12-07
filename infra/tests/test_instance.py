@@ -31,7 +31,7 @@ MALFORMED: dict[str, object] = {
     "awsRegion": "Europe",
     "checkerScheduleTime": "9:30",
     "apiCertificateId": "arn:aws:acm:eu-west-1:123456789012:certificate/x",
-    "cloudflareZoneId": "6B7EAFBD9B288406B0E1F5E1994F8E92",
+    "cloudflareZoneId": "0123456789ABCDEF0123456789ABCDEF",
     "githubRepository": "example-owner",
     "githubOwnerId": "12ab",
     "githubRepositoryId": 0,
@@ -110,11 +110,21 @@ def test_a_malformed_value_stops_synthesis_naming_it(key: str) -> None:
         build_with({key: MALFORMED[key]})
 
 
-@pytest.mark.parametrize("key", [key for key in INSTANCE_KEYS if key != "apiCertificateId"])
+NULLABLE = ("apiCertificateId", "cloudflareZoneId")
+
+
+@pytest.mark.parametrize("key", [key for key in INSTANCE_KEYS if key not in NULLABLE])
 def test_a_null_value_is_refused_naming_it(key: str) -> None:
-    """Only the certificate's id MAY be `null`."""
+    """Only the certificate's id and the zone's id MAY be `null`."""
     with pytest.raises(InstanceError, match=f"{key} is not valid"):
         instance({key: None})
+
+
+def test_a_null_zone_id_means_dns_not_on_cloudflare() -> None:
+    """D116: `null` is no zone, and the deploy's CNAME step skips; a missing key is refused."""
+    assert instance({"cloudflareZoneId": None}).cloudflare_zone_id is None
+    with pytest.raises(InstanceError, match="cloudflareZoneId is missing; it is `null`"):
+        instance({"cloudflareZoneId": MISSING})
 
 
 def test_a_null_certificate_id_means_no_custom_domain() -> None:
@@ -151,8 +161,8 @@ def test_the_publishable_key_names_the_frontend_api() -> None:
 
 def test_github_ids_are_taken_as_numbers_too() -> None:
     """GitHub's API gives ids as numbers, so a JSON number is read as its digits."""
-    parsed = instance({"githubOwnerId": 1234567, "githubRepositoryId": 7654321})
-    assert (parsed.github_owner_id, parsed.github_repository_id) == ("1234567", "7654321")
+    parsed = instance({"githubOwnerId": 999999990001, "githubRepositoryId": 999999990002})
+    assert (parsed.github_owner_id, parsed.github_repository_id) == ("999999990001", "999999990002")
     with pytest.raises(InstanceError, match="githubOwnerId is not valid"):
         instance({"githubOwnerId": True})
 

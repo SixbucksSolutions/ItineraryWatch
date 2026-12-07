@@ -33,9 +33,9 @@ agentspace shares (D46).
   ```
 
   It prints `use_immutable_subject` (MUST be `true`) and `sub_claim_prefix`, such as
-  `repo:example-owner@1234567/itinerarywatch@7654321`; a job on `main` gets that prefix followed by
-  `:ref:refs/heads/main`. The ids are the instance's `githubOwnerId` and `githubRepositoryId`
-  ("The instance's values").
+  `repo:example-owner@999999990001/itinerarywatch@999999990002`; a job on `main` gets that prefix
+  followed by `:ref:refs/heads/main`. The ids are the instance's `githubOwnerId` and
+  `githubRepositoryId` ("The instance's values").
 - **So the deploy job MUST NOT name a GitHub environment** (`environment:`): a job that does gets
   the `sub` `repo:<owner>/<name>:environment:<name>`, which the trust policy refuses.
 - **The role's one permission** is `sts:AssumeRole` on three of the roles `cdk bootstrap` creates
@@ -1310,10 +1310,11 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   `ttl: 1`, Cloudflare's automatic TTL). **It MUST touch no other record**: when the name holds a
   record of another type, or more than one CNAME, it writes nothing and fails the job.
   - **It skips with a `::notice::`, and the job succeeds**, when the stack has no custom domain (an
-    `apiCertificateId` of `null`), or when the secret `CLOUDFLARE_API_TOKEN` is not set. **It
-    fails, naming it, when `ITINERARYWATCH_INSTANCE` or its `cloudflareZoneId` is missing or
-    malformed. A failed Cloudflare call fails the job**: an HTTP error,
-    `success` not true, an answer that is not JSON, a connection error or a 30-second timeout.
+    `apiCertificateId` of `null`), when the secret `CLOUDFLARE_API_TOKEN` is not set, or when the
+    instance's `cloudflareZoneId` is `null`, for DNS not on Cloudflare. **It fails, naming it, when
+    `ITINERARYWATCH_INSTANCE` or its `cloudflareZoneId` is missing or malformed. A failed Cloudflare
+    call fails the job**: an HTTP error, `success` not true, an answer that is not JSON, a
+    connection error or a 30-second timeout.
   - **It MUST NOT print the token or any of Cloudflare's answers**: its log names the record, its
     target and whether it was created, updated or already right, and a failure only the call and its
     HTTP status. The token reaches it through the step's environment only.
@@ -2172,11 +2173,11 @@ instance starts from a copy of it.
 | `emailSender` | The address every email is sent from, a plain lowercase address at `emailDomain` | `summaries@example.com` |
 | `awsRegion` | The AWS region every resource is in, such as `eu-west-1` | `eu-west-1` |
 | `checkerScheduleTime` | The UTC time of day the dispatcher queues the day's checks, as `HH:MM`, at 11:45 or earlier, so that it is at least 15 minutes before the notifier's 12:00 UTC backstop (D101, "The day's times") | `09:30` |
-| `apiCertificateId` | The id, a lowercase UUID, of the instance's ACM certificate for `apiDomainName` in `awsRegion`, never its ARN; `null` for no custom domain ("Before and after the API's first deploy") | A made-up UUID |
-| `cloudflareZoneId` | The id of the Cloudflare zone that holds `apiDomainName`, 32 lowercase hexadecimal characters, which the CNAME step writes in ("Deploys") | Made-up hexadecimal |
+| `apiCertificateId` | The id, a lowercase UUID, of the instance's ACM certificate for `apiDomainName` in `awsRegion`, never its ARN; `null` for no custom domain ("Before and after the API's first deploy") | `00000000-0000-4000-8000-000000000001` |
+| `cloudflareZoneId` | The id of the Cloudflare zone that holds `apiDomainName`, 32 lowercase hexadecimal characters, which the CNAME step writes in ("Deploys"); `null` when the instance's DNS is not on Cloudflare, and the step then skips with a notice | `0123456789abcdef0123456789abcdef` |
 | `githubRepository` | The `owner/name` of the instance's repository, which the deploy role trusts and the bootstrap's `gh` commands name | `example-owner/itinerarywatch` |
-| `githubOwnerId` | GitHub's numeric id of the repository's owner, from the `gh api` call in "What is here", as a string or a number | `"1234567"` |
-| `githubRepositoryId` | GitHub's numeric id of the repository, from the same call | `"7654321"` |
+| `githubOwnerId` | GitHub's numeric id of the repository's owner, from the `gh api` call in "What is here", as a string or a number | `"999999990001"` |
+| `githubRepositoryId` | GitHub's numeric id of the repository, from the same call | `"999999990002"` |
 | `bootstrapQualifier` | The qualifier given to `cdk bootstrap --qualifier`; the toolkit stack is `CDKToolkit-<qualifier>` | `example` |
 
 - **Every key MUST be present, and no other key MAY be**: a missing or unknown key stops synthesis
@@ -2189,7 +2190,7 @@ instance starts from a copy of it.
   that is not a lowercase name of two or more labels; a sender that is not a plain lowercase
   address, or is at any other domain than `emailDomain`, a subdomain included; a certificate id
   that is not a lowercase UUID or `null`; a zone id that is not 32 lowercase hexadecimal
-  characters; an issuer or origin not of its shape (the crate's rule, `https://` and a lowercase
+  characters or `null`; an issuer or origin not of its shape (the crate's rule, `https://` and a lowercase
   host of at most 253 characters, and a little more, since a label of the host is at most 63); a
   key that is not a PEM public key; a publishable key that does not name `clerkFrontendApiOrigin`;
   and the API's variables together over Lambda's 4 KB. The web build checks the values it reads
@@ -2229,8 +2230,8 @@ stack's, which CI deploys, so a self-hoster who needs it sets it in `cdk.json`'s
   bootstrap step 4, since the policies name the bootstrap's bucket, parameter and roles and every
   resource's region.
 - **A self-hoster's own repository holds its own `CLOUDFLARE_API_TOKEN`**, or none, when its DNS
-  is not on Cloudflare: the CNAME step then skips, and its owner points the CNAME at
-  `ApiDomainTarget` by hand. `cloudflareZoneId` MUST still hold 32 hexadecimal characters.
+  is not on Cloudflare: its `cloudflareZoneId` is then `null`, the CNAME step skips with a notice,
+  and its owner points the CNAME at `ApiDomainTarget` by hand.
 - **A self-hoster's own repository holds its own `CLOUDFLARE_WORKERS_TOKEN` and
   `CLOUDFLARE_ACCOUNT_ID`**, or neither: the web app's deploy step then skips with a notice, and
   its owner serves `web/`'s build some other way, at `domain` (`web/README.md`).

@@ -107,6 +107,8 @@ def _outputs(tmp_path: Path, outputs: dict[str, str] | None = None) -> Path:
 
 # The instance's values hold the zone's id (D147, 6); the script reads that one key.
 INSTANCE = json.dumps({"domain": "example.com", "cloudflareZoneId": ZONE})
+# An instance whose DNS is not on Cloudflare: no zone, and the step skips (D116).
+NULL_ZONE = json.dumps({"domain": "example.com", "cloudflareZoneId": None})
 ENVIRONMENT = {"CLOUDFLARE_API_TOKEN": TOKEN, "ITINERARYWATCH_INSTANCE": INSTANCE}
 WANTED = {"type": "CNAME", "name": DOMAIN, "content": TARGET, "proxied": False, "ttl": 1}
 
@@ -183,6 +185,11 @@ def test_a_right_record_is_left_alone(
         (ENVIRONMENT, {}, "no custom domain"),
         ({"ITINERARYWATCH_INSTANCE": INSTANCE}, None, "CLOUDFLARE_API_TOKEN is not set"),
         ({"CLOUDFLARE_API_TOKEN": "", "ITINERARYWATCH_INSTANCE": INSTANCE}, None, "TOKEN"),
+        (
+            {"CLOUDFLARE_API_TOKEN": TOKEN, "ITINERARYWATCH_INSTANCE": NULL_ZONE},
+            None,
+            "cloudflareZoneId is null",
+        ),
     ],
 )
 def test_no_domain_or_no_token_skips_with_a_notice(  # noqa: PLR0913, PLR0917 - Fixtures.
@@ -295,6 +302,7 @@ def test_a_bad_outputs_file_fails_the_job(
         (json.dumps({"cloudflareZoneId": "../zones"}), "cloudflareZoneId"),
         (json.dumps({"cloudflareZoneId": ZONE.upper()}), "cloudflareZoneId"),
         (json.dumps({"cloudflareZoneId": 7}), "cloudflareZoneId"),
+        (json.dumps({"cloudflareZoneId": ""}), "cloudflareZoneId is not a zone's id"),
         (json.dumps({"domain": "example.com"}), "cloudflareZoneId is missing"),
         (json.dumps([ZONE]), "cloudflareZoneId is missing"),
         ("{", "ITINERARYWATCH_INSTANCE is not JSON"),

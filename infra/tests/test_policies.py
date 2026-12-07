@@ -1673,7 +1673,7 @@ def test_no_deploy_can_read_change_or_delete_a_certificate(action: str) -> None:
     delete the owner's certificate, whatever its tags.
     """
     certificate = (
-        f"arn:aws:acm:us-east-2:{ACCOUNT}:certificate/1a4919b8-0000-4000-8000-000000000000"
+        f"arn:aws:acm:us-east-2:{ACCOUNT}:certificate/00000000-0000-4000-8000-000000000002"
     )
     assert not _allows(EXECUTION, action, certificate)
     assert not [

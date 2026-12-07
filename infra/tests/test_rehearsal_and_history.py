@@ -50,7 +50,7 @@ ACCOUNT = "123456789012"
 APP = "itinerarywatch-app"
 OIDC_HOST = "token.actions.githubusercontent.com"
 # The example's repository, `example-owner/itinerarywatch`, by its immutable subject.
-SUBJECT = "repo:example-owner@1234567/itinerarywatch@7654321:ref:refs/heads/main"
+SUBJECT = "repo:example-owner@999999990001/itinerarywatch@999999990002:ref:refs/heads/main"
 BOUNDARY_ARN = f"arn:aws:iam::{ACCOUNT}:policy/itinerarywatch-boundary"
 REHEARSAL = "itinerarywatch-rehearsal"
 REHEARSAL_ROLE = "itinerarywatch-rehearsal-execution"

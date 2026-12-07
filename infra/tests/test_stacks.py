@@ -24,7 +24,7 @@ APP = "itinerarywatch-app"
 DEPLOY_ROLE = "itinerarywatch-deploy-role"
 # GitHub's immutable subject: the owner and the repository each carry their numeric id. These are
 # the example's, `example-owner/itinerarywatch`.
-SUBJECT = "repo:example-owner@1234567/itinerarywatch@7654321:ref:refs/heads/main"
+SUBJECT = "repo:example-owner@999999990001/itinerarywatch@999999990002:ref:refs/heads/main"
 OIDC_HOST = "token.actions.githubusercontent.com"
 BOOTSTRAP_ROLE_KINDS = ("deploy", "file-publishing", "image-publishing")
 ONE_HOUR_IN_SECONDS = 3600
@@ -276,7 +276,7 @@ def test_synthesis_without_an_account_still_names_only_the_instances_region(
     [
         ("githubRepository", "owner/*"),
         ("githubRepository", "no-slash"),
-        ("githubOwnerId", "1234567*"),
+        ("githubOwnerId", "999999990001*"),
         ("githubOwnerId", "0"),
         ("githubOwnerId", True),
         ("githubRepositoryId", ""),
