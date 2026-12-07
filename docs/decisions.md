@@ -3225,5 +3225,9 @@ plan block as D148 proposed them, with every design call in it.
 - **No turn starts until Terry says so.** T01's dev lead starts once the keeper has made T01's plan
   lease and told agentspace's architect (D1); its milestone is added, and its cards move to In
   Progress, only once the dev lead is running and its model and effort are checked (D82, D94).
+- **v0.9's cards are epic card #31**, the roadmap's placeholder for this epic since 2026-11-30, now
+  carrying the epic's description and plan block and in In Progress, **and story cards #89 to #99**
+  in Ready For Work: T01 #89 to #92, T02 #93 to #95, T03 #96 and #97, T04 #98, T05 #99. The `v0.9`
+  milestone counts #89 to #99, as `v0.8` counted its stories only.
 - **Before T01-S01 merges, Terry sets `ITINERARYWATCH_INSTANCE`** ("What Terry provides"), walked
   through one step at a time.
