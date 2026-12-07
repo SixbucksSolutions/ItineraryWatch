@@ -28,7 +28,15 @@
 //!   ([`ApiResponse::bad_event`]).
 //! - **The token is read from the `Authorization` header only, never from a cookie** (D106), and
 //!   is verified as [`Verifier`]'s rustdoc says: RS256 only, the issuer exactly, 5 seconds' leeway,
-//!   `azp` one of the configured origins exactly and `sts` exactly `active`.
+//!   `azp` one of the configured origins exactly and `sts` exactly `active`. **Its `admin` claim
+//!   makes an admin only when it is the JSON value `true`** ([`Caller::is_admin`], E0.9-T01-S03),
+//!   and no value of it refuses a token.
+//! - **`POST /login` marks the caller's user an admin or not from that claim, on every login**,
+//!   the first included, through `account::AccountStore::set_admin`, and **the user's JSON, from
+//!   it and from `GET` and `PATCH /users/{id}`, always holds `admin`, a boolean** (D147, 3).
+//! - **Every admin route MUST first make the one admin check** (`Api::admin`, private): the
+//!   caller whose token's `admin` claim is `true`, and **the one 404 to everyone else**, signed in
+//!   or not (D113, D147, 1). No route makes it before E0.9-T02-S01.
 //! - **Authentication comes before the route's 404** for `/login`, `/users/{id}`, `/watches`,
 //!   `/watches/{id}`, `/sailings` and `/sailings/{id}`, and every refusal is the same 401, so an
 //!   unauthenticated caller learns nothing.

@@ -1869,21 +1869,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4a6394b9e965e73d0a289ee54f589087e2c676aedf60885baf52c76b771e4958"
 
 [[package]]
-name = "probe"
-version = "0.2.0"
-dependencies = [
- "celebrity",
- "lambda_runtime",
- "norwegian",
- "report",
- "sailing",
- "serde",
- "serde_json",
- "tokio",
- "utc",
-]
-
-[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2222,22 +2207,6 @@ dependencies = [
  "report",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "sailing-ids-lambda"
-version = "0.2.0"
-dependencies = [
- "aws-sdk-dynamodb",
- "checker-lambda",
- "history",
- "lambda_runtime",
- "sailing",
- "serde",
- "serde_json",
- "store",
- "tokio",
- "uuid",
 ]
 
 [[package]]

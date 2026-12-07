@@ -30,6 +30,8 @@ pub enum MadeUser {
 ///   write's change to the other field.
 /// - **No method returns, and no error holds, an email address or a provider's id in text**
 ///   (D92, D104).
+/// - **The admins are found with one `Query`** of their items, `ADMINS`, `USER#<uuid>`, which
+///   [`AccountStore::set_admin`] puts and deletes; no store scans the users (D147, 3).
 pub trait AccountStore {
     /// Why a read or a write failed.
     type Error: std::error::Error;
@@ -96,4 +98,40 @@ pub trait AccountStore {
         id: &UserId,
         time_zone: Option<&TimeZone>,
     ) -> Result<Option<User>, Self::Error>;
+
+    /// Marks the user `id` an admin or not (D147, 3; E0.9-T01-S03), and gives the user as stored:
+    /// `None`, writing nothing at all, when no such user is stored.
+    ///
+    /// **Two writes, in this order:**
+    ///
+    /// 1. **The user item's flag** ([`User::is_admin`]), written as any write to an existing user
+    ///    is, on a condition that the user still holds what was read, and **no write when the flag
+    ///    is already `admin`**.
+    /// 2. **The admins' item for the user, `ADMINS`, `USER#<uuid>`, put while `admin` is `true`
+    ///    and deleted while it is `false`, on every call**, whether or not the flag changed;
+    ///    deleting one that is not stored is not an error.
+    ///
+    /// **Why this order:** the admins' item is written last and on every call, so whatever a call
+    /// cut off between the two writes leaves, or an item put or deleted by hand, the next call for
+    /// the user puts the admins' item right, whatever the flag then holds; and an admins' item is
+    /// only ever put once its user is read as stored. A call cut off between them leaves, until
+    /// the user's next call, a flag set with no admins' item (the user is not yet found as an
+    /// admin) or a flag cleared with the item still stored (the user is still found, and their
+    /// item says they are not one).
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read or written, or the user changed too often while it was
+    /// written. The flag MAY have been written when the admins' item's write fails.
+    fn set_admin(&mut self, id: &UserId, admin: bool) -> Result<Option<User>, Self::Error>;
+
+    /// The ids the admins' items name (`ADMINS`, `USER#<uuid>`), read with one `Query` of
+    /// `pk = ADMINS`, every page, in no promised order (D147, 3). **It reads no user**: an id
+    /// MAY name a user that is no longer stored, or whose flag a call cut off has not yet
+    /// cleared, and the reader decides what to do with each.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read, or an item cannot be read as an admins' item.
+    fn admins(&self) -> Result<Vec<UserId>, Self::Error>;
 }

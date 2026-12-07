@@ -422,6 +422,14 @@ impl AccountStore for Users {
     ) -> Result<Option<User>, UsersDown> {
         unreachable!("The notifier changes no user")
     }
+
+    fn set_admin(&mut self, _: &UserId, _: bool) -> Result<Option<User>, UsersDown> {
+        unreachable!("The notifier changes no user")
+    }
+
+    fn admins(&self) -> Result<Vec<UserId>, UsersDown> {
+        unreachable!("The notifier reads no admins before E0.9-T02-S02")
+    }
 }
 
 /// Everything a day's run reads and writes, with the rehearsal's two searches configured.
@@ -581,7 +589,7 @@ fn a_sailing_with_no_id_in_the_data_table_is_sent_unlinked_with_a_warning() {
     world.web_origin = Some(WebOrigin::parse("https://example.com").expect("An origin"));
     world.baseline();
     world.read(3, "22:00", "20:00");
-    // A data table that holds no id for the sailing, as before the backfill.
+    // A data table that holds no id for the sailing, as for a sailing no check has listed yet.
     world.live = Some(MemoryStore::new());
     let response = world.run(3);
     let text = &world.mailer.given[0].text;

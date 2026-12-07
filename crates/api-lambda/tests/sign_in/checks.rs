@@ -29,7 +29,9 @@ fn json_response(status: u16, body: &str) -> ApiResponse {
 }
 
 fn user_body(email: &str) -> String {
-    format!(r#"{{"id":"3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13","email":"{email}","timeZone":null}}"#)
+    format!(
+        r#"{{"id":"3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13","email":"{email}","timeZone":null,"admin":false}}"#
+    )
 }
 
 #[test]
@@ -115,9 +117,52 @@ fn another_users_address_in_a_user_body_is_found() {
 fn a_user_body_with_another_field_is_found() {
     let asked = request("GET", "/users/x", Some(&Token::alice()), None);
     let body = format!(
-        r#"{{"id":"3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13","email":"{ALICE_EMAIL}","timeZone":null,"sub":"x"}}"#
+        r#"{{"id":"3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13","email":"{ALICE_EMAIL}","timeZone":null,"admin":false,"sub":"x"}}"#
     );
     check_every_response(&asked, &json_response(200, &body));
+}
+
+/// A user body with `admin` set to the JSON text `admin`, or without it.
+fn user_body_with_admin(admin: Option<&str>) -> String {
+    let admin = admin.map_or_else(String::new, |value| format!(r#","admin":{value}"#));
+    format!(
+        r#"{{"id":"3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13","email":"{ALICE_EMAIL}","timeZone":null{admin}}}"#
+    )
+}
+
+#[test]
+fn a_user_body_with_a_boolean_admin_passes() {
+    let login = request("POST", "/login", Some(&Token::alice()), None);
+    let get = request("GET", "/users/x", Some(&Token::alice()), None);
+    for admin in ["true", "false"] {
+        let body = user_body_with_admin(Some(admin));
+        check_every_response(&login, &json_response(200, &body));
+        check_every_response(&get, &json_response(200, &body));
+    }
+}
+
+#[test]
+#[should_panic(expected = "The admin flag is a boolean")]
+fn a_user_body_with_an_admin_that_is_not_a_boolean_is_found() {
+    let asked = request("POST", "/login", Some(&Token::alice()), None);
+    check_every_response(
+        &asked,
+        &json_response(200, &user_body_with_admin(Some(r#""true""#))),
+    );
+}
+
+#[test]
+#[should_panic(expected = "A user body's keys")]
+fn a_login_answer_with_no_admin_is_found() {
+    let asked = request("POST", "/login", Some(&Token::alice()), None);
+    check_every_response(&asked, &json_response(200, &user_body_with_admin(None)));
+}
+
+#[test]
+#[should_panic(expected = "A user body's keys")]
+fn a_user_read_with_no_admin_is_found() {
+    let asked = request("GET", "/users/x", Some(&Token::alice()), None);
+    check_every_response(&asked, &json_response(200, &user_body_with_admin(None)));
 }
 
 #[test]

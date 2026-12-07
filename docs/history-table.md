@@ -5,15 +5,16 @@ RFC 2119 keywords; the capitals are load-bearing.
 **This is the item layout of `itinerarywatch-data`**, the one DynamoDB table (D37) that holds each
 search's checks, listings and changes and each sailing's versions (D10, D11), as epic v0.4 sets it
 out in "The design calls in this epic" (D66), and, since epic v0.6 (D96), the watches, the owner,
-each watch's days, the owner's days and each search's alert state, and, since epic v0.9 (D147), the
-instance's settings. It is for the stories that read and write the table: E0.4-T02-S01's store and
-E0.4-T03's functions. The table itself is made by the application stack (E0.4-T01-S03);
-[infra/README.md](../infra/README.md), "The tables", says how.
+each watch's days, the owner's days and each search's alert state; since v0.7 the users and their
+identities, and since v0.9 the admins and the instance's settings (D147). It is for the stories
+that read and write the table: E0.4-T02-S01's store and E0.4-T03's functions. The table itself is
+made by the application stack (E0.4-T01-S03); [infra/README.md](../infra/README.md), "The tables",
+says how.
 
 - **The table is keyed by two strings, `pk` (partition) and `sk` (sort), and has no index.** Every
-  read in this epic is a `GetItem` or a `Query` on one `pk`, so none is needed. The one exception
-  since E0.8-T06-S01 is the sailing ids' backfill, which finds every sailing with one `Scan`
-  ("A sailing's id and its lookup"), and needs no index either.
+  read in this epic is a `GetItem` or a `Query` on one `pk`, so none is needed. The one `Scan` is
+  the rehearsal's step 1, which empties its own table. (E0.8-T06-S01's sailing ids' backfill was
+  a second, and E0.9-T01-S02 removed it, D147, 9.)
 - **The rehearsal's table, `itinerarywatch-rehearsal`, MUST have the same layout**, so that the
   same store code reads and writes both. The rehearsal's step 1 empties it by deleting every item.
 - **v0.6's watches, owner and days go into the same table** (E0.6-T01-S03, D96), and so do v0.7's
@@ -21,8 +22,8 @@ E0.4-T03's functions. The table itself is made by the application stack (E0.4-T0
   one** (D104). **No item MAY use a `pk` other than `SEARCH#<id>` and `SAILING#<sailing key>`
   (v0.4), `WATCHES`, `WATCH#<id>` and `OWNER` (v0.6), `USER#<uuid>` and
   `IDENTITY#<provider>|<id>` (v0.7), `SAILINGID#<uuid>` (v0.8, E0.8-T06-S01, D143), and
-  `SETTINGS` (v0.9, E0.9-T01-S04, D147)**; a later epic adds its own prefix here before it writes
-  one.
+  `ADMINS` and `SETTINGS` (v0.9, E0.9-T01-S03 and E0.9-T01-S04, D147)**; a later epic adds its own
+  prefix here before it writes one.
 
 ## The items
 
@@ -39,7 +40,8 @@ E0.4-T03's functions. The table itself is made by the application stack (E0.4-T0
 | A search's alert state | `SEARCH#<id>` | `ALERT` | Whether the search's last decided day was failing, and the facts the owner's alert needs the next day (E0.6-T01-S03) |
 | A watch | `WATCHES` | `WATCH#<watch id>` | Its title, its searches, and its recipients (v0.6, put by Terry, D96) or its owner (v0.7, put by the API, D104) |
 | The owner | `OWNER` | `META` | The owner's address and time zone, and from v0.7 the owner's `userId`; put by Terry (D96) |
-| A user | `USER#<uuid>` | `META` | Its id, its address and its time zone, or none; made by the API (E0.7-T01-S02, D104) |
+| A user | `USER#<uuid>` | `META` | Its id, its address and its time zone, or none, and from v0.9 `admin` while the user is an admin; made by the API (E0.7-T01-S02, D104; E0.9-T01-S03, D147) |
+| An admin | `ADMINS` | `USER#<uuid>` | The admin's user id, so that one `Query` finds every admin; put and deleted by `POST /login` (E0.9-T01-S03, D147) |
 | An identity | `IDENTITY#<provider>\|<id>` | `META` | The provider, the caller's id there and the user it points at; **the only item that holds a provider's id**, and the commit point of making a user (D104) |
 | A watch's day | `WATCH#<watch id>` | `DAY#<YYYY-MM-DD>` | Who claimed the watch's UTC day and when, and what the notifier did, once it recorded it (D96) |
 | The owner's day | `OWNER` | `DAY#<YYYY-MM-DD>` | When the notifier claimed the owner's UTC day, and what it did with the day's alert email, once it recorded it (E0.6-T02-S01) |
@@ -275,11 +277,6 @@ line, ship and date. It is two items, which hold the same attributes:
 - **No link MAY name a rehearsal table's id** (D141, 3): a summary's link reads the data table's
   id item, for a day's run and a rehearsal step alike, and a sailing the data table does not hold
   gets no link.
-- **The backfill, `itinerarywatch-sailing-ids`, makes the ids of every sailing already stored**
-  (D143, 4): it finds each sailing by its first version, a `Scan` of the table with the filter
-  `begins_with(pk, "SAILING#") AND sk = "V#000001"` and the projection `pk` alone, every page,
-  and makes each one's id by the steps above. It is safe to run again, and makes nothing when every
-  sailing has one. **It is the only reader of the data table that MAY `Scan` it.**
 
 ### A search's alert state
 
@@ -458,6 +455,7 @@ the identity item points at the user, and the user does not point back.
 | `id` | `S` | The user's id, as in its `pk` |
 | `email` | `S` | The user's address, from a claim in the identity provider's session token; refreshed on each login |
 | `timeZone` | `S`, `NULL` or absent | An IANA name the user sets, or none: a time is then shown in UTC, labelled (D96). Its shape is checked, 1 to 64 of `A` to `Z`, `a` to `z`, `0` to `9`, `/`, `_`, `-` and `+`; **the API checks the name against its compiled-in database** (D99) before it writes one |
+| `admin` | `BOOL` `true`, or absent | From v0.9 (E0.9-T01-S03, D147, 3): `true` while the user is an admin, copied by `POST /login` from the session token's `admin` claim; **absent for every other user**, as on every user item written before v0.9. A store reads it absent or `false` as not an admin, and refuses any other value |
 
 - **The notifier reads a user to find an owned watch's recipient** (E0.7-T03-S02, D104): one
   `GetItem` of `USER#<the watch's owner>`, `META`, in the run's read-only steps, before the
@@ -471,9 +469,10 @@ the identity item points at the user, and the user does not point back.
   breaks the shape, or that has a field this table does not list. Its error text hides every word
   that holds an `@` (D92).
 - **A write to an existing user is a `PutItem` of the whole item** on the condition that it exists
-  and still holds the `email` and `timeZone` read (`attribute_exists(pk) AND #email = :email` and
-  the `timeZone` as read, `NULL` or absent for none), so that it never makes a user with no
-  identity and one write never loses the other's field. A failed condition reads the user again,
+  and still holds the `email`, `timeZone` and `admin` read (`attribute_exists(pk) AND #email =
+  :email`, the `timeZone` as read, `NULL` or absent for none, and `admin` `true` as read, or absent
+  or `false` for a user who is not an admin), so that it never makes a user with no identity and
+  one write never loses another's field. A failed condition reads the user again,
   at most 4 times in all. The store makes no `UpdateItem` call.
 
 ### An identity
@@ -504,6 +503,37 @@ the identity item points at the user, and the user does not point back.
   writes nothing.
 - **No item but the identity holds a provider's id, and no item but a user, a watch and the owner
   holds an address.**
+
+### An admin
+
+**Written by the API's `POST /login`** (E0.9-T01-S03, D147, 3), by the `account` crate's
+`AccountStore::set_admin` over `store`'s `DynamoStore`: `ADMINS`, `USER#<uuid>`, one item for each
+user whose last login's session token carried the `admin` claim `true`. **It holds no address and
+no provider's id.**
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `userId` | `S` | The admin's user id, as in its `sk` |
+
+- **Every admin is found with one `Query` on `pk = ADMINS`, `sk` beginning with `USER#`, every
+  page** (`AccountStore::admins`), in no promised order, and no scan of the users is made. **The
+  notifier reads them from E0.9-T02-S02**, then each admin's user item for their address and time
+  zone; until then nothing reads them, and the notifier still reads `OWNER`, `META`.
+- **On every login, the user item's `admin` is written first, and only when it changed; the admin's
+  item is then put, with no condition, while the claim is `true`, and deleted, with no condition,
+  while it is not**, whether or not the flag changed, so that a login cut off between the two, or
+  an item put or deleted by hand, is put right by the user's next login. Deleting one that is not
+  stored is no error. A login cut off between them leaves, until the next, the flag set with no
+  admin's item, or the flag cleared with the item still stored. **An admin's item is put only once
+  its user item is read as stored.**
+- **A store MUST refuse to read an admin's item** whose `userId` is not a version 4 UUID in
+  lowercase with hyphens or does not give back its `sk`, or that has a field this table does not
+  list.
+- **An admin whose claim is removed in Clerk keeps their item until their next sign-in** (D147,
+  3), and so keeps getting the admins' alerts until then. The API's admin routes decide from the
+  token alone, never from this item or the flag.
+- `GetItem`, `PutItem`, `DeleteItem` and `Query` are in the API function's deployed role (D47), so
+  no role changes.
 
 ### The settings
 
@@ -557,11 +587,11 @@ nothing reads it until the notifier and the dispatcher do (E0.9-T02-S02 and S03)
 | A sailing's versions, oldest first | `Query` on `pk = SAILING#<sailing key>`, `sk` beginning with `V#` |
 | A sailing's id, by its key | `GetItem`, consistent, of `SAILING#<sailing key>`, `ID` |
 | A sailing, by its id | `GetItem` of `SAILINGID#<uuid>`, `META`, for the key it names; then `GetItem` of that key's `SAILING#<sailing key>`, `ID`. **The sailing is found only when the id item names the same id**, so a leftover lookup never resolves (D143, 2) |
-| Every sailing, for the backfill | `Scan`, every page, filter `begins_with(pk, :sailing) AND sk = :first` (`SAILING#`, `V#000001`), projection `pk` |
 | Every watch | `Query` on `pk = WATCHES`, `sk` beginning with `WATCH#`, every page |
 | One watch by its id | `GetItem` of `WATCHES`, `WATCH#<watch id>` |
 | A user | `GetItem` of `USER#<uuid>`, `META` |
 | The user an identity points at | `GetItem` of `IDENTITY#<provider>\|<id>`, `META`, then `GetItem` of the user it names |
+| Every admin | `Query` on `pk = ADMINS`, `sk` beginning with `USER#`, every page |
 | The owner | `GetItem` of `OWNER`, `META` |
 | A watch's day | `GetItem` of `WATCH#<watch id>`, `DAY#<YYYY-MM-DD>` |
 | The owner's day | `GetItem` of `OWNER`, `DAY#<YYYY-MM-DD>` |

@@ -40,3 +40,13 @@ exclude_path = [
   '(^|/)\.claude/',
   '^tools/markdown/fixtures/',
 ]
+
+# A removed file that the run records still link to. `docs/runs/` records what a run read and MUST
+# stay as it was written, so a link from one to a file the repository has since removed is excluded
+# here, by name, rather than edited. Each entry MUST name one removed file, never a pattern wider
+# than it, and a record MUST NOT gain a link to a file named here.
+#
+# - `.github/workflows/probe-run.yml`, removed by E0.9-T01-S02 (D147, 10).
+exclude = [
+  '/\.github/workflows/probe-run\.yml$',
+]

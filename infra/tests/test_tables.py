@@ -7,8 +7,8 @@ from aws_cdk import Stack
 from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk.assertions import Template
 
-from app import build
 from itinerarywatch_infra.app_stack import AppStack
+from tests.instance import build_with
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -51,7 +51,7 @@ def _placeholder_account(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _app_stack(context: Mapping[str, object] | None = None) -> AppStack:
     # No asset is bundled, so that the tests build no Rust.
-    app = build({"aws:cdk:bundling-stacks": [], **(context or {})})
+    app = build_with(context)
     stack = app.node.find_child(APP)
     assert isinstance(stack, AppStack)
     return stack
@@ -115,7 +115,7 @@ def test_each_table_has_no_index_and_nothing_else_set(name: str) -> None:
 
 def test_the_property_check_refuses_a_table_with_an_index() -> None:
     """The check above refuses a synthesized table with an index, so its silence means something."""
-    stack = Stack(build({"aws:cdk:bundling-stacks": []}), "itinerarywatch-index-probe")
+    stack = Stack(build_with(), "itinerarywatch-index-probe")
     table = dynamodb.Table(
         stack,
         "Indexed",

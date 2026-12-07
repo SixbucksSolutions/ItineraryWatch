@@ -33,6 +33,12 @@ const ACTIVE: &str = "active";
 ///   `azp` present and exactly one of the configured origins; `sts` exactly `active`; and `sub` an
 ///   [`account::Subject`]. `aud` is not looked at. **A claim of the wrong JSON type is
 ///   [`Refusal::Malformed`]**, as is a time that is not a whole number of seconds from 0.
+/// - **The `admin` claim** (E0.9-T01-S03, D147, 1) **makes the caller an admin only when it is
+///   the JSON value `true`**, which Clerk puts there from the user's public metadata
+///   (`{{user.public_metadata.admin}}`, `docs/research/clerk.md`, section 7). **No value of it
+///   refuses a token**: a missing claim, `null`, `false`, a string (`"true"` included), a number
+///   or any other value makes a caller who is not an admin, as the `email` claim's absence makes
+///   no address.
 /// - **No refusal and no `Debug` output holds the token, a claim's value or the key.**
 #[derive(Clone)]
 pub struct Verifier {
@@ -58,6 +64,7 @@ impl std::fmt::Debug for Verifier {
 pub struct Caller {
     identity: Identity,
     email: Option<EmailAddress>,
+    admin: bool,
 }
 
 impl Caller {
@@ -71,6 +78,14 @@ impl Caller {
     #[must_use]
     pub const fn email(&self) -> Option<&EmailAddress> {
         self.email.as_ref()
+    }
+
+    /// Whether the token's `admin` claim was the JSON value `true`, and nothing else
+    /// ([`Verifier`]'s rules). **Every admin route decides by this alone** (the v0.9 epic's design
+    /// calls), never by the user item's copy.
+    #[must_use]
+    pub const fn is_admin(&self) -> bool {
+        self.admin
     }
 }
 
@@ -200,8 +215,18 @@ impl Verifier {
             .get("email")
             .and_then(Value::as_str)
             .and_then(|address| EmailAddress::new(address).ok());
-        Ok(Caller { identity, email })
+        Ok(Caller {
+            identity,
+            email,
+            admin: is_admin_claim(claims),
+        })
     }
+}
+
+/// Whether the claims' `admin` is exactly the JSON value `true`: any other value, or none, is not
+/// an admin's, and is no refusal.
+fn is_admin_claim(claims: &Map<String, Value>) -> bool {
+    claims.get("admin") == Some(&Value::Bool(true))
 }
 
 /// The token in an `Authorization` header's value: `Bearer` in any case, one space, then a token
@@ -327,6 +352,35 @@ mod tests {
         assert_eq!(seconds(&claims, "missing"), Ok(None));
         for name in ["b", "c", "d", "e"] {
             assert_eq!(seconds(&claims, name), Err(Refusal::Malformed), "{name}");
+        }
+    }
+
+    #[test]
+    fn only_the_json_value_true_is_an_admins_claim() {
+        let admin = |value: Option<Value>| {
+            let mut claims = json!({"sub": "user_2example"})
+                .as_object()
+                .cloned()
+                .expect("An object");
+            if let Some(value) = value {
+                claims.insert("admin".to_owned(), value);
+            }
+            is_admin_claim(&claims)
+        };
+        assert!(admin(Some(json!(true))));
+        assert!(!admin(None));
+        for value in [
+            json!(null),
+            json!(false),
+            json!("true"),
+            json!("True"),
+            json!("{{user.public_metadata.admin}}"),
+            json!(1),
+            json!(0),
+            json!([true]),
+            json!({"admin": true}),
+        ] {
+            assert!(!admin(Some(value.clone())), "{value}");
         }
     }
 

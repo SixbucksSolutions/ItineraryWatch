@@ -24,7 +24,7 @@ describe("redact", () => {
 
   it.each([
     "Uploaded itinerarywatch-web (1.23 sec)",
-    "  itinerarywatch.com (custom domain)",
+    "  example.com (custom domain)",
     "Current Version ID: 00000000-0000-4000-8000-000000000000",
     "Authentication error [code: 10000]",
     `A 31-character run ${ID.slice(1)} and a 33-character one ${ID}0 are not ids`,

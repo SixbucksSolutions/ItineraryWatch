@@ -11,7 +11,6 @@ from itinerarywatch_infra.config import (
     NAME_PREFIX,
     PROJECT_TAG_KEY,
     PROJECT_TAG_VALUE,
-    REGION,
     DeployRoleConfig,
 )
 
@@ -112,8 +111,9 @@ class DeployRoleStack(Stack):
         )
 
     def _bootstrap_role_arn(self, qualifier: str, kind: str) -> str:
-        # The bootstrap's names are fixed: cdk-<qualifier>-<kind>-role-<account>-<region>. The
-        # region is always us-east-2 (D39), so the partition is always `aws`.
+        # The bootstrap's names are fixed: cdk-<qualifier>-<kind>-role-<account>-<region>, in the
+        # instance's region. The partition is `aws`, as every policy here and in `policies/` has it.
         return (
-            f"arn:aws:iam::{self.account}:role/cdk-{qualifier}-{kind}-role-{self.account}-{REGION}"
+            f"arn:aws:iam::{self.account}:role/cdk-{qualifier}-{kind}-role-{self.account}"
+            f"-{self.region}"
         )

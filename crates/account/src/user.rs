@@ -1,4 +1,4 @@
-//! The user (D104): its id, its address and its time zone.
+//! The user (D104): its id, its address, its time zone and whether it is an admin (D147).
 
 use std::fmt;
 
@@ -73,17 +73,28 @@ impl From<TimeZone> for String {
     }
 }
 
-/// A user (D104): its id, the address from a claim in the identity provider's session token, and
-/// the time zone the user sets, or none.
+/// A user (D104): its id, the address from a claim in the identity provider's session token, the
+/// time zone the user sets, or none, and whether the user is an admin (D147, 1 and 3).
 ///
-/// **`Debug` hides the address**, as [`EmailAddress`]'s does (D92). The user item holds no
-/// provider's id: the identity item points at the user, and the user does not point back.
+/// RFC 2119 keywords; the capitals are load-bearing.
+///
+/// - **`Debug` hides the address**, as [`EmailAddress`]'s does (D92). The user item holds no
+///   provider's id: the identity item points at the user, and the user does not point back.
+/// - **The admin flag is the attribute `admin`, a boolean, written only while it is `true`**
+///   (E0.9-T01-S03): a user who is not an admin is written with no `admin`, exactly as every user
+///   item before v0.9 was, so that no function built before it is handed an attribute it refuses.
+///   **A user read with no `admin`, or with `admin` `false`, is not an admin**; any other value of
+///   it is refused, as an unknown field is. `POST /login` copies it from the session token's claim
+///   on every login; **the API decides who is an admin from the token alone**, and the flag is for
+///   the notifier, which has no token (the v0.9 epic's design calls).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "UserWire", rename_all = "camelCase")]
 pub struct User {
     id: UserId,
     email: EmailAddress,
     time_zone: Option<TimeZone>,
+    #[serde(skip_serializing_if = "is_false")]
+    admin: bool,
 }
 
 #[derive(Deserialize)]
@@ -92,16 +103,28 @@ struct UserWire {
     id: UserId,
     email: EmailAddress,
     time_zone: Option<TimeZone>,
+    #[serde(default)]
+    admin: bool,
+}
+
+/// Whether `flag` is `false`, so that serde leaves out a user's `admin` unless it is `true`.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
+const fn is_false(flag: &bool) -> bool {
+    !*flag
 }
 
 impl User {
-    /// A user.
+    /// A user who is not an admin.
     #[must_use]
     pub const fn new(id: UserId, email: EmailAddress, time_zone: Option<TimeZone>) -> Self {
         Self {
             id,
             email,
             time_zone,
+            admin: false,
         }
     }
 
@@ -127,19 +150,47 @@ impl User {
     /// This user with another address.
     #[must_use]
     pub fn with_email(&self, email: EmailAddress) -> Self {
-        Self::new(self.id, email, self.time_zone.clone())
+        Self {
+            email,
+            ..self.clone()
+        }
+    }
+
+    /// Whether the user item marks the user an admin (D147, 3): the flag `POST /login` copies from
+    /// the session token's `admin` claim. **The API MUST NOT decide an admin route's caller by
+    /// it**, but by the caller's token.
+    #[must_use]
+    pub const fn is_admin(&self) -> bool {
+        self.admin
     }
 
     /// This user with another time zone, or with none.
     #[must_use]
     pub fn with_time_zone(&self, time_zone: Option<TimeZone>) -> Self {
-        Self::new(self.id, self.email.clone(), time_zone)
+        Self {
+            time_zone,
+            ..self.clone()
+        }
+    }
+
+    /// This user, marked an admin or not.
+    #[must_use]
+    pub fn with_admin(&self, admin: bool) -> Self {
+        Self {
+            admin,
+            ..self.clone()
+        }
     }
 }
 
 impl From<UserWire> for User {
     fn from(wire: UserWire) -> Self {
-        Self::new(wire.id, wire.email, wire.time_zone)
+        Self {
+            id: wire.id,
+            email: wire.email,
+            time_zone: wire.time_zone,
+            admin: wire.admin,
+        }
     }
 }
 
@@ -219,6 +270,62 @@ mod tests {
         let mut empty = json;
         empty["timeZone"] = json!("");
         assert!(serde_json::from_value::<User>(empty).is_err());
+    }
+
+    #[test]
+    fn the_admin_flag_is_written_only_while_true_and_read_as_false_when_absent() {
+        let id = UserId::random();
+        let user = User::new(id, email("one@example.com"), None);
+        assert!(!user.is_admin(), "A new user is not an admin");
+        // Not an admin: no `admin` at all, exactly as every user item before v0.9.
+        let json = serde_json::to_value(&user).expect("Written");
+        assert_eq!(
+            json,
+            json!({"id": id.to_string(), "email": "one@example.com", "timeZone": null})
+        );
+        // An admin: `admin` is the boolean `true`.
+        let admin = user.with_admin(true);
+        assert!(admin.is_admin());
+        let json_admin = serde_json::to_value(&admin).expect("Written");
+        assert_eq!(json_admin["admin"], json!(true));
+        assert_eq!(
+            serde_json::from_value::<User>(json_admin).expect("Read"),
+            admin
+        );
+        assert_eq!(admin.with_admin(false), user);
+        // An item written before v0.9, with no `admin`, and one with `admin` false, are not an
+        // admin's.
+        let before = json!({"id": id.to_string(), "email": "one@example.com"});
+        assert_eq!(serde_json::from_value::<User>(before).expect("Read"), user);
+        let mut written_false = json.clone();
+        written_false["admin"] = json!(false);
+        assert_eq!(
+            serde_json::from_value::<User>(written_false).expect("Read"),
+            user
+        );
+        // Any value but a boolean is refused, as an unknown field is.
+        for value in [
+            json!(null),
+            json!("true"),
+            json!(1),
+            json!([true]),
+            json!({}),
+        ] {
+            let mut item = json.clone();
+            item["admin"] = value.clone();
+            assert!(serde_json::from_value::<User>(item).is_err(), "{value}");
+        }
+    }
+
+    #[test]
+    fn changing_a_field_keeps_the_admin_flag() {
+        let admin = User::new(UserId::random(), email("one@example.com"), None).with_admin(true);
+        assert!(admin.with_email(email("two@example.com")).is_admin());
+        assert!(
+            admin
+                .with_time_zone(Some(TimeZone::new("Asia/Tokyo").expect("A zone")))
+                .is_admin()
+        );
     }
 
     #[test]

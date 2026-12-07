@@ -13,18 +13,18 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import aws_ses as ses
 from aws_cdk.assertions import Match, Template
 
-from app import build as build_app
 from itinerarywatch_infra.config import environment
+from tests.instance import QUALIFIER, REGION, build_with, instance
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 ACCOUNT = "123456789012"
-QUALIFIER = "itinwatch"
 APP = "itinerarywatch-app"
 DEPLOY_ROLE = "itinerarywatch-deploy-role"
-# GitHub's immutable subject: the owner and the repository each carry their numeric id.
-SUBJECT = "repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main"
+# GitHub's immutable subject: the owner and the repository each carry their numeric id. These are
+# the example's, `example-owner/itinerarywatch`.
+SUBJECT = "repo:example-owner@999999990001/itinerarywatch@999999990002:ref:refs/heads/main"
 OIDC_HOST = "token.actions.githubusercontent.com"
 BOOTSTRAP_ROLE_KINDS = ("deploy", "file-publishing", "image-publishing")
 ONE_HOUR_IN_SECONDS = 3600
@@ -32,14 +32,9 @@ BOUNDARY = "itinerarywatch-boundary"
 BOUNDARY_ARN = f"arn:aws:iam::{ACCOUNT}:policy/{BOUNDARY}"
 
 
-# CDK's own context key naming the stacks whose assets are bundled. The tests bundle none, so that
-# they build no Rust: `cdk synth` in CI builds the probe for real (infra.yml).
-NO_BUNDLING: dict[str, object] = {"aws:cdk:bundling-stacks": []}
-
-
-def build(context: Mapping[str, object] | None = None) -> App:
-    """Build the app as `app.py` does, with no asset bundled."""
-    return build_app({**NO_BUNDLING, **(context or {})})
+def build(settings: Mapping[str, object] | None = None) -> App:
+    """Build the app as `app.py` does, with no asset bundled: `cdk synth` in CI builds them."""
+    return build_with(settings)
 
 
 @pytest.fixture(autouse=True)
@@ -86,15 +81,15 @@ def test_app_has_exactly_the_two_stacks() -> None:
 
 
 @pytest.mark.parametrize("name", [APP, DEPLOY_ROLE])
-def test_stacks_use_the_itinwatch_bootstrap_only(name: str) -> None:
-    """Each stack is bootstrapped with ItineraryWatch's own qualifier, never the default (D46)."""
+def test_stacks_use_the_instances_bootstrap_only(name: str) -> None:
+    """Each stack is bootstrapped with the instance's own qualifier, never the default (D46)."""
     stack = _stack(build(), name)
     template = json.dumps(Template.from_stack(stack).to_json())
     assert f"/cdk-bootstrap/{QUALIFIER}/version" in template
     assert "hnb659fds" not in template
 
 
-def test_the_bootstrap_resources_in_the_assembly_are_itinwatch_only() -> None:
+def test_the_bootstrap_resources_in_the_assembly_are_the_instances_only() -> None:
     """The cloud assembly's role, bucket and parameter names never name the default qualifier."""
     assembly = build().synth()
     for name in (APP, DEPLOY_ROLE):
@@ -134,12 +129,25 @@ def test_the_role_name_has_the_project_prefix() -> None:
 
 
 @pytest.mark.parametrize("name", [APP, DEPLOY_ROLE])
-def test_stacks_are_in_us_east_2_only(name: str) -> None:
-    """Both stacks use us-east-2, and us-east-1 appears nowhere (D39)."""
+def test_stacks_are_in_the_instances_region_only(name: str) -> None:
+    """Both stacks use the instance's region, and no other region appears (D147, 6)."""
     stack = _stack(build(), name)
-    assert stack.region == "us-east-2"
+    assert stack.region == REGION
     assert stack.account == ACCOUNT
-    assert "us-east-1" not in json.dumps(Template.from_stack(stack).to_json())
+    text = json.dumps(Template.from_stack(stack).to_json())
+    assert "us-east-1" not in text
+    assert "us-east-2" not in text
+
+
+@pytest.mark.parametrize("region", ["us-west-2", "ap-southeast-1", "us-gov-west-1"])
+def test_the_region_follows_the_instance(region: str) -> None:
+    """The region is a value (D147, 6): both stacks and the bootstrap roles' ARNs follow it."""
+    app = build({"awsRegion": region})
+    for name in (APP, DEPLOY_ROLE):
+        assert _stack(app, name).region == region
+    policies = _role_properties(Template.from_stack(_stack(app, DEPLOY_ROLE)))["Policies"]
+    resources = policies[0]["PolicyDocument"]["Statement"][0]["Resource"]
+    assert all(resource.endswith(f"-{region}") for resource in resources)
 
 
 def test_synthesis_needs_no_account(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -147,6 +155,45 @@ def test_synthesis_needs_no_account(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CDK_DEFAULT_ACCOUNT")
     template = _template(DEPLOY_ROLE)
     assert "AWS::AccountId" in json.dumps(template.to_json())
+
+
+def test_the_application_stack_holds_the_functions_the_tables_and_nothing_else() -> None:
+    """The resources of the application stack, by type, and no OIDC provider (D51).
+
+    The two tables (E0.4-T01-S03) are checked by `test_tables.py`; the checker's function, its
+    asynchronous invocation's settings, its log group and its role, the checks queue, its
+    dead-letter queue and the queue's trigger of the checker, and the dispatcher's function, its
+    asynchronous invocation's settings, its log group, its role, its schedule and that schedule's
+    role (E0.7-T04-S01) by `test_checker.py`; the rehearsal's function, its asynchronous
+    invocation's settings, its log group and its role, the history function, its log group and its
+    role, and the role GitHub assumes to invoke them, the checker and the notifier (E0.4-T03-S02)
+    by `test_rehearsal_and_history.py`; SES's domain identity, the notifier's function, its
+    asynchronous invocation's settings, its log group, its role, its schedule and that schedule's
+    role (E0.6-T03-S01) by `test_notifier.py`; and the API's HTTP API, integration, route and
+    stage, its function, its permission for API Gateway, its log group and its role, with no custom
+    domain while no certificate id is given (E0.7-T04-S02), and its asynchronous invocation's
+    settings, its warming schedule and that schedule's role (E0.8-T02-S03) by `test_api.py`.
+    """
+    template = _template(APP, {"apiCertificateId": None})
+    resources = template.to_json()["Resources"].values()
+    assert sorted(resource["Type"] for resource in resources) == [
+        "AWS::ApiGatewayV2::Api",
+        "AWS::ApiGatewayV2::Integration",
+        "AWS::ApiGatewayV2::Route",
+        "AWS::ApiGatewayV2::Stage",
+        "AWS::DynamoDB::Table",
+        "AWS::DynamoDB::Table",
+        *["AWS::IAM::Role"] * 10,
+        *["AWS::Lambda::EventInvokeConfig"] * 5,
+        "AWS::Lambda::EventSourceMapping",
+        *["AWS::Lambda::Function"] * 6,
+        "AWS::Lambda::Permission",
+        *["AWS::Logs::LogGroup"] * 6,
+        "AWS::SES::EmailIdentity",
+        *["AWS::SQS::Queue"] * 2,
+        *["AWS::Scheduler::Schedule"] * 3,
+    ]
+    assert "Custom::AWSCDKOpenIdConnectProvider" not in json.dumps(template.to_json())
 
 
 def test_deploy_role_stack_has_one_provider_and_one_role_and_nothing_else() -> None:
@@ -198,7 +245,7 @@ def test_only_permission_is_assuming_the_three_bootstrap_roles() -> None:
     assert statements[0]["Effect"] == "Allow"
     assert statements[0]["Action"] == "sts:AssumeRole"
     assert statements[0]["Resource"] == [
-        f"arn:aws:iam::{ACCOUNT}:role/cdk-{QUALIFIER}-{kind}-role-{ACCOUNT}-us-east-2"
+        f"arn:aws:iam::{ACCOUNT}:role/cdk-{QUALIFIER}-{kind}-role-{ACCOUNT}-{REGION}"
         for kind in BOOTSTRAP_ROLE_KINDS
     ]
 
@@ -213,8 +260,8 @@ def test_output_gives_the_role_arn() -> None:
     )
 
 
-def test_repository_branch_and_qualifier_come_from_context() -> None:
-    """A self-hoster changes the repository, the branch and the qualifier through context."""
+def test_repository_and_qualifier_come_from_the_instance_and_the_branch_from_context() -> None:
+    """An instance's repository, its ids and its qualifier, and a branch given as context."""
     template = _template(
         DEPLOY_ROLE,
         {
@@ -222,13 +269,13 @@ def test_repository_branch_and_qualifier_come_from_context() -> None:
             "githubOwnerId": "1234",
             "githubRepositoryId": 56789,
             "githubBranch": "release/1",
-            "@aws-cdk/core:bootstrapQualifier": "custom1",
+            "bootstrapQualifier": "custom1",
         },
     )
     text = json.dumps(template.to_json())
     assert "repo:example@1234/their-fork@56789:ref:refs/heads/release/1" in text
     assert "cdk-custom1-deploy-role-" in text
-    assert "SixbucksSolutions" not in text
+    assert "example-owner" not in text
 
 
 @pytest.mark.parametrize("flag", [True, "true"])
@@ -251,14 +298,14 @@ def test_a_provider_is_created_unless_told_otherwise(flag: object) -> None:
     )
 
 
-def test_synthesis_without_an_account_still_names_only_us_east_2(
+def test_synthesis_without_an_account_still_names_only_the_instances_region(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """CI synthesizes with no account; the bootstrap role ARNs then use the pseudo parameter."""
     monkeypatch.delenv("CDK_DEFAULT_ACCOUNT")
     policies = _role_properties(_template(DEPLOY_ROLE))["Policies"]
     resources = json.dumps(policies[0]["PolicyDocument"]["Statement"][0]["Resource"])
-    assert resources.count("-us-east-2") == len(BOOTSTRAP_ROLE_KINDS)
+    assert resources.count(f"-{REGION}") == len(BOOTSTRAP_ROLE_KINDS)
     assert "us-east-1" not in resources
     assert "*" not in resources
 
@@ -268,21 +315,21 @@ def test_synthesis_without_an_account_still_names_only_us_east_2(
     [
         ("githubRepository", "owner/*"),
         ("githubRepository", "no-slash"),
-        ("githubOwnerId", "45902113*"),
+        ("githubOwnerId", "999999990001*"),
         ("githubOwnerId", "0"),
         ("githubOwnerId", True),
         ("githubRepositoryId", ""),
         ("githubRepositoryId", "12a"),
         ("githubBranch", "ma*n"),
         ("githubBranch", ""),
-        ("@aws-cdk/core:bootstrapQualifier", "has-dash"),
+        ("bootstrapQualifier", "has-dash"),
         ("githubOidcProviderExists", "yes"),
         ("githubOidcProviderExists", 1),
     ],
 )
 def test_bad_context_is_refused(key: str, value: object) -> None:
-    """A value that is not a plain name stops synthesis."""
-    with pytest.raises(ValueError, match="is not valid"):
+    """A value that is not a plain name stops synthesis, naming it."""
+    with pytest.raises(ValueError, match=f"{key} is not valid"):
         build({key: value})
 
 
@@ -295,12 +342,12 @@ def test_every_role_in_every_stack_carries_the_boundary(exists: object) -> None:
             roles += 1
             boundary = _resolved(role["Properties"]["PermissionsBoundary"])
             assert boundary == BOUNDARY_ARN
-    # The deploy role and the application stack's thirteen roles are there in both cases, so the
-    # loop above has checked something: the probe's, the notifier's (E0.6-T03-S01), the
-    # dispatcher's (E0.7-T04-S01) and the API's (E0.7-T04-S02, and its warming schedule's,
-    # E0.8-T02-S03) two each, the checker's one, the rehearsal's, the history function's and their
-    # GitHub role (E0.4-T03-S02), and the sailing ids' backfill's one (E0.8-T06-S01).
-    assert roles == 14  # noqa: PLR2004 - The deploy role and the application stack's thirteen.
+    # The deploy role and the application stack's ten roles are there in both cases, so the loop
+    # above has checked something: the notifier's (E0.6-T03-S01), the dispatcher's (E0.7-T04-S01)
+    # and the API's (E0.7-T04-S02, and its warming schedule's, E0.8-T02-S03) two each, the
+    # checker's one, and the rehearsal's, the history function's and their GitHub role
+    # (E0.4-T03-S02).
+    assert roles == 11  # noqa: PLR2004 - The deploy role and the application stack's ten.
 
 
 def test_a_role_a_later_story_adds_carries_the_boundary_too() -> None:
@@ -362,14 +409,14 @@ def _project_tagged(properties: dict[str, Any]) -> bool:
 def test_apis_and_email_resources_carry_the_project_tag() -> None:
     """The app's tag reaches the resources whose create and change the policy ties to it (D47)."""
     app = build()
-    stack = Stack(app, "itinerarywatch-tag-probe", env=environment())
+    stack = Stack(app, "itinerarywatch-tag-probe", env=environment(instance()))
     rest = apigateway.RestApi(stack, "Rest")
     rest.root.add_method("GET")
     apigatewayv2.HttpApi(stack, "Http")
     certificate = acm.Certificate.from_certificate_arn(
         stack,
         "Certificate",
-        f"arn:aws:acm:us-east-2:{ACCOUNT}:certificate/example",
+        f"arn:aws:acm:{REGION}:{ACCOUNT}:certificate/example",
     )
     apigateway.DomainName(
         stack,
@@ -399,7 +446,5 @@ def test_the_subject_is_the_immutable_one() -> None:
     """The trust policy names GitHub's immutable subject, with no plain-name form beside it."""
     trust = _role_properties(_template(DEPLOY_ROLE))["AssumeRolePolicyDocument"]
     condition = trust["Statement"][0]["Condition"]["StringEquals"]
-    assert condition[f"{OIDC_HOST}:sub"] == (
-        "repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main"
-    )
-    assert "repo:SixbucksSolutions/ItineraryWatch:" not in json.dumps(trust)
+    assert condition[f"{OIDC_HOST}:sub"] == SUBJECT
+    assert "repo:example-owner/itinerarywatch:" not in json.dumps(trust)

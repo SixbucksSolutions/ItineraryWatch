@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from aws_cdk import CfnOutput, Duration, Environment, IStackSynthesizer, RemovalPolicy, Stack
+from aws_cdk import CfnOutput, Duration, IStackSynthesizer, RemovalPolicy, Stack
 from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
@@ -39,65 +39,39 @@ from itinerarywatch_infra.config import (
     NOTIFIER_SCHEDULE_ROLE_NAME,
     NOTIFIER_SENDER_VARIABLE,
     NOTIFIER_WEB_ORIGIN_VARIABLE,
-    PROBE_EXECUTION_ROLE_NAME,
-    PROBE_FUNCTION_NAME,
-    PROBE_INVOKER_ROLE_NAME,
     PROJECT_TAG_KEY,
     PROJECT_TAG_VALUE,
     REHEARSAL_EXECUTION_ROLE_NAME,
     REHEARSAL_FUNCTION_NAME,
     REHEARSAL_TABLE_NAME,
-    SAILING_IDS_EXECUTION_ROLE_NAME,
-    SAILING_IDS_FUNCTION_NAME,
     TABLE_PARTITION_KEY,
     TABLE_SORT_KEY,
     api_config,
     checker_config,
     email_config,
+    environment,
 )
 
 if TYPE_CHECKING:
     from constructs import Construct
 
-    from itinerarywatch_infra.config import CheckerConfig, EmailConfig
+    from itinerarywatch_infra.config import CheckerConfig, EmailConfig, Instance
 
-# The probe crate's manifest, in the Cargo workspace beside this folder. cargo-lambda-cdk builds
-# it with `cargo lambda build --release --arm64 --bin probe --locked` (D35, D38).
-PROBE_MANIFEST = Path(__file__).resolve().parents[2] / "crates" / "probe" / "Cargo.toml"
-
-# The probe's timeout is sized so that Lambda never cuts off a read before its own adapter gives up
-# (E0.4-T01-S02, E0.5-T03-S02). Each transport sets reqwest's blocking `timeout` of 15 seconds
-# (`celebrity` and `norwegian`, `src/transport.rs`), but reqwest 0.13.5 gives that window once to
-# connect, send and read the headers, and again, fresh, to read the body (`bytes()`), so one
-# request MAY take 2 x 15 s = 30 s. The two lines are read at once, each on its own blocking thread
-# (D50), so the slower line sets the time, not their sum:
-#   Celebrity: at most 5 pages in turn (D57, `celebrity::MAX_PAGES`)   5 x 30 s = 150 s
-#   Norwegian: the adapter's deadline (D89, `norwegian::DEADLINE`)                780 s
-#   The probe's reads: the slower of the two                                      780 s
-# Norwegian's read stops before it starts a request with less than 30 s of its deadline left
-# (`norwegian::REQUEST_ALLOWANCE`), and so it never outlasts 780 s, whatever Norwegian's speed: its
-# at most 49 requests (`norwegian::MAX_REQUESTS`) at 30 s each would take longer, so a slow site
-# ends the read at the deadline, as `incomplete`.
-# 30 s more are left for the client's start, the runtime and the answer: 810 s, under Lambda's
-# longest timeout, 900 s. The crates' limits are pinned against these numbers in
-# `tests/test_probe.py`, and `probe-run.yml`'s read timeout and job timeout are above it.
+# The numbers a read's timeouts come from (E0.4-T01-S02, E0.5-T03-S02). Each transport sets
+# reqwest's blocking `timeout` of 15 seconds (`celebrity` and `norwegian`, `src/transport.rs`), but
+# reqwest 0.13.5 gives that window once to connect, send and read the headers, and again, fresh, to
+# read the body (`bytes()`), so one request MAY take 2 x 15 s = 30 s. Norwegian's read stops before
+# it starts a request with less than 30 s of its deadline left (`norwegian::REQUEST_ALLOWANCE`), and
+# so it never outlasts its 780 s deadline, whatever Norwegian's speed: its at most 49 requests
+# (`norwegian::MAX_REQUESTS`) at 30 s each would take longer, so a slow site ends the read at the
+# deadline, as `incomplete`. `tests/test_checker.py` pins the crates' limits against these numbers.
 READER_REQUEST_TIMEOUT_SECONDS = 15
 # The windows one request MAY use: the headers' and then the body's.
 REQUEST_WINDOWS = 2
 CELEBRITY_MAX_REQUESTS = 5
-NORWEGIAN_MAX_REQUESTS = 49
 NORWEGIAN_DEADLINE_SECONDS = 780
-NORWEGIAN_REQUEST_ALLOWANCE_SECONDS = REQUEST_WINDOWS * READER_REQUEST_TIMEOUT_SECONDS
-PROBE_READS_SECONDS = max(
-    CELEBRITY_MAX_REQUESTS * REQUEST_WINDOWS * READER_REQUEST_TIMEOUT_SECONDS,
-    NORWEGIAN_DEADLINE_SECONDS,
-)
-PROBE_HEADROOM_SECONDS = 30
-PROBE_TIMEOUT = Duration.seconds(PROBE_READS_SECONDS + PROBE_HEADROOM_SECONDS)
-PROBE_MEMORY_MIB = 256
-PROBE_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
 
-# The checker crate's manifest (E0.4-T03-S01), built as the probe is, with `--bin checker-lambda`.
+# The checker crate's manifest (E0.4-T03-S01), built with `--bin checker-lambda`.
 CHECKER_MANIFEST = Path(__file__).resolve().parents[2] / "crates" / "checker-lambda" / "Cargo.toml"
 CHECKER_BINARY = "checker-lambda"
 
@@ -105,7 +79,7 @@ CHECKER_BINARY = "checker-lambda"
 # slower line's read, the store's calls for that search and headroom, and does not grow with the
 # number of searches. It is Lambda's longest, 900 s, a constant, so that Lambda never cuts off a
 # read before its own adapter gives up:
-#   Celebrity's read: at most 5 pages in turn (D57), each two 15 s windows, as the probe's
+#   Celebrity's read: at most 5 pages in turn (D57), each two 15 s windows
 #                                                                    5 x 2 x 15 s = 150 s
 #   Norwegian's read: its own deadline (D89, `norwegian::DEADLINE`); before each request the
 #   adapter stops unless two 15 s windows are left, so the read ends within it        780 s
@@ -260,40 +234,6 @@ HISTORY_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
 # and the watches' read, is a Query, on the data table alone.
 HISTORY_TABLE_ACTIONS = ("dynamodb:Query",)
 
-# The sailing ids' backfill's crate (E0.8-T06-S01, D143, 4), built as the checker is, with
-# `--bin sailing-ids-lambda`.
-SAILING_IDS_MANIFEST = (
-    Path(__file__).resolve().parents[2] / "crates" / "sailing-ids-lambda" / "Cargo.toml"
-)
-SAILING_IDS_BINARY = "sailing-ids-lambda"
-# The backfill makes no request to a cruise line: its time is its DynamoDB calls, each bounded as
-# the checker's are (`DYNAMODB_CALL_TIMEOUT`, 15 s a call with its retries). A run makes:
-#   The sailings, found by their first versions: one Scan, a call for each page of it  1 call a page
-#   Each sailing: its id item read; for one with none, its lookup and its id item put; and
-#   for one a check made an id for meanwhile, its id item read again and its own lookup
-#   deleted                                                                     at most 5 calls
-# The sailings are not configuration, so no sum bounds every run, and the timeout is Lambda's
-# longest, 900 s, as the notifier's and the dispatcher's are. 900 s holds 58 calls at their full
-# 15 s, and a call within the region takes tens of milliseconds, so it holds thousands. After the
-# first run every sailing has its id, and a run is the Scan and one GetItem a sailing. A run cut off
-# by the timeout keeps the ids it made, and fails, and so does the deploy's `sailing-ids` job; the
-# job run again finishes the rest, since a sailing that has its id keeps it (D143, 2).
-SAILING_IDS_TIMEOUT_SECONDS = LAMBDA_MAX_TIMEOUT_SECONDS
-SAILING_IDS_MEMORY_MIB = 256
-# One run at a time. Two at once are safe, since each id is made by D104's identity pattern, but the
-# deploy makes one a push, and deploys never overlap.
-SAILING_IDS_RESERVED_CONCURRENCY = 1
-SAILING_IDS_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
-# The DynamoDB actions the backfill calls through `store::DynamoStore`, and no other (D143, 4): the
-# Scan that finds every sailing, `GetItem` to read an id item, `PutItem` to put a lookup and an id
-# item, and `DeleteItem` for the lookup of a writer that lost, on the data table alone.
-SAILING_IDS_TABLE_ACTIONS = (
-    "dynamodb:DeleteItem",
-    "dynamodb:GetItem",
-    "dynamodb:PutItem",
-    "dynamodb:Scan",
-)
-
 # The notifier's crate (E0.6-T02-S01, E0.6-T03-S01), built as the checker is, with
 # `--bin notifier-lambda`.
 NOTIFIER_MANIFEST = (
@@ -399,9 +339,7 @@ class AppStack(Stack):
 
     It holds the tables (E0.4-T01-S03): `itinerarywatch-data`, which keeps the history and is
     retained (D10, D37), and `itinerarywatch-rehearsal`, in the same layout, which goes with the
-    stack. It holds the probe (E0.2-T04-S01) too: a Rust Lambda function that reads one fixed
-    Celebrity search and one fixed Norwegian search, its log group, and the role `probe-run.yml`
-    assumes to invoke it (D51). And it holds the checker (E0.4-T03-S01): a Rust Lambda function
+    stack. It holds the checker (E0.4-T03-S01): a Rust Lambda function
     that checks one search of the watches an invocation into the data table, and its log group;
     since E0.7-T04-S01 it is triggered by the checks queue, a FIFO queue with a dead-letter queue,
     which the dispatcher, a Rust Lambda function with its log group, role and daily schedule, fills
@@ -416,9 +354,7 @@ class AppStack(Stack):
     (E0.7-T04-S02, `api.py`): an HTTP API whose one route sends every request to a Rust Lambda
     function, with its log group and role, and, once the owner's certificate's id is configured,
     its custom domain; and the function's warming schedule, every 3 minutes, with a role of its
-    own (E0.8-T02-S03, D129). And it holds the sailing ids' backfill (E0.8-T06-S01, D143): a Rust
-    Lambda function that gives every sailing in the data table its id, with its log group and
-    role, which the same GitHub role, assumed by `deploy.yml`'s `sailing-ids` job, MAY invoke.
+    own (E0.8-T02-S03, D129).
     Later stories add the rest of the backend (D34).
 
     `data_table` and `rehearsal_table` are the two tables, and `checks_queue` the checks queue, for
@@ -434,51 +370,47 @@ class AppStack(Stack):
         scope: Construct,
         construct_id: str,
         *,
-        env: Environment,
         synthesizer: IStackSynthesizer,
         github_subject: str,
+        instance: Instance,
     ) -> None:
-        """Create the stack in `env`, with the probe role trusting `github_subject` only.
+        """Create the stack in the instance's region; its history role trusts `github_subject`.
 
-        The dispatcher's schedule time is read from the app's context and checked
-        (`config.checker_config`), so that synthesis stops on a bad one.
+        Its environment (`config.environment`), the dispatcher's schedule time, SES's domain and
+        sender, and the API's settings are the instance's values, checked when they were read
+        (`config.parse_instance`).
         """
         super().__init__(
             scope,
             construct_id,
-            env=env,
+            env=environment(instance),
             synthesizer=synthesizer,
             tags={PROJECT_TAG_KEY: PROJECT_TAG_VALUE},
         )
         self.data_table = self._data_table()
         self.rehearsal_table = self._rehearsal_table()
         # GitHub's OIDC provider is the deploy-role stack's (D43, D48): it is referenced by its
-        # ARN, which its URL fixes, and MUST NOT be created here (D51). Both invoker roles trust it.
+        # ARN, which its URL fixes, and MUST NOT be created here (D51). The history role trusts it.
         provider = iam.OpenIdConnectProvider.from_open_id_connect_provider_arn(
             self,
             "GitHubOidcProvider",
             f"arn:aws:iam::{self.account}:oidc-provider/{GITHUB_OIDC_HOST}",
         )
-        probe = self._probe()
-        self._probe_invoker(probe, provider, github_subject)
-        config = checker_config(self)
+        config = checker_config(instance)
         self.checks_queue = self._checks_queue()
         rehearsal = self._rehearsal()
         history = self._history()
-        sailing_ids = self._sailing_ids()
-        email = email_config(self)
+        email = email_config(instance)
         # The API's settings, the web app's origin among them, which the notifier's sailing links
         # name too (E0.8-T03-S02, D124).
-        api = api_config(self)
+        api = api_config(self, instance)
         identity = self._email_identity(email)
         notifier = self._notifier(email, identity, api.web_origin)
         self._notifier_schedule(notifier, config)
         checker = self._checker(self.checks_queue, notifier)
         dispatcher = self._dispatcher(self.checks_queue)
         self._dispatcher_schedule(dispatcher, config)
-        self._history_invoker(
-            [checker, rehearsal, history, notifier, sailing_ids], provider, github_subject
-        )
+        self._history_invoker([checker, rehearsal, history, notifier], provider, github_subject)
         # The API (E0.7-T04-S02), in `api.py`, which queues a search no watch held before on the
         # checks queue (D113).
         add_api(
@@ -530,88 +462,6 @@ class AppStack(Stack):
             deletion_protection=False,
         )
 
-    def _probe(self) -> lambda_.IFunction:
-        # The log group is made here, named as Lambda names it, so that it has a retention and the
-        # function's role needs no right to create one. It goes with the stack: a probe's log is
-        # not kept past the probe.
-        log_group = logs.LogGroup(
-            self,
-            "ProbeLogGroup",
-            log_group_name=f"/aws/lambda/{PROBE_FUNCTION_NAME}",
-            retention=PROBE_LOG_RETENTION,
-            removal_policy=RemovalPolicy.DESTROY,
-        )
-        # The role is made here rather than by the function, so that it gets no AWS managed policy:
-        # it MAY write to its own log group and do nothing else.
-        role = iam.Role(
-            self,
-            "ProbeExecutionRole",
-            role_name=PROBE_EXECUTION_ROLE_NAME,
-            description="The probe function's execution role: it writes to its own log group.",
-            assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
-            inline_policies={
-                "WriteOwnLogs": iam.PolicyDocument(
-                    statements=[
-                        iam.PolicyStatement(
-                            actions=["logs:CreateLogStream", "logs:PutLogEvents"],
-                            resources=[log_group.log_group_arn],
-                        ),
-                    ],
-                ),
-            },
-        )
-        return RustFunction(
-            self,
-            "Probe",
-            manifest_path=str(PROBE_MANIFEST),
-            binary_name="probe",
-            function_name=PROBE_FUNCTION_NAME,
-            description="Reads one Celebrity and one Norwegian US search once (E0.2-T04-S01).",
-            runtime="provided.al2023",
-            architecture=lambda_.Architecture.ARM_64,
-            bundling=BundlingOptions(
-                architecture=lambda_.Architecture.ARM_64,
-                cargo_lambda_flags=["--locked"],
-            ),
-            memory_size=PROBE_MEMORY_MIB,
-            timeout=PROBE_TIMEOUT,
-            role=role,
-            log_group=log_group,
-        )
-
-    def _probe_invoker(
-        self,
-        probe: lambda_.IFunction,
-        provider: iam.IOpenIdConnectProvider,
-        github_subject: str,
-    ) -> None:
-        iam.Role(
-            self,
-            "GitHubProbeRole",
-            role_name=PROBE_INVOKER_ROLE_NAME,
-            description="Assumed by probe-run.yml on main through OIDC to invoke the probe (D51).",
-            max_session_duration=Duration.hours(1),
-            assumed_by=iam.OpenIdConnectPrincipal(
-                provider,
-                conditions={
-                    "StringEquals": {
-                        f"{GITHUB_OIDC_HOST}:aud": GITHUB_OIDC_AUDIENCE,
-                        f"{GITHUB_OIDC_HOST}:sub": github_subject,
-                    },
-                },
-            ),
-            inline_policies={
-                "InvokeProbe": iam.PolicyDocument(
-                    statements=[
-                        iam.PolicyStatement(
-                            actions=["lambda:InvokeFunction"],
-                            resources=[probe.function_arn],
-                        ),
-                    ],
-                ),
-            },
-        )
-
     def _checks_queue(self) -> sqs.Queue:
         # The checks queue and its dead-letter queue (E0.7-T04-S01, D104): FIFO, named with the
         # prefix, tagged by the stack, and encrypted with SQS's own keys, so that no role needs a
@@ -644,8 +494,8 @@ class AppStack(Stack):
         )
 
     def _checker(self, queue: sqs.Queue, notifier: lambda_.IFunction) -> lambda_.IFunction:
-        # Made here, as the probe's is, so that it has a retention and the role needs no right to
-        # create one.
+        # Made here, named as Lambda names it, so that it has a retention and the role needs no
+        # right to create one.
         log_group = logs.LogGroup(
             self,
             "CheckerLogGroup",
@@ -990,68 +840,6 @@ class AppStack(Stack):
             log_group=log_group,
         )
 
-    def _sailing_ids(self) -> lambda_.IFunction:
-        log_group = logs.LogGroup(
-            self,
-            "SailingIdsLogGroup",
-            log_group_name=f"/aws/lambda/{SAILING_IDS_FUNCTION_NAME}",
-            retention=SAILING_IDS_LOG_RETENTION,
-            removal_policy=RemovalPolicy.DESTROY,
-        )
-        # Its own role, with no AWS managed policy (D143, 4): it MAY scan the data table and read,
-        # put and delete its items with the four calls the backfill makes, write its own log group,
-        # and nothing else. It cannot reach the rehearsal's table.
-        role = iam.Role(
-            self,
-            "SailingIdsExecutionRole",
-            role_name=SAILING_IDS_EXECUTION_ROLE_NAME,
-            description="The sailing ids' backfill's execution role: the data table and its logs.",
-            assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
-            inline_policies={
-                "BackfillSailingIds": iam.PolicyDocument(
-                    statements=[
-                        iam.PolicyStatement(
-                            actions=list(SAILING_IDS_TABLE_ACTIONS),
-                            resources=[self.data_table.table_arn],
-                        ),
-                    ],
-                ),
-                "WriteOwnLogs": iam.PolicyDocument(
-                    statements=[
-                        iam.PolicyStatement(
-                            actions=["logs:CreateLogStream", "logs:PutLogEvents"],
-                            resources=[log_group.log_group_arn],
-                        ),
-                    ],
-                ),
-            },
-        )
-        return RustFunction(
-            self,
-            "SailingIds",
-            manifest_path=str(SAILING_IDS_MANIFEST),
-            binary_name=SAILING_IDS_BINARY,
-            function_name=SAILING_IDS_FUNCTION_NAME,
-            description="Gives every sailing in the data table its id (E0.8-T06-S01).",
-            runtime="provided.al2023",
-            architecture=lambda_.Architecture.ARM_64,
-            bundling=BundlingOptions(
-                architecture=lambda_.Architecture.ARM_64,
-                cargo_lambda_flags=["--locked"],
-            ),
-            memory_size=SAILING_IDS_MEMORY_MIB,
-            timeout=Duration.seconds(SAILING_IDS_TIMEOUT_SECONDS),
-            reserved_concurrent_executions=SAILING_IDS_RESERVED_CONCURRENCY,
-            # `deploy.yml` invokes it synchronously, so Lambda never retries it; were it ever
-            # invoked asynchronously, Lambda's own two retries are off, so that a run is made once
-            # a call.
-            retry_attempts=0,
-            # The table alone.
-            environment={CHECKER_TABLE_VARIABLE: DATA_TABLE_NAME},
-            role=role,
-            log_group=log_group,
-        )
-
     def _email_identity(self, email: EmailConfig) -> ses.CfnEmailIdentity:
         # SES's domain identity (D96), with Easy DKIM: SES makes the key pair, signs every email
         # from the domain, and gives three CNAME records, which verify the domain once they are in
@@ -1246,18 +1034,16 @@ class AppStack(Stack):
         provider: iam.IOpenIdConnectProvider,
         github_subject: str,
     ) -> None:
-        # Trusted exactly as the probe's invoker is (D50, D51): GitHub's OIDC for main only, by its
+        # Trusted as D50 and D51 have it: GitHub's OIDC for main only, by its
         # immutable subject, with StringEquals, for one-hour sessions. It MAY invoke the checker,
-        # the rehearsal, the history function, the notifier and the sailing ids' backfill (D143,
-        # 5), by their ARNs, and nothing else.
+        # the rehearsal, the history function and the notifier, by their ARNs, and nothing else.
         iam.Role(
             self,
             "GitHubHistoryRole",
             role_name=HISTORY_INVOKER_ROLE_NAME,
             description=(
-                "Assumed by check-run.yml, rehearsal-run.yml, history-show.yml, summary-run.yml and"
-                " deploy.yml's sailing-ids job on main through OIDC to invoke their functions"
-                " (D51, D66, E0.6-T03-S01, D143)."
+                "Assumed by check-run.yml, rehearsal-run.yml, history-show.yml and summary-run.yml"
+                " on main through OIDC to invoke their functions (D51, D66, E0.6-T03-S01)."
             ),
             max_session_duration=Duration.hours(1),
             assumed_by=iam.OpenIdConnectPrincipal(

@@ -117,10 +117,13 @@ jobs:
           "$RUNNER_TEMP/cargo-lambda-venv/bin/zig" version
 
       # Synthesis needs no credential and no account: with none, the templates use CloudFormation's
-      # own account pseudo parameter. It builds each of the application stack's Rust functions, the
-      # sailing ids' backfill among them (E0.8-T06-S01), each with `cargo lambda build --release
-      # --arm64 --bin <name> --locked`.
+      # own account pseudo parameter. It builds each of the application stack's Rust functions, each
+      # with `cargo lambda build --release --arm64 --bin <name> --locked`. The app reads the
+      # instance's values from ITINERARYWATCH_INSTANCE (infra/README.md); checks synthesize with
+      # instance.example.json, at the repository's root, which holds example.com's values and no
+      # secret. Only deploy.yml reads the repository's variable whole (E0.9-T01-S01). The tests
+      # set the example themselves.
       - name: Synthesize the stacks
         env:
           CDK_DISABLE_VERSION_CHECK: "1"
-        run: npx --yes "aws-cdk@${CDK_CLI_VERSION}" synth
+        run: ITINERARYWATCH_INSTANCE="$(< ../instance.example.json)" npx --yes "aws-cdk@${CDK_CLI_VERSION}" synth

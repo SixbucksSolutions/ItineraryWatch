@@ -4,6 +4,7 @@ import { contentSecurityPolicy, filesNotImmutable, headersFile, MAX_RULES } from
 import type { Instance } from "./instance.ts";
 
 const INSTANCE: Instance = {
+  domain: "example.com",
   apiOrigin: "https://api.example.com",
   clerkPublishableKey: `pk_test_${btoa("clerk.example.com$")}`,
   clerkFrontendApiOrigin: "https://clerk.example.com",
@@ -67,6 +68,7 @@ describe("contentSecurityPolicy", () => {
 
   it("takes both origins from the instance, never a fixed host", () => {
     const other = contentSecurityPolicy({
+      domain: "other.example",
       apiOrigin: "https://api.other.example",
       clerkPublishableKey: `pk_test_${btoa("clerk.other.example$")}`,
       clerkFrontendApiOrigin: "https://clerk.other.example",
