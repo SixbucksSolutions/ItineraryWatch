@@ -38,10 +38,11 @@ RFC 2119 keywords; the capitals are load-bearing.
    #95 in Ready For Review. Its dev lead is archived and `v0.9-T02` removed from
    `scripts/milestones.json`. Terry is an admin (D154), and from #103's deploy the notifier alerts
    the admins and no longer reads `OWNER`, `META`, which Terry deleted (D156).
-   **No turn starts until Terry says "Start T03"**: then ask the keeper for T03's lease and its
-   GO-AHEAD, start the T03 dev lead with a full brief (E0.9-T03-S01 `/admin` on the web, over
-   D152's and D155's routes; E0.9-T03-S02 the setup guide), check its model and effort (D94), add
-   `v0.9-T03` (cap 3.75 hours, cards #96 and #97, from the plan) and tell the keeper.
+   **T03 is running** (Terry's "Start T03"): its dev lead `ItineraryWatch v0.9 T03 dev lead
+   (EC2)`, session `local_aa2552d7-8691-4f46-932e-74b9b3250d61`, started 3:28pm EST and checked at
+   Opus/high; `v0.9-T03` in `scripts/milestones.json` (cap 3.75 hours, cards #96 and #97); its
+   brief in `.claude/briefs/v0.9-T03.md`, untracked. The leases run to 1:27am EST on 2026-12-08,
+   on Terry's word.
 
 ## How the work is run
 
