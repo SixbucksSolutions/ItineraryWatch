@@ -52,7 +52,12 @@
 //!    checked, so that it never fails silently (D96).
 //! 3. **The day's check of each matched search is read** (`history::Store::check`), **none being
 //!    `NoCheck`**, and, for a read, the day's changes (`Store::changes`, those of the day) and the
-//!    records of the versions they name (`Store::version`).
+//!    records of the versions they name (`Store::version`). **A search with no check whose cruise
+//!    line the settings pause is `Paused`, not `NoCheck`** (E0.9-T02-S03, D147, 5, D152): the
+//!    summary lists it as "not checked today (checks of this cruise line are paused)". **One that
+//!    was checked that day is decided from its check as usual**, since it was queued before the
+//!    pause. **When the settings cannot be read** ([`notify`]'s `settings` is an `Err`), **the
+//!    summaries are decided and sent exactly as before**: a search with no check is `NoCheck`.
 //! 4. **`summary::summarize_with_links` makes the summary**, or none: **with the web origin
 //!    (`ITINERARYWATCH_WEB_ORIGIN`, [`web_origin_from`]) each sailing's line is followed by its
 //!    page's URL, `<origin>/sailings/<id>`**, in a day's run and a rehearsal's step alike, and
@@ -172,6 +177,7 @@ use norwegian::NorwegianAdapter;
 use rehearsal_lambda::{REHEARSAL_CELEBRITY_URL, REHEARSAL_NORWEGIAN_URL, Step};
 use sailing::{Adapter, CruiseLine, Date, SailingKey};
 use serde::{Deserialize, Serialize};
+use store::Settings;
 use summary::{DayChange, SailingLinks, SearchDay, SearchStatus, WebOrigin};
 use watch::{
     Audience, Claim, DayResult, EmailAddress, Outcome, Owner, OwnerClaim, Recipient, ResultWrite,
@@ -458,7 +464,10 @@ fn hidden(error: &impl std::fmt::Display) -> String {
 }
 
 /// Runs the notifier once. `owner` is the owner as read from the data table (the caller reads it:
-/// in a rehearsal the data table is not `store`). `history` and `store` are the history and the
+/// in a rehearsal the data table is not `store`). **`settings` are the instance's settings as the
+/// caller read them, once, from the data table** (E0.9-T02-S03, D152): in a rehearsal the caller
+/// gives the defaults. **The error is a short description that holds none of the item's content**,
+/// and a run given one decides and sends the users' summaries as it always has. `history` and `store` are the history and the
 /// watch store of the run's table (the data table for `Mode::Day`, the rehearsal table in a
 /// rehearsal). `accounts` is the data table's users, read only for an owned watch (D104, D110).
 /// `ids` is the data table's sailings' ids, **in a rehearsal too**, read only with a web origin,
@@ -467,9 +476,19 @@ fn hidden(error: &impl std::fmt::Display) -> String {
 /// whose one recipient is the owner, and which reads no user. It never panics on bad data and
 /// never returns an error: every failure is in the answer. The crate's rustdoc gives the order of
 /// its reads, claims, sends and writes.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "The run, the owner, the settings and each store and the mailer are one argument each"
+)]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "The settings are given by value for E0.9-T02-S02, which consumes them for the \
+              admins' alert; this story only reads them"
+)]
 pub fn notify<H, W, A, I, M>(
     run: &Run,
     owner: Result<Option<Owner>, String>,
+    settings: Result<Settings, String>,
     history: &H,
     store: &mut W,
     accounts: &A,
@@ -487,6 +506,7 @@ where
         history,
         accounts,
         ids,
+        settings: &settings,
     };
     let mut watches = Vec::new();
     match run.mode {
@@ -550,11 +570,12 @@ where
 }
 
 /// What a watch's decision reads, beside its own run's table: the run's history, the data table's
-/// users, and the data table's sailings' ids.
+/// users, the data table's sailings' ids, and the instance's settings as the run was given them.
 struct Reads<'a, H, A, I> {
     history: &'a H,
     accounts: &'a A,
     ids: &'a I,
+    settings: &'a Result<Settings, String>,
 }
 
 impl WatchReport {
@@ -667,7 +688,7 @@ where
         Ok(recipients) => recipients,
         Err(sentence) => return WatchReport::failed(position, Some(id), sentence),
     };
-    let days = match search_days(run, watch, reads.history) {
+    let days = match search_days(run, watch, reads.history, reads.settings) {
         Ok(days) => days,
         Err(sentence) => return WatchReport::failed(position, Some(id), sentence),
     };
@@ -844,11 +865,14 @@ fn configured<'a>(
     searches.iter().find(|configured| configured.id == id)
 }
 
-/// What the run's day holds for each of the watch's searches, in the watch's order.
+/// What the run's day holds for each of the watch's searches, in the watch's order. **A search
+/// with no check whose line `settings` pause is [`SearchStatus::Paused`]**; with settings that
+/// could not be read, it is [`SearchStatus::NoCheck`] (E0.9-T02-S03, D152).
 fn search_days<H: history::Store>(
     run: &Run,
     watch: &Watch,
     history: &H,
+    settings: &Result<Settings, String>,
 ) -> Result<Vec<SearchDay>, String> {
     watch
         .searches()
@@ -856,7 +880,16 @@ fn search_days<H: history::Store>(
         .map(|search| {
             let status = match configured(&run.searches, search) {
                 None => SearchStatus::NotConfigured,
-                Some(configured) => day_status(history, &configured.id, run.day)?,
+                Some(configured) => match day_status(history, &configured.id, run.day)? {
+                    SearchStatus::NoCheck
+                        if settings
+                            .as_ref()
+                            .is_ok_and(|settings| settings.is_paused(search.cruise_line())) =>
+                    {
+                        SearchStatus::Paused
+                    }
+                    status => status,
+                },
             };
             Ok(SearchDay {
                 line: search.cruise_line(),
