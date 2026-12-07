@@ -16,12 +16,12 @@ from aws_cdk.assertions import Template
 from itinerarywatch_infra.app_stack import (
     DYNAMODB_CALL_TIMEOUT_SECONDS,
     LAMBDA_MAX_TIMEOUT_SECONDS,
+    NOTIFIER_ADMINS_CALLS,
+    NOTIFIER_ADMINS_DAY_CALLS,
     NOTIFIER_ALERT_CALLS_PER_SEARCH,
     NOTIFIER_CLAIM_CALLS,
     NOTIFIER_HEADROOM_SECONDS,
     NOTIFIER_MANIFEST,
-    NOTIFIER_OWNER_CALLS,
-    NOTIFIER_OWNER_DAY_CALLS,
     NOTIFIER_READS_PER_WATCH_SEARCH,
     NOTIFIER_RESERVED_CONCURRENCY,
     NOTIFIER_RESULT_CALLS,
@@ -200,17 +200,17 @@ def test_the_calls_are_bounded_by_the_checkers_constants() -> None:
 
 
 def test_the_timeout_is_lambdas_longest_and_holds_terrys_instances_fixed_calls() -> None:
-    """900 s; Terry's 24 calls before sends and version reads take 390 s at their bound, or less.
+    """900 s; Terry's 25 calls before sends and version reads take 405 s at their bound, or less.
 
     The watches are listed twice (D112): once for the day's searches, once to decide each watch.
     """
     assert NOTIFIER_TIMEOUT_SECONDS == LAMBDA_MAX_TIMEOUT_SECONDS == TIMEOUT_SECONDS
     searches, watches = 2, 1
     fixed = (
-        NOTIFIER_OWNER_CALLS
+        NOTIFIER_ADMINS_CALLS
         + NOTIFIER_WATCHES_CALLS
         + searches * NOTIFIER_ALERT_CALLS_PER_SEARCH
-        + NOTIFIER_OWNER_DAY_CALLS
+        + NOTIFIER_ADMINS_DAY_CALLS
         + watches
         * (
             NOTIFIER_SEARCHES_PER_WATCH * NOTIFIER_READS_PER_WATCH_SEARCH
@@ -219,10 +219,11 @@ def test_the_timeout_is_lambdas_longest_and_holds_terrys_instances_fixed_calls()
         )
     )
     assert NOTIFIER_WATCHES_CALLS == 2  # noqa: PLR2004 - Listed twice, a page each (D112).
-    assert fixed == 24  # noqa: PLR2004 - The sum the comment states.
+    assert NOTIFIER_ADMINS_CALLS == 2  # noqa: PLR2004 - One Query, one admin's user (E0.9-T02-S02).
+    assert fixed == 25  # noqa: PLR2004 - The sum the comment states.
     used = fixed * DYNAMODB_CALL_TIMEOUT_SECONDS + NOTIFIER_HEADROOM_SECONDS
-    assert used == 390  # noqa: PLR2004 - The sum the comment states.
-    assert (NOTIFIER_TIMEOUT_SECONDS - used) // DYNAMODB_CALL_TIMEOUT_SECONDS == 34  # noqa: PLR2004
+    assert used == 405  # noqa: PLR2004 - The sum the comment states.
+    assert (NOTIFIER_TIMEOUT_SECONDS - used) // DYNAMODB_CALL_TIMEOUT_SECONDS == 33  # noqa: PLR2004
     # A watch holds at most one search a line, and there are two lines (D2).
     lines = (CRATES / "report" / "src" / "lib.rs").read_text(encoding="utf-8")
     enum = lines.split("pub enum CruiseLine {")[1].split("}")[0]

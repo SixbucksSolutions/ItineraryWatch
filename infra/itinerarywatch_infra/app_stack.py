@@ -244,31 +244,33 @@ NOTIFIER_BINARY = "notifier-lambda"
 # checker's DynamoDB calls are (`DYNAMODB_CALL_TIMEOUT`: 3 s to connect, 5 s an attempt, at most 3
 # attempts, 15 s a call in all), SES's `SendEmail` too (`crates/notifier-lambda`, `ses.rs`). A run
 # makes, at most:
-#   The owner, read once                                                               1 call
+#   The admins (E0.9-T02-S02): their one Query, a call a page, and each admin's user read,
+#   with Terry's one admin                                                            2 calls
 #   The watches, listed twice (D112): once for the day's searches and once to decide each
 #   watch, each one Query, a call for each page of them                     2 x 1 call a page
 #   Each configured search's alert: its state and its check read, its new state put     3 calls
-#   The owner's day: its claim and the read of a lost one, the one email, and its result
-#   read, put and read again when the put's condition fails                            6 calls
+#   The admins' day: its claim and the read of a lost one, one email an admin, with Terry's
+#   one, and its result read, put and read again when the put's condition fails       6 calls
 #   Each watch: for each of its searches, at most one a line (D2), its check and its day's
 #   changes read; its claim and the read of a lost one; its result read, put and read
 #   again                                                                    2 x 2 + 2 + 3 = 9 calls
 #   and, beyond those, two version reads for each change of the day, one id read for each
-#   sailing a summary links (E0.8-T06-S01, D143), and one SendEmail for each recipient.
-# The watches, their recipients and the day's changes are not configuration, so no sum bounds every
-# run, and the timeout is Lambda's longest, 900 s, as the checker's and the history function's are.
-# Terry's instance, with its two searches and one watch, makes 1 + 2 + 2 x 3 + 6 + 9 = 24 calls
-# before its sends and version reads; at the full 15 s each that is 360 s, and with 30 s for the
-# start, the clients and the answer, 390 s, which leaves 510 s, 34 more calls at their full 15 s,
-# for the sends, version reads and id reads. A call within the region takes tens of milliseconds,
+#   sailing a summary links (E0.8-T06-S01, D143), and one SendEmail for each recipient; and,
+#   with more admins, one user read and one SendEmail for each.
+# The watches, their recipients, the admins and the day's changes are not configuration, so no sum
+# bounds every run, and the timeout is Lambda's longest, 900 s, as the checker's and the history
+# function's are. Terry's instance, with its two searches, one watch and one admin, makes
+# 2 + 2 + 2 x 3 + 6 + 9 = 25 calls before its sends and version reads; at the full 15 s each that
+# is 375 s, and with 30 s for the start, the clients and the answer, 405 s, which leaves 495 s, 33
+# more calls at their full 15 s, for the sends, version reads and id reads. A call within the region takes tens of milliseconds,
 # so 900 s holds thousands. Running out costs a watch's day, never a duplicate: a watch is claimed
 # before its sends, so one cut off after its claim is reported as a claim with no result and never
 # sent again by itself (D96), and one never reached stays unclaimed, for a later run that day, such
 # as `summary-run.yml`'s. `tests/test_notifier.py` pins the sum.
-NOTIFIER_OWNER_CALLS = 1
+NOTIFIER_ADMINS_CALLS = 2
 NOTIFIER_WATCHES_CALLS = 2
 NOTIFIER_ALERT_CALLS_PER_SEARCH = 3
-NOTIFIER_OWNER_DAY_CALLS = 6
+NOTIFIER_ADMINS_DAY_CALLS = 6
 NOTIFIER_SEARCHES_PER_WATCH = 2
 NOTIFIER_READS_PER_WATCH_SEARCH = 2
 NOTIFIER_CLAIM_CALLS = 2
@@ -276,7 +278,7 @@ NOTIFIER_RESULT_CALLS = 3
 NOTIFIER_HEADROOM_SECONDS = 30
 NOTIFIER_TIMEOUT_SECONDS = LAMBDA_MAX_TIMEOUT_SECONDS
 NOTIFIER_MEMORY_MIB = 256
-# One invocation at a time. Two runs at once are safe, since every watch's day and the owner's are
+# One invocation at a time. Two runs at once are safe, since every watch's day and the admins' are
 # claimed by a conditional write, but SES's sandbox sends at most one email a second, and one run
 # sends its emails one after another. With one at a time, `summary-run.yml` invoked while the
 # schedule's run is going is throttled and its job fails, to be run again; the schedule's own
@@ -284,11 +286,12 @@ NOTIFIER_MEMORY_MIB = 256
 # event and tries it again for up to 6 hours, whatever its retry attempts.
 NOTIFIER_RESERVED_CONCURRENCY = 1
 NOTIFIER_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
-# The DynamoDB actions the notifier calls through `store::DynamoStore`, and no other: `GetItem` (the
-# owner, a check, a version, a day's claim and an alert state), `Query` (the watches and a search's
-# changes) and `PutItem` (a day's claim and its result, and an alert state). It deletes and scans
-# nothing. A day's run uses the data table alone; a rehearsal reads the owner from the data table
-# and reads and writes the rehearsal's table, so the role holds the three on both.
+# The DynamoDB actions the notifier calls through `store::DynamoStore`, and no other: `GetItem` (a
+# user, a check, a version, a day's claim and an alert state), `Query` (the watches, the admins and
+# a search's changes) and `PutItem` (a day's claim and its result, and an alert state). It deletes
+# and scans nothing. A day's run uses the data table alone; a rehearsal reads the admins and their
+# users from the data table and reads and writes the rehearsal's table, so the role holds the three
+# on both.
 NOTIFIER_TABLE_ACTIONS = (
     "dynamodb:GetItem",
     "dynamodb:PutItem",
@@ -348,7 +351,7 @@ class AppStack(Stack):
     role, and the role `rehearsal-run.yml`, `history-show.yml` and `check-run.yml` assume to invoke
     them and the checker. And it holds the notifier (E0.6-T03-S01): SES's domain identity with Easy
     DKIM, whose three DKIM records are the stack's outputs, a Rust Lambda function that emails each
-    watch's daily summary and the owner's alert through it, its log group and role, and one daily
+    watch's daily summary and the admins' alert through it, its log group and role, and one daily
     EventBridge Scheduler schedule, the backstop at 12:00 UTC, with a role of its own; the checker
     MAY invoke it too, and the same GitHub role, assumed by `summary-run.yml`. And it holds the API
     (E0.7-T04-S02, `api.py`): an HTTP API whose one route sends every request to a Rust Lambda
@@ -953,7 +956,7 @@ class AppStack(Stack):
             binary_name=NOTIFIER_BINARY,
             function_name=NOTIFIER_FUNCTION_NAME,
             description=(
-                "Emails each watch's daily summary and the owner's alert once a UTC day"
+                "Emails each watch's daily summary and the admins' alert once a UTC day"
                 " (E0.6-T03-S01)."
             ),
             runtime="provided.al2023",

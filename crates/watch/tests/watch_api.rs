@@ -10,7 +10,7 @@ use serde_json::json;
 use uuid::Uuid;
 use watch::{
     AlertState, Audience, Claim, DayResult, EmailAddress, MemoryWatchError, MemoryWatchStore,
-    Outcome, OwnedWatch, OwnedWatchStore, Owner, OwnerClaim, Recipient, RecordError, ResultWrite,
+    Outcome, OwnedWatch, OwnedWatchStore, OwnerClaim, Recipient, RecordError, ResultWrite,
     Search, SendResult, UnreadableWatch, Watch, WatchId, WatchStore, WatchWrite, hide_addresses,
 };
 
@@ -134,8 +134,6 @@ mod addresses {
         assert_eq!(format!("{address:#?}"), "EmailAddress(..)");
         let recipient = recipient("secret@example.com", Some("Europe/Berlin"));
         assert!(!format!("{recipient:?}").contains("secret"));
-        let owner = Owner::new(address, None).expect("An owner");
-        assert!(!format!("{owner:?}").contains("secret"));
         let error = EmailAddress::new("secret@nodot").expect_err("Refused");
         assert!(!error.to_string().contains("secret"));
         assert!(!format!("{error:?}").contains("secret"));
@@ -319,29 +317,6 @@ mod watches {
         assert!(zone("Not/AZone").is_ok());
         assert_eq!(zone(""), Err(RecordError::EmptyTimeZone));
         assert_eq!(zone(" "), Err(RecordError::EmptyTimeZone));
-        assert_eq!(
-            Owner::new(email("a@example.com"), Some(String::new())),
-            Err(RecordError::EmptyTimeZone)
-        );
-    }
-
-    #[test]
-    fn the_owner_is_written_and_read_as_json() {
-        let owner = Owner::new(email("owner@example.com"), Some("Asia/Tokyo".to_owned()))
-            .expect("An owner");
-        let json = serde_json::to_value(&owner).expect("JSON");
-        assert_eq!(
-            json,
-            json!({"email": "owner@example.com", "timeZone": "Asia/Tokyo"})
-        );
-        assert_eq!(
-            serde_json::from_value::<Owner>(json).expect("An owner"),
-            owner
-        );
-        assert!(
-            serde_json::from_value::<Owner>(json!({"email": "owner@example.com", "zone": "x"}))
-                .is_err()
-        );
     }
 }
 
@@ -533,10 +508,9 @@ mod memory {
     use super::*;
 
     #[test]
-    fn watches_come_back_in_the_order_of_their_ids_and_the_owner_is_optional() {
+    fn watches_come_back_in_the_order_of_their_ids() {
         let mut store = MemoryWatchStore::new();
         assert_eq!(store.watches(), Ok(vec![]));
-        assert_eq!(store.owner(), Ok(None));
         store.put_watch(watch("b"));
         store.put_watch(watch("a"));
         let ids: Vec<_> = store
@@ -546,9 +520,6 @@ mod memory {
             .map(|watch| watch.as_ref().expect("A watch").id().as_str().to_owned())
             .collect();
         assert_eq!(ids, ["a", "b"]);
-        let owner = Owner::new(email("owner@example.com"), None).expect("An owner");
-        store.set_owner(owner.clone());
-        assert_eq!(store.owner(), Ok(Some(owner)));
     }
 
     #[test]

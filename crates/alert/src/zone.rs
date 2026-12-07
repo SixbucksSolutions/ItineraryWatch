@@ -126,13 +126,23 @@ mod tests {
             shown("Asia/Tokyo", "2026-12-03T10:00:00Z"),
             "2026-12-03 7:00pm JST"
         );
+        // A zone west of UTC with daylight time: standard in December, daylight in July.
         assert_eq!(
-            shown("America/Denver", "2026-12-03T10:00:00Z"),
+            shown("America/Halifax", "2026-12-03T10:00:00Z"),
+            "2026-12-03 6:00am AST"
+        );
+        assert_eq!(
+            shown("America/Halifax", "2026-07-03T10:00:00Z"),
+            "2026-07-03 7:00am ADT"
+        );
+        // A zone west of UTC with none: the same abbreviation and offset all year.
+        assert_eq!(
+            shown("America/Phoenix", "2026-12-03T10:00:00Z"),
             "2026-12-03 3:00am MST"
         );
         assert_eq!(
-            shown("America/Denver", "2026-07-03T10:00:00Z"),
-            "2026-07-03 4:00am MDT"
+            shown("America/Phoenix", "2026-07-03T10:00:00Z"),
+            "2026-07-03 3:00am MST"
         );
         assert_eq!(
             shown("Asia/Kolkata", "2026-12-03T10:00:00Z"),

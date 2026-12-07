@@ -13,7 +13,7 @@ use history::{Change, CheckRecord, SearchId, SearchState, UtcSeconds, Version, W
 use sailing::{Date, SailingKey};
 use uuid::Uuid;
 use watch::{
-    AlertState, Claim, DayResult, EmailAddress, OwnedWatch, OwnedWatchStore, Owner, OwnerClaim,
+    AlertState, Claim, DayResult, EmailAddress, OwnedWatch, OwnedWatchStore, OwnerClaim,
     ResultWrite, UnreadableWatch, Watch, WatchId, WatchStore, WatchWrite,
 };
 
@@ -251,10 +251,6 @@ impl WatchStore for Untouchable {
     type Error = Touched;
 
     fn watches(&self) -> Result<Vec<Result<Watch, UnreadableWatch>>, Touched> {
-        self.touched()
-    }
-
-    fn owner(&self) -> Result<Option<Owner>, Touched> {
         self.touched()
     }
 

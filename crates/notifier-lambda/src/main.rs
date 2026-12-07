@@ -12,29 +12,33 @@
 //!   called from outside its async context. Every `DynamoDB` and SES call is bounded by the
 //!   checker's constants (`checker_lambda::dynamodb_config`, [`notifier_lambda::ses_config`]).
 //! - **The users are the data table's** (`store::DynamoStore` as `account::AccountStore`), read
-//!   with `GetItem` only and only for an owned watch (E0.7-T03-S02, D104), whichever table the
-//!   run's claims are in. **So are the sailings' ids** each link names (E0.8-T06-S01, D141, D143),
+//!   with `GetItem` only, for an owned watch (E0.7-T03-S02, D104) and for each admin, **and so are
+//!   the admins**, read with one `Query` on `ADMINS` (E0.9-T02-S02, D147 3), whichever table the
+//!   run's claims are in, a rehearsal's too. **The owner's item, `OWNER`, `META`, is no longer
+//!   read.** **So are the sailings' ids** each link names (E0.8-T06-S01, D141, D143),
 //!   read with `GetItem` only, and only with a web origin, in a rehearsal too.
 //! - **A summary sailing with no id is logged as a warning, by its watch and a count**, never by
 //!   its line, ship or date (D141, 4).
 //! - **A log line MUST NOT hold an email address, an email's body, a failure's detail, an error's
 //!   sentence, a subject, a secret or the payload**: it names a watch by its position and id and
 //!   gives its outcome and its counts of sends, and a search by its index and id with its decision,
-//!   state, reason and alert kind, and the owner's email by its outcome and count of alerts. The
+//!   state, reason and alert kind, and the admins' emails by their outcome, counts of alerts,
+//!   admins and skipped entries, and **the position of each admin whose send failed** (D153). The
 //!   sentences are in the answer only, with their `@` words hidden.
+//! - **A run that holds the admins' alert warns**: with no admin, with the settings unreadable, or
+//!   with the admins unreadable, as does one in which any admin's send failed.
 
 use checker::{Clock, SystemClock};
 use checker_lambda::{dynamodb_config, table_config, utc_day};
 use lambda_runtime::{Error, LambdaEvent, service_fn, tracing};
 use notifier_lambda::{
-    Mode, NotifierResponse, Refused, Run, SENDER_VARIABLE, SesMailer, WEB_ORIGIN_VARIABLE,
+    AdminsOutcome, Mode, NotifierResponse, Refused, Run, SENDER_VARIABLE, SesMailer, WEB_ORIGIN_VARIABLE,
     WatchOutcome, days_run, mode, notify, rehearsal_searches, sender_from, ses_config,
     web_origin_from,
 };
 use rehearsal_lambda::REHEARSAL_TABLE;
 use serde_json::Value;
 use store::DynamoStore;
-use watch::WatchStore;
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
@@ -68,7 +72,7 @@ async fn handle(event: LambdaEvent<Value>) -> Result<NotifierResponse, Error> {
     let now = SystemClock.now();
     let runtime = tokio::runtime::Handle::current();
     // The table the run's history, claims and alert states are kept in: the data table, or the
-    // rehearsal's. The owner and the day's watches are always the data table's.
+    // rehearsal's. The admins, the users and the day's watches are always the data table's.
     let run_table = match mode {
         Mode::Day => table.clone(),
         Mode::Rehearsal(_) => REHEARSAL_TABLE.to_owned(),
@@ -103,13 +107,15 @@ async fn handle(event: LambdaEvent<Value>) -> Result<NotifierResponse, Error> {
             None => days_run(&data, day, now)?,
         };
         run.web_origin = web_origin;
-        let owner = data.owner().map_err(|error| error.to_string());
-        // The data table's users, as `api-lambda` reads them; an owned watch's one `GetItem` each,
-        // and none for a v0.6 watch (D104, D110).
+        // TODO(E0.9-T02-S03 merge): S03's one read of the settings replaces this.
+        let settings: Result<store::Settings, String> = Ok(store::Settings::default());
+        // The data table's users and admins, as `api-lambda` reads them: an owned watch's one
+        // `GetItem` each, none for a v0.6 watch (D104, D110), and the admins' `Query` and one
+        // `GetItem` an admin (E0.9-T02-S02).
         // The data table's sailings' ids, which every link names, in a rehearsal too (D141, 3).
         Ok(notify(
             &run,
-            owner,
+            settings,
             &history,
             &mut store,
             &data,
@@ -127,8 +133,8 @@ async fn handle(event: LambdaEvent<Value>) -> Result<NotifierResponse, Error> {
     Ok(response)
 }
 
-/// Writes one log line for each watch, each search and the owner's email, which hold no address,
-/// body, subject, detail or sentence.
+/// Writes one log line for each watch, each search and the admins' emails, which hold no address,
+/// user id, body, subject, detail or sentence.
 fn log(response: &NotifierResponse) {
     let day = response.day;
     let step = response
@@ -187,15 +193,37 @@ fn log(response: &NotifierResponse) {
             tracing::info!("{line}");
         }
     }
-    let owner = &response.owner;
+    let admins = &response.admins;
+    let failed: Vec<String> = admins
+        .sends
+        .iter()
+        .filter(|send| !send.ok())
+        .map(|send| send.recipient().to_string())
+        .collect();
     let line = format!(
-        "Day {day}, step {step}, owner: outcome {}, already claimed {}, alerts {}",
-        name(&owner.outcome),
-        owner.already_claimed,
-        owner.alerts,
+        "Day {day}, step {step}, admins: outcome {}, already claimed {}, alerts {}, admins {}, \
+         skipped {}, sends {}, failed {}",
+        name(&admins.outcome),
+        admins.already_claimed,
+        admins.alerts,
+        admins.admins,
+        admins.skipped,
+        admins.sends.len(),
+        failed.len(),
     );
-    if owner.error.is_some() {
+    if !failed.is_empty() {
+        // Positions only: never an address or a user id (D92, D153).
+        tracing::warn!(
+            "{line}, the send to admin position {} failed",
+            failed.join(", ")
+        );
+    } else if admins.error.is_some() {
         tracing::warn!("{line}, error in the answer");
+    } else if matches!(
+        admins.outcome,
+        AdminsOutcome::NoAdmin | AdminsOutcome::NoSettings | AdminsOutcome::Error
+    ) {
+        tracing::warn!("{line}, the admins' alert was held");
     } else {
         tracing::info!("{line}");
     }

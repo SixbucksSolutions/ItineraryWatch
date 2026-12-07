@@ -1,5 +1,5 @@
-//! The watches and what the notifier keeps about them (E0.6-T01-S03; D2, D9, D92, D96): a watch
-//! and the owner, a watch's claimed day and its result, and each search's alert state, with the
+//! The watches and what the notifier keeps about them (E0.6-T01-S03; D2, D9, D92, D96): a watch,
+//! a watch's claimed day and its result, the admins' day, and each search's alert state, with the
 //! [`WatchStore`] they are kept in and an in-memory [`MemoryWatchStore`].
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
@@ -10,7 +10,7 @@
 //!
 //! # The design calls
 //!
-//! - **A watch and the owner are items Terry puts himself** (D96), so every record is checked on
+//! - **A v0.6 watch is an item Terry puts himself** (D96), so every record is checked on
 //!   read as on build: a [`Watch`] has a non-empty title, one [`Search`] for a cruise line at
 //!   most and at least one, and (a v0.6 watch) at least one [`Recipient`]; a search's URL is `https` on its
 //!   line's own site; a [`WatchId`] is 1 to 64 of `a` to `z`, `0` to `9` and `-`, **the only form
@@ -21,7 +21,8 @@
 //!   **v0.6** watch has a slug id, `recipients` and no `owner`. [`Audience`] says which, so that
 //!   code cannot take one for the other. Only an owned watch is written by code
 //!   ([`OwnedWatchStore`]), conditional on its owner; the notifier still reads a v0.6 watch until
-//!   Terry's is moved. [`Owner`] gains an optional `userId`, the owner's user's UUID.
+//!   Terry's is moved. **The instance owner's record (`OWNER`, `META`) is gone** (E0.9-T02-S02,
+//!   D147 3): the admins, from the `account` crate, are alerted in its place.
 //! - **No email address reaches a log, a panic or an answer** (D92). [`EmailAddress`]'s `Debug`
 //!   is `EmailAddress(..)`, it has no `Display`, and [`EmailAddress::expose`] is the one way to
 //!   the text. A day's result names a recipient by its position in the watch's list, counted from
@@ -29,8 +30,9 @@
 //! - **A watch's day is claimed once, and decided only by the one that claimed it**
 //!   ([`WatchStore::claim_day`]). The result is written once, on that claim
 //!   ([`WatchStore::record_result`]). **A claim with no result is reported, never sent again by
-//!   itself.** The owner's day, for the owner's alert email, is claimed and recorded the same way
-//!   ([`WatchStore::claim_owner_day`], [`WatchStore::record_owner_result`]; E0.6-T02-S01).
+//!   itself.** The admins' day, for the admins' alert emails, is claimed and recorded the same way
+//!   ([`WatchStore::claim_owner_day`], [`WatchStore::record_owner_result`]; E0.6-T02-S01), at the
+//!   owner's key, which it keeps (E0.9-T02-S02).
 //! - **Each watch's item is read on its own** (E0.6-T02-S01, D99): [`WatchStore::watches`] gives
 //!   an [`UnreadableWatch`] in the place of a malformed item, so that one bad item never silences
 //!   the others.
@@ -54,7 +56,7 @@ pub use error::{EmailAddressError, RecordError, WatchIdError};
 pub use memory::{MemoryWatchError, MemoryWatchStore};
 pub use owned::{OwnedWatch, OwnedWatchStore, WatchWrite};
 pub use records::{
-    Audience, EmailAddress, Owner, Recipient, Search, UnreadableWatch, Watch, WatchId, is_uuid_v4,
+    Audience, EmailAddress, Recipient, Search, UnreadableWatch, Watch, WatchId, is_uuid_v4,
     parse_uuid_v4,
 };
 pub use store::WatchStore;

@@ -20,10 +20,11 @@ use sailing::{
     CruiseLine, Date, Day, Failure, FailureReason, Itinerary, Port, Sailing, SailingKey, TimeOfDay,
 };
 use serde_json::{Value, json};
+use store::Settings;
 use summary::WebOrigin;
 use watch::{
     AlertState, Audience, Claim, DayResult, EmailAddress, MemoryWatchStore, Outcome as DayOutcome,
-    Owner, OwnerClaim, Recipient, Search as WatchSearch, SendResult, Watch, WatchId, WatchStore,
+    OwnerClaim, Recipient, Search as WatchSearch, SendResult, Watch, WatchId, WatchStore,
 };
 
 use crate::{
@@ -31,8 +32,11 @@ use crate::{
     mode, notify, rehearsal_searches,
 };
 
-/// The owner's address, which no watch's recipient shares.
-const OWNER: &str = "owner@example.com";
+/// The admin's address, which no watch's recipient shares: the one admin every [`World`] has.
+const ADMIN: &str = "admin@example.com";
+
+/// A second admin's address, which no watch's recipient shares.
+const ADMIN_TWO: &str = "second-admin@example.com";
 
 /// The first recipient of the test watch.
 const FIRST: &str = "first@example.com";
@@ -83,11 +87,11 @@ impl FakeMailer {
         self.given.iter().map(|given| given.to.as_str()).collect()
     }
 
-    /// Every send to an address other than the owner's.
+    /// Every send to an address other than an admin's.
     fn to_recipients(&self) -> Vec<&Given> {
         self.given
             .iter()
-            .filter(|given| given.to != OWNER)
+            .filter(|given| given.to != ADMIN && given.to != ADMIN_TWO)
             .collect()
     }
 }
@@ -300,10 +304,6 @@ fn address(text: &str) -> EmailAddress {
     EmailAddress::new(text).expect("A real address")
 }
 
-fn owner() -> Owner {
-    Owner::new(address(OWNER), Some("Asia/Tokyo".to_owned())).expect("A real owner")
-}
-
 fn watch_id(text: &str) -> WatchId {
     WatchId::new(text).expect("A real id")
 }
@@ -354,6 +354,10 @@ struct Users {
     inner: MemoryAccountStore,
     reads: Cell<usize>,
     down: bool,
+    /// The users whose reads alone fail.
+    down_for: Vec<UserId>,
+    /// Whether the admins' `Query` fails.
+    admins_down: bool,
 }
 
 impl Users {
@@ -362,6 +366,8 @@ impl Users {
             inner: MemoryAccountStore::new(),
             reads: Cell::new(0),
             down: false,
+            down_for: Vec::new(),
+            admins_down: false,
         }
     }
 
@@ -376,6 +382,20 @@ impl Users {
     /// How many users have been asked for.
     fn reads(&self) -> usize {
         self.reads.get()
+    }
+
+    /// Makes an admin with `email`, in `zone`, as `POST /login` marks one: the user's flag and the
+    /// admins' item (E0.9-T01-S03).
+    fn make_admin(&mut self, subject: &str, email: &str, zone: Option<&str>) -> UserId {
+        let id = self.make(subject, email);
+        if let Some(zone) = zone {
+            let zone = TimeZone::new(zone).expect("A zone");
+            self.inner
+                .set_time_zone(&id, Some(&zone))
+                .expect("The zone is set");
+        }
+        self.inner.set_admin(&id, true).expect("The admin is marked");
+        id
     }
 
     /// Makes a user with `email` for the Clerk-like subject `subject` and no time zone.
@@ -401,7 +421,7 @@ impl AccountStore for Users {
 
     fn user(&self, id: &UserId) -> Result<Option<User>, UsersDown> {
         self.reads.set(self.reads.get() + 1);
-        if self.down {
+        if self.down || self.down_for.contains(id) {
             return Err(UsersDown(*id));
         }
         self.inner.user(id).map_err(|_| UsersDown(*id))
@@ -428,15 +448,24 @@ impl AccountStore for Users {
     }
 
     fn admins(&self) -> Result<Vec<UserId>, UsersDown> {
-        unreachable!("The notifier reads no admins before E0.9-T02-S02")
+        let ids = self.inner.admins().expect("The memory store reads");
+        if self.admins_down {
+            return Err(UsersDown(ids.first().copied().unwrap_or_else(UserId::random)));
+        }
+        // The table's order is not promised: give them back reversed, so that the notifier's own
+        // order is what a test sees.
+        Ok(ids.into_iter().rev().collect())
     }
 }
 
-/// Everything a day's run reads and writes, with the rehearsal's two searches configured.
+/// Everything a day's run reads and writes, with the rehearsal's two searches configured and one
+/// admin, [`ADMIN`], in `Asia/Tokyo`.
 struct World {
     history: MemoryStore,
     watches: MemoryWatchStore,
     users: Users,
+    /// The settings the run is given, as the binary reads them (D152).
+    settings: Result<Settings, String>,
     mailer: FakeMailer,
     searches: Vec<ConfiguredSearch>,
     web_origin: Option<WebOrigin>,
@@ -449,10 +478,13 @@ impl World {
     fn new() -> Self {
         let mut watches = MemoryWatchStore::new();
         watches.put_watch(family_watch(REHEARSAL_CELEBRITY_URL));
+        let mut users = Users::new();
+        users.make_admin("admin", ADMIN, Some("Asia/Tokyo"));
         Self {
             history: MemoryStore::new(),
             watches,
-            users: Users::new(),
+            users,
+            settings: Ok(Settings::default()),
             mailer: FakeMailer::default(),
             searches: rehearsal_searches().expect("The rehearsal's two searches"),
             web_origin: None,
@@ -497,16 +529,8 @@ impl World {
         self.read(2, "23:00", "20:00");
     }
 
-    /// The notifier's day run for the December day, with the owner stored.
+    /// The notifier's day run for the December day, with the world's admins and settings.
     fn run(&mut self, of_month: u8) -> NotifierResponse {
-        self.run_with_owner(of_month, Ok(Some(owner())))
-    }
-
-    fn run_with_owner(
-        &mut self,
-        of_month: u8,
-        owner: Result<Option<Owner>, String>,
-    ) -> NotifierResponse {
         let run = Run {
             day: day(of_month),
             mode: Mode::Day,
@@ -516,7 +540,7 @@ impl World {
         };
         notify(
             &run,
-            owner,
+            self.settings.clone(),
             &self.history,
             &mut self.watches,
             &self.users,
@@ -525,14 +549,14 @@ impl World {
         )
     }
 
-    /// The notifier's day run for the December day with the owner stored, the day's searches read
+    /// The notifier's day run for the December day with the world's admins, the day's searches read
     /// from the watches, as the deployed function reads them (E0.7-T02-S02), not configured.
     fn run_from_watches(&mut self, of_month: u8) -> NotifierResponse {
         let run =
             days_run(&self.watches, day(of_month), run_at(of_month)).expect("The watches are read");
         notify(
             &run,
-            Ok(Some(owner())),
+            self.settings.clone(),
             &self.history,
             &mut self.watches,
             &self.users,
@@ -617,7 +641,7 @@ fn an_id_that_cannot_be_read_leaves_the_sailing_unlinked_and_the_summary_is_stil
     };
     let response = notify(
         &run,
-        Ok(Some(owner())),
+        world.settings.clone(),
         &world.history,
         &mut world.watches,
         &world.users,
@@ -764,7 +788,7 @@ fn search_report(answer: &Value, at: usize) -> &Value {
     &answer["searches"].as_array().expect("A list of searches")[at]
 }
 
-/// No address, of a recipient or the owner, is in the answer (D92).
+/// No address, of a recipient or an admin, is in the answer (D92).
 fn assert_no_address(answer: &Value) {
     let text = serde_json::to_string(answer).expect("The answer is text");
     assert!(!text.contains('@'), "The answer holds an address: {text}");
@@ -866,9 +890,9 @@ fn each_search_is_reported_in_configured_order_with_its_state() {
         assert_eq!(field(report, "alert"), &Value::Null);
         assert_eq!(field(report, "error"), &Value::Null);
     }
-    assert_eq!(answer["owner"]["outcome"], "quiet");
-    assert_eq!(answer["owner"]["alerts"], 0);
-    assert_eq!(answer["owner"]["alreadyClaimed"], false);
+    assert_eq!(answer["admins"]["outcome"], "quiet");
+    assert_eq!(answer["admins"]["alerts"], 0);
+    assert_eq!(answer["admins"]["alreadyClaimed"], false);
 }
 
 #[test]
@@ -893,7 +917,7 @@ fn a_day_of_reads_with_no_change_is_quiet_and_sends_nothing() {
 }
 
 #[test]
-fn a_failed_search_and_no_change_sends_the_users_nothing_but_alerts_the_owner() {
+fn a_failed_search_and_no_change_sends_the_users_nothing_but_alerts_the_admin() {
     let mut world = World::new();
     world.baseline();
     world.check(0, 3, failed("detail-secret-xyz"));
@@ -910,24 +934,24 @@ fn a_failed_search_and_no_change_sends_the_users_nothing_but_alerts_the_owner() 
         Some(DayResult::new(DayOutcome::FailuresOnly, None, Vec::new()).expect("A result"))
     );
 
-    // The owner's alert covers it (D9): one email, which holds the detail, and an answer which
+    // The admins' alert covers it (D9): one email, which holds the detail, and an answer which
     // does not.
-    let to_owner = world.mailer.to(OWNER);
-    assert_eq!(to_owner.len(), 1);
+    let to_admin = world.mailer.to(ADMIN);
+    assert_eq!(to_admin.len(), 1);
     assert_eq!(
-        to_owner[0].subject,
+        to_admin[0].subject,
         "ItineraryWatch: 1 search alert on 2026-12-03"
     );
-    assert!(to_owner[0].text.contains("Celebrity: started failing."));
-    assert!(to_owner[0].text.contains("detail-secret-xyz"));
+    assert!(to_admin[0].text.contains("Celebrity: started failing."));
+    assert!(to_admin[0].text.contains("detail-secret-xyz"));
     let celebrity = search_report(&answer, 0);
     assert_eq!(celebrity["decision"], "decided");
     assert_eq!(celebrity["state"], "failing");
     assert_eq!(celebrity["reason"], "refused");
     assert_eq!(celebrity["alert"], "started_failing");
-    assert_eq!(answer["owner"]["outcome"], "sent");
-    assert_eq!(answer["owner"]["alerts"], 1);
-    assert_eq!(answer["owner"]["ok"], true);
+    assert_eq!(answer["admins"]["outcome"], "sent");
+    assert_eq!(answer["admins"]["alerts"], 1);
+    assert_eq!(answer["admins"]["ok"], true);
     assert_no_address(&answer);
     assert!(
         !serde_json::to_string(&answer)
@@ -991,7 +1015,7 @@ fn a_url_the_checker_does_not_check_is_listed_as_not_checked_beside_a_changed_on
 }
 
 #[test]
-fn a_search_with_no_check_is_not_checked_in_a_summary_and_alerts_the_owner() {
+fn a_search_with_no_check_is_not_checked_in_a_summary_and_alerts_the_admin() {
     let mut world = World::new();
     world.baseline();
     world.check(1, 3, CheckOutcome::Read(vec![joy("22:00")]));
@@ -1007,27 +1031,27 @@ fn a_search_with_no_check_is_not_checked_in_a_summary_and_alerts_the_owner() {
         to_recipients[0].text
     );
 
-    let to_owner = world.mailer.to(OWNER);
-    assert_eq!(to_owner.len(), 1);
+    let to_admin = world.mailer.to(ADMIN);
+    assert_eq!(to_admin.len(), 1);
     assert_eq!(
-        to_owner[0].subject,
+        to_admin[0].subject,
         "ItineraryWatch: 1 search alert on 2026-12-03"
     );
-    assert!(to_owner[0].text.contains("Celebrity: started failing."));
+    assert!(to_admin[0].text.contains("Celebrity: started failing."));
     assert!(
-        to_owner[0].text.contains("(no_check)"),
+        to_admin[0].text.contains("(no_check)"),
         "{}",
-        to_owner[0].text
+        to_admin[0].text
     );
-    assert!(to_owner[0].text.contains("No check ran on 2026-12-03."));
+    assert!(to_admin[0].text.contains("No check ran on 2026-12-03."));
 
     let answer = answer(&response);
     let celebrity = search_report(&answer, 0);
     assert_eq!(celebrity["reason"], "no_check");
     assert_eq!(celebrity["alert"], "started_failing");
     assert_eq!(search_report(&answer, 1)["state"], "healthy");
-    assert_eq!(answer["owner"]["outcome"], "sent");
-    assert_eq!(answer["owner"]["alerts"], 1);
+    assert_eq!(answer["admins"]["outcome"], "sent");
+    assert_eq!(answer["admins"]["alerts"], 1);
     assert_no_address(&answer);
 }
 
@@ -1040,7 +1064,7 @@ fn a_second_run_on_the_same_day_sends_nothing_and_returns_what_the_first_decided
     let first = answer(&world.run(3));
     assert_eq!(world.mailer.given.len(), 3, "Two summaries and one alert");
     assert_eq!(watch_report(&first, 0)["outcome"], "sent");
-    assert_eq!(first["owner"]["outcome"], "sent");
+    assert_eq!(first["admins"]["outcome"], "sent");
 
     let second = answer(&world.run(3));
 
@@ -1050,9 +1074,9 @@ fn a_second_run_on_the_same_day_sends_nothing_and_returns_what_the_first_decided
     assert_eq!(report["outcome"], "sent");
     assert_eq!(report["subject"], watch_report(&first, 0)["subject"]);
     assert_eq!(report["sends"], watch_report(&first, 0)["sends"]);
-    assert_eq!(second["owner"]["alreadyClaimed"], true);
-    assert_eq!(second["owner"]["outcome"], "sent");
-    assert_eq!(second["owner"]["subject"], first["owner"]["subject"]);
+    assert_eq!(second["admins"]["alreadyClaimed"], true);
+    assert_eq!(second["admins"]["outcome"], "sent");
+    assert_eq!(second["admins"]["subject"], first["admins"]["subject"]);
     for at in 0..2 {
         assert_eq!(search_report(&second, at)["decision"], "already_decided");
     }
@@ -1115,10 +1139,10 @@ fn an_owner_day_claimed_with_no_result_sends_no_alert() {
 
     let response = world.run(3);
 
-    assert!(world.mailer.to(OWNER).is_empty());
+    assert!(world.mailer.to(ADMIN).is_empty());
     let answer = answer(&response);
-    assert_eq!(answer["owner"]["outcome"], "no_result");
-    assert_eq!(answer["owner"]["alreadyClaimed"], true);
+    assert_eq!(answer["admins"]["outcome"], "no_result");
+    assert_eq!(answer["admins"]["alreadyClaimed"], true);
     assert_eq!(watch_report(&answer, 0)["outcome"], "failures_only");
     assert_no_address(&answer);
 }
@@ -1159,44 +1183,45 @@ fn a_send_that_fails_for_one_recipient_does_not_stop_the_other() {
 }
 
 #[test]
-fn a_send_that_fails_for_the_owner_is_recorded_and_hidden() {
+fn a_send_that_fails_for_the_admin_is_recorded_and_hidden() {
     let mut world = World::new();
     world.baseline();
     world.check(0, 3, failed("The site refused the request"));
     world.check(1, 3, CheckOutcome::Read(vec![joy("20:00")]));
     world
         .mailer
-        .fail_for(OWNER, &format!("Email address is not verified: {OWNER}"));
+        .fail_for(ADMIN, &format!("Email address is not verified: {ADMIN}"));
     let response = world.run(3);
 
     let answer = answer(&response);
-    assert_eq!(answer["owner"]["outcome"], "send_failed");
-    assert_eq!(answer["owner"]["ok"], false);
+    assert_eq!(answer["admins"]["outcome"], "send_failed");
+    assert_eq!(answer["admins"]["ok"], false);
+    assert_eq!(answer["admins"]["error"], Value::Null);
     assert_eq!(
-        answer["owner"]["error"],
-        "Email address is not verified: <address>"
+        answer["admins"]["sends"],
+        json!([{"recipient": 1, "ok": false, "error": "Email address is not verified: <address>"}])
     );
     assert_no_address(&answer);
 
-    // The owner's day records the failed send as `send_failed`, as a watch's day does (D103).
+    // The admins' day records the failed send as `send_failed`, as a watch's day does (D103).
     let stored = world
         .watches
         .owner_day_record(day(3))
         .and_then(|record| record.result.clone())
-        .expect("The owner's result is stored");
+        .expect("The admins' result is stored");
     assert_eq!(stored.outcome(), DayOutcome::SendFailed);
     assert!(!stored.sends()[0].ok());
 
     // Not sent again by a second run: the day is the first run's.
     let second = world.run(3);
-    assert_eq!(world.mailer.to(OWNER).len(), 1);
+    assert_eq!(world.mailer.to(ADMIN).len(), 1);
     let second = self::answer(&second);
-    assert_eq!(second["owner"]["outcome"], "send_failed");
-    assert_eq!(second["owner"]["alreadyClaimed"], true);
+    assert_eq!(second["admins"]["outcome"], "send_failed");
+    assert_eq!(second["admins"]["alreadyClaimed"], true);
 }
 
 /// Day 3's Celebrity failure, Norwegian read, then day 4 with Celebrity still failing, after the
-/// owner's day 3 was not delivered: day 4 MUST alert the owner again, and store the state then.
+/// admins' day 3 was not delivered: day 4 MUST alert the admin again, and store the state then.
 fn assert_the_next_day_alerts_again(world: &mut World) {
     assert_eq!(
         world
@@ -1220,11 +1245,11 @@ fn assert_the_next_day_alerts_again(world: &mut World) {
     let fourth = answer(&world.run(4));
     let delivered: Vec<&Given> = world
         .mailer
-        .to(OWNER)
+        .to(ADMIN)
         .into_iter()
         .filter(|given| given.subject.ends_with("2026-12-04"))
         .collect();
-    assert_eq!(delivered.len(), 1, "Day 4 tells the owner once");
+    assert_eq!(delivered.len(), 1, "Day 4 tells the admin once");
     assert_eq!(
         delivered[0].subject,
         "ItineraryWatch: 1 search alert on 2026-12-04"
@@ -1234,8 +1259,8 @@ fn assert_the_next_day_alerts_again(world: &mut World) {
         "{}",
         delivered[0].text
     );
-    assert_eq!(fourth["owner"]["outcome"], "sent");
-    assert_eq!(fourth["owner"]["alreadyClaimed"], false);
+    assert_eq!(fourth["admins"]["outcome"], "sent");
+    assert_eq!(fourth["admins"]["alreadyClaimed"], false);
     assert_eq!(search_report(&fourth, 0)["decision"], "decided");
     assert_eq!(search_report(&fourth, 0)["alert"], "started_failing");
     assert_eq!(
@@ -1250,30 +1275,30 @@ fn assert_the_next_day_alerts_again(world: &mut World) {
 }
 
 #[test]
-fn a_failed_owner_send_stores_no_alerting_state_and_the_next_day_alerts_again() {
+fn a_failed_admin_send_stores_no_alerting_state_and_the_next_day_alerts_again() {
     let mut world = World::new();
     world.baseline();
     world.check(0, 3, failed("The site refused the request"));
     world.check(1, 3, CheckOutcome::Read(vec![joy("20:00")]));
     world
         .mailer
-        .fail_for(OWNER, &format!("Email address is not verified: {OWNER}"));
+        .fail_for(ADMIN, &format!("Email address is not verified: {ADMIN}"));
     let third = answer(&world.run(3));
-    assert_eq!(third["owner"]["outcome"], "send_failed");
+    assert_eq!(third["admins"]["outcome"], "send_failed");
     assert_eq!(search_report(&third, 0)["alert"], "started_failing");
 
     // A second run that day loses the claim: nothing is sent, and still nothing alerting stored.
     let again = answer(&world.run(3));
-    assert_eq!(again["owner"]["alreadyClaimed"], true);
-    assert_eq!(world.mailer.to(OWNER).len(), 1);
+    assert_eq!(again["admins"]["alreadyClaimed"], true);
+    assert_eq!(world.mailer.to(ADMIN).len(), 1);
 
     world.mailer.failing.clear();
     assert_the_next_day_alerts_again(&mut world);
-    assert_eq!(world.mailer.to(OWNER).len(), 2);
+    assert_eq!(world.mailer.to(ADMIN).len(), 2);
 }
 
 #[test]
-fn a_lost_owner_claim_stores_no_alerting_state_and_the_next_day_alerts_again() {
+fn a_lost_admins_claim_stores_no_alerting_state_and_the_next_day_alerts_again() {
     let mut world = World::new();
     world.baseline();
     world.check(0, 3, failed("The site refused the request"));
@@ -1284,30 +1309,53 @@ fn a_lost_owner_claim_stores_no_alerting_state_and_the_next_day_alerts_again() {
         .expect("The store claims");
     assert_eq!(claim, OwnerClaim::Claimed);
     let third = answer(&world.run(3));
-    assert_eq!(third["owner"]["outcome"], "no_result");
-    assert_eq!(third["owner"]["alreadyClaimed"], true);
+    assert_eq!(third["admins"]["outcome"], "no_result");
+    assert_eq!(third["admins"]["alreadyClaimed"], true);
     assert_eq!(search_report(&third, 0)["alert"], "started_failing");
     assert!(
-        world.mailer.to(OWNER).is_empty(),
+        world.mailer.to(ADMIN).is_empty(),
         "A claim with no result is never sent again by itself"
     );
 
     assert_the_next_day_alerts_again(&mut world);
-    assert_eq!(world.mailer.to(OWNER).len(), 1);
+    assert_eq!(world.mailer.to(ADMIN).len(), 1);
 }
 
 #[test]
-fn an_owner_not_stored_cannot_be_alerted() {
+fn with_no_admin_nothing_is_claimed_sent_or_stored_and_the_next_day_alerts_again() {
     let mut world = World::new();
+    world.users = Users::new();
     world.baseline();
     world.check(0, 3, failed("The site refused the request"));
     world.check(1, 3, CheckOutcome::Read(vec![joy("20:00")]));
-    let response = world.run_with_owner(3, Ok(None));
+    let response = world.run(3);
 
     assert!(world.mailer.given.is_empty());
     let answer = answer(&response);
-    assert_eq!(answer["owner"]["outcome"], "no_owner");
+    assert_eq!(answer["admins"]["outcome"], "no_admin");
+    assert_eq!(answer["admins"]["alerts"], 1);
+    assert_eq!(answer["admins"]["admins"], 0);
+    assert_eq!(answer["admins"]["sends"], json!([]));
+    assert_eq!(answer["admins"]["ok"], Value::Null);
+    assert_eq!(search_report(&answer, 0)["alert"], "started_failing");
     assert_eq!(watch_report(&answer, 0)["outcome"], "failures_only");
+    assert!(
+        world.watches.owner_day_record(day(3)).is_none(),
+        "The admins' day is not claimed"
+    );
+    // No state at all is stored, alerting or not (D153).
+    for id in [world.celebrity_id(), world.norwegian_id()] {
+        assert_eq!(world.watches.alert_state(&id).expect("The state reads"), None);
+    }
+
+    // An admin who signs in by the next day is told then.
+    world.users.make_admin("admin", ADMIN, Some("Asia/Tokyo"));
+    world.check(0, 4, failed("The site refused the request"));
+    world.check(1, 4, CheckOutcome::Read(vec![joy("20:00")]));
+    let fourth = self::answer(&world.run(4));
+    assert_eq!(fourth["admins"]["outcome"], "sent");
+    assert_eq!(search_report(&fourth, 0)["alert"], "started_failing");
+    assert_eq!(world.mailer.to(ADMIN).len(), 1);
 }
 
 #[test]
@@ -1351,7 +1399,7 @@ fn a_malformed_watch_is_one_error_and_the_good_one_beside_it_is_decided() {
 
 // An owned watch (E0.7-T03-S02, D104): its owner's user is its one recipient.
 
-/// The first user's address, which no v0.6 recipient and not the instance owner shares.
+/// The first user's address, which no v0.6 recipient and no admin shares.
 const ANN: &str = "ann@example.com";
 
 /// The second user's address.
@@ -1420,12 +1468,12 @@ fn an_owned_watch_is_sent_to_its_users_address_only() {
     let response = world.run(3);
     let answer = answer(&response);
 
-    // One send, to the user's address, whatever the instance owner or any v0.6 recipient holds.
+    // One send, to the user's address, whatever any admin or v0.6 recipient holds.
     assert_eq!(world.mailer.to(ANN).len(), 1);
     assert!(world.mailer.to(ANN)[0].subject.contains("Ann's watch"));
     assert!(
-        world.mailer.to(OWNER).is_empty(),
-        "Not to the instance owner"
+        world.mailer.to(ADMIN).is_empty(),
+        "Not to the admin"
     );
     assert_eq!(
         world
@@ -1481,7 +1529,7 @@ fn two_users_watches_each_go_to_their_own_user_and_to_no_one_else() {
     assert!(!to_ann[0].subject.contains("Bo's watch"));
     assert!(to_bo[0].subject.contains("Bo's watch"));
     assert!(!to_bo[0].subject.contains("Ann's watch"));
-    assert!(world.mailer.to(OWNER).is_empty());
+    assert!(world.mailer.to(ADMIN).is_empty());
     for id in [&ann, &bo] {
         assert_eq!(report_of(&answer, id)["outcome"], "sent");
         assert_eq!(
@@ -1575,6 +1623,8 @@ fn a_v0_6_watch_is_decided_as_before_and_its_decision_reads_no_user() {
     let mut with_failing_users = World::new();
     with_failing_users.users = Users::down();
     let mut without = World::new();
+    // No admin in either, whose user the admins' alert would read (E0.9-T02-S02).
+    without.users = Users::new();
     for world in [&mut with_failing_users, &mut without] {
         a_day_of_changes(world);
     }
@@ -1611,8 +1661,8 @@ fn each_owned_watch_reads_its_user_once_and_a_v0_6_watch_none() {
     world.run(3);
     assert_eq!(
         world.users.reads(),
-        2,
-        "One read each for the two owned watches"
+        3,
+        "One read each for the two owned watches, and one for the one admin"
     );
 }
 
@@ -1771,7 +1821,7 @@ fn a_claim_that_fails_sends_nothing_and_a_later_run_sends_it_once() {
         "Nothing is sent before a claim"
     );
     assert_eq!(watch_report(&first, 0)["outcome"], "error");
-    assert_eq!(first["owner"]["outcome"], "error");
+    assert_eq!(first["admins"]["outcome"], "error");
     assert_eq!(world.stored(3), None);
     assert!(world.watches.owner_day_record(day(3)).is_none());
     assert_eq!(
@@ -1780,25 +1830,25 @@ fn a_claim_that_fails_sends_nothing_and_a_later_run_sends_it_once() {
             .alert_state(&world.celebrity_id())
             .expect("The state reads"),
         None,
-        "No state is stored while the owner's day is not settled"
+        "No state is stored while the admins' day is not settled"
     );
     assert_no_address(&first);
 
     // Once the store takes writes again, the day is decided once, and the alert is not lost.
     world.watches.reconnect();
     let second = answer(&world.run(3));
-    assert_eq!(world.mailer.addresses(), [FIRST, SECOND, OWNER]);
+    assert_eq!(world.mailer.addresses(), [FIRST, SECOND, ADMIN]);
     assert_eq!(watch_report(&second, 0)["outcome"], "sent");
-    assert_eq!(second["owner"]["outcome"], "sent");
+    assert_eq!(second["admins"]["outcome"], "sent");
     assert_eq!(search_report(&second, 0)["alert"], "started_failing");
     world.run(3);
     assert_eq!(world.mailer.given.len(), 3, "Nothing is sent again");
 }
 
-// The owner's alert, over four days.
+// The admins' alert, over four days.
 
 #[test]
-fn the_owner_is_alerted_once_when_a_search_starts_failing_and_again_when_it_recovers() {
+fn the_admin_is_alerted_once_when_a_search_starts_failing_and_again_when_it_recovers() {
     let mut world = World::new();
     world.baseline();
 
@@ -1806,9 +1856,9 @@ fn the_owner_is_alerted_once_when_a_search_starts_failing_and_again_when_it_reco
     world.check(0, 3, failed("The site refused the request"));
     world.check(1, 3, CheckOutcome::Read(vec![joy("20:00")]));
     let third = answer(&world.run(3));
-    assert_eq!(world.mailer.to(OWNER).len(), 1);
+    assert_eq!(world.mailer.to(ADMIN).len(), 1);
     assert_eq!(search_report(&third, 0)["alert"], "started_failing");
-    assert_eq!(third["owner"]["outcome"], "sent");
+    assert_eq!(third["admins"]["outcome"], "sent");
     assert_eq!(
         world
             .watches
@@ -1827,16 +1877,16 @@ fn the_owner_is_alerted_once_when_a_search_starts_failing_and_again_when_it_reco
     // Day 3 again: nothing is sent to anyone.
     let again = answer(&world.run(3));
     assert_eq!(world.mailer.given.len(), 1);
-    assert_eq!(again["owner"]["alreadyClaimed"], true);
+    assert_eq!(again["admins"]["alreadyClaimed"], true);
     assert_eq!(search_report(&again, 0)["decision"], "already_decided");
 
-    // Day 4: still failing, with the owner told the day before, so no email (not yet 7 days).
+    // Day 4: still failing, with the admin told the day before, so no email (not yet 7 days).
     world.check(0, 4, failed("The site refused the request"));
     world.check(1, 4, CheckOutcome::Read(vec![joy("20:00")]));
     let fourth = answer(&world.run(4));
     assert_eq!(world.mailer.given.len(), 1);
-    assert_eq!(fourth["owner"]["outcome"], "quiet");
-    assert_eq!(fourth["owner"]["alreadyClaimed"], false);
+    assert_eq!(fourth["admins"]["outcome"], "quiet");
+    assert_eq!(fourth["admins"]["alreadyClaimed"], false);
     let celebrity = search_report(&fourth, 0);
     assert_eq!(celebrity["decision"], "decided");
     assert_eq!(celebrity["state"], "failing");
@@ -1847,31 +1897,31 @@ fn the_owner_is_alerted_once_when_a_search_starts_failing_and_again_when_it_reco
     world.check(0, 5, CheckOutcome::Read(vec![eclipse("23:00")]));
     world.check(1, 5, CheckOutcome::Read(vec![joy("20:00")]));
     let fifth = answer(&world.run(5));
-    let to_owner = world.mailer.to(OWNER);
-    assert_eq!(to_owner.len(), 2);
+    let to_admin = world.mailer.to(ADMIN);
+    assert_eq!(to_admin.len(), 2);
     assert_eq!(
-        to_owner[1].subject,
+        to_admin[1].subject,
         "ItineraryWatch: 1 search alert on 2026-12-05"
     );
-    assert!(to_owner[1].text.contains("Celebrity: recovered."));
+    assert!(to_admin[1].text.contains("Celebrity: recovered."));
     assert!(
-        to_owner[1]
+        to_admin[1]
             .text
             .contains("It had failed for 2 days, since 2026-12-03."),
         "{}",
-        to_owner[1].text
+        to_admin[1].text
     );
     let celebrity = search_report(&fifth, 0);
     assert_eq!(celebrity["state"], "healthy");
     assert_eq!(celebrity["alert"], "recovered");
-    assert_eq!(fifth["owner"]["outcome"], "sent");
+    assert_eq!(fifth["admins"]["outcome"], "sent");
     assert_eq!(watch_report(&fifth, 0)["outcome"], "quiet");
     assert!(world.mailer.to_recipients().is_empty());
     assert_no_address(&fifth);
 }
 
 #[test]
-fn the_owners_email_shows_a_check_in_the_owners_own_zone() {
+fn the_admins_email_shows_a_check_in_the_admins_own_zone() {
     let mut world = World::new();
     world.baseline();
     world.check(0, 3, failed("The site refused the request"));
@@ -1879,11 +1929,11 @@ fn the_owners_email_shows_a_check_in_the_owners_own_zone() {
     world.run(3);
 
     // Celebrity's check was made at 10:00am UTC, which is 7:00pm in Tokyo.
-    let to_owner = world.mailer.to(OWNER);
+    let to_admin = world.mailer.to(ADMIN);
     assert!(
-        to_owner[0].text.contains("Checked: 2026-12-03 7:00pm JST"),
+        to_admin[0].text.contains("Checked: 2026-12-03 7:00pm JST"),
         "{}",
-        to_owner[0].text
+        to_admin[0].text
     );
 }
 
@@ -1971,6 +2021,21 @@ fn rehearse_with_ids(
     web_origin: Option<&WebOrigin>,
     live: &MemoryStore,
 ) -> (Vec<StepRan>, MemoryWatchStore) {
+    rehearse_with_users(last, web_origin, live, &|| {
+        let mut users = Users::new();
+        users.make_admin("admin", ADMIN, Some("Asia/Tokyo"));
+        users
+    })
+}
+
+/// [`rehearse_with_ids`], with the data table's users and admins made fresh by `users` for each
+/// step.
+fn rehearse_with_users(
+    last: u8,
+    web_origin: Option<&WebOrigin>,
+    live: &MemoryStore,
+    users: &dyn Fn() -> Users,
+) -> (Vec<StepRan>, MemoryWatchStore) {
     let searches = rehearsal_searches().expect("The rehearsal's two searches");
     let mut history = Memory::default();
     let mut watches = MemoryWatchStore::new();
@@ -1989,19 +2054,23 @@ fn rehearse_with_ids(
             now: UtcSeconds(step.read_at().0 + 1800),
             web_origin: web_origin.cloned(),
         };
-        let owner = Owner::new(address(OWNER), Some("Asia/Tokyo".to_owned())).expect("An owner");
-        // A rehearsal's watch has recipients, so no user is ever read: these fail every read.
-        let users = Users::down();
+        // A rehearsal's watch has the admins as its recipients: each admin's user is read, once,
+        // and no other user.
+        let users = users();
         let response = notify(
             &run,
-            Ok(Some(owner)),
+            Ok(Settings::default()),
             &history,
             &mut watches,
             &users,
             live,
             &mut mailer,
         );
-        assert_eq!(users.reads(), 0, "A rehearsal reads no user");
+        assert_eq!(
+            users.reads(),
+            users.inner.admins().expect("Reads").len(),
+            "A rehearsal reads its admins' users only"
+        );
         ran.push(StepRan {
             answer: answer(&response),
             emails: mailer.given,
@@ -2034,10 +2103,10 @@ fn the_email<'a>(step: &'a StepRan, subject: &str) -> &'a Given {
     found[0]
 }
 
-/// Every email of the step went to the owner alone, and its subject starts `Rehearsal: `.
-fn assert_owner_only(step: &StepRan) {
+/// Every email of the step went to the admin alone, and its subject starts `Rehearsal: `.
+fn assert_admin_only(step: &StepRan) {
     for given in &step.emails {
-        assert_eq!(given.to, OWNER);
+        assert_eq!(given.to, ADMIN);
         assert!(
             given.subject.starts_with(REHEARSAL_PREFIX),
             "{}",
@@ -2057,7 +2126,7 @@ fn rehearsal_step_1_sends_nothing() {
     let report = watch_report(&step.answer, 0);
     assert_eq!(report["id"], REHEARSAL_WATCH_ID);
     assert_eq!(report["outcome"], "quiet");
-    assert_eq!(step.answer["owner"]["outcome"], "quiet");
+    assert_eq!(step.answer["admins"]["outcome"], "quiet");
     assert_eq!(step.answer["searches"].as_array().expect("A list").len(), 2);
     assert_no_address(&step.answer);
     let record = watches
@@ -2070,11 +2139,11 @@ fn rehearsal_step_1_sends_nothing() {
 }
 
 #[test]
-fn rehearsal_step_2_sends_the_owner_one_summary_of_celebritys_changes() {
+fn rehearsal_step_2_sends_the_admin_one_summary_of_celebritys_changes() {
     let (ran, watches) = rehearse(2);
     let step = &ran[1];
     assert_eq!(step.emails.len(), 1);
-    assert_owner_only(step);
+    assert_admin_only(step);
     let subject = rehearsal_subject(&format!("{REHEARSAL_TITLE}: 3 changes on 2026-12-02"));
     let text = &the_email(step, &subject).text;
     for line in [
@@ -2101,7 +2170,7 @@ fn rehearsal_step_2_sends_the_owner_one_summary_of_celebritys_changes() {
         report["sends"],
         json!([{ "recipient": 1, "ok": true, "error": null }])
     );
-    assert_eq!(answer["owner"]["outcome"], "quiet");
+    assert_eq!(answer["admins"]["outcome"], "quiet");
     assert_no_address(answer);
     let record = watches
         .day_record(&watch_id(REHEARSAL_WATCH_ID), day(2))
@@ -2124,7 +2193,7 @@ fn rehearsal_step_3_sends_norwegians_change_noting_celebrity_and_an_alert_for_ce
     let (ran, watches) = rehearse(3);
     let step = &ran[2];
     assert_eq!(step.emails.len(), 2);
-    assert_owner_only(step);
+    assert_admin_only(step);
 
     let summary_subject = rehearsal_subject(&format!("{REHEARSAL_TITLE}: 1 change on 2026-12-03"));
     let summary = &the_email(step, &summary_subject).text;
@@ -2163,9 +2232,9 @@ fn rehearsal_step_3_sends_norwegians_change_noting_celebrity_and_an_alert_for_ce
     assert_eq!(celebrity["reason"], "other_market");
     assert_eq!(celebrity["alert"], "started_failing");
     assert_eq!(search_report(answer, 1)["state"], "healthy");
-    assert_eq!(answer["owner"]["outcome"], "sent");
-    assert_eq!(answer["owner"]["alerts"], 1);
-    assert_eq!(answer["owner"]["subject"], alert_subject);
+    assert_eq!(answer["admins"]["outcome"], "sent");
+    assert_eq!(answer["admins"]["alerts"], 1);
+    assert_eq!(answer["admins"]["subject"], alert_subject);
     assert_no_address(answer);
     assert!(
         !serde_json::to_string(answer)
@@ -2190,7 +2259,7 @@ fn rehearsal_step_4_sends_only_the_note_that_celebrity_is_back() {
     let (ran, watches) = rehearse(4);
     let step = &ran[3];
     assert_eq!(step.emails.len(), 1);
-    assert_owner_only(step);
+    assert_admin_only(step);
     let subject = rehearsal_subject("1 search alert on 2026-12-04");
     let text = &the_email(step, &subject).text;
     for line in [
@@ -2209,8 +2278,8 @@ fn rehearsal_step_4_sends_only_the_note_that_celebrity_is_back() {
     let celebrity = search_report(answer, 0);
     assert_eq!(celebrity["state"], "healthy");
     assert_eq!(celebrity["alert"], "recovered");
-    assert_eq!(answer["owner"]["outcome"], "sent");
-    assert_eq!(answer["owner"]["subject"], subject);
+    assert_eq!(answer["admins"]["outcome"], "sent");
+    assert_eq!(answer["admins"]["subject"], subject);
     assert_no_address(answer);
     let record = watches
         .day_record(&watch_id(REHEARSAL_WATCH_ID), day(4))
@@ -2237,7 +2306,8 @@ const THIRD: &str = "third@example.com";
 /// on day 4 Celebrity's read is back with a changed sailing and Norwegian's fails. So day 4's
 /// answer holds a sent summary whose send to its second recipient fails, a second watch, of
 /// Norwegian's search only, that is `failures_only`, Celebrity's `recovered` and Norwegian's
-/// `started_failing`, and the owner's email of two alerts.
+/// `started_failing`, and the admins' emails of two alerts, to two admins, the second of whose
+/// sends fails, beside an `ADMINS` entry skipped for having no user (E0.9-T02-S02).
 #[test]
 fn the_renderers_test_answer_is_day_4s_run_after_day_3s() {
     let mut world = World::new();
@@ -2265,6 +2335,14 @@ fn the_renderers_test_answer_is_day_4s_run_after_day_3s() {
     world
         .mailer
         .fail_for(SECOND, &format!("Email address is not verified: {SECOND}"));
+    world.add_second_admin();
+    // The admin at position 2, whichever the random ids make it.
+    let second_admin = world.admins_in_order()[1].clone();
+    world.users.inner.mark_admin_by_hand(UserId::random(), true);
+    world.mailer.fail_for(
+        &second_admin,
+        &format!("Email address is not verified: {second_admin}"),
+    );
     let response = world.run(4);
 
     let answer = answer(&response);
@@ -2276,8 +2354,10 @@ fn the_renderers_test_answer_is_day_4s_run_after_day_3s() {
     assert_eq!(watch_report(&answer, 1)["outcome"], "failures_only");
     assert_eq!(search_report(&answer, 0)["alert"], "recovered");
     assert_eq!(search_report(&answer, 1)["alert"], "started_failing");
-    assert_eq!(answer["owner"]["outcome"], "sent");
-    assert_eq!(answer["owner"]["alerts"], 2);
+    assert_eq!(answer["admins"]["outcome"], "sent");
+    assert_eq!(answer["admins"]["alerts"], 2);
+    assert_eq!(answer["admins"]["skipped"], 1);
+    assert_eq!(answer["admins"]["sends"][1]["ok"], false);
 
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(RENDERER_ANSWER);
     if std::env::var_os("ITINERARYWATCH_WRITE_ANSWER").is_some() {
@@ -2328,7 +2408,7 @@ fn terrys_two_search_watch_gives_the_same_answer_from_the_watches_as_from_the_va
     assert_eq!(before["day"], after["day"]);
     assert_eq!(before["mode"], after["mode"]);
     assert_eq!(before["watches"], after["watches"]);
-    assert_eq!(before["owner"], after["owner"]);
+    assert_eq!(before["admins"], after["admins"]);
     assert_eq!(searches_by_id(&before), searches_by_id(&after));
     // Its index is its place among the day's searches.
     for (at, search) in after["searches"]
@@ -2454,10 +2534,6 @@ impl WatchStore for UnreadableStore {
         Err(watch::MemoryWatchError::CutOff)
     }
 
-    fn owner(&self) -> Result<Option<Owner>, Self::Error> {
-        unreachable!("The days_run reads the watches only")
-    }
-
     fn claim_day(&mut self, _: &WatchId, _: Date, _: UtcSeconds) -> Result<Claim, Self::Error> {
         unreachable!("Nothing is claimed")
     }
@@ -2502,4 +2578,518 @@ fn a_run_that_cannot_read_the_watches_at_all_is_refused_before_any_claim_or_send
     // No watch and no search is no refusal.
     let run = days_run(&MemoryWatchStore::new(), day(3), run_at(3)).expect("No watch is no error");
     assert_eq!(run.searches, []);
+}
+
+// Alerts to every admin (E0.9-T02-S02; D147 3 to 5, D150, D152, D153).
+
+/// A third admin's address, which no watch's recipient shares.
+const ADMIN_THREE: &str = "third-admin@example.com";
+
+impl World {
+    /// Adds [`ADMIN_TWO`], in `Europe/Lisbon`, beside the world's admin.
+    fn add_second_admin(&mut self) -> UserId {
+        self.users
+            .make_admin("admin_two", ADMIN_TWO, Some("Europe/Lisbon"))
+    }
+
+    /// The admins' addresses in the order of their user ids, which is their positions' order.
+    fn admins_in_order(&self) -> Vec<String> {
+        let mut ids = self.users.inner.admins().expect("Reads");
+        ids.sort();
+        ids.iter()
+            .map(|id| {
+                self.users
+                    .inner
+                    .user(id)
+                    .expect("Reads")
+                    .expect("A user")
+                    .email()
+                    .expose()
+                    .to_owned()
+            })
+            .collect()
+    }
+
+    /// Day 3 after the baseline: Celebrity's read fails, which alerts, and Norwegian's is read
+    /// unchanged.
+    fn celebrity_fails(&mut self, of_month: u8) {
+        self.check(0, of_month, failed("The site refused the request"));
+        self.check(1, of_month, CheckOutcome::Read(vec![joy("20:00")]));
+    }
+
+    /// Celebrity's stored alert state.
+    fn celebrity_state(&self) -> Option<AlertState> {
+        self.watches
+            .alert_state(&self.celebrity_id())
+            .expect("The state reads")
+    }
+
+    /// Norwegian's stored alert state.
+    fn norwegian_state(&self) -> Option<AlertState> {
+        self.watches
+            .alert_state(&self.norwegian_id())
+            .expect("The state reads")
+    }
+}
+
+/// The settings with `reminder_days` and `paused` lines.
+fn settings(reminder_days: Option<u8>, paused: &[CruiseLine]) -> Settings {
+    Settings::new(reminder_days, paused.iter().copied()).expect("Valid settings")
+}
+
+#[test]
+fn two_admins_in_two_zones_each_get_their_own_email_in_their_own_zone() {
+    let mut world = World::new();
+    world.add_second_admin();
+    world.baseline();
+    world.celebrity_fails(3);
+    let answer = answer(&world.run(3));
+
+    let to_first = world.mailer.to(ADMIN);
+    let to_second = world.mailer.to(ADMIN_TWO);
+    assert_eq!((to_first.len(), to_second.len()), (1, 1));
+    assert_eq!(to_first[0].subject, to_second[0].subject);
+    assert_eq!(
+        to_first[0].subject,
+        "ItineraryWatch: 1 search alert on 2026-12-03"
+    );
+    assert!(
+        to_first[0].text.contains("Checked: 2026-12-03 7:00pm JST"),
+        "{}",
+        to_first[0].text
+    );
+    assert!(
+        to_second[0].text.contains("Checked: 2026-12-03 10:00am WET"),
+        "{}",
+        to_second[0].text
+    );
+    // Each email goes to its admin alone, in the order of the admins' user ids.
+    let alerts: Vec<String> = world
+        .mailer
+        .given
+        .iter()
+        .filter(|given| given.subject.contains("search alert"))
+        .map(|given| given.to.clone())
+        .collect();
+    assert_eq!(alerts, world.admins_in_order());
+
+    let admins = &answer["admins"];
+    assert_eq!(admins["outcome"], "sent");
+    assert_eq!(admins["admins"], 2);
+    assert_eq!(admins["skipped"], 0);
+    assert_eq!(admins["ok"], true);
+    assert_eq!(
+        admins["sends"],
+        json!([
+            {"recipient": 1, "ok": true, "error": null},
+            {"recipient": 2, "ok": true, "error": null},
+        ])
+    );
+    assert_no_address(&answer);
+    let text = serde_json::to_string(&answer).expect("Text");
+    for id in world.users.inner.admins().expect("Reads") {
+        assert!(!text.contains(&id.to_string()), "No user id: {text}");
+    }
+    // Both accepted: the alerting state is stored, and the day records both sends.
+    assert_eq!(
+        world.celebrity_state(),
+        Some(AlertState::failing("refused", day(3), day(3), day(3)).expect("A state"))
+    );
+    let stored = world
+        .watches
+        .owner_day_record(day(3))
+        .and_then(|record| record.result.clone())
+        .expect("The admins' day is recorded");
+    assert_eq!(stored.outcome(), DayOutcome::Sent);
+    assert_eq!(stored.sends(), sends_of(true, true));
+}
+
+#[test]
+fn a_second_run_on_the_day_sends_the_admins_nothing() {
+    let mut world = World::new();
+    world.add_second_admin();
+    world.baseline();
+    world.celebrity_fails(3);
+    world.run(3);
+    let sent = world.mailer.given.len();
+    let again = answer(&world.run(3));
+    assert_eq!(world.mailer.given.len(), sent, "Nothing is sent again");
+    assert_eq!(again["admins"]["alreadyClaimed"], true);
+    assert_eq!(again["admins"]["outcome"], "sent");
+    assert_eq!(again["admins"]["ok"], true);
+    assert_eq!(again["admins"]["sends"].as_array().expect("A list").len(), 2);
+    assert_eq!(search_report(&again, 0)["decision"], "already_decided");
+}
+
+#[test]
+fn an_admins_entry_with_no_user_and_one_whose_user_is_not_an_admin_are_skipped() {
+    let mut world = World::new();
+    // An entry whose user is gone, and one whose user's flag a cut-off login left cleared (D150).
+    world.users.inner.mark_admin_by_hand(UserId::random(), true);
+    let not_admin = world.users.make("not_admin", ADMIN_THREE);
+    world.users.inner.mark_admin_by_hand(not_admin, true);
+    world.baseline();
+    world.celebrity_fails(3);
+    let answer = answer(&world.run(3));
+
+    assert_eq!(world.mailer.to(ADMIN).len(), 1);
+    assert!(world.mailer.to(ADMIN_THREE).is_empty());
+    let admins = &answer["admins"];
+    assert_eq!(admins["outcome"], "sent");
+    assert_eq!(admins["admins"], 1);
+    assert_eq!(admins["skipped"], 2);
+    assert_eq!(admins["sends"], json!([{"recipient": 1, "ok": true, "error": null}]));
+    assert!(world.celebrity_state().is_some(), "Every admin was told");
+    assert_no_address(&answer);
+    assert!(
+        !serde_json::to_string(&answer)
+            .expect("Text")
+            .contains(&not_admin.to_string())
+    );
+}
+
+#[test]
+fn every_entry_skipped_is_no_admin() {
+    let mut world = World::new();
+    world.users = Users::new();
+    let not_admin = world.users.make("not_admin", ADMIN_THREE);
+    world.users.inner.mark_admin_by_hand(not_admin, true);
+    world.baseline();
+    world.celebrity_fails(3);
+    let answer = answer(&world.run(3));
+    assert!(world.mailer.to(ADMIN_THREE).is_empty());
+    assert_eq!(answer["admins"]["outcome"], "no_admin");
+    assert_eq!(answer["admins"]["skipped"], 1);
+    assert!(world.watches.owner_day_record(day(3)).is_none());
+    assert_eq!(world.celebrity_state(), None);
+    assert_eq!(world.norwegian_state(), None);
+}
+
+#[test]
+fn an_admin_whose_user_cannot_be_read_is_an_error_for_that_admin_alone() {
+    let mut world = World::new();
+    let unreadable = world.add_second_admin();
+    world.users.down_for.push(unreadable);
+    world.baseline();
+    world.celebrity_fails(3);
+    let answer = answer(&world.run(3));
+
+    assert_eq!(world.mailer.to(ADMIN).len(), 1, "The good admin is told");
+    assert!(world.mailer.to(ADMIN_TWO).is_empty());
+    let admins = &answer["admins"];
+    assert_eq!(admins["outcome"], "sent");
+    assert_eq!(admins["admins"], 2);
+    assert_eq!(admins["ok"], false);
+    let order = world.admins_in_order();
+    let failed_at = order
+        .iter()
+        .position(|address| address == ADMIN_TWO)
+        .expect("A position")
+        + 1;
+    let sends = admins["sends"].as_array().expect("A list");
+    assert_eq!(sends.len(), 2);
+    let failed = &sends[failed_at - 1];
+    assert_eq!(failed["recipient"], failed_at);
+    assert_eq!(failed["ok"], false);
+    assert_eq!(failed["error"], crate::UNREADABLE_ADMIN);
+    assert_eq!(sends[2 - failed_at]["ok"], true);
+    // The store's text, which names the user and an address, is nowhere in the answer.
+    let text = serde_json::to_string(&answer).expect("Text");
+    assert!(!text.contains("USER#") && !text.contains("leak"), "{text}");
+    assert!(!text.contains(&unreadable.to_string()), "{text}");
+    assert_no_address(&answer);
+    // One admin has not been told: the alerting state is not stored (D153), the other one is.
+    assert_eq!(world.celebrity_state(), None);
+    assert_eq!(world.norwegian_state(), Some(AlertState::healthy(day(3))));
+}
+
+#[test]
+fn admins_that_cannot_be_listed_hold_the_alert_and_store_nothing() {
+    let mut world = World::new();
+    world.users.admins_down = true;
+    world.baseline();
+    world.celebrity_fails(3);
+    let answer = answer(&world.run(3));
+    assert!(world.mailer.to(ADMIN).is_empty());
+    assert_eq!(answer["admins"]["outcome"], "error");
+    let sentence = answer["admins"]["error"].as_str().expect("A sentence");
+    assert!(sentence.starts_with("The admins could not be read"), "{sentence}");
+    assert!(!sentence.contains("USER#"), "{sentence}");
+    assert!(world.watches.owner_day_record(day(3)).is_none());
+    assert_eq!(world.celebrity_state(), None);
+    assert_eq!(world.norwegian_state(), None);
+    assert_no_address(&answer);
+}
+
+#[test]
+fn one_admins_send_failing_keeps_the_day_sent_but_stores_no_alerting_state() {
+    let mut world = World::new();
+    world.add_second_admin();
+    world.baseline();
+    world.celebrity_fails(3);
+    world
+        .mailer
+        .fail_for(ADMIN_TWO, &format!("Email address is not verified: {ADMIN_TWO}"));
+    let answer = answer(&world.run(3));
+
+    let admins = &answer["admins"];
+    assert_eq!(admins["outcome"], "sent", "One admin's email was accepted (D113)");
+    assert_eq!(admins["ok"], false);
+    let order = world.admins_in_order();
+    let failed_at = order.iter().position(|a| a == ADMIN_TWO).expect("A position") + 1;
+    let failed = &admins["sends"][failed_at - 1];
+    assert_eq!(failed["recipient"], failed_at);
+    assert_eq!(failed["error"], "Email address is not verified: <address>");
+    assert_no_address(&answer);
+    let stored = world
+        .watches
+        .owner_day_record(day(3))
+        .and_then(|record| record.result.clone())
+        .expect("Recorded");
+    assert_eq!(stored.outcome(), DayOutcome::Sent);
+    // An admin has lost it: no alerting state is stored, so every admin is told again the next
+    // day (D153); the state with no alert due is stored.
+    assert_eq!(world.celebrity_state(), None);
+    assert_eq!(world.norwegian_state(), Some(AlertState::healthy(day(3))));
+
+    world.mailer.failing.clear();
+    world.celebrity_fails(4);
+    let fourth = self::answer(&world.run(4));
+    assert_eq!(search_report(&fourth, 0)["alert"], "started_failing");
+    for address in [ADMIN, ADMIN_TWO] {
+        assert_eq!(
+            world
+                .mailer
+                .to(address)
+                .iter()
+                .filter(|given| given.subject.ends_with("2026-12-04"))
+                .count(),
+            1,
+            "{address} is told on day 4"
+        );
+    }
+    assert_eq!(
+        world.celebrity_state(),
+        Some(AlertState::failing("refused", day(4), day(4), day(4)).expect("A state"))
+    );
+}
+
+#[test]
+fn every_admins_send_failing_is_send_failed_and_stores_no_alerting_state() {
+    let mut world = World::new();
+    world.add_second_admin();
+    world.baseline();
+    world.celebrity_fails(3);
+    for address in [ADMIN, ADMIN_TWO] {
+        world
+            .mailer
+            .fail_for(address, &format!("Email address is not verified: {address}"));
+    }
+    let answer = answer(&world.run(3));
+    assert_eq!(answer["admins"]["outcome"], "send_failed");
+    assert_eq!(answer["admins"]["ok"], false);
+    assert_eq!(answer["admins"]["sends"].as_array().expect("A list").len(), 2);
+    let stored = world
+        .watches
+        .owner_day_record(day(3))
+        .and_then(|record| record.result.clone())
+        .expect("Recorded");
+    assert_eq!(stored.outcome(), DayOutcome::SendFailed);
+    assert_eq!(world.celebrity_state(), None);
+    assert_eq!(world.norwegian_state(), Some(AlertState::healthy(day(3))));
+    assert_no_address(&answer);
+}
+
+#[test]
+fn a_paused_lines_search_is_not_decided_and_its_state_is_untouched() {
+    for celebrity in [
+        Some(failed("The site refused the request")),
+        Some(CheckOutcome::Read(vec![eclipse("23:00")])),
+        None,
+    ] {
+        let mut world = World::new();
+        world.settings = Ok(settings(Some(7), &[CruiseLine::Celebrity]));
+        world.baseline();
+        // A failing state from before the pause, which the pause leaves as it is.
+        let before = AlertState::failing("challenge", day(1), day(1), day(2)).expect("A state");
+        world
+            .watches
+            .put_alert_state(&world.celebrity_id(), &before)
+            .expect("Stored");
+        if let Some(outcome) = celebrity {
+            world.check(0, 3, outcome);
+        }
+        world.check(1, 3, CheckOutcome::Read(vec![joy("20:00")]));
+        let answer = answer(&world.run(3));
+
+        let report = search_report(&answer, 0);
+        assert_eq!(report["decision"], "paused");
+        assert_eq!(report["state"], Value::Null);
+        assert_eq!(report["alert"], Value::Null);
+        assert_eq!(report["error"], Value::Null);
+        assert_eq!(world.celebrity_state(), Some(before), "Untouched");
+        // Norwegian is decided as before, and nothing alerts.
+        assert_eq!(search_report(&answer, 1)["decision"], "decided");
+        assert_eq!(world.norwegian_state(), Some(AlertState::healthy(day(3))));
+        assert_eq!(answer["admins"]["outcome"], "quiet");
+        assert_eq!(answer["admins"]["alerts"], 0);
+        assert!(world.mailer.to(ADMIN).is_empty());
+    }
+}
+
+#[test]
+fn a_paused_lines_failure_alerts_as_before_once_the_line_is_resumed() {
+    let mut world = World::new();
+    world.settings = Ok(settings(Some(7), &[CruiseLine::Celebrity]));
+    world.baseline();
+    world.celebrity_fails(3);
+    world.run(3);
+    assert!(world.mailer.to(ADMIN).is_empty());
+    world.settings = Ok(Settings::default());
+    world.celebrity_fails(4);
+    let fourth = answer(&world.run(4));
+    assert_eq!(search_report(&fourth, 0)["alert"], "started_failing");
+    assert_eq!(world.mailer.to(ADMIN).len(), 1);
+}
+
+#[test]
+fn unreadable_settings_hold_the_alert_store_no_state_and_still_send_the_summaries() {
+    let mut world = World::new();
+    world.settings = Err("The item \"SETTINGS\", \"META\" cannot be read".to_owned());
+    world.baseline();
+    world.check(0, 3, failed("The site refused the request"));
+    world.check(1, 3, CheckOutcome::Read(vec![joy("22:00")]));
+    let answer = answer(&world.run(3));
+
+    // The users' summaries are decided and sent (D152).
+    assert_eq!(watch_report(&answer, 0)["outcome"], "sent");
+    assert_eq!(world.mailer.addresses(), [FIRST, SECOND]);
+    // The admins' alert is held: no claim, no email, and the run says why.
+    let admins = &answer["admins"];
+    assert_eq!(admins["outcome"], "no_settings");
+    assert_eq!(admins["alerts"], 1);
+    assert_eq!(admins["sends"], json!([]));
+    let sentence = admins["error"].as_str().expect("A sentence");
+    assert!(sentence.starts_with("The settings could not be read"), "{sentence}");
+    assert!(world.watches.owner_day_record(day(3)).is_none());
+    // No state at all is stored, since the run cannot tell which line is paused.
+    assert_eq!(world.celebrity_state(), None);
+    assert_eq!(world.norwegian_state(), None);
+
+    // Once they read, the alert is sent: none was lost.
+    world.settings = Ok(Settings::default());
+    world.celebrity_fails(4);
+    let fourth = self::answer(&world.run(4));
+    assert_eq!(fourth["admins"]["outcome"], "sent");
+    assert_eq!(search_report(&fourth, 0)["alert"], "started_failing");
+}
+
+/// The December days on which the admin was emailed an alert, Celebrity failing for `refused`
+/// from day 3 to `last`, under `reminder_days`.
+fn alert_days(reminder_days: Option<u8>, last: u8) -> Vec<u8> {
+    let mut world = World::new();
+    world.settings = Ok(settings(reminder_days, &[]));
+    world.baseline();
+    for of_month in 3..=last {
+        world.celebrity_fails(of_month);
+        world.run(of_month);
+    }
+    days_told(&world)
+}
+
+/// The December days of the admin's alert emails, from their subjects.
+fn days_told(world: &World) -> Vec<u8> {
+    world
+        .mailer
+        .to(ADMIN)
+        .iter()
+        .map(|given| {
+            given.subject[given.subject.len() - 2..]
+                .parse()
+                .expect("A day of the month")
+        })
+        .collect()
+}
+
+#[test]
+fn the_reminder_interval_comes_from_the_settings() {
+    assert_eq!(alert_days(Some(1), 7), [3, 4, 5, 6, 7]);
+    assert_eq!(alert_days(Some(2), 9), [3, 5, 7, 9]);
+    assert_eq!(alert_days(Some(7), 18), [3, 10, 17]);
+    assert_eq!(alert_days(Some(30), 31), [3]);
+    assert_eq!(alert_days(None, 31), [3]);
+    // No settings item is the default, every 7 days.
+    let mut world = World::new();
+    world.baseline();
+    for of_month in 3..=18 {
+        world.celebrity_fails(of_month);
+        world.run(of_month);
+    }
+    assert_eq!(days_told(&world), [3, 10, 17]);
+}
+
+#[test]
+fn never_reminding_still_tells_the_first_day_a_changed_reason_and_the_recovery() {
+    let mut world = World::new();
+    world.settings = Ok(settings(None, &[]));
+    world.baseline();
+    for of_month in 3..=10 {
+        world.celebrity_fails(of_month);
+        world.run(of_month);
+    }
+    // Days 11 to 20: no check of Celebrity, a changed reason (`no_check`).
+    for of_month in 11..=20 {
+        world.check(1, of_month, CheckOutcome::Read(vec![joy("20:00")]));
+        world.run(of_month);
+    }
+    world.read(21, "23:00", "20:00");
+    let last = answer(&world.run(21));
+    assert_eq!(search_report(&last, 0)["alert"], "recovered");
+    assert_eq!(days_told(&world), [3, 11, 21]);
+}
+
+#[test]
+fn the_rehearsal_sends_to_every_admin_and_with_none_sends_nothing() {
+    let two = || {
+        let mut users = Users::new();
+        users.make_admin("admin", ADMIN, Some("Asia/Tokyo"));
+        users.make_admin("admin_two", ADMIN_TWO, None);
+        users
+    };
+    let (ran, _) = rehearse_with_users(3, None, &MemoryStore::new(), &two);
+    let step = &ran[2];
+    // Step 3: the summary and the alert, each to both admins.
+    assert_eq!(step.emails.len(), 4);
+    for address in [ADMIN, ADMIN_TWO] {
+        let to: Vec<&Given> = step.emails.iter().filter(|given| given.to == address).collect();
+        assert_eq!(to.len(), 2, "{address}");
+        assert!(to.iter().all(|given| given.subject.starts_with(REHEARSAL_PREFIX)));
+    }
+    let alert = rehearsal_subject("1 search alert on 2026-12-03");
+    let in_utc = step
+        .emails
+        .iter()
+        .find(|given| given.to == ADMIN_TWO && given.subject == alert)
+        .expect("The second admin's alert");
+    assert!(
+        in_utc.text.contains("Checked: 2026-12-03 10:00am UTC"),
+        "An admin with no zone reads UTC, labelled: {}",
+        in_utc.text
+    );
+    assert_eq!(watch_report(&step.answer, 0)["sends"].as_array().expect("A list").len(), 2);
+    assert_eq!(step.answer["admins"]["outcome"], "sent");
+    assert_eq!(step.answer["admins"]["admins"], 2);
+    assert_no_address(&step.answer);
+
+    let (ran, _) = rehearse_with_users(3, None, &MemoryStore::new(), &Users::new);
+    for step in &ran {
+        assert!(step.emails.is_empty(), "No admin, nothing sent");
+        let report = watch_report(&step.answer, 0);
+        assert_eq!(report["outcome"], "error");
+        assert_eq!(
+            report["error"],
+            "No admin is stored, so the rehearsal's watch has no recipient"
+        );
+        assert_eq!(step.answer["admins"]["outcome"], "no_admin");
+    }
 }

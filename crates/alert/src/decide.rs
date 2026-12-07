@@ -1,7 +1,8 @@
-//! The daily decision (D96 4): one search, one UTC day, its stored state and its check, to its new
-//! state and whether the owner is alerted.
+//! The daily decision (D96 4, D147 4): one search, one UTC day, its stored state, its check and
+//! the reminder setting, to its new state and whether the admins are alerted.
 
 use std::fmt;
+use std::num::NonZeroU32;
 
 use history::{CheckRecord, CheckResult, UtcSeconds};
 use sailing::{CruiseLine, Date};
@@ -9,8 +10,46 @@ use sailing::{CruiseLine, Date};
 use crate::days::{days_after, days_counted};
 use crate::state::{AlertReason, AlertState, AlertStatus};
 
-/// How many days after the owner was last told a search that keeps failing is told again.
-const REMINDER_DAYS: u32 = 7;
+/// How often the admins are reminded while a search keeps failing for the same reason
+/// (E0.9-T02-S02, D147 4): the instance's `reminderDays` setting.
+///
+/// **It governs reminders only**: the first failing day, a change of reason and the recovery are
+/// always alerted, whatever it says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reminders {
+    /// A reminder on the `n`th day after the admins were last told: 1 is every day, 7 every week.
+    Every(NonZeroU32),
+    /// No reminder: a search that keeps failing for the same reason is not told again.
+    Never,
+}
+
+impl Reminders {
+    /// Every 7 days: the default when no settings item is stored (D96 4, D147 4).
+    pub const DEFAULT: Self = Self::Every(NonZeroU32::new(7).expect("7 is not zero"));
+
+    /// The setting from the settings item's `reminderDays`: `Some(n)` is every `n` days and `None`
+    /// is never. A `Some(0)`, which the settings item refuses on read, is every day.
+    #[must_use]
+    pub fn from_days(days: Option<u8>) -> Self {
+        days.map_or(Self::Never, |days| {
+            Self::Every(NonZeroU32::new(u32::from(days)).unwrap_or(NonZeroU32::MIN))
+        })
+    }
+
+    /// Whether a reminder is due on a day `days_since_told` days after the admins were last told.
+    const fn due(self, days_since_told: u32) -> bool {
+        match self {
+            Self::Every(every) => days_since_told >= every.get(),
+            Self::Never => false,
+        }
+    }
+}
+
+impl Default for Reminders {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
 
 /// What an alert says happened to a search, with what its email needs to say it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,8 +66,8 @@ pub enum AlertKind {
         /// The reason it has.
         to: AlertReason,
     },
-    /// The search keeps failing for the same reason, and the owner was last told 7 or more days
-    /// ago.
+    /// The search keeps failing for the same reason, and the admins were last told as many days
+    /// ago as [`Reminders`] says, or more.
     Reminder {
         /// Why it fails.
         reason: AlertReason,
@@ -47,9 +86,9 @@ pub enum AlertKind {
     },
 }
 
-/// One alert, for the owner's email: which search, what happened, and the check it rests on.
+/// One alert, for the admins' email: which search, what happened, and the check it rests on.
 ///
-/// **`detail` is the failure's own sentence, and goes in the owner's email only. It MUST NOT reach
+/// **`detail` is the failure's own sentence, and goes in the admins' email only. It MUST NOT reach
 /// a log, a function's answer or a job summary (D92).** `Debug` leaves it out.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Alert {
@@ -85,7 +124,7 @@ pub enum Decision {
     Decided {
         /// The search's new state, with `lastDay` the day.
         state: AlertState,
-        /// The alert for the owner, if the rule gives one.
+        /// The alert for the admins, if the rule gives one.
         alert: Option<Alert>,
     },
     /// The stored state's `lastDay` is the day or a later one, so the day is already decided (a
@@ -121,16 +160,18 @@ impl fmt::Display for DecideError {
 
 impl std::error::Error for DecideError {}
 
-/// Decides one search for one UTC day, by D96's rule (the module's docs say it in full).
+/// Decides one search for one UTC day, by D96's rule with D147's reminder setting (the crate's docs
+/// say it in full).
 ///
 /// `state` is the search's stored state, `None` when it has none, which is a healthy search never
 /// decided. `check` is the search's stored check for `day`, `None` when none ran that day, which
-/// counts as failing, [`AlertReason::NoCheck`] (D9, D96).
+/// counts as failing, [`AlertReason::NoCheck`] (D9, D96). `reminders` is how often a search that
+/// keeps failing for the same reason is told again; it changes nothing else.
 ///
 /// A day equal to or before the stored state's `lastDay` is [`Decision::AlreadyDecided`], with the
 /// stored state unchanged. Otherwise the new state has `lastDay` the day.
 ///
-/// **The failure's `detail` goes into the alert for the owner's email only, and MUST NOT reach a
+/// **The failure's `detail` goes into the alert for the admins' email only, and MUST NOT reach a
 /// log or a function's answer (D92).**
 ///
 /// # Errors
@@ -142,6 +183,7 @@ pub fn decide(
     url: &str,
     state: Option<&AlertState>,
     check: Option<&CheckRecord>,
+    reminders: Reminders,
 ) -> Result<Decision, DecideError> {
     if let Some(check) = check
         && check.day != day
@@ -191,7 +233,7 @@ pub fn decide(
             },
             Some(_),
         ) => {
-            if days_after(last_told, day) >= REMINDER_DAYS {
+            if reminders.due(days_after(last_told, day)) {
                 (
                     failing(reason, since, day, day),
                     Some(AlertKind::Reminder {
@@ -244,7 +286,9 @@ mod tests {
     use history::{CheckRecord, CheckResult, UtcSeconds};
     use sailing::{CruiseLine, Date, Failure, FailureReason};
 
-    use super::{AlertKind, AlertState, DecideError, Decision, decide};
+    use std::num::NonZeroU32;
+
+    use super::{AlertKind, AlertState, DecideError, Decision, Reminders, decide};
     use crate::state::AlertReason;
 
     const URL: &str = "https://www.example.com/cruises?search=1&sort=asc";
@@ -282,21 +326,52 @@ mod tests {
         }
     }
 
-    /// Decides `on` and returns the new state and the alert's kind, which MUST be a decision.
+    /// Decides `on` with the default reminders and returns the new state and the alert's kind,
+    /// which MUST be a decision.
     fn step(
         state: Option<AlertState>,
         on: Date,
         check: Option<&CheckRecord>,
     ) -> (AlertState, Option<AlertKind>) {
-        match decide(on, CruiseLine::Celebrity, URL, state.as_ref(), check).expect("Decided") {
+        step_with(Reminders::DEFAULT, state, on, check)
+    }
+
+    /// [`step`], with `reminders`.
+    fn step_with(
+        reminders: Reminders,
+        state: Option<AlertState>,
+        on: Date,
+        check: Option<&CheckRecord>,
+    ) -> (AlertState, Option<AlertKind>) {
+        match decide(
+            on,
+            CruiseLine::Celebrity,
+            URL,
+            state.as_ref(),
+            check,
+            reminders,
+        )
+        .expect("Decided")
+        {
             Decision::Decided { state, alert } => (state, alert.map(|alert| alert.kind)),
             Decision::AlreadyDecided { .. } => panic!("Already decided {on}"),
         }
     }
 
-    /// Runs `days` from `first`, each failing with `why` or read, from `state`: the days that
-    /// alerted, with what.
+    /// Runs `days` from `first` with the default reminders, each failing with `why` or read, from
+    /// `state`: the days that alerted, with what.
     fn run(
+        state: Option<AlertState>,
+        first: u16,
+        days: u16,
+        why: Option<FailureReason>,
+    ) -> (Option<AlertState>, Vec<(u16, AlertKind)>) {
+        run_with(Reminders::DEFAULT, state, first, days, why)
+    }
+
+    /// [`run`], with `reminders`.
+    fn run_with(
+        reminders: Reminders,
         mut state: Option<AlertState>,
         first: u16,
         days: u16,
@@ -306,18 +381,148 @@ mod tests {
         for offset in first..first + days {
             let on = day(offset);
             let check = why.map_or_else(|| read(on), |why| failed(on, why));
-            let (next, kind) = step(state, on, Some(&check));
+            let (next, kind) = step_with(reminders, state, on, Some(&check));
             alerts.extend(kind.map(|kind| (offset, kind)));
             state = Some(next);
         }
         (state, alerts)
     }
 
+    fn every(days: u32) -> Reminders {
+        Reminders::Every(NonZeroU32::new(days).expect("Not zero"))
+    }
+
+    /// The days of a run of `days` failing days from day 0 that alerted, under `reminders`.
+    fn alerted_days(reminders: Reminders, days: u16) -> Vec<u16> {
+        let (_, alerts) = run_with(reminders, None, 0, days, Some(FailureReason::Refused));
+        alerts.into_iter().map(|(offset, _)| offset).collect()
+    }
+
+    // The reminder setting (E0.9-T02-S02, D147 4).
+
+    #[test]
+    fn the_reminder_setting_maps_from_the_settings_days() {
+        assert_eq!(Reminders::from_days(Some(7)), Reminders::DEFAULT);
+        assert_eq!(Reminders::default(), every(7));
+        assert_eq!(Reminders::from_days(Some(1)), every(1));
+        assert_eq!(Reminders::from_days(Some(30)), every(30));
+        assert_eq!(Reminders::from_days(None), Reminders::Never);
+        // The settings item never holds 0; were it given, it is every day, never a panic.
+        assert_eq!(Reminders::from_days(Some(0)), every(1));
+    }
+
+    #[test]
+    fn a_reminder_every_day_tells_each_failing_day() {
+        assert_eq!(alerted_days(every(1), 5), vec![0, 1, 2, 3, 4]);
+        let (_, alerts) = run_with(every(1), None, 0, 3, Some(FailureReason::Refused));
+        assert_eq!(
+            alerts[2],
+            (
+                2,
+                AlertKind::Reminder {
+                    reason: reason(FailureReason::Refused),
+                    since: day(0),
+                    days: 3
+                }
+            )
+        );
+    }
+
+    #[test]
+    fn a_reminder_every_two_days_is_due_on_the_second_day_after_the_telling() {
+        assert_eq!(alerted_days(every(2), 7), vec![0, 2, 4, 6]);
+    }
+
+    #[test]
+    fn the_default_reminds_every_seven_days() {
+        assert_eq!(alerted_days(Reminders::DEFAULT, 22), vec![0, 7, 14, 21]);
+        assert_eq!(alerted_days(every(7), 22), vec![0, 7, 14, 21]);
+    }
+
+    #[test]
+    fn a_reminder_every_thirty_days_is_due_on_the_thirtieth_day_and_not_the_twenty_ninth() {
+        assert_eq!(alerted_days(every(30), 30), vec![0]);
+        assert_eq!(alerted_days(every(30), 61), vec![0, 30, 60]);
+    }
+
+    #[test]
+    fn never_reminds_but_still_tells_the_first_day_a_reason_change_and_the_recovery() {
+        let never = Reminders::Never;
+        assert_eq!(alerted_days(never, 100), vec![0]);
+        // A changed reason is told, and nothing after it while it keeps failing.
+        let (state, _) = run_with(never, None, 0, 10, Some(FailureReason::Refused));
+        let (state, alerts) = run_with(never, state, 10, 40, Some(FailureReason::Challenge));
+        assert_eq!(
+            alerts,
+            vec![(
+                10,
+                AlertKind::ReasonChanged {
+                    from: reason(FailureReason::Refused),
+                    to: reason(FailureReason::Challenge)
+                }
+            )]
+        );
+        // The recovery is told, with every failing day counted.
+        let (state, alerts) = run_with(never, state, 50, 1, None);
+        assert_eq!(
+            alerts,
+            vec![(
+                50,
+                AlertKind::Recovered {
+                    since: day(0),
+                    days: 50
+                }
+            )]
+        );
+        // A new failure after it is told again.
+        let (_, alerts) = run_with(never, state, 51, 2, Some(FailureReason::Refused));
+        assert_eq!(
+            alerts,
+            vec![(
+                51,
+                AlertKind::StartedFailing {
+                    reason: reason(FailureReason::Refused)
+                }
+            )]
+        );
+    }
+
+    #[test]
+    fn a_shorter_setting_takes_effect_from_the_stored_last_telling() {
+        // Told on day 0 under the default; on day 3 the setting becomes every 2 days, so a reminder
+        // is due at once, 3 days after the telling.
+        let (state, alerts) = run(None, 0, 3, Some(FailureReason::Refused));
+        assert_eq!(alerts.len(), 1);
+        let (state, kind) = step_with(
+            every(2),
+            state,
+            day(3),
+            Some(&failed(day(3), FailureReason::Refused)),
+        );
+        assert!(
+            matches!(kind, Some(AlertKind::Reminder { days: 4, .. })),
+            "{kind:?}"
+        );
+        assert_eq!(
+            state,
+            AlertState::failing(reason(FailureReason::Refused), day(0), day(3), day(3))
+                .expect("State")
+        );
+    }
+
     #[test]
     fn a_first_failure_from_no_state_alerts_and_is_told_today() {
         let on = day(0);
         let check = failed(on, FailureReason::OtherMarket);
-        let decision = decide(on, CruiseLine::Norwegian, URL, None, Some(&check)).expect("Decided");
+        let decision = decide(
+            on,
+            CruiseLine::Norwegian,
+            URL,
+            None,
+            Some(&check),
+            Reminders::DEFAULT,
+        )
+        .expect("Decided");
         let Decision::Decided { state, alert } = decision else {
             panic!("Not decided")
         };
@@ -372,7 +577,15 @@ mod tests {
 
     #[test]
     fn a_day_with_no_check_counts_as_failing_with_no_check() {
-        let decision = decide(day(0), CruiseLine::Celebrity, URL, None, None).expect("Decided");
+        let decision = decide(
+            day(0),
+            CruiseLine::Celebrity,
+            URL,
+            None,
+            None,
+            Reminders::DEFAULT,
+        )
+        .expect("Decided");
         let Decision::Decided { state, alert } = decision else {
             panic!("Not decided")
         };
@@ -568,6 +781,7 @@ mod tests {
             URL,
             state.as_ref(),
             Some(&read(day(1))),
+            Reminders::DEFAULT,
         )
         .expect("Decided");
         let Decision::Decided { state, alert } = decision else {
@@ -665,7 +879,8 @@ mod tests {
                     CruiseLine::Celebrity,
                     URL,
                     Some(&state),
-                    check.as_ref()
+                    check.as_ref(),
+                    Reminders::DEFAULT,
                 ),
                 Ok(Decision::AlreadyDecided { state })
             );
@@ -677,7 +892,8 @@ mod tests {
                 CruiseLine::Celebrity,
                 URL,
                 Some(&healthy),
-                Some(&failed(day(3), FailureReason::Refused))
+                Some(&failed(day(3), FailureReason::Refused)),
+                Reminders::DEFAULT,
             ),
             Ok(Decision::AlreadyDecided { state: healthy })
         );
@@ -694,7 +910,8 @@ mod tests {
                     CruiseLine::Celebrity,
                     URL,
                     Some(&state),
-                    Some(&read(earlier))
+                    Some(&read(earlier)),
+                    Reminders::DEFAULT,
                 ),
                 Ok(Decision::AlreadyDecided { state })
             );
@@ -717,7 +934,8 @@ mod tests {
                         CruiseLine::Celebrity,
                         URL,
                         stored,
-                        Some(&read(check_day))
+                        Some(&read(check_day)),
+                        Reminders::DEFAULT,
                     ),
                     Err(DecideError::CheckForAnotherDay { day: on, check_day })
                 );
@@ -736,9 +954,15 @@ mod tests {
     #[test]
     fn debug_leaves_out_the_detail() {
         let check = failed(day(0), FailureReason::Refused);
-        let Decision::Decided { alert, .. } =
-            decide(day(0), CruiseLine::Celebrity, URL, None, Some(&check)).expect("Decided")
-        else {
+        let Decision::Decided { alert, .. } = decide(
+            day(0),
+            CruiseLine::Celebrity,
+            URL,
+            None,
+            Some(&check),
+            Reminders::DEFAULT,
+        )
+        .expect("Decided") else {
             panic!("Not decided")
         };
         let shown = format!("{:?}", alert.expect("An alert"));

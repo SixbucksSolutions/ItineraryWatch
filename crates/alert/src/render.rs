@@ -1,4 +1,4 @@
-//! The owner's email of a day's alerts: plain text (D96, D67).
+//! The admins' email of a day's alerts, one for each admin's zone: plain text (D96, D67, D147).
 
 use std::fmt;
 
@@ -37,7 +37,10 @@ pub const fn line_name(line: CruiseLine) -> &'static str {
     }
 }
 
-/// The owner's email of `day`'s alerts, or `None` when there is no alert.
+/// The admins' email of `day`'s alerts, in one admin's `zone`, or `None` when there is no alert.
+///
+/// The notifier renders it once for each admin, in that admin's own zone (D96 5, D147 3); every
+/// rendering of one day's alerts has the same subject.
 ///
 /// The subject is `ItineraryWatch: <n> search alerts on <YYYY-MM-DD>`, `alert` for 1. The body is a
 /// heading line, then each alert as its own block, with one blank line between blocks. A block is:
@@ -190,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn one_started_failing_alert_in_the_owners_zone() {
+    fn one_started_failing_alert_in_an_admins_zone() {
         let alerts = [started(
             FailureReason::OtherMarket,
             "The site answered for Canada.",

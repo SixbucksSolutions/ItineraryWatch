@@ -1,14 +1,28 @@
 {
-  "day": "2026-12-04",
-  "mode": "day",
-  "owner": {
+  "admins": {
+    "admins": 2,
     "alerts": 2,
     "alreadyClaimed": false,
     "error": null,
-    "ok": true,
+    "ok": false,
     "outcome": "sent",
+    "sends": [
+      {
+        "error": null,
+        "ok": true,
+        "recipient": 1
+      },
+      {
+        "error": "Email address is not verified: <address>",
+        "ok": false,
+        "recipient": 2
+      }
+    ],
+    "skipped": 1,
     "subject": "ItineraryWatch: 2 search alerts on 2026-12-04"
   },
+  "day": "2026-12-04",
+  "mode": "day",
   "searches": [
     {
       "alert": "recovered",

@@ -9,15 +9,14 @@ use sailing::Date;
 use uuid::Uuid;
 
 use crate::{
-    AlertState, Claim, DayRecord, DayResult, OwnedWatch, OwnedWatchStore, Owner, OwnerClaim,
+    AlertState, Claim, DayRecord, DayResult, OwnedWatch, OwnedWatchStore, OwnerClaim,
     OwnerDayRecord, ResultWrite, UnreadableWatch, Watch, WatchId, WatchStore, WatchWrite,
 };
 
 /// An in-memory store with the table's behaviour: a day is claimed once, a result is written once
 /// on a claim, and a search with no alert state has none.
 ///
-/// [`MemoryWatchStore::put_watch`] and [`MemoryWatchStore::set_owner`] stand in for Terry's own
-/// `put-item`, and [`MemoryWatchStore::put_unreadable_watch`] for an item of his that is not a valid
+/// [`MemoryWatchStore::put_watch`] stands in for Terry's own `put-item` of a v0.6 watch, and [`MemoryWatchStore::put_unreadable_watch`] for an item of his that is not a valid
 /// watch. [`MemoryWatchStore::cut_off_after`] makes it refuse every [`WatchStore`] write
 /// after a given number, as if the notifier stopped there; [`MemoryWatchStore::reconnect`] lets
 /// writes through again.
@@ -25,7 +24,6 @@ use crate::{
 pub struct MemoryWatchStore {
     /// Each watch's item by its id as stored: a watch, or an unreadable item.
     watches: BTreeMap<String, Result<Watch, UnreadableWatch>>,
-    owner: Option<Owner>,
     days: BTreeMap<(WatchId, Date), DayRecord>,
     owner_days: BTreeMap<Date, OwnerDayRecord>,
     alerts: BTreeMap<SearchId, AlertState>,
@@ -69,11 +67,6 @@ impl MemoryWatchStore {
         self.watches.insert(id, Err(unreadable));
     }
 
-    /// Sets the owner.
-    pub fn set_owner(&mut self, owner: Owner) {
-        self.owner = Some(owner);
-    }
-
     /// Lets `writes` more [`WatchStore`] writes through, then refuses every one with
     /// [`MemoryWatchError::CutOff`], storing nothing, until [`MemoryWatchStore::reconnect`].
     pub fn cut_off_after(&mut self, writes: usize) {
@@ -91,7 +84,7 @@ impl MemoryWatchStore {
         self.days.get(&(watch.clone(), day))
     }
 
-    /// The owner's day as stored, for a test to look at.
+    /// The admins' day (at the owner's key) as stored, for a test to look at.
     #[must_use]
     pub fn owner_day_record(&self, day: Date) -> Option<&OwnerDayRecord> {
         self.owner_days.get(&day)
@@ -115,10 +108,6 @@ impl WatchStore for MemoryWatchStore {
 
     fn watches(&self) -> Result<Vec<Result<Watch, UnreadableWatch>>, Self::Error> {
         Ok(self.watches.values().cloned().collect())
-    }
-
-    fn owner(&self) -> Result<Option<Owner>, Self::Error> {
-        Ok(self.owner.clone())
     }
 
     fn claim_day(

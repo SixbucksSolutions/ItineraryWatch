@@ -192,11 +192,14 @@ pub enum ResultWrite {
     AlreadyRecorded,
 }
 
-/// The owner's UTC day as stored: when the notifier claimed it and, once recorded, what it did
-/// with the day's alert email (`docs/history-table.md`, "The owner's day").
+/// The admins' UTC day as stored, at the owner's key `OWNER`, `DAY#<YYYY-MM-DD>` (E0.9-T02-S02,
+/// D147): when the notifier claimed it and, once recorded, what it did with the day's alert emails
+/// (`docs/history-table.md`, "The admins' day").
 ///
-/// It is a watch's day without the watch, and **holds no address** (D92): the one send, if any, is
-/// recipient 1, the owner. A record with no `result` is reported, and never sent again by itself.
+/// It is a watch's day without the watch, and **holds no address** (D92): each send is an admin's
+/// position, counted from 1 in the order of the admins' user ids; a day recorded before
+/// E0.9-T02-S02 holds at most one, recipient 1, the owner. A record with no `result` is reported,
+/// and never sent again by itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct OwnerDayRecord {
@@ -204,10 +207,10 @@ pub struct OwnerDayRecord {
     pub day: Date,
     /// When the day was claimed.
     pub claimed_at: UtcSeconds,
-    /// What the notifier did, once it recorded it: [`Outcome::Sent`] with the one send, which
-    /// worked; [`Outcome::SendFailed`] with the one send, which did not (E0.7-T03-S02, D103); or
-    /// [`Outcome::Quiet`] with none. A record written before E0.7-T03-S02 holds `sent` for a send
-    /// that failed too.
+    /// What the notifier did, once it recorded it: [`Outcome::Sent`] with a send for each admin, at
+    /// least one of which worked; [`Outcome::SendFailed`] with a send for each admin, none of which
+    /// worked (E0.7-T03-S02, D103, D113); or [`Outcome::Quiet`] with none. A record written before
+    /// E0.7-T03-S02 holds `sent` for a send that failed too.
     pub result: Option<DayResult>,
 }
 
