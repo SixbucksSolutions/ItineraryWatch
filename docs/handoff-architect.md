@@ -23,15 +23,21 @@ RFC 2119 keywords; the capitals are load-bearing.
    left unpushed on the host on 2026-12-05.
 4. **Send the keeper one line with `SendMessage`** saying the architect has started, or, after a
    `/clear`, that it is back with fresh context.
-5. **v0.7 and v0.8 are accepted** (D130, D146). **Start from
-   [docs/handoff-v0.8-to-v0.9.md](handoff-v0.8-to-v0.9.md)**, which has its own "Start here": v0.8's
-   end, its step g, and v0.9's open questions. No dev lead and no milestone is open.
-6. **Check the first summary that carries sailing links** (D120, 2; D138; D144, 2), due from the
-   notifier's run at 10:30am UTC on 2026-12-07, when Terry has one: **each link is an id link,
-   `/sailings/<uuid>`**, and opens its sailing's page. Its outcome is added to step g of
-   `docs/runs/v0.8-web-app.md`.
-7. **Lay out v0.9 with Terry** before any turn starts (D18, D42), from the questions in the
-   handoff above.
+5. **v0.7 and v0.8 are accepted** (D130, D146), and **v0.9 is laid out and approved** (D147 to
+   D149): [docs/epics/v0.9.md](epics/v0.9.md), epic card #31 In Progress, story cards #89 to #99
+   in Ready For Work, and the `v0.9` milestone running (cap 23 hours). **No dev lead and no turn
+   milestone is open, and no turn starts until Terry says "Start T01".** Do not lay v0.9 out again.
+6. **Check the first summary that carries sailing links** (D144, 2; step g of
+   [docs/handoff-v0.8-to-v0.9.md](handoff-v0.8-to-v0.9.md)), due from the notifier's run at
+   10:30am UTC on 2026-12-07, when Terry has one: **each link is an id link, `/sailings/<uuid>`**,
+   and opens its sailing's page. Its outcome is added to step g of `docs/runs/v0.8-web-app.md`.
+7. **On Terry's "Start T01"**: ask the keeper for T01's plan lease and its GO-AHEAD, start the dev
+   lead `ItineraryWatch v0.9 T01 dev lead (EC2)` with a full brief ("How the work is run"), check
+   its model and effort (D94), then add `v0.9-T01` (cap 3.75 hours, cards #89 to #92) to
+   `scripts/milestones.json` and tell the keeper. **T01-S01 merges first, and only after Terry has
+   set `ITINERARYWATCH_INSTANCE`**, walked through one step at a time from the JSON its PR gives;
+   **T01-S02 merges only after Terry applies `itinerarywatch-cfn-exec`'s new version** (the epic's
+   "What Terry provides").
 
 ## How the work is run
 
