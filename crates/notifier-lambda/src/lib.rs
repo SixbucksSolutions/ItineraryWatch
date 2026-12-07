@@ -21,10 +21,10 @@
 //!   starts (`checker_lambda::utc_day`); **the day's searches, every distinct search the watches
 //!   hold, read from the data table's watches** ([`days_run`], `checker::days_searches`, since
 //!   E0.7-T02-S02, D104), whose name is `ITINERARYWATCH_TABLE`; and every watch, the admins and
-//!   the settings, from that table. **`ITINERARYWATCH_SEARCHES` is no longer required, and is ignored if set.**
-//!   A search's `index` in the answer is its place among the day's searches, in the order of its
-//!   id. **A day's run that cannot read the watches at all is refused** ([`Refused::Watches`]),
-//!   before any claim or send, since it could not know the day's searches.
+//!   the settings, from that table. **`ITINERARYWATCH_SEARCHES` is no longer required, and is
+//!   ignored if set.** A search's `index` in the answer is its place among the day's searches, in
+//!   the order of its id. **A day's run that cannot read the watches at all is refused**
+//!   ([`Refused::Watches`]), before any claim or send, since it could not know the day's searches.
 //! - **`{"rehearsal": n}` is a rehearsal of step `n`** ([`Mode::Rehearsal`]): it reads
 //!   `itinerarywatch-rehearsal` (`rehearsal_lambda::REHEARSAL_TABLE`), fixed in code, for the
 //!   step's day (`Step::day`), and decides **one watch fixed in code** ([`rehearsal_watch`]),

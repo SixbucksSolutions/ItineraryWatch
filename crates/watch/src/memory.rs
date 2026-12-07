@@ -16,10 +16,11 @@ use crate::{
 /// An in-memory store with the table's behaviour: a day is claimed once, a result is written once
 /// on a claim, and a search with no alert state has none.
 ///
-/// [`MemoryWatchStore::put_watch`] stands in for Terry's own `put-item` of a v0.6 watch, and [`MemoryWatchStore::put_unreadable_watch`] for an item of his that is not a valid
-/// watch. [`MemoryWatchStore::cut_off_after`] makes it refuse every [`WatchStore`] write
-/// after a given number, as if the notifier stopped there; [`MemoryWatchStore::reconnect`] lets
-/// writes through again.
+/// [`MemoryWatchStore::put_watch`] stands in for Terry's own `put-item` of a v0.6 watch, and
+/// [`MemoryWatchStore::put_unreadable_watch`] for an item of his that is not a valid watch.
+/// [`MemoryWatchStore::cut_off_after`] makes it refuse every [`WatchStore`] write after a given
+/// number, as if the notifier stopped there; [`MemoryWatchStore::reconnect`] lets writes through
+/// again.
 #[derive(Clone, Debug, Default)]
 pub struct MemoryWatchStore {
     /// Each watch's item by its id as stored: a watch, or an unreadable item.
