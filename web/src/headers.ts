@@ -1,8 +1,8 @@
-// Cloudflare's `_headers` file for the Worker's static assets, built from `instance.json` at build
-// time (E0.8-T01-S01, D40, D120 8). RFC 2119 keywords; the capitals are load-bearing.
+// Cloudflare's `_headers` file for the Worker's static assets, built from the instance's values at
+// build time (E0.8-T01-S01, D40, D120 8). RFC 2119 keywords; the capitals are load-bearing.
 //
 // `vite.config.ts` writes it into the build output, beside `index.html`, so that the Content
-// Security Policy's API origin follows `instance.json` and is never written twice.
+// Security Policy's API origin follows the instance's values and is never written twice.
 //
 // - **Every response is `no-cache`**: `index.html`, which the Worker also serves for every path it
 //   does not hold, MUST be revalidated on each load, so that a deploy reaches every browser at once.
@@ -13,8 +13,8 @@
 //   under a name a later build MAY serve again. The `/*` rule's `Cache-Control` is detached first,
 //   since Cloudflare joins two values of one header with a comma.
 // - **The Content Security Policy allows only the app's own scripts, styles, images and fonts;
-//   connections to the API's origin and Clerk's Frontend API's origin, both from `instance.json`;
-//   and workers from `blob:` URLs, which Clerk's package makes for its session's timers**
+//   connections to the API's origin and Clerk's Frontend API's origin, both from the instance's
+//   values; and workers from `blob:` URLs, which Clerk's package makes for its session's timers**
 //   (E0.8-T02-S01, `web/README.md`). Nothing that only Clerk's UI components, its CAPTCHA or its
 //   sign-in forms need is allowed: the Account Portal hosts those. No inline script or style MAY
 //   be allowed.
@@ -96,7 +96,7 @@ export function headersFile(instance: Instance, hashed: readonly string[]): stri
     return rule(`/${path}`, ["! Cache-Control", IMMUTABLE]);
   });
   return [
-    "# Written by vite.config.ts from instance.json (web/README.md). Do not edit the built copy.",
+    "# Written by vite.config.ts from ITINERARYWATCH_INSTANCE (web/README.md). Do not edit the built copy.",
     every,
     ...immutable,
     "",

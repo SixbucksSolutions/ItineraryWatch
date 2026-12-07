@@ -7,6 +7,9 @@ crates/target/
 # Wrangler's own scratch folder in web/ (E0.8-T01-S01).
 .wrangler/
 
+# The Worker's configuration that web/'s build writes from the instance's values (E0.9-T01-S01).
+web/wrangler.generated.json
+
 # The CDK app in infra/.
 infra/cdk.out/
 infra/.venv/

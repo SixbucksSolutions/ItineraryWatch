@@ -16,7 +16,6 @@ import pytest
 from aws_cdk import Stack
 from aws_cdk.assertions import Template
 
-from app import build
 from itinerarywatch_infra.app_stack import (
     CHECKER_STORE_SECONDS_PER_SEARCH,
     CHECKER_TIMEOUT_SECONDS,
@@ -39,6 +38,7 @@ from itinerarywatch_infra.app_stack import (
 )
 from itinerarywatch_infra.config import REHEARSAL_TABLE_NAME
 from itinerarywatch_infra.searches import CELEBRITY_CANONICAL_PREFIX, canonical_search
+from tests.instance import build_with
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -49,7 +49,8 @@ WORKFLOWS = CRATES.parent / ".github" / "workflows"
 ACCOUNT = "123456789012"
 APP = "itinerarywatch-app"
 OIDC_HOST = "token.actions.githubusercontent.com"
-SUBJECT = "repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main"
+# The example's repository, `example-owner/itinerarywatch`, by its immutable subject.
+SUBJECT = "repo:example-owner@999999990001/itinerarywatch@999999990002:ref:refs/heads/main"
 BOUNDARY_ARN = f"arn:aws:iam::{ACCOUNT}:policy/itinerarywatch-boundary"
 REHEARSAL = "itinerarywatch-rehearsal"
 REHEARSAL_ROLE = "itinerarywatch-rehearsal-execution"
@@ -85,7 +86,7 @@ def _placeholder_account(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _template(context: Mapping[str, object] | None = None) -> Template:
     # No asset is bundled, so that the tests build no Rust; `cdk synth` in CI builds it.
-    app = build({"aws:cdk:bundling-stacks": [], **(context or {})})
+    app = build_with(context)
     stack = app.node.find_child(APP)
     assert isinstance(stack, Stack)
     return Template.from_stack(stack)
@@ -542,7 +543,7 @@ def test_the_probe_invoker_is_unchanged() -> None:
 
 
 def test_the_invoker_follows_the_configured_repository() -> None:
-    """A self-hoster's repository and branch reach the invoker's trust, as the probe's do."""
+    """Another instance's repository and branch reach the invoker's trust, as the probe's do."""
     _, role = _role(
         _template(
             {
@@ -589,7 +590,10 @@ def test_each_workflow_runs_by_hand_on_main_with_the_history_role(workflow: str)
     assert "    if: github.ref == 'refs/heads/main'\n" in text
     assert not re.search(r"^\s+environment:", text, re.MULTILINE), "Only a comment names it"
     assert set(re.findall(r"secrets\.(\w+)", text)) == {"AWS_ACCOUNT_ID"}, "No other secret"
-    assert "vars." not in text, "A variable is printed in clear in the log (D92)"
+    # One variable, the instance's region alone, and no other (D92, D147 6; test_workflows.py).
+    region = "  AWS_REGION: ${{ fromJSON(vars.ITINERARYWATCH_INSTANCE).awsRegion }}\n"
+    assert text.count("vars.") == 1
+    assert region in text
     assert "id-token: write" in text
     assert f"role/{INVOKER_ROLE}\n" in text
     assert "mask-aws-account-id: true" in text

@@ -9,20 +9,24 @@ run by the runner's own `python3`, which MAY be older:
     uv run --locked python -I ../scripts/api_cname.py <outputs.json>
 
 `<outputs.json>` is the file `cdk deploy --outputs-file` writes. The Cloudflare API token is read
-from `CLOUDFLARE_API_TOKEN` and the zone's id from `CLOUDFLARE_ZONE_ID`, both from the environment
-only, never from an argument.
+from `CLOUDFLARE_API_TOKEN`, and the zone's id from `cloudflareZoneId` in the instance's values,
+the JSON in `ITINERARYWATCH_INSTANCE` (D147, 6), both from the environment only, never from an
+argument. The zone's id is not secret.
 
 - **It MUST touch no record but the one CNAME the stack's output `ApiDomainName` names**, such as
-  `api.itinerarywatch.com`: it lists the records of exactly that name, of every type, through
+  `api.example.com`: it lists the records of exactly that name, of every type, through
   Cloudflare's API v4; it updates the one CNAME when its target, proxy or TTL is not right, makes
   it when there is none, and **refuses, writing nothing, when the name holds a record of another
   type or more than one CNAME**.
 - **The record is DNS only**: `proxied: false` and `ttl: 1`, Cloudflare's automatic TTL. No CDN
   (D104).
-- **It skips with a `::notice::` and exits 0** when the outputs name no custom domain (no
-  `apiCertificateId`), or when the token or the zone's id is not set.
+- **It skips with a `::notice::` and exits 0** when the outputs name no custom domain (a `null`
+  `apiCertificateId`), when the token is not set, or when the instance's `cloudflareZoneId` is
+  `null`, for an instance whose DNS is not on Cloudflare.
 - **It exits 1 with an `::error::`** when the outputs file cannot be read, a value is not of its
-  shape, or a Cloudflare call fails: an HTTP error, `success` not true, a body that is not JSON, a
+  shape, `ITINERARYWATCH_INSTANCE` is not set, lacks `cloudflareZoneId` or holds one that is
+  neither `null` nor a zone's id of its shape, or a Cloudflare
+  call fails: an HTTP error, `success` not true, a body that is not JSON, a
   connection error or a timeout. A wrong record is never silent.
 - **It MUST NOT print the token or any of Cloudflare's response bodies**, which can carry account
   details: its log names only the record, its target and what was done, and a failure only the call
@@ -54,7 +58,8 @@ STACK = "itinerarywatch-app"
 DOMAIN_OUTPUT = "ApiDomainName"
 TARGET_OUTPUT = "ApiDomainTarget"
 TOKEN_VARIABLE = "CLOUDFLARE_API_TOKEN"  # noqa: S105 - The variable's name, not a token.
-ZONE_VARIABLE = "CLOUDFLARE_ZONE_ID"
+INSTANCE_VARIABLE = "ITINERARYWATCH_INSTANCE"
+ZONE_KEY = "cloudflareZoneId"
 # How long one call MAY take, in seconds.
 TIMEOUT_SECONDS = 30
 # Cloudflare's automatic TTL.
@@ -181,10 +186,35 @@ def _say(line: str) -> None:
     sys.stdout.write(line + "\n")
 
 
-def _checked_zone(zone: str) -> str:
-    """Return the zone's id, or refuse one that is not 32 lowercase hexadecimal characters."""
-    if _ZONE_PATTERN.fullmatch(zone) is None:
-        message = f"{ZONE_VARIABLE} is not a zone's id, 32 lowercase hexadecimal characters."
+def zone_of(environment: dict[str, str]) -> str | None:
+    """Return the zone's id from the instance's values, or refuse one missing or not of its shape.
+
+    The instance's JSON was checked whole by synthesis before the deploy; this reads the one value,
+    and checks it again, since it becomes part of the calls' URLs. `null` is no zone: the instance's
+    DNS is not on Cloudflare.
+    """
+    text = environment.get(INSTANCE_VARIABLE, "")
+    if not text.strip():
+        message = f"{INSTANCE_VARIABLE} is not set."
+        raise RefusedError(message)
+    try:
+        values = json.loads(text)
+    except json.JSONDecodeError:
+        message = f"{INSTANCE_VARIABLE} is not JSON."
+        raise RefusedError(message) from None
+    if not isinstance(values, dict) or ZONE_KEY not in values:
+        message = (
+            f"{INSTANCE_VARIABLE}'s {ZONE_KEY} is missing; it is `null` for DNS not on Cloudflare."
+        )
+        raise RefusedError(message)
+    zone = values[ZONE_KEY]
+    if zone is None:
+        return None
+    if not isinstance(zone, str) or _ZONE_PATTERN.fullmatch(zone) is None:
+        message = (
+            f"{INSTANCE_VARIABLE}'s {ZONE_KEY} is not a zone's id, 32 lowercase hexadecimal"
+            " characters, or `null`."
+        )
         raise RefusedError(message)
     return zone
 
@@ -194,18 +224,21 @@ def run(outputs_path: Path, environment: dict[str, str], api: str = CLOUDFLARE_A
     try:
         outputs = outputs_of(outputs_path)
         if outputs is None:
-            _say("::notice::The stack has no custom domain (no apiCertificateId); skipped.")
+            _say("::notice::The stack has no custom domain (apiCertificateId is null); skipped.")
             return 0
         domain, target = outputs
         token = environment.get(TOKEN_VARIABLE, "")
-        zone = environment.get(ZONE_VARIABLE, "")
         if not token:
             _say(f"::notice::{TOKEN_VARIABLE} is not set; the CNAME {domain} was not checked.")
             return 0
-        if not zone:
-            _say(f"::notice::{ZONE_VARIABLE} is not set; the CNAME {domain} was not checked.")
+        zone = zone_of(environment)
+        if zone is None:
+            _say(
+                f"::notice::{INSTANCE_VARIABLE}'s {ZONE_KEY} is null, so its DNS is not on"
+                f" Cloudflare; the CNAME {domain} was not checked."
+            )
             return 0
-        done = point(domain, target, _checked_zone(zone), token, api)
+        done = point(domain, target, zone, token, api)
     except RefusedError as refusal:
         _say(f"::error::{refusal}")
         return 1

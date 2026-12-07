@@ -16,7 +16,6 @@ import pytest
 from aws_cdk import Stack
 from aws_cdk.assertions import Template
 
-from app import build
 from itinerarywatch_infra.app_stack import (
     DYNAMODB_CALL_TIMEOUT_SECONDS,
     LAMBDA_MAX_TIMEOUT_SECONDS,
@@ -29,6 +28,7 @@ from itinerarywatch_infra.config import (
     SAILING_IDS_EXECUTION_ROLE_NAME,
     SAILING_IDS_FUNCTION_NAME,
 )
+from tests.instance import build_with
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -56,7 +56,7 @@ def _placeholder_account(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _template(context: Mapping[str, object] | None = None) -> Template:
     # No asset is bundled, so that the tests build no Rust; `cdk synth` in CI builds it.
-    app = build({"aws:cdk:bundling-stacks": [], **(context or {})})
+    app = build_with(context)
     stack = app.node.find_child(APP)
     assert isinstance(stack, Stack)
     return Template.from_stack(stack)

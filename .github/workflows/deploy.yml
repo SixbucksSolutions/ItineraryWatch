@@ -1,16 +1,25 @@
 # RFC 2119 keywords; the capitals are load-bearing.
 #
 # Deploys the application stack on each push to main (D43, D44, D48): it assumes the GitHub deploy
-# role through OIDC and runs `cdk deploy itinerarywatch-app` in us-east-2. No AWS key is stored: the
-# role's short-lived credentials come from GitHub's OIDC token. It reads one repository secret,
-# `AWS_DEPLOY_ROLE_ARN`, which is not a credential (D92).
+# role through OIDC and runs `cdk deploy itinerarywatch-app` in the instance's region. No AWS key is
+# stored: the role's short-lived credentials come from GitHub's OIDC token. It reads one repository
+# secret, `AWS_DEPLOY_ROLE_ARN`, which is not a credential (D92).
 #
-# After the deploy it points the CNAME `api.itinerarywatch.com` at the API's custom domain (D116),
-# through Cloudflare's API v4, with the repository secret `CLOUDFLARE_API_TOKEN`, which only this job
-# reads, and the repository variable `CLOUDFLARE_ZONE_ID`, which is not secret. It reads the domain
-# and its target from the deploy's outputs file, with no AWS call of its own. It skips with a notice
-# when the stack has no custom domain, or either is not set; a failed Cloudflare call fails the job.
-# It MUST NOT print the token, the outputs file or Cloudflare's answers (scripts/api_cname.py).
+# The instance's values (D147, 6) are the repository variable `ITINERARYWATCH_INSTANCE`, a JSON
+# object that holds no secret (infra/README.md, "The instance's values"). This workflow is the only
+# one that reads it, once in the AWS job's `env:` and once in the web job's: the CDK app reads it
+# from its environment, the job takes its region and bootstrap qualifier from it, and the web build
+# writes its configuration from it. Synthesis stops, naming the variable or the value, when it is
+# not set or a value is missing or malformed; the job's first step stops before any AWS step when
+# it is not set or holds no region or qualifier.
+#
+# After the deploy it points the CNAME the stack's output `ApiDomainName` names at the API's custom
+# domain (D116), through Cloudflare's API v4, with the repository secret `CLOUDFLARE_API_TOKEN`,
+# which only this job reads, and the zone's id from the instance's `cloudflareZoneId`, which is not
+# secret. It reads the domain and its target from the deploy's outputs file, with no AWS call of its
+# own. It skips with a notice when the stack has no custom domain or the token is not set; a failed
+# Cloudflare call fails the job. It MUST NOT print the token, the outputs file or Cloudflare's
+# answers (scripts/api_cname.py).
 #
 # Then a second job, `sailing-ids`, gives every sailing in the data table its id (E0.8-T06-S01,
 # D143 5): it invokes the backfill, itinerarywatch-sailing-ids, once, synchronously, with exactly
@@ -26,9 +35,9 @@
 #
 # Then a third job, `web`, builds the web app in web/ from the same commit and deploys it to
 # Cloudflare Workers with `wrangler deploy` (D40, D120 3, E0.8-T01-S01): a Worker with assets and no
-# code, on its custom domain `itinerarywatch.com`, whose DNS record Cloudflare makes itself. It runs
-# only once the AWS job and the `sailing-ids` job have succeeded, so the API's CORS is live first,
-# and the web app, which links each sailing by its id, goes live only on a table where every
+# code, on its custom domain, the instance's `domain`, whose DNS record Cloudflare makes itself. It
+# runs only once the AWS job and the `sailing-ids` job have succeeded, so the API's CORS is live
+# first, and the web app, which links each sailing by its id, goes live only on a table where every
 # sailing has one (D143 5). It holds no AWS credential and no OIDC token:
 # `configure-aws-credentials` exports the role's keys to every later step of its own job, and the
 # web build runs the code of hundreds of npm packages. It reads two
@@ -43,8 +52,9 @@
 #   assumes are Terry's, and so is the bootstrap (D43, D48): CI never changes its own role. The stack
 #   is therefore named, with --exclusively, and --all is never used.
 # - Name a GitHub environment (`environment:`), in any job. A job that does gets another OIDC `sub`,
-#   and each role's trust policy accepts only GitHub's immutable subject for main (D50, D143 5):
-#   `repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main`.
+#   and each role's trust policy accepts only GitHub's immutable subject for main (D50, D143 5),
+#   `repo:<owner>@<owner id>/<repository>@<repository id>:ref:refs/heads/main`, from the
+#   instance's `githubRepository`, `githubOwnerId` and `githubRepositoryId`.
 # - Cancel a running deploy: the concurrency group queues a later push behind it.
 # - Run on a pull request: only main's `sub` is trusted, and a deploy is for reviewed code only.
 #
@@ -83,8 +93,6 @@ permissions:
 env:
   # The CDK CLI's version, pinned. Keep it equal to infra.yml's and the one in infra/README.md.
   CDK_CLI_VERSION: 2.1149.0
-  # The Region is not a setting (D39).
-  AWS_REGION: us-east-2
   # The cargo-lambda release and the ziglang it links the arm64 build with, as rust.yml pins them.
   CARGO_LAMBDA_VERSION: 1.9.2
   ZIGLANG_VERSION: 0.17.1
@@ -96,11 +104,42 @@ jobs:
     defaults:
       run:
         working-directory: infra
+    env:
+      # The instance's values (D147, 6): the CDK app reads them from here, and so does the CNAME
+      # step. Not a secret: the variable holds none.
+      ITINERARYWATCH_INSTANCE: ${{ vars.ITINERARYWATCH_INSTANCE }}
+    # The region, for the `sailing-ids` job, which reads no variable of its own.
+    outputs:
+      region: ${{ steps.instance.outputs.region }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      # The region the credentials step and the deploy use, and the bootstrap's toolkit stack,
+      # `CDKToolkit-<qualifier>`, which `cdk bootstrap` made (infra/README.md). It fails before any
+      # AWS step, with the cause, when the variable is not set or holds no region or qualifier of
+      # its shape; synthesis checks every other value, naming it.
+      - name: Read the instance's region and bootstrap qualifier
+        id: instance
+        run: |
+          if [ -z "$ITINERARYWATCH_INSTANCE" ]; then
+            echo "::error::The repository variable ITINERARYWATCH_INSTANCE is empty or not set. infra/README.md, \"The instance's values\", says what it holds."
+            exit 1
+          fi
+          if ! region="$(jq -er '.awsRegion | strings | select(test("^[a-z]{2}(-[a-z]+)+-[1-9][0-9]?$"))' <<< "$ITINERARYWATCH_INSTANCE" 2> /dev/null)"; then
+            echo "::error::ITINERARYWATCH_INSTANCE's awsRegion is missing or is not a Region's name."
+            exit 1
+          fi
+          if ! qualifier="$(jq -er '.bootstrapQualifier | strings | select(test("^[A-Za-z0-9]{1,10}$"))' <<< "$ITINERARYWATCH_INSTANCE" 2> /dev/null)"; then
+            echo "::error::ITINERARYWATCH_INSTANCE's bootstrapQualifier is missing or is not 1 to 10 letters and digits."
+            exit 1
+          fi
+          echo "AWS_REGION=$region" >> "$GITHUB_ENV"
+          echo "CDK_TOOLKIT_STACK_NAME=CDKToolkit-$qualifier" >> "$GITHUB_ENV"
+          echo "region=$region" >> "$GITHUB_OUTPUT"
+          echo "The instance's region is $region, and its toolkit stack CDKToolkit-$qualifier."
 
       # Fails before any AWS step, with the cause, when the secret is missing: the credentials
       # step would otherwise fail with a message that does not say what to set. It runs after the
@@ -171,25 +210,26 @@ jobs:
 
       # The application stack only. --exclusively keeps its dependencies out, and `--all` MUST NOT be
       # used: it would deploy itinerarywatch-deploy-role, which is Terry's. The CDK CLI runs the app,
-      # which reads the account from the credentials above, needs no context lookup, and builds the
-      # Rust functions with `cargo lambda build --release --arm64 --locked`.
+      # which reads the account from the credentials above and the instance's values from
+      # ITINERARYWATCH_INSTANCE, needs no context lookup, and builds the Rust functions with
+      # `cargo lambda build --release --arm64 --locked`. The toolkit stack is the instance's.
       # The outputs file holds the stack's outputs, none of which holds the account id: the DKIM
       # records, and the API's domain and its regional target. It is written outside the
       # repository, and is never printed.
       - name: Deploy the application stack
         env:
           CDK_DISABLE_VERSION_CHECK: "1"
-        run: npx --yes "aws-cdk@${CDK_CLI_VERSION}" deploy itinerarywatch-app --exclusively --require-approval never --no-notices --outputs-file "$RUNNER_TEMP/cdk-outputs.json"
+        run: npx --yes "aws-cdk@${CDK_CLI_VERSION}" deploy itinerarywatch-app --exclusively --require-approval never --no-notices --toolkit-stack-name "$CDK_TOOLKIT_STACK_NAME" --outputs-file "$RUNNER_TEMP/cdk-outputs.json"
 
       # D116: the one CNAME the output ApiDomainName names, created or updated to the output
-      # ApiDomainTarget, DNS only. The token reaches the script through its environment only.
+      # ApiDomainTarget, DNS only. The token reaches the script through its environment only, and
+      # the zone's id through the instance's values, the job's ITINERARYWATCH_INSTANCE.
       # It runs on infra/'s pinned Python through uv, which `uv sync` installed: its syntax needs
       # Python 3.14 or later, and `python3` here is the runner's own, first on the PATH through the
       # cargo-lambda venv, which MAY be older.
       - name: Point the API's CNAME at its domain
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
         run: uv run --locked python -I ../scripts/api_cname.py "$RUNNER_TEMP/cdk-outputs.json"
 
   # E0.8-T06-S01, D143 5: every sailing in the data table given its id, by the function the AWS job
@@ -203,6 +243,8 @@ jobs:
       id-token: write
       contents: read
     env:
+      # The instance's region, which the AWS job read.
+      AWS_REGION: ${{ needs.deploy.outputs.region }}
       SAILING_IDS_FUNCTION: itinerarywatch-sailing-ids
       # One attempt only: the AWS CLI otherwise retries a timed-out or throttled call, which would
       # run the backfill again.
@@ -287,6 +329,9 @@ jobs:
       # Wrangler's telemetry is off, and it writes no log file of its own.
       WRANGLER_SEND_METRICS: "false"
       WRANGLER_WRITE_LOGS: "false"
+      # The instance's values (D147, 6): the build writes the web app's configuration from them,
+      # and the deploy takes the Worker's custom domain from them. Not a secret: it holds none.
+      ITINERARYWATCH_INSTANCE: ${{ vars.ITINERARYWATCH_INSTANCE }}
     defaults:
       run:
         working-directory: web
@@ -306,19 +351,23 @@ jobs:
       - name: Install the web app's dependencies
         run: npm ci --ignore-scripts
 
-      # The build writes web/dist/, with _headers from web/instance.json, and the check proves that
-      # _headers gives every hashed file its immutable rule (web/README.md).
+      # The build writes web/dist/, its configuration and _headers, and the Worker's configuration
+      # web/wrangler.generated.json, whose one route is the instance's domain, from
+      # ITINERARYWATCH_INSTANCE; the check proves that _headers gives every hashed file its
+      # immutable rule (web/README.md).
       - name: Build the web app
         run: |
           npm run build
           npm run check:headers
 
-      # D40, D120 3: `wrangler deploy` with web/wrangler.jsonc, through web/scripts/deploy.ts. A
-      # secret cannot be tested in `if:`, so the step tests its environment and skips with a notice,
-      # naming only the missing secret, when either is not set. Otherwise wrangler's exit status is
-      # the step's. `WRANGLER_LOG=warn` keeps wrangler to its warnings and errors: after a refused
-      # call it runs `whoami`, whose account table, at its `log` level, would print the account's
-      # name. Both secrets are masked; neither is printed or passed on the command line.
+      # D40, D120 3: `wrangler deploy --config wrangler.generated.json`, the configuration the build
+      # wrote from web/wrangler.jsonc with the instance's domain as the Worker's custom domain,
+      # through web/scripts/deploy.ts. A secret cannot be tested in `if:`, so the step tests its
+      # environment and skips with a notice, naming only the missing secret, when either is not set.
+      # Otherwise wrangler's exit status is the step's. `WRANGLER_LOG=warn` keeps wrangler to its
+      # warnings and errors: after a refused call it runs `whoami`, whose account table, at its `log`
+      # level, would print the account's name. Both secrets are masked; neither is printed or passed
+      # on the command line.
       - name: Deploy the web app
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}

@@ -1,5 +1,16 @@
-"""Settings an instance's owner MAY change, read from CDK context (D3)."""
+"""An instance's settings: its values from `ITINERARYWATCH_INSTANCE` (D3, D147 6), and context.
 
+RFC 2119 keywords; the capitals are load-bearing.
+
+Every value that differs between instances and is not a secret comes from one JSON object, the
+repository variable `ITINERARYWATCH_INSTANCE`, which the deploy puts in the CDK app's environment
+under the same name. No value of any instance MAY be a default here: a missing or malformed value
+stops synthesis, naming it. `instance.example.json`, at the repository's root, holds an example
+with `example.com` values, which CI and the tests use.
+"""
+
+import base64
+import binascii
 import json
 import os
 import re
@@ -9,14 +20,51 @@ from typing import TYPE_CHECKING
 from aws_cdk import Environment
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from constructs import Construct
 
-# Every AWS resource of an ItineraryWatch instance lives in this region (D39).
-REGION = "us-east-2"
+# The environment variable the CDK app reads the instance's JSON from, named as the repository
+# variable `deploy.yml` copies into it.
+INSTANCE_VARIABLE = "ITINERARYWATCH_INSTANCE"
 
-# ItineraryWatch's own bootstrap qualifier, so that its bootstrap roles and assets bucket never
-# mix with anything else in a shared account (D46). `cdk bootstrap` MUST be given the same one.
-DEFAULT_BOOTSTRAP_QUALIFIER = "itinwatch"
+# The JSON's keys, each documented in infra/README.md ("The instance's values").
+KEY_DOMAIN = "domain"
+KEY_API_DOMAIN = "apiDomainName"
+KEY_WEB_ORIGIN = "webOrigin"
+KEY_CLERK_ISSUER = "clerkIssuer"
+KEY_CLERK_PUBLIC_KEY = "clerkPublicKey"
+KEY_CLERK_PUBLISHABLE_KEY = "clerkPublishableKey"
+KEY_CLERK_FRONTEND_API_ORIGIN = "clerkFrontendApiOrigin"
+KEY_EMAIL_DOMAIN = "emailDomain"
+KEY_EMAIL_SENDER = "emailSender"
+KEY_AWS_REGION = "awsRegion"
+KEY_CHECKER_SCHEDULE_TIME = "checkerScheduleTime"
+KEY_API_CERTIFICATE_ID = "apiCertificateId"
+KEY_CLOUDFLARE_ZONE_ID = "cloudflareZoneId"
+KEY_GITHUB_REPOSITORY = "githubRepository"
+KEY_GITHUB_OWNER_ID = "githubOwnerId"
+KEY_GITHUB_REPOSITORY_ID = "githubRepositoryId"
+KEY_BOOTSTRAP_QUALIFIER = "bootstrapQualifier"
+INSTANCE_KEYS = (
+    KEY_DOMAIN,
+    KEY_API_DOMAIN,
+    KEY_WEB_ORIGIN,
+    KEY_CLERK_ISSUER,
+    KEY_CLERK_PUBLIC_KEY,
+    KEY_CLERK_PUBLISHABLE_KEY,
+    KEY_CLERK_FRONTEND_API_ORIGIN,
+    KEY_EMAIL_DOMAIN,
+    KEY_EMAIL_SENDER,
+    KEY_AWS_REGION,
+    KEY_CHECKER_SCHEDULE_TIME,
+    KEY_API_CERTIFICATE_ID,
+    KEY_CLOUDFLARE_ZONE_ID,
+    KEY_GITHUB_REPOSITORY,
+    KEY_GITHUB_OWNER_ID,
+    KEY_GITHUB_REPOSITORY_ID,
+    KEY_BOOTSTRAP_QUALIFIER,
+)
 
 # The tag every resource carries, and the prefix of every name that is set (D46).
 PROJECT_TAG_KEY = "project"
@@ -31,14 +79,9 @@ CFN_EXEC_POLICY_NAME = f"{NAME_PREFIX}-cfn-exec"
 # The execution policy's second half: IAM refuses a managed policy over 6,144 characters.
 CFN_EXEC_2_POLICY_NAME = f"{NAME_PREFIX}-cfn-exec-2"
 
-# Terry's own instance; a self-hoster changes these through context (`-c key=value`).
-DEFAULT_GITHUB_REPOSITORY = "SixbucksSolutions/ItineraryWatch"
+# The branch every deploy runs from, which each role's trust names. It is not an instance's value:
+# a fork deploys from its own `main` too. Context (`githubBranch`) MAY change it.
 DEFAULT_GITHUB_BRANCH = "main"
-# GitHub's own numeric ids of that repository's owner and of the repository, which its immutable
-# OIDC subject carries (`gh api repos/<owner>/<name>/actions/oidc/customization/sub` prints them in
-# `sub_claim_prefix`). They are public ids, not secrets.
-DEFAULT_GITHUB_OWNER_ID = "45902113"
-DEFAULT_GITHUB_REPOSITORY_ID = "1476226327"
 
 # GitHub's OIDC provider, which the deploy-role stack holds (D43) and the application stack's probe
 # role trusts through a reference (D51), and the audience every trust policy requires.
@@ -118,13 +161,9 @@ NOTIFIER_SENDER_VARIABLE = "ITINERARYWATCH_SENDER"
 # `webOrigin` (`api_config`), so that the links name the page the web app serves.
 NOTIFIER_WEB_ORIGIN_VARIABLE = "ITINERARYWATCH_WEB_ORIGIN"
 # SES's domain identity the stack creates, with Easy DKIM, and the sender, which MUST be an address
-# at that domain (D3, D96). Terry's instance sends from `summaries@itinerarywatch.com`; a
-# self-hoster sets both through context (`emailDomain`, `emailSender`).
-DEFAULT_EMAIL_DOMAIN = "itinerarywatch.com"
-DEFAULT_EMAIL_SENDER = "summaries@itinerarywatch.com"
-# When the dispatcher queues the day's searches each day, as `HH:MM` in UTC (D66, D104). The
-# context key keeps its name, `checkerScheduleTime`, from when it timed the checker's own schedules.
-DEFAULT_CHECKER_SCHEDULE_TIME = "10:00"
+# at that domain (D3, D96): the instance's `emailDomain` and `emailSender`.
+# The dispatcher's daily time, `HH:MM` in UTC (D66, D104), is the instance's `checkerScheduleTime`,
+# which keeps its name from when it timed the checker's own schedules.
 # The notifier's backstop, 12:00 UTC (docs/epics/v0.7.md), in minutes after midnight UTC. It is not
 # a setting: every check and the notifier's run MUST fall in one UTC day (D101), and noon leaves
 # the dispatcher's morning and the checks well inside it.
@@ -152,52 +191,23 @@ API_ISSUER_VARIABLE = "ITINERARYWATCH_CLERK_ISSUER"
 API_PUBLIC_KEY_VARIABLE = "ITINERARYWATCH_CLERK_PUBLIC_KEY"
 API_AUTHORIZED_PARTIES_VARIABLE = "ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"
 API_QUEUE_VARIABLE = "ITINERARYWATCH_QUEUE_URL"
-# The API's custom domain (D105, D115). Its ACM certificate is the owner's, made before the deploy
-# and imported by its id (`apiCertificateId`), which has no default: with none, the API is made
-# with no custom domain, and is unreachable, since its default endpoint is off.
-DEFAULT_API_DOMAIN = "api.itinerarywatch.com"
-# Clerk's production instance for Terry's (D114). These are configuration, not secrets (D3, D106):
-# the issuer and the PEM public key, which MUST reach the function with its newlines (D111),
-# exactly as D114 and `fixtures/clerk/public-key.pem` hold it. The function holds no publishable
-# key since E0.8-T04-S01 (D139): only the demo page read it. The authorized parties default to the
-# web app's origin alone, `webOrigin`: the API serves no page since E0.8-T04-S01 removed v0.7's
-# demo page (D106, D120 9, D139), so no page of its own asks Clerk for a token.
-DEFAULT_CLERK_ISSUER = "https://clerk.itinerarywatch.com"
-# The web app's origin (D40, E0.8-T01-S01): the one origin API Gateway's CORS allows, and the
-# authorized parties' default. `web/instance.json` names the API's origin from the other side.
-DEFAULT_WEB_ORIGIN = "https://itinerarywatch.com"
-DEFAULT_CLERK_PUBLIC_KEY = (
-    "-----BEGIN PUBLIC KEY-----\n"
-    "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA2kyq6lXQeWjHxPc4j8RR\n"
-    "auIsurTpJkWiCAIfoQKdce/ypf1riBoftEQXr6Tj+BkIbMp8YEoHIYJ3DZ+oEjV0\n"
-    "NtKu1L5Uv3xsXTicOadSkvE4FO/mTMWNqt/+UZpt/hkkfxFxf/YS8paDdvQCskJu\n"
-    "OAnVJl+9sD8v8KQ8WN/mcn1SwhZD9uI9dXwdHJPPnxv3bMvdayFLOxsWS+xCottK\n"
-    "eU+aoCp0l7rLLPwslEoFrm6prUFiuxi9AWvRrECu0pvzSSPEkn0s4CLSKID/Yt70\n"
-    "jzUJ+xZxtwcG5elU1OhgviVdT3eBQSbQmmVGUovxkdk1dSHTUN/V/pCuywmheTBr\n"
-    "cs3s9KoD1gcSJazNuLNlb4bKnGMxTe9akurNKUxbHDgcIPXwz2O8bY71KZrkYz8N\n"
-    "hZ2T8e3k0u++pBdSNnDnmCMqqQ/FyxOQeoLm3mDKPXBQY3AXmvMs4pA6oEJPNzf/\n"
-    "ezZ9kxWdc4/btPE7mvNHKPd5sMyo3yeRTOswdiWvhxQBAgMBAAE=\n"
-    "-----END PUBLIC KEY-----\n"
-)
+# The API's custom domain (D105, D115) is the instance's `apiDomainName`. Its ACM certificate is the
+# owner's, made before the deploy and imported by its id, the instance's `apiCertificateId`: with
+# `null` there, the API is made with no custom domain, and is unreachable, since its default
+# endpoint is off. Clerk's issuer and PEM public key are the instance's too, configuration and not
+# secrets (D3, D106); the key MUST reach the function with its newlines (D111). The function holds
+# no publishable key since E0.8-T04-S01 (D139): only the demo page read it. The authorized parties
+# default to the web app's origin alone, `webOrigin`: the API serves no page since E0.8-T04-S01
+# removed v0.7's demo page (D106, D120 9, D139), so no page of its own asks Clerk for a token. The
+# web app's origin (D40, E0.8-T01-S01) is the one origin API Gateway's CORS allows.
 
-CONTEXT_GITHUB_REPOSITORY = "githubRepository"
+# Context keys, which are not an instance's values: the branch, the OIDC provider's flag and the
+# authorized parties, each with a default that is no instance's.
 CONTEXT_GITHUB_BRANCH = "githubBranch"
-CONTEXT_GITHUB_OWNER_ID = "githubOwnerId"
-CONTEXT_GITHUB_REPOSITORY_ID = "githubRepositoryId"
-# CDK's own key: the stack synthesizer and `cdk bootstrap` both read it.
-CONTEXT_BOOTSTRAP_QUALIFIER = "@aws-cdk/core:bootstrapQualifier"
-# CDK's own key too: each stack applies the boundary it names to every IAM role in it.
+# CDK's own key: each stack applies the boundary it names to every IAM role in it.
 CONTEXT_PERMISSIONS_BOUNDARY = "@aws-cdk/core:permissionsBoundary"
 CONTEXT_OIDC_PROVIDER_EXISTS = "githubOidcProviderExists"
-CONTEXT_CHECKER_SCHEDULE_TIME = "checkerScheduleTime"
-CONTEXT_EMAIL_DOMAIN = "emailDomain"
-CONTEXT_EMAIL_SENDER = "emailSender"
-CONTEXT_API_DOMAIN = "apiDomainName"
-CONTEXT_API_CERTIFICATE_ID = "apiCertificateId"
-CONTEXT_CLERK_ISSUER = "clerkIssuer"
-CONTEXT_CLERK_PUBLIC_KEY = "clerkPublicKey"
 CONTEXT_CLERK_AUTHORIZED_PARTIES = "clerkAuthorizedParties"
-CONTEXT_WEB_ORIGIN = "webOrigin"
 
 _REPOSITORY_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _BRANCH_PATTERN = re.compile(r"[A-Za-z0-9_./-]+")
@@ -232,6 +242,45 @@ _WEB_ORIGIN_PATTERN = re.compile(rf"https://(?P<host>{_DOMAIN_PATTERN.pattern})"
 _PUBLIC_KEY_PATTERN = re.compile(
     r"-----BEGIN PUBLIC KEY-----\n(?:[A-Za-z0-9+/=]{1,64}\n)+-----END PUBLIC KEY-----\n"
 )
+
+# An AWS Region's name, such as `eu-west-1` or `us-gov-west-1`: a two-letter area, one or more
+# lowercase words and a number, each after a hyphen.
+_REGION_PATTERN = re.compile(r"[a-z]{2}(?:-[a-z]+)+-[1-9][0-9]?")
+# A Cloudflare zone's id: 32 lowercase hexadecimal characters, as `scripts/api_cname.py` takes one.
+_ZONE_ID_PATTERN = re.compile(r"[0-9a-f]{32}")
+# Clerk's publishable key: its kind, then the base64 of its Frontend API's host and a `$`, as the
+# web build checks it (`web/src/instance.ts`).
+_PUBLISHABLE_KEY_PATTERN = re.compile(r"pk_(?:live|test)_(?P<encoded>[A-Za-z0-9+/]+={0,2})")
+
+
+class InstanceError(ValueError):
+    """`ITINERARYWATCH_INSTANCE`, or one of its values, is missing or not valid."""
+
+
+@dataclass(frozen=True)
+class Instance:
+    """An instance's values, from `ITINERARYWATCH_INSTANCE`, each one checked (D147, 6).
+
+    infra/README.md ("The instance's values") documents each key.
+    """
+
+    domain: str
+    api_domain: str
+    web_origin: str
+    clerk_issuer: str
+    clerk_public_key: str
+    clerk_publishable_key: str
+    clerk_frontend_api_origin: str
+    email_domain: str
+    email_sender: str
+    aws_region: str
+    checker_schedule_time: str
+    api_certificate_id: str | None
+    cloudflare_zone_id: str | None
+    github_repository: str
+    github_owner_id: str
+    github_repository_id: str
+    bootstrap_qualifier: str
 
 
 @dataclass(frozen=True)
@@ -325,14 +374,269 @@ def daily_cron(minutes: int) -> str:
     return f"cron({minute} {hour} * * ? *)"
 
 
-def environment() -> Environment:
-    """Return the environment of every stack: the region is fixed, the account is not.
+def _invalid(key: str, why: str) -> InstanceError:
+    return InstanceError(f"{INSTANCE_VARIABLE}'s {key} is not valid: {why}")
+
+
+def _is_origin(text: str) -> bool:
+    # The function's `is_origin`: the pattern, and a host of at most 253 characters.
+    host_length = len(text) - len(_ORIGIN_SCHEME)
+    return host_length <= _DOMAIN_MAX_LENGTH and _ORIGIN_PATTERN.fullmatch(text) is not None
+
+
+def _is_domain(text: str) -> bool:
+    return len(text) <= _DOMAIN_MAX_LENGTH and _DOMAIN_PATTERN.fullmatch(text) is not None
+
+
+_NOT_A_DOMAIN = "is not a lowercase domain name of two or more labels."
+_NOT_AN_ORIGIN = (
+    "is not `https://` and a lowercase host of 253 characters at most, with no path or port."
+)
+
+
+class _Reader:
+    """Reads the JSON object's values one key at a time, each checked, naming the key at fault."""
+
+    def __init__(self, values: Mapping[str, object]) -> None:
+        self._values = values
+
+    def text(self, key: str) -> str:
+        if key not in self._values:
+            message = f"{INSTANCE_VARIABLE}'s {key} is missing."
+            raise InstanceError(message)
+        value = self._values[key]
+        if not isinstance(value, str):
+            raise _invalid(key, f"{value!r} is not a string.")
+        return value
+
+    def matching(self, key: str, pattern: re.Pattern[str]) -> str:
+        # The trust policy matches with StringEquals, so a wildcard would only match itself, but a
+        # value that is not a plain name is a mistake worth stopping at synthesis.
+        value = self.text(key)
+        if pattern.fullmatch(value) is None:
+            raise _invalid(key, f"{value!r}.")
+        return value
+
+    def domain(self, key: str) -> str:
+        value = self.text(key)
+        if not _is_domain(value):
+            raise _invalid(key, f"{value!r} {_NOT_A_DOMAIN}")
+        return value
+
+    def origin(self, key: str) -> str:
+        value = self.text(key)
+        if not _is_origin(value):
+            raise _invalid(key, f"{value!r} {_NOT_AN_ORIGIN}")
+        return value
+
+    def github_id(self, key: str) -> str:
+        # A JSON number is taken as well as a string of digits: GitHub's API gives them as numbers.
+        if key in self._values:
+            value = self._values[key]
+            if isinstance(value, int) and not isinstance(value, bool):
+                text = str(value)
+                if _ID_PATTERN.fullmatch(text) is None:
+                    raise _invalid(key, f"{value!r} is not a GitHub id.")
+                return text
+        value = self.text(key)
+        if _ID_PATTERN.fullmatch(value) is None:
+            raise _invalid(key, f"{value!r} is not a GitHub id, a number of digits.")
+        return value
+
+    def certificate_id(self) -> str | None:
+        key = KEY_API_CERTIFICATE_ID
+        if key not in self._values:
+            message = (
+                f"{INSTANCE_VARIABLE}'s {key} is missing; it is `null` for an API with no custom"
+                " domain."
+            )
+            raise InstanceError(message)
+        value = self._values[key]
+        if value is None:
+            return None
+        if not isinstance(value, str) or _CERTIFICATE_ID_PATTERN.fullmatch(value) is None:
+            why = (
+                "it MUST be the certificate's id alone, the UUID after `certificate/` in its ARN,"
+                " in lowercase, or `null`; never the ARN, which holds the account id (D92)."
+            )
+            raise _invalid(key, why)
+        return value
+
+    def zone_id(self) -> str | None:
+        # `null` when the instance's DNS is not on Cloudflare: the deploy's CNAME step then skips
+        # with a notice (D116). A missing key is still refused, as the certificate's id is.
+        key = KEY_CLOUDFLARE_ZONE_ID
+        if key not in self._values:
+            message = (
+                f"{INSTANCE_VARIABLE}'s {key} is missing; it is `null` for an instance whose DNS is"
+                " not on Cloudflare."
+            )
+            raise InstanceError(message)
+        if self._values[key] is None:
+            return None
+        return self.matching(key, _ZONE_ID_PATTERN)
+
+
+def _web_origin(reader: _Reader, domain: str) -> str:
+    # The web app's origin, which the notifier reads too (D124, D138), and the web app's own domain.
+    web_origin = reader.text(KEY_WEB_ORIGIN)
+    web_match = _WEB_ORIGIN_PATTERN.fullmatch(web_origin)
+    if web_match is None or len(web_match["host"]) > _DOMAIN_MAX_LENGTH:
+        why = (
+            f"{web_origin!r} is not `https://` and a lowercase domain name of two or more labels,"
+            " with no port, path, query, fragment or trailing slash."
+        )
+        raise _invalid(KEY_WEB_ORIGIN, why)
+    if web_match["host"] != domain:
+        why = (
+            f"{web_origin!r} is not `https://` and the instance's {KEY_DOMAIN}, {domain!r}, where"
+            " the web app is served."
+        )
+        raise _invalid(KEY_WEB_ORIGIN, why)
+    return web_origin
+
+
+def _public_key(reader: _Reader) -> str:
+    public_key = reader.text(KEY_CLERK_PUBLIC_KEY)
+    if _PUBLIC_KEY_PATTERN.fullmatch(public_key) is None:
+        why = (
+            "it is not a PEM public key, `-----BEGIN PUBLIC KEY-----`, its base64 lines and"
+            " `-----END PUBLIC KEY-----`, each line ended by a newline."
+        )
+        raise _invalid(KEY_CLERK_PUBLIC_KEY, why)
+    return public_key
+
+
+def _publishable_key(reader: _Reader, frontend_api_origin: str) -> str:
+    # The key names its Frontend API's host, so that a key from another Clerk instance is refused.
+    key = reader.text(KEY_CLERK_PUBLISHABLE_KEY)
+    match = _PUBLISHABLE_KEY_PATTERN.fullmatch(key)
+    host = None
+    if match is not None:
+        try:
+            decoded = base64.b64decode(match["encoded"] + "==", validate=False).decode("ascii")
+        except binascii.Error, UnicodeDecodeError:
+            decoded = ""
+        if decoded.endswith("$"):
+            host = decoded[:-1]
+    if host is None:
+        why = "it MUST be `pk_live_` or `pk_test_` and the base64 of a host and `$`."
+        raise _invalid(KEY_CLERK_PUBLISHABLE_KEY, why)
+    if f"{_ORIGIN_SCHEME}{host}" != frontend_api_origin:
+        why = f"it names another Frontend API than {KEY_CLERK_FRONTEND_API_ORIGIN}."
+        raise _invalid(KEY_CLERK_PUBLISHABLE_KEY, why)
+    return key
+
+
+def _email(reader: _Reader) -> tuple[str, str]:
+    # SES sends from an address only through a verified identity, and the stack creates and the
+    # notifier's role allows this one alone.
+    domain = reader.domain(KEY_EMAIL_DOMAIN)
+    sender = reader.text(KEY_EMAIL_SENDER)
+    local, at, sender_domain = sender.rpartition("@")
+    if (
+        not at
+        or len(local) > _LOCAL_PART_MAX_LENGTH
+        or _LOCAL_PART_PATTERN.fullmatch(local) is None
+    ):
+        why = f"{sender!r} is not a plain lowercase email address, such as summaries@{domain}."
+        raise _invalid(KEY_EMAIL_SENDER, why)
+    if sender_domain != domain:
+        why = (
+            f"{sender!r} is not at {domain}, the SES identity's domain ({KEY_EMAIL_DOMAIN});"
+            " the sender MUST be an address at that domain."
+        )
+        raise _invalid(KEY_EMAIL_SENDER, why)
+    return domain, sender
+
+
+def _schedule_time(reader: _Reader) -> str:
+    # `checker_config_of` checks it, and is the one place its rules are written.
+    time = reader.text(KEY_CHECKER_SCHEDULE_TIME)
+    checker_config_of(time)
+    return time
+
+
+def parse_instance(text: str | None) -> Instance:
+    """Read and check the instance's JSON, `ITINERARYWATCH_INSTANCE`'s value.
+
+    Synthesis stops, naming the variable, when it is not set or is not a JSON object; naming the
+    key, when a key is unknown, so that a misspelt key or a secret put in by mistake is caught;
+    and naming the key, when a value is missing or malformed. Each value's check is the one the
+    stack's settings had before they moved here: D115's certificate id, D124's and D138's web
+    origin, D111's PEM, and the checker's time no later than 11:45 UTC (D117).
+    """
+    if text is None or not text.strip():
+        message = (
+            f"{INSTANCE_VARIABLE} is not set: it MUST hold the instance's values as a JSON object,"
+            " as instance.example.json does (infra/README.md)."
+        )
+        raise InstanceError(message)
+    try:
+        values = json.loads(text)
+    except json.JSONDecodeError as error:
+        message = f"{INSTANCE_VARIABLE} is not JSON: {error.msg}, at line {error.lineno}."
+        raise InstanceError(message) from None
+    if not isinstance(values, dict):
+        message = f"{INSTANCE_VARIABLE} is not a JSON object."
+        raise InstanceError(message)
+    unknown = sorted(key for key in values if key not in INSTANCE_KEYS)
+    if unknown:
+        message = f"{INSTANCE_VARIABLE} holds keys that are not known: {', '.join(unknown)}."
+        raise InstanceError(message)
+    reader = _Reader(values)
+    domain = reader.domain(KEY_DOMAIN)
+    api_domain = reader.domain(KEY_API_DOMAIN)
+    web_origin = _web_origin(reader, domain)
+    clerk_issuer = reader.origin(KEY_CLERK_ISSUER)
+    clerk_public_key = _public_key(reader)
+    clerk_frontend_api_origin = reader.origin(KEY_CLERK_FRONTEND_API_ORIGIN)
+    clerk_publishable_key = _publishable_key(reader, clerk_frontend_api_origin)
+    email_domain, email_sender = _email(reader)
+    aws_region = reader.matching(KEY_AWS_REGION, _REGION_PATTERN)
+    checker_schedule_time = _schedule_time(reader)
+    api_certificate_id = reader.certificate_id()
+    cloudflare_zone_id = reader.zone_id()
+    github_repository = reader.matching(KEY_GITHUB_REPOSITORY, _REPOSITORY_PATTERN)
+    github_owner_id = reader.github_id(KEY_GITHUB_OWNER_ID)
+    github_repository_id = reader.github_id(KEY_GITHUB_REPOSITORY_ID)
+    bootstrap_qualifier = reader.matching(KEY_BOOTSTRAP_QUALIFIER, _QUALIFIER_PATTERN)
+    return Instance(
+        domain=domain,
+        api_domain=api_domain,
+        web_origin=web_origin,
+        clerk_issuer=clerk_issuer,
+        clerk_public_key=clerk_public_key,
+        clerk_publishable_key=clerk_publishable_key,
+        clerk_frontend_api_origin=clerk_frontend_api_origin,
+        email_domain=email_domain,
+        email_sender=email_sender,
+        aws_region=aws_region,
+        checker_schedule_time=checker_schedule_time,
+        api_certificate_id=api_certificate_id,
+        cloudflare_zone_id=cloudflare_zone_id,
+        github_repository=github_repository,
+        github_owner_id=github_owner_id,
+        github_repository_id=github_repository_id,
+        bootstrap_qualifier=bootstrap_qualifier,
+    )
+
+
+def instance_from_environment() -> Instance:
+    """Read and check the instance's JSON from the `ITINERARYWATCH_INSTANCE` variable."""
+    return parse_instance(os.environ.get(INSTANCE_VARIABLE))
+
+
+def environment(instance: Instance) -> Environment:
+    """Return the environment of every stack: the instance's region, and no fixed account.
 
     The account comes from `CDK_DEFAULT_ACCOUNT`, which the CDK CLI sets from the caller's
     credentials at deploy time. Synthesis needs no credential: with no account set, the
     templates use CloudFormation's own account pseudo parameter.
     """
-    return Environment(account=os.environ.get("CDK_DEFAULT_ACCOUNT") or None, region=REGION)
+    return Environment(
+        account=os.environ.get("CDK_DEFAULT_ACCOUNT") or None, region=instance.aws_region
+    )
 
 
 def _context_text(scope: Construct, key: str, default: str) -> str:
@@ -343,19 +647,6 @@ def _context_text(scope: Construct, key: str, default: str) -> str:
         message = f"Context value {key} MUST be a string."
         raise TypeError(message)
     return value
-
-
-def _context_id(scope: Construct, key: str, default: str) -> str:
-    # `-c key=value` gives a string, and cdk.json MAY give a JSON number.
-    value = scope.node.try_get_context(key)
-    if value is None:
-        return default
-    if isinstance(value, str):
-        return value
-    if isinstance(value, int) and not isinstance(value, bool):
-        return str(value)
-    message = f"Context value {key} is not valid: {value!r}; it MUST be a number."
-    raise ValueError(message)
 
 
 def _context_flag(scope: Construct, key: str) -> bool:
@@ -369,71 +660,34 @@ def _context_flag(scope: Construct, key: str) -> bool:
     raise ValueError(message)
 
 
-def _checked(key: str, value: str, pattern: re.Pattern[str]) -> str:
-    # The trust policy matches with StringEquals, so a wildcard would only match itself, but a
-    # value that is not a plain name is a mistake worth stopping at synthesis.
-    if pattern.fullmatch(value) is None:
-        message = f"Context value {key} is not valid: {value!r}."
+def deploy_role_config(scope: Construct, instance: Instance) -> DeployRoleConfig:
+    """Return the deploy-role stack's settings: the instance's, and the branch and flag given."""
+    branch = _context_text(scope, CONTEXT_GITHUB_BRANCH, DEFAULT_GITHUB_BRANCH)
+    if _BRANCH_PATTERN.fullmatch(branch) is None:
+        message = f"Context value {CONTEXT_GITHUB_BRANCH} is not valid: {branch!r}."
         raise ValueError(message)
-    return value
-
-
-def bootstrap_qualifier(scope: Construct) -> str:
-    """Read the bootstrap qualifier, which every stack's synthesizer and the deploy role use."""
-    return _checked(
-        CONTEXT_BOOTSTRAP_QUALIFIER,
-        _context_text(scope, CONTEXT_BOOTSTRAP_QUALIFIER, DEFAULT_BOOTSTRAP_QUALIFIER),
-        _QUALIFIER_PATTERN,
-    )
-
-
-def deploy_role_config(scope: Construct) -> DeployRoleConfig:
-    """Read the deploy-role stack's settings from the app's context."""
     return DeployRoleConfig(
-        github_repository=_checked(
-            CONTEXT_GITHUB_REPOSITORY,
-            _context_text(scope, CONTEXT_GITHUB_REPOSITORY, DEFAULT_GITHUB_REPOSITORY),
-            _REPOSITORY_PATTERN,
-        ),
-        github_owner_id=_checked(
-            CONTEXT_GITHUB_OWNER_ID,
-            _context_id(scope, CONTEXT_GITHUB_OWNER_ID, DEFAULT_GITHUB_OWNER_ID),
-            _ID_PATTERN,
-        ),
-        github_repository_id=_checked(
-            CONTEXT_GITHUB_REPOSITORY_ID,
-            _context_id(scope, CONTEXT_GITHUB_REPOSITORY_ID, DEFAULT_GITHUB_REPOSITORY_ID),
-            _ID_PATTERN,
-        ),
-        github_branch=_checked(
-            CONTEXT_GITHUB_BRANCH,
-            _context_text(scope, CONTEXT_GITHUB_BRANCH, DEFAULT_GITHUB_BRANCH),
-            _BRANCH_PATTERN,
-        ),
-        bootstrap_qualifier=bootstrap_qualifier(scope),
+        github_repository=instance.github_repository,
+        github_owner_id=instance.github_owner_id,
+        github_repository_id=instance.github_repository_id,
+        github_branch=branch,
+        bootstrap_qualifier=instance.bootstrap_qualifier,
         oidc_provider_exists=_context_flag(scope, CONTEXT_OIDC_PROVIDER_EXISTS),
     )
 
 
-def _invalid(key: str, why: str) -> ValueError:
-    return ValueError(f"Context value {key} is not valid: {why}")
+def checker_config_of(time: str) -> CheckerConfig:
+    """Check the dispatcher's schedule time, `HH:MM` in UTC, and return its settings.
 
-
-def checker_config(scope: Construct) -> CheckerConfig:
-    """Read and check the dispatcher's schedule time from the app's context.
-
-    Synthesis stops on a time that is not `HH:MM`, or one that leaves less than
+    It stops on a time that is not `HH:MM`, or one that leaves less than
     `CHECKS_BEFORE_BACKSTOP_MINUTES` before the notifier's backstop at 12:00 UTC (D101, D104):
     every check and the notifier's run MUST fall in one UTC day, and the checks MUST have time to
     run before the backstop decides the day. The searches are the watches', read each day by the
     dispatcher, and are no setting (D104).
     """
-    time = _context_text(scope, CONTEXT_CHECKER_SCHEDULE_TIME, DEFAULT_CHECKER_SCHEDULE_TIME)
     match = _SCHEDULE_TIME_PATTERN.fullmatch(time)
     if match is None:
-        raise _invalid(
-            CONTEXT_CHECKER_SCHEDULE_TIME, f"{time!r} is not HH:MM, from 00:00 to 23:59."
-        )
+        raise _invalid(KEY_CHECKER_SCHEDULE_TIME, f"{time!r} is not HH:MM, from 00:00 to 23:59.")
     config = CheckerConfig(schedule_hour=int(match["hour"]), schedule_minute=int(match["minute"]))
     if config.dispatcher_minutes + CHECKS_BEFORE_BACKSTOP_MINUTES > config.notifier_minutes:
         latest = config.notifier_minutes - CHECKS_BEFORE_BACKSTOP_MINUTES
@@ -444,127 +698,67 @@ def checker_config(scope: Construct) -> CheckerConfig:
             " puts them after it; it MUST be"
             f" {latest // 60:02}:{latest % 60:02} or earlier."
         )
-        raise _invalid(CONTEXT_CHECKER_SCHEDULE_TIME, why)
+        raise _invalid(KEY_CHECKER_SCHEDULE_TIME, why)
     return config
 
 
-def email_config(scope: Construct) -> EmailConfig:
-    """Read and check SES's domain and the sender from the app's context (D3, D96).
+def checker_config(instance: Instance) -> CheckerConfig:
+    """Return the dispatcher's and the notifier's schedules, from the instance's checked time."""
+    return checker_config_of(instance.checker_schedule_time)
 
-    Synthesis stops on a domain that is not a lowercase domain name of two or more labels, a sender
-    that is not a plain lowercase address, or a sender at any domain but the identity's: SES
-    sends from an address only through a verified identity, and the stack creates and the
-    notifier's role allows this one alone.
+
+def email_config(instance: Instance) -> EmailConfig:
+    """Return SES's domain and the sender (D3, D96), as `parse_instance` checked them.
+
+    The domain is a lowercase domain name of two or more labels, and the sender a plain lowercase
+    address at that domain.
     """
-    domain = _context_text(scope, CONTEXT_EMAIL_DOMAIN, DEFAULT_EMAIL_DOMAIN)
-    if len(domain) > _DOMAIN_MAX_LENGTH or _DOMAIN_PATTERN.fullmatch(domain) is None:
-        why = f"{domain!r} is not a lowercase domain name of two or more labels."
-        raise _invalid(CONTEXT_EMAIL_DOMAIN, why)
-    sender = _context_text(scope, CONTEXT_EMAIL_SENDER, DEFAULT_EMAIL_SENDER)
-    local, at, sender_domain = sender.rpartition("@")
-    if (
-        not at
-        or len(local) > _LOCAL_PART_MAX_LENGTH
-        or _LOCAL_PART_PATTERN.fullmatch(local) is None
-    ):
-        why = f"{sender!r} is not a plain lowercase email address, such as summaries@{domain}."
-        raise _invalid(CONTEXT_EMAIL_SENDER, why)
-    if sender_domain != domain:
-        why = (
-            f"{sender!r} is not at {domain}, the SES identity's domain ({CONTEXT_EMAIL_DOMAIN});"
-            " the sender MUST be an address at that domain."
-        )
-        raise _invalid(CONTEXT_EMAIL_SENDER, why)
-    return EmailConfig(domain=domain, sender=sender)
-
-
-def _is_origin(text: str) -> bool:
-    # The function's `is_origin`: the pattern, and a host of at most 253 characters.
-    host_length = len(text) - len(_ORIGIN_SCHEME)
-    return host_length <= _DOMAIN_MAX_LENGTH and _ORIGIN_PATTERN.fullmatch(text) is not None
+    return EmailConfig(domain=instance.email_domain, sender=instance.email_sender)
 
 
 def _context_origins(scope: Construct, default: list[str]) -> list[str]:
     # cdk.json MAY give a JSON list; `-c clerkAuthorizedParties='[...]'` gives a string holding one.
-    value = scope.node.try_get_context(CONTEXT_CLERK_AUTHORIZED_PARTIES)
+    key = CONTEXT_CLERK_AUTHORIZED_PARTIES
+    value = scope.node.try_get_context(key)
     if value is None:
         return default
     if isinstance(value, str):
         try:
             value = json.loads(value)
         except json.JSONDecodeError:
-            raise _invalid(CONTEXT_CLERK_AUTHORIZED_PARTIES, "it is not a JSON list.") from None
+            message = f"Context value {key} is not valid: it is not a JSON list."
+            raise ValueError(message) from None
     if not isinstance(value, list) or not all(isinstance(origin, str) for origin in value):
-        raise _invalid(CONTEXT_CLERK_AUTHORIZED_PARTIES, "it MUST be a list of origins.")
+        message = f"Context value {key} is not valid: it MUST be a list of origins."
+        raise ValueError(message)
     return value
 
 
-def api_config(scope: Construct) -> ApiConfig:
-    """Read and check the API's domain, its certificate's id and Clerk's settings from context.
+def api_config(scope: Construct, instance: Instance) -> ApiConfig:
+    """Return the API's domain, its certificate's id, Clerk's settings and the web origin.
 
-    Synthesis stops on a domain that is not a lowercase domain name, a certificate id that is
-    not a lowercase UUID (D115), an issuer or an authorized party that is not `https://` and a
-    lowercase host, a web origin that is not `https://` and a lowercase domain name of two or more
-    labels, which the notifier reads too (D124), an empty list of parties, or a public key that is
-    not an SPKI PEM key with its newlines (D111), so that a deploy never carries a configuration
-    the function refuses. An issuer or a party counts only with a host of 253 characters at most,
-    as in the function. With no `apiCertificateId`, the certificate is None, and the API has no
-    custom domain. With no `clerkAuthorizedParties`, the parties are the web origin alone
-    (E0.8-T04-S01, D139): the API's own origin is no longer one, since the API serves no page. A
-    list that is not a JSON list of origins, or is empty, still stops synthesis, as the function
-    refuses the same.
+    The instance's values were checked by `parse_instance`; the authorized parties come from
+    context. With no `clerkAuthorizedParties`, the parties are the web origin alone (E0.8-T04-S01,
+    D139): the API's own origin is no longer one, since the API serves no page. A list that is not
+    a JSON list of origins, or is empty, or holds an origin that is not `https://` and a lowercase
+    host of 253 characters at most, stops synthesis, as the function refuses the same.
     """
-    domain = _context_text(scope, CONTEXT_API_DOMAIN, DEFAULT_API_DOMAIN)
-    if len(domain) > _DOMAIN_MAX_LENGTH or _DOMAIN_PATTERN.fullmatch(domain) is None:
-        why = f"{domain!r} is not a lowercase domain name of two or more labels."
-        raise _invalid(CONTEXT_API_DOMAIN, why)
-    certificate_id = scope.node.try_get_context(CONTEXT_API_CERTIFICATE_ID)
-    if certificate_id is not None and (
-        not isinstance(certificate_id, str)
-        or _CERTIFICATE_ID_PATTERN.fullmatch(certificate_id) is None
-    ):
-        why = (
-            "it MUST be the certificate's id alone, the UUID after `certificate/` in its ARN, in"
-            " lowercase; never the ARN, which holds the account id (D92)."
-        )
-        raise _invalid(CONTEXT_API_CERTIFICATE_ID, why)
-    issuer = _context_text(scope, CONTEXT_CLERK_ISSUER, DEFAULT_CLERK_ISSUER)
-    if not _is_origin(issuer):
-        why = (
-            f"{issuer!r} is not `https://` and a lowercase host of 253 characters at most,"
-            " with no path or port."
-        )
-        raise _invalid(CONTEXT_CLERK_ISSUER, why)
-    web_origin = _context_text(scope, CONTEXT_WEB_ORIGIN, DEFAULT_WEB_ORIGIN)
-    web_match = _WEB_ORIGIN_PATTERN.fullmatch(web_origin)
-    if web_match is None or len(web_match["host"]) > _DOMAIN_MAX_LENGTH:
-        why = (
-            f"{web_origin!r} is not `https://` and a lowercase domain name of two or more labels,"
-            " with no port, path, query, fragment or trailing slash."
-        )
-        raise _invalid(CONTEXT_WEB_ORIGIN, why)
-    parties = _context_origins(scope, [web_origin])
+    parties = _context_origins(scope, [instance.web_origin])
     if not parties:
-        raise _invalid(CONTEXT_CLERK_AUTHORIZED_PARTIES, "it lists no origin.")
+        message = f"Context value {CONTEXT_CLERK_AUTHORIZED_PARTIES} is not valid: no origin."
+        raise ValueError(message)
     for party in parties:
         if not _is_origin(party):
-            why = (
-                f"{party!r} is not `https://` and a lowercase host of 253 characters at most,"
-                " with no path or port."
+            message = (
+                f"Context value {CONTEXT_CLERK_AUTHORIZED_PARTIES} is not valid: {party!r}"
+                f" {_NOT_AN_ORIGIN}"
             )
-            raise _invalid(CONTEXT_CLERK_AUTHORIZED_PARTIES, why)
-    public_key = _context_text(scope, CONTEXT_CLERK_PUBLIC_KEY, DEFAULT_CLERK_PUBLIC_KEY)
-    if _PUBLIC_KEY_PATTERN.fullmatch(public_key) is None:
-        why = (
-            "it is not a PEM public key, `-----BEGIN PUBLIC KEY-----`, its base64 lines and"
-            " `-----END PUBLIC KEY-----`, each line ended by a newline."
-        )
-        raise _invalid(CONTEXT_CLERK_PUBLIC_KEY, why)
+            raise ValueError(message)
     return ApiConfig(
-        domain=domain,
-        certificate_id=certificate_id,
-        issuer=issuer,
-        public_key=public_key,
+        domain=instance.api_domain,
+        certificate_id=instance.api_certificate_id,
+        issuer=instance.clerk_issuer,
+        public_key=instance.clerk_public_key,
         authorized_parties=tuple(parties),
-        web_origin=web_origin,
+        web_origin=instance.web_origin,
     )

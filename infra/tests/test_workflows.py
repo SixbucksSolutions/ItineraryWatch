@@ -28,9 +28,23 @@ def test_the_workflows_that_assume_a_role_are_the_six_known() -> None:
     ]
 
 
-# The one variable a workflow that assumes a role MAY read: Cloudflare's zone id, which is not
-# secret and holds no account id, read by `deploy.yml`'s CNAME step only (D116).
-ALLOWED_VARIABLES = {"deploy.yml": ["vars.CLOUDFLARE_ZONE_ID"]}
+# The one variable a workflow MAY read: the instance's values (D147, 6), which hold no secret and no
+# account id. `deploy.yml` reads it whole, once in its AWS job's `env:` and once in its web job's;
+# the four by-hand workflows that invoke a function read its region alone, as `AWS_REGION` in their
+# workflow-level `env:`. No other workflow reads it, and none reads any other variable.
+INSTANCE_VARIABLE = "vars.ITINERARYWATCH_INSTANCE"
+INSTANCE_ENV = "      ITINERARYWATCH_INSTANCE: ${{ vars.ITINERARYWATCH_INSTANCE }}\n"
+REGION_ENV = "  AWS_REGION: ${{ fromJSON(vars.ITINERARYWATCH_INSTANCE).awsRegion }}\n"
+REGION_READERS = ("check-run.yml", "history-show.yml", "rehearsal-run.yml", "summary-run.yml")
+ALLOWED_VARIABLES = {
+    "deploy.yml": [INSTANCE_VARIABLE, INSTANCE_VARIABLE],
+    **{name: [INSTANCE_VARIABLE] for name in REGION_READERS},
+}
+# Each line that MAY name a variable, by workflow.
+ALLOWED_LINES = {
+    "deploy.yml": {INSTANCE_ENV},
+    **{name: {REGION_ENV} for name in REGION_READERS},
+}
 
 
 @pytest.mark.parametrize("workflow", ASSUMING)
@@ -43,6 +57,90 @@ def test_a_workflow_that_assumes_a_role_masks_the_account_id(workflow: str) -> N
     assert variables == ALLOWED_VARIABLES.get(workflow, []), (
         "A variable is printed in clear in a public repository's log"
     )
+
+
+def test_only_the_deploy_and_the_region_readers_read_a_variable_and_only_the_instances() -> None:
+    """Only the instance's variable is read, by `deploy.yml` and the four, and nowhere else.
+
+    The check is proved able to find one: a variable in a step is caught.
+    """
+    pattern = re.compile(r"vars\.\w*")
+    assert pattern.findall("        run: echo ${{ vars.OTHER }}\n") == ["vars.OTHER"]
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        found = pattern.findall(path.read_text(encoding="utf-8"))
+        assert found == ALLOWED_VARIABLES.get(path.name, []), path.name
+
+
+def test_each_variable_is_read_only_in_its_allowed_line() -> None:
+    """Every line that names a variable is one of its workflow's allowed lines, whole.
+
+    So the region's expression is `AWS_REGION` in an `env:` and never lands in a `run:` script, and
+    `deploy.yml` reads the whole JSON only into its jobs' `env:`. The check is proved able to find
+    one: the expression moved into a step's script is caught.
+    """
+    moved = "        run: echo ${{ fromJSON(vars.ITINERARYWATCH_INSTANCE).awsRegion }}\n"
+    assert moved not in ALLOWED_LINES["check-run.yml"]
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        named = {line for line in lines if "vars." in line}
+        assert named <= ALLOWED_LINES.get(path.name, set()), path.name
+
+
+@pytest.mark.parametrize("workflow", REGION_READERS)
+def test_a_by_hand_workflow_reads_its_region_from_the_instance_at_the_workflow_level(
+    workflow: str,
+) -> None:
+    """Its `AWS_REGION` is the instance's `awsRegion`, set once before its jobs, and no other."""
+    text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
+    head = text.split("\njobs:\n", 1)[0]
+    assert "\nenv:\n" in head
+    assert REGION_ENV in head.split("\nenv:\n", 1)[1]
+    assert text.count("AWS_REGION:") == 1
+    assert not re.search(r"AWS_REGION: [a-z]", text), "The region is the instance's"
+
+
+def test_the_instance_is_read_in_the_aws_and_web_jobs_env_alone() -> None:
+    """Once in each job's own `env:`, where every step of it sees it, and in no step or job else."""
+    jobs = _deploy_jobs()
+    for name in ("deploy", "web"):
+        env = jobs[name].split("    steps:\n", 1)[0]
+        assert INSTANCE_ENV in env, name
+    assert INSTANCE_VARIABLE not in jobs["sailing-ids"]
+    text = (WORKFLOWS / "deploy.yml").read_text(encoding="utf-8")
+    assert INSTANCE_VARIABLE not in text.split("\njobs:\n", 1)[0]
+
+
+@pytest.mark.parametrize(
+    ("workflow", "command"),
+    [
+        ("web.yml", "npm run build"),
+        ("infra.yml", 'npx --yes "aws-cdk@${CDK_CLI_VERSION}" synth'),
+    ],
+)
+def test_the_checks_build_with_the_example_instance(workflow: str, command: str) -> None:
+    """A pull request's build and synth read `instance.example.json`, never the variable."""
+    text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
+    example = 'ITINERARYWATCH_INSTANCE="$(< ../instance.example.json)"'
+    assert f"run: {example} {command}\n" in text
+    assert text.count("ITINERARYWATCH_INSTANCE=") == 1
+
+
+def test_the_deploy_reads_its_region_and_toolkit_from_the_instance_before_any_aws_step() -> None:
+    """The region and `CDKToolkit-<qualifier>` come from the instance; no region is written in."""
+    steps = _deploy_steps()
+    read = _index(steps, "Read the instance's region and bootstrap qualifier")
+    credentials = next(i for i, step in enumerate(steps) if "configure-aws-credentials" in step)
+    assert read < credentials
+    assert 'echo "AWS_REGION=$region" >> "$GITHUB_ENV"' in steps[read]
+    assert 'echo "CDK_TOOLKIT_STACK_NAME=CDKToolkit-$qualifier" >> "$GITHUB_ENV"' in steps[read]
+    assert "aws-region: ${{ env.AWS_REGION }}" in steps[credentials]
+    deploy = steps[_index(steps, "Deploy the application stack")]
+    assert '--toolkit-stack-name "$CDK_TOOLKIT_STACK_NAME"' in deploy
+    jobs = _deploy_jobs()
+    assert "      region: ${{ steps.instance.outputs.region }}\n" in jobs["deploy"]
+    assert "      AWS_REGION: ${{ needs.deploy.outputs.region }}\n" in jobs["sailing-ids"]
+    text = (WORKFLOWS / "deploy.yml").read_text(encoding="utf-8")
+    assert not re.search(r"AWS_REGION: [a-z]", text), "The region is the instance's"
 
 
 def _deploy_jobs() -> dict[str, str]:
@@ -83,11 +181,11 @@ def test_the_cname_step_runs_after_the_deploy_with_its_outputs() -> None:
 
 
 def test_the_cname_step_reads_the_token_from_its_environment_only() -> None:
-    """The token is the secret, set in the step's `env:` alone; the zone id is the variable."""
+    """The token is the secret, set in the step's `env:` alone; the zone's id is the instance's."""
     steps = _deploy_steps()
     (cname,) = [step for step in steps if "scripts/api_cname.py" in step]
     assert "CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}" in cname
-    assert "CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}" in cname
+    assert "CLOUDFLARE_ZONE_ID" not in (WORKFLOWS / "deploy.yml").read_text(encoding="utf-8")
     text = (WORKFLOWS / "deploy.yml").read_text(encoding="utf-8")
     assert text.count("secrets.CLOUDFLARE_API_TOKEN") == 1
     run = cname.split("run:", 1)[1]
@@ -262,7 +360,9 @@ def test_wrangler_runs_at_warn_with_its_output_redacted() -> None:
     package = (WORKFLOWS.parents[1] / "web" / "package.json").read_text(encoding="utf-8")
     assert '"deploy": "node scripts/deploy.ts"' in package
     script = (WORKFLOWS.parents[1] / "web" / "scripts" / "deploy.ts").read_text(encoding="utf-8")
-    assert 'spawn("node_modules/.bin/wrangler", ["deploy"]' in script
+    assert 'spawn("node_modules/.bin/wrangler", ["deploy", "--config", WORKER_CONFIG]' in script
+    assert 'import { WORKER_CONFIG } from "../src/worker-config.ts";' in script
+    assert '"check:worker": "wrangler deploy --dry-run --config wrangler.generated.json"' in package
     assert "redact(line)" in script
 
 
