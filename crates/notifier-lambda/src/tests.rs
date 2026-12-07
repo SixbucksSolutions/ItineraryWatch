@@ -594,7 +594,7 @@ fn a_sailing_with_no_id_in_the_data_table_is_sent_unlinked_with_a_warning() {
 }
 
 #[test]
-fn an_id_that_cannot_be_read_makes_the_watch_an_error_and_sends_nothing() {
+fn an_id_that_cannot_be_read_leaves_the_sailing_unlinked_and_the_summary_is_still_sent() {
     let mut world = World::new();
     world.web_origin = Some(WebOrigin::parse("https://example.com").expect("An origin"));
     world.baseline();
@@ -616,10 +616,17 @@ fn an_id_that_cannot_be_read_makes_the_watch_an_error_and_sends_nothing() {
         &IdsDown,
         &mut world.mailer,
     );
-    assert!(world.mailer.to_recipients().is_empty());
+    let text = &world.mailer.given[0].text;
+    assert!(!text.contains("/sailings/"), "{text}");
+    assert!(text.contains("Changed: Celebrity Eclipse"), "{text}");
     let report = watch_report(&answer(&response), 0).clone();
-    assert_eq!(report["outcome"], "error");
-    assert!(world.stored(3).is_none(), "The watch's day is not claimed");
+    assert_eq!(report["outcome"], "sent", "{report}");
+    assert!(world.stored(3).is_some(), "The watch's day is claimed");
+    // Counted as a read failure, apart from a missing id, and in neither case in the answer.
+    assert_eq!(response.watches[0].unread_ids, 1);
+    assert_eq!(response.watches[0].unlinked, 0);
+    assert!(report.get("unreadIds").is_none(), "{report}");
+    assert!(report.get("unread_ids").is_none(), "{report}");
 }
 
 /// A data table whose sailings' ids cannot be read.

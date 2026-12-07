@@ -61,8 +61,10 @@
 //!    E0.8-T06-S01, D141, D143), **for a rehearsal step too**, whose own table's ids no link MAY
 //!    name (D141, 3). **A sailing with no id there gets no link, and the run warns**
 //!    ([`WatchReport::unlinked`], which the binary logs as a count, with no sailing's details);
-//!    **no id is ever made up** (D141, 4). An id that cannot be read makes the watch an `error`, as
-//!    any other read does.
+//!    **no id is ever made up** (D141, 4). **An id that cannot be read leaves that sailing
+//!    unlinked too, and the summary MUST still be sent**: a link is optional, and a summary MUST
+//!    NOT wait on one. It is counted apart ([`WatchReport::unread_ids`]), so that the binary's
+//!    warning tells a read failure from a missing id.
 //! 5. **The watch's day is claimed** (`WatchStore::claim_day`), a conditional write, before
 //!    anything is sent. **A claim lost to an earlier run sends nothing**, and reports the stored
 //!    result, or `no_result` where that run recorded none: **a claim with no result is reported,
@@ -356,6 +358,11 @@ pub struct WatchReport {
     /// `scripts/history_summary.py` checks; the binary logs it as a warning.
     #[serde(skip)]
     pub unlinked: usize,
+    /// How many of the summary's sailings had an id that could not be read from the data table,
+    /// and so no link either: counted apart from [`WatchReport::unlinked`], so that a read failure
+    /// is told from a missing id. **It is not in the answer**; the binary logs it as a warning.
+    #[serde(skip)]
+    pub unread_ids: usize,
 }
 
 /// What became of a watch's day.
@@ -555,6 +562,7 @@ impl WatchReport {
     fn failed(position: usize, id: Option<String>, error: String) -> Self {
         Self {
             unlinked: 0,
+            unread_ids: 0,
             position,
             id,
             already_claimed: false,
@@ -577,6 +585,7 @@ impl WatchReport {
         };
         Self {
             unlinked: 0,
+            unread_ids: 0,
             position,
             id: Some(id),
             already_claimed: true,
@@ -662,24 +671,18 @@ where
         Ok(days) => days,
         Err(sentence) => return WatchReport::failed(position, Some(id), sentence),
     };
-    let sailing_ids = match &run.web_origin {
-        Some(_) => match sailing_ids(&days, reads.ids) {
-            Ok(ids) => ids,
-            Err(sentence) => return WatchReport::failed(position, Some(id), sentence),
-        },
-        None => BTreeMap::new(),
+    let ReadIds {
+        found: sailing_ids,
+        missing: unlinked,
+        unread: unread_ids,
+    } = match &run.web_origin {
+        Some(_) => sailing_ids(&days, reads.ids),
+        None => ReadIds::default(),
     };
     let links = run.web_origin.as_ref().map(|origin| SailingLinks {
         origin,
         ids: &sailing_ids,
     });
-    let unlinked = if links.is_some() {
-        changed_keys(&days)
-            .filter(|key| !sailing_ids.contains_key(key))
-            .count()
-    } else {
-        0
-    };
     let summary = match summary::summarize_with_links(watch.title(), run.day, &days, links.as_ref())
     {
         Ok(summary) => summary,
@@ -739,6 +742,7 @@ where
     );
     WatchReport {
         unlinked,
+        unread_ids,
         position,
         id: Some(id),
         already_claimed: false,
@@ -796,26 +800,34 @@ fn changed_keys(days: &[SearchDay]) -> impl Iterator<Item = &SailingKey> {
     keys.into_iter()
 }
 
+/// The ids [`sailing_ids`] read, and how many sailings got none.
+#[derive(Default)]
+struct ReadIds {
+    /// Each sailing's id that was read.
+    found: BTreeMap<SailingKey, Uuid>,
+    /// How many sailings have no id in the data table.
+    missing: usize,
+    /// How many sailings' ids could not be read.
+    unread: usize,
+}
+
 /// The id of each sailing the day's changes of `days` name that has one, read from the data
 /// table's id item (`ids`), one `GetItem` each. **No id is made**: a sailing with none is left out,
-/// and gets no link (D141, 4).
-fn sailing_ids<I: SailingIds>(
-    days: &[SearchDay],
-    ids: &I,
-) -> Result<BTreeMap<SailingKey, Uuid>, String> {
-    let mut found = BTreeMap::new();
+/// and gets no link (D141, 4). **A read that fails leaves its sailing out too, counted apart**, and
+/// never fails the watch: a summary MUST NOT wait on a link. The store's error is not kept, since
+/// its text MAY name the sailing.
+fn sailing_ids<I: SailingIds>(days: &[SearchDay], ids: &I) -> ReadIds {
+    let mut read = ReadIds::default();
     for key in changed_keys(days) {
-        // The store's text MAY name the sailing: a fixed sentence.
-        let id = ids.sailing_id(key).map_err(|_| {
-            "A sailing's id could not be read from the data table, so the summary's links could \
-             not be made"
-                .to_owned()
-        })?;
-        if let Some(id) = id {
-            found.insert(key.clone(), id);
+        match ids.sailing_id(key) {
+            Ok(Some(id)) => {
+                read.found.insert(key.clone(), id);
+            }
+            Ok(None) => read.missing += 1,
+            Err(_) => read.unread += 1,
         }
     }
-    Ok(found)
+    read
 }
 
 /// The configured search a watch's search is, by id (D66), or `None`.

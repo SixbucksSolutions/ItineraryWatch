@@ -380,8 +380,10 @@ cargo lambda build --release --arm64 --locked
   table's id item** (`history::SailingIds::sailing_id`, one `GetItem` a sailing of the day's
   changes; E0.8-T06-S01, D141, D143), **for a rehearsal step too**, whose own table's ids no link
   MAY name. **A sailing with no id there gets no link, and the run logs a warning** with the count
-  of such sailings and no sailing's details; no id is ever made up. An id that cannot be read makes
-  the watch an `error`, as any other read does, and leaves it unclaimed. **The application stack
+  of such sailings and no sailing's details; no id is ever made up. **An id that cannot be read
+  leaves its sailing unlinked too, and the summary MUST still be sent** (a link is optional, D141,
+  4): the run logs a warning of its own, with the count of such sailings, that says the ids could
+  not be read, so that a read failure is told apart from a missing id. **The application stack
   sets it to `webOrigin`, `https://itinerarywatch.com`, since E0.8-T03-S02**, the story that made
   the sailing's history page, so that no real summary linked to a page that did not exist yet;
   synthesis refuses a `webOrigin` this check could refuse (`infra/README.md`, D124).

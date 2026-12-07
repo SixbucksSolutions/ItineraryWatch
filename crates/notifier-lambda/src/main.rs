@@ -154,6 +154,15 @@ fn log(response: &NotifierResponse) {
                 watch.unlinked,
             );
         }
+        if watch.unread_ids > 0 {
+            // A read failure, told apart from a missing id; a count only, as above.
+            tracing::warn!(
+                "Day {day}, step {step}, watch {} {id}: {} of its summary's sailings' ids could \
+                 not be read from the data table, and were sent without a link",
+                watch.position,
+                watch.unread_ids,
+            );
+        }
         if watch.error.is_some() {
             tracing::warn!("{line}, error in the answer");
         } else if matches!(watch.outcome, WatchOutcome::SendFailed) {
