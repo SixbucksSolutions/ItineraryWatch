@@ -3090,3 +3090,25 @@ merges, with the first real summary's links still to check.
   `v0.8` milestone and epic card #76 wait for that. **Terry approved it on the board at 9:06pm EST
   on 2026-12-06**: epic #76 and cards #77 to #88 are in Completed, as the keeper saw, so **v0.8 is
   accepted**, and `v0.8` is removed from `scripts/milestones.json` for the keeper's `stop`.
+
+## D147: v0.9's questions, settled with Terry
+
+**Terry, 2026-12-06 and after**, asked one at a time by the architect, after v0.8's acceptance
+(D146). This settles the questions [docs/handoff-v0.8-to-v0.9.md](handoff-v0.8-to-v0.9.md) put.
+`docs/epics/v0.9.md`, "The design calls", says each in full once it is written.
+
+1. **Admins are marked in Clerk, and an admin sees `/admin`.** Terry: "I'd add a field or scope on
+   clerk for admins and admins can see `/admin`", in place of the architect's recommendation, an
+   owner page at `/owner` shown only to the user the `OWNER` item names.
+   - **A user is an admin when their Clerk user's public metadata says so**, set by Terry in
+     Clerk's dashboard, and **the session token carries it as a custom claim** beside D106's
+     `email`, so the API reads it with no call to Clerk. Public metadata is set from Clerk's
+     dashboard or Backend API only, never by the user. The claim's exact name and shortcode come
+     from Clerk's documentation in the story that adds it.
+   - **The web app's `/admin` and the API's admin routes MUST answer only a caller whose token
+     carries the claim**; to anyone else, signed in or not, they MUST give the one 404 (D113), so
+     that no one else can tell they exist. Each user still sees only their own records; an admin's
+     page shows the instance's own state (failing searches, alerts, the checker's limits).
+   - **More than one admin MAY exist.** People still see only their own watches and sailings.
+   - **This ties who is an admin to Clerk**, which D104 otherwise hides behind ItineraryWatch's own
+     ids; moving to another identity provider would mean marking the admins again there. Accepted.
