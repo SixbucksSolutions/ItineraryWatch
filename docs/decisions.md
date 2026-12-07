@@ -3087,4 +3087,6 @@ merges, with the first real summary's links still to check.
 - **Correction, Terry, the same evening**: "0.8 is approved when all tickets move to Completed.
   Will click approve after the merge lands." **v0.8's acceptance takes effect when Terry moves its
   cards to Completed** on the board, after the record's PR merges, not on the merge itself. The
-  `v0.8` milestone and epic card #76 wait for that.
+  `v0.8` milestone and epic card #76 wait for that. **Terry approved it on the board at 9:06pm EST
+  on 2026-12-06**: epic #76 and cards #77 to #88 are in Completed, as the keeper saw, so **v0.8 is
+  accepted**, and `v0.8` is removed from `scripts/milestones.json` for the keeper's `stop`.

@@ -43,9 +43,10 @@ RFC 2119 keywords; the capitals are load-bearing.
    merged as fb9cc31 and deployed at 8:29pm EST on 2026-12-06, its backfill giving all 19 stored
    sailings ids; Terry's check passed by about 8:52pm; its record, PR #96, merged as d9d976f. Its
    dev lead was archived on Terry's "Yes, archive", and `v0.8-T06` is out of
-   `scripts/milestones.json`, the keeper told to send `stop`. **v0.8 is accepted when Terry moves
-   its cards to Completed** (D146): then the keeper moves epic #76 out of In Progress and tells the
-   architect, which removes `v0.8` from `scripts/milestones.json` for the keeper's `stop`.
+   `scripts/milestones.json`, the keeper told to send `stop`. **v0.8 is accepted** (D146): Terry
+   moved epic #76 and cards #77 to #88 to Completed at 9:06pm EST, and `v0.8` is out of
+   `scripts/milestones.json`, the keeper told to send its `stop`. **v0.9 is next, on Terry's word**
+   ([docs/roadmap.md](roadmap.md)): its epic is proposed before any turn starts (D18, D42).
 8. **Check the first summary that carries sailing links** (D120, 2; D138), due from the notifier's
    run at 10:30am UTC on 2026-12-07, when Terry has one: **each link is an id link,
    `/sailings/<uuid>`** (D144, 2), and opens its sailing's page. Its outcome is added to step g of
