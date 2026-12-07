@@ -3184,3 +3184,9 @@ merges, with the first real summary's links still to check.
    `InvokeFunction` list (D143, 4 and 5). Terry: "recommendation approved". The checker gives every
    new sailing its id, a fresh instance's table starts empty, and a sailing with no id is left
    unlinked with a warning (D141, 4). Its run stays recorded in `docs/runs/v0.8-web-app.md`.
+10. **v0.9 removes the probe**: the `probe` crate, its function, the role
+    `itinerarywatch-github-probe` (D51) and `probe-run.yml`. Terry: "recommendation approved". Its
+    job, proving that AWS reads both lines (v0.2), is done, and the checker and `check-run.yml`
+    read both every day. **That leaves Terry's own watch as the only January 2028 search**; he
+    moves it to a later month on the web before its sailings sail, and the architect's handoff
+    MUST carry that reminder until he has. The rehearsal replays recordings, and its dates stay.
