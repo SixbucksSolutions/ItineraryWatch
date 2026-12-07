@@ -35,10 +35,10 @@ RFC 2119 keywords; the capitals are load-bearing.
    order for its lease, and on Terry's word **its dev lead, "ItineraryWatch v0.8 T05 dev lead
    (EC2)", has run since 5:48pm EST at Opus/high**, with `v0.8-T05` in
    `scripts/milestones.json`. **T04 is live**: #93's code deployed with 1133f02's run at 5:44pm.
-   **The demo's steps a to f passed by 6:47pm EST**, each relayed to the dev lead, and its
-   record writer was told to start, with step g left due. Then: review and merge the record's PR,
-   the keeper moves #87, archive the dev lead on Terry's own yes, remove `v0.8-T05`, and tell the
-   keeper to send `stop`. **v0.8 is not accepted after T05**: T06 comes first (D141).
+   **The demo's steps a to f passed by 6:47pm EST**, and **T05 is done**: its record, PR #94, is
+   merged as 57ae8c9, #87 is moved to Ready For Review, its dev lead was archived on Terry's
+   "Yes, archive", and `v0.8-T05` is out of `scripts/milestones.json`, the keeper told to send
+   `stop`. **v0.8 is not accepted after T05**: T06 comes first (D141).
 7. **Start v0.8's T06, sailings by UUIDv4 id, on Terry's "Start T06"** (D140, D141, D142;
    E0.8-T06-S01 in [docs/epics/v0.8.md](epics/v0.8.md)). Terry asked for it during the demo; a
    sailing's versions stay numbered (D142). **Its story card is #88**, in Ready For Work and in
