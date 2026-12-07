@@ -209,6 +209,30 @@ describe("Admin", () => {
       expect(fake.sent).toHaveLength(1);
     });
 
+    it.each([1, 2])(
+      "when admin route %i answers the one 404 after an earlier one failed otherwise",
+      async (which: number) => {
+        const reads = [
+          { status: 500, body: { error: "internal_error", message: "No." } },
+          ...READS.slice(1),
+        ];
+        reads[which] = NOT_FOUND_ANSWER;
+        expect((await started(reads)).views).toEqual([NOT_FOUND]);
+      },
+    );
+
+    it("when the sign-in ends during the reads, after an earlier one failed otherwise", async () => {
+      const clerk = new FakeClerk(true);
+      // The login and the first read get a token; the other two reads find the session ended.
+      clerk.tokensLeft = 2;
+      const { views, fake } = await startedWith(clerk, ADMIN_LOGIN, {
+        status: 500,
+        body: { error: "internal_error", message: "No." },
+      });
+      expect(views).toEqual([NOT_FOUND]);
+      expect(fake.sent).toHaveLength(2);
+    });
+
     it("when a change answers the one 404, as for an admin whose claim was removed", async () => {
       const { admin, views, fake } = await started();
       fake.answer(NOT_FOUND_ANSWER);
@@ -293,6 +317,21 @@ describe("Admin", () => {
     expect(views.at(-1)).toEqual(
       expect.objectContaining({ reminder: "Never", reminderChoice: NEVER, error: null }),
     );
+  });
+
+  it("builds a reminder change from a pause stored before it, never from the settings first read", async () => {
+    const { admin, fake } = await started();
+    fake.answer(
+      { status: 200, body: { reminderDays: 7, pausedLines: ["norwegian"] } },
+      { status: 200, body: { reminderDays: 1, pausedLines: ["norwegian"] } },
+    );
+    await admin.togglePause("norwegian");
+    admin.chooseReminder("1");
+    await admin.saveReminder(submission());
+    expect(fake.sent.slice(4).map(({ body }) => body)).toEqual([
+      { reminderDays: 7, pausedLines: ["norwegian"] },
+      { reminderDays: 1, pausedLines: ["norwegian"] },
+    ]);
   });
 
   it("sends nothing for a reminder choice it does not offer", async () => {

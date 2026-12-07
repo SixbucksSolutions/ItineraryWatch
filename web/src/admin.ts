@@ -148,12 +148,19 @@ export class Admin {
       api.adminSettings(),
     ]);
     if (!searches.ok || !lines.ok || !settings.ok) {
-      const failure = [searches, lines, settings].find((result) => !result.ok);
-      if (failure === undefined || failure.ok || failure.notFound || failure.signIn) {
+      // **A 404 or an ended sign-in on any of the three reads is the one "Not found" page**, even
+      // when another read failed first in some other way, so that a caller the API no longer takes
+      // for an admin is never shown the page's heading.
+      const failures = [searches, lines, settings].flatMap((result) => (result.ok ? [] : [result]));
+      const [first] = failures;
+      if (
+        first === undefined ||
+        failures.some(({ notFound, signIn: ended }) => notFound || ended)
+      ) {
         this.#set(NOT_FOUND);
         return;
       }
-      this.#set({ ...LOADING, loading: false, error: failure.error });
+      this.#set({ ...LOADING, loading: false, error: first.error });
       return;
     }
     this.#api = api;
