@@ -6,10 +6,9 @@ RFC 2119 keywords; the capitals are load-bearing.
 search's checks, listings and changes and each sailing's versions (D10, D11), as epic v0.4 sets it
 out in "The design calls in this epic" (D66), and, since epic v0.6 (D96), the watches, the owner,
 each watch's days, the owner's days and each search's alert state, and, since epic v0.9 (D147), the
-instance's settings. It is for the stories that
-read and write the table: E0.4-T02-S01's store and E0.4-T03's functions. The table itself is made
-by the application stack (E0.4-T01-S03); [infra/README.md](../infra/README.md), "The tables",
-says how.
+instance's settings. It is for the stories that read and write the table: E0.4-T02-S01's store and
+E0.4-T03's functions. The table itself is made by the application stack (E0.4-T01-S03);
+[infra/README.md](../infra/README.md), "The tables", says how.
 
 - **The table is keyed by two strings, `pk` (partition) and `sk` (sort), and has no index.** Every
   read in this epic is a `GetItem` or a `Query` on one `pk`, so none is needed. The one exception
