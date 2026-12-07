@@ -77,17 +77,6 @@ impl MemoryStore {
         self.sailing_lookups.clone()
     }
 
-    /// Every sailing with a first version, in key order: what `store::DynamoStore`'s
-    /// `sailing_keys` Scan finds in the data table, for the backfill (D143, 4).
-    #[must_use]
-    pub fn sailing_keys(&self) -> Vec<SailingKey> {
-        self.versions
-            .keys()
-            .filter(|(_, number)| *number == 1)
-            .map(|(key, _)| key.clone())
-            .collect()
-    }
-
     /// How many writes the store has applied since it was made: each [`Store::put`] and each
     /// [`Store::put_check_if_absent`] that stored its check, each
     /// [`AttemptStore::claim_attempt`] that claimed its attempt, and each put of a sailing's id

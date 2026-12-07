@@ -1,5 +1,5 @@
 //! A time as an ISO 8601 UTC string, without a time crate (E0.4-T01-S02). It is the one formatter
-//! that the probe, the checker and the checks share, in place of the copy each of them held.
+//! that the checker and the checks share, in place of the copy each of them held.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!

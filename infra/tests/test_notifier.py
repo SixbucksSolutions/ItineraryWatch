@@ -13,7 +13,6 @@ import pytest
 from aws_cdk import Stack
 from aws_cdk.assertions import Template
 
-from app import build
 from itinerarywatch_infra.app_stack import (
     DYNAMODB_CALL_TIMEOUT_SECONDS,
     LAMBDA_MAX_TIMEOUT_SECONDS,
@@ -33,21 +32,18 @@ from itinerarywatch_infra.app_stack import (
 )
 from itinerarywatch_infra.config import (
     CHECKS_BEFORE_BACKSTOP_MINUTES,
-    CONTEXT_WEB_ORIGIN,
-    DEFAULT_EMAIL_DOMAIN,
-    DEFAULT_EMAIL_SENDER,
-    DEFAULT_WEB_ORIGIN,
+    KEY_WEB_ORIGIN,
     MINUTES_A_DAY,
     NOTIFIER_BACKSTOP_MINUTES,
     NOTIFIER_WEB_ORIGIN_VARIABLE,
 )
+from tests.instance import EMAIL_DOMAIN, EMAIL_SENDER, REGION, WEB_ORIGIN, build_with
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 CRATES = NOTIFIER_MANIFEST.parent.parent
 WORKFLOWS = CRATES.parent / ".github" / "workflows"
-CDK_JSON = CRATES.parent / "infra" / "cdk.json"
 ACCOUNT = "123456789012"
 APP = "itinerarywatch-app"
 BOUNDARY_ARN = f"arn:aws:iam::{ACCOUNT}:policy/itinerarywatch-boundary"
@@ -70,9 +66,9 @@ def _placeholder_account(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CDK_DEFAULT_ACCOUNT", ACCOUNT)
 
 
-def _template(context: Mapping[str, object] | None = None) -> Template:
+def _template(settings: Mapping[str, object] | None = None) -> Template:
     # No asset is bundled, so that the tests build no Rust; `cdk synth` in CI builds it.
-    app = build({"aws:cdk:bundling-stacks": [], **(context or {})})
+    app = build_with(settings)
     stack = app.node.find_child(APP)
     assert isinstance(stack, Stack)
     return Template.from_stack(stack)
@@ -264,14 +260,13 @@ def test_the_function_is_told_the_table_the_sender_and_the_web_origin() -> None:
         "ITINERARYWATCH_TABLE",
         "ITINERARYWATCH_WEB_ORIGIN",
     ]
-    assert variables["ITINERARYWATCH_WEB_ORIGIN"] == "https://itinerarywatch.com"
+    assert variables["ITINERARYWATCH_WEB_ORIGIN"] == WEB_ORIGIN
     assert (
         variables["ITINERARYWATCH_TABLE"]
         == checker["Environment"]["Variables"]["ITINERARYWATCH_TABLE"]
     )
     assert variables["ITINERARYWATCH_TABLE"] == DATA_TABLE
-    assert variables["ITINERARYWATCH_SENDER"] == "summaries@itinerarywatch.com"
-    assert DEFAULT_EMAIL_SENDER == "summaries@itinerarywatch.com"
+    assert variables["ITINERARYWATCH_SENDER"] == EMAIL_SENDER
 
 
 def test_an_asynchronous_invocation_is_never_retried() -> None:
@@ -330,11 +325,11 @@ def test_the_execution_role_holds_exactly_the_tables_calls_the_send_and_its_logs
     assert sorted(send) == ["Action", "Condition", "Effect", "Resource"]
     assert (send["Action"], send["Effect"]) == ("ses:SendEmail", "Allow")
     assert send["Condition"] == {
-        "StringEquals": {"ses:FromAddress": "summaries@itinerarywatch.com"},
+        "StringEquals": {"ses:FromAddress": EMAIL_SENDER},
     }
     assert [_resolved(resource) for resource in send["Resource"]] == [
-        f"arn:aws:ses:us-east-2:{ACCOUNT}:identity/<{identity_id}>",
-        f"arn:aws:ses:us-east-2:{ACCOUNT}:identity/*@*",
+        f"arn:aws:ses:{REGION}:{ACCOUNT}:identity/<{identity_id}>",
+        f"arn:aws:ses:{REGION}:{ACCOUNT}:identity/*@*",
     ]
     assert policies["WriteOwnLogs"]["Statement"] == [
         {
@@ -440,22 +435,24 @@ def test_the_schedule_role_may_only_invoke_the_notifier() -> None:
 
 
 def test_the_identity_is_the_domain_with_easy_dkim_and_the_tag() -> None:
-    """`itinerarywatch.com`, RSA 2048 Easy DKIM, the project tag on it, no MAIL FROM, no set."""
+    """The instance's domain, RSA 2048 Easy DKIM, the project tag on it, no MAIL FROM, no set."""
     template = _template()
     _, identity = _identity(template)
     assert identity == {
-        "EmailIdentity": "itinerarywatch.com",
+        "EmailIdentity": EMAIL_DOMAIN,
         "DkimSigningAttributes": {"NextSigningKeyLength": "RSA_2048_BIT"},
         "Tags": [PROJECT_TAG],
     }
-    assert DEFAULT_EMAIL_DOMAIN == "itinerarywatch.com"
     template.resource_count_is("AWS::SES::ConfigurationSet", 0)
     template.resource_count_is("AWS::SES::EmailIdentity", 1)
 
 
 def test_the_three_dkim_records_are_the_stacks_outputs() -> None:
-    """Six outputs, each record's name and value, from the identity's attributes, and no other."""
-    template = _template()
+    """Six outputs, each record's name and value, from the identity's attributes, and no other.
+
+    The API's domain, here with no certificate, adds its own two otherwise (`test_api.py`).
+    """
+    template = _template({"apiCertificateId": None})
     identity_id, _ = _identity(template)
     outputs = template.to_json()["Outputs"]
     expected = {}
@@ -466,10 +463,10 @@ def test_the_three_dkim_records_are_the_stacks_outputs() -> None:
     for output, attribute in expected.items():
         assert outputs[output]["Value"] == {"Fn::GetAtt": [identity_id, attribute]}
         assert outputs[output]["Description"].startswith("The ")
-        assert "itinerarywatch.com" in outputs[output]["Description"]
+        assert EMAIL_DOMAIN in outputs[output]["Description"]
 
 
-def test_a_self_hosters_domain_and_sender_reach_the_identity_the_role_and_the_function() -> None:
+def test_an_instances_domain_and_sender_reach_the_identity_the_role_and_the_function() -> None:
     """`emailDomain` and `emailSender` set the identity, the From condition and the variable."""
     template = _template(
         {"emailDomain": "mail.example.com", "emailSender": "news@mail.example.com"}
@@ -489,7 +486,7 @@ def test_a_self_hosters_domain_and_sender_reach_the_identity_the_role_and_the_fu
 @pytest.mark.parametrize(
     ("context", "words"),
     [
-        ({"emailSender": "summaries@example.com"}, "emailSender .* is not at itinerarywatch.com"),
+        ({"emailSender": "summaries@example.org"}, "emailSender .* is not at example.com"),
         (
             {"emailDomain": "example.com", "emailSender": "summaries@sub.example.com"},
             "emailSender .* is not at",
@@ -533,7 +530,7 @@ def test_a_self_hosters_domain_and_sender_reach_the_identity_the_role_and_the_fu
         ({"emailDomain": "a" * 64 + ".com"}, "emailDomain .* not a lowercase domain name"),
         ({"emailDomain": ("a" * 60 + ".") * 5 + "com"}, "emailDomain .* not a lowercase domain"),
         ({"emailDomain": "mail.example.com"}, "emailSender .* is not at mail.example.com"),
-        ({"emailDomain": 7}, "MUST be a string"),
+        ({"emailDomain": 7}, "emailDomain is not valid: 7 is not a string"),
     ],
 )
 def test_synthesis_refuses_a_bad_domain_or_a_sender_not_at_it(
@@ -541,8 +538,8 @@ def test_synthesis_refuses_a_bad_domain_or_a_sender_not_at_it(
     words: str,
 ) -> None:
     """A malformed domain or address, or a sender at another domain, stops synthesis."""
-    with pytest.raises((ValueError, TypeError), match=words):
-        build({"aws:cdk:bundling-stacks": [], **context})
+    with pytest.raises(ValueError, match=words):
+        build_with(context)
 
 
 # The web origin (E0.8-T03-S02, D124): the summaries' sailing links.
@@ -555,18 +552,15 @@ def test_the_crate_reads_the_web_origins_variable_the_stack_sets() -> None:
     assert NOTIFIER_WEB_ORIGIN_VARIABLE == "ITINERARYWATCH_WEB_ORIGIN"
 
 
-def test_cdk_jsons_web_origin_is_the_one_set_on_the_notifier() -> None:
-    """The committed `webOrigin`, Terry's web app's, is the notifier's, exactly as written."""
-    committed = json.loads(CDK_JSON.read_text(encoding="utf-8"))["context"][CONTEXT_WEB_ORIGIN]
-    assert committed == DEFAULT_WEB_ORIGIN == "https://itinerarywatch.com"
-    for context in ({}, {CONTEXT_WEB_ORIGIN: committed}):
-        _, function = _function(_template(context))
-        assert function["Environment"]["Variables"][NOTIFIER_WEB_ORIGIN_VARIABLE] == committed
+def test_the_instances_web_origin_is_the_one_set_on_the_notifier() -> None:
+    """The instance's `webOrigin` is the notifier's, exactly as written."""
+    _, function = _function(_template())
+    assert function["Environment"]["Variables"][NOTIFIER_WEB_ORIGIN_VARIABLE] == WEB_ORIGIN
 
 
-def test_a_self_hosters_web_origin_reaches_the_notifier_and_cors_alike() -> None:
+def test_an_instances_web_origin_reaches_the_notifier_and_cors_alike() -> None:
     """One `webOrigin` names the summaries' links and the one origin CORS allows."""
-    template = _template({CONTEXT_WEB_ORIGIN: "https://watch.example.com"})
+    template = _template(_web("https://watch.example.com"))
     _, function = _function(template)
     assert function["Environment"]["Variables"][NOTIFIER_WEB_ORIGIN_VARIABLE] == (
         "https://watch.example.com"
@@ -587,7 +581,7 @@ def test_a_self_hosters_web_origin_reaches_the_notifier_and_cors_alike() -> None
 )
 def test_a_web_origin_of_a_lowercase_domain_name_synthesizes(origin: str) -> None:
     """`https://` and a lowercase domain name of two or more labels is the one shape accepted."""
-    _, function = _function(_template({CONTEXT_WEB_ORIGIN: origin}))
+    _, function = _function(_template(_web(origin)))
     assert function["Environment"]["Variables"][NOTIFIER_WEB_ORIGIN_VARIABLE] == origin
 
 
@@ -656,8 +650,13 @@ def test_synthesis_refuses_a_web_origin_the_notifier_could_refuse(origin: str) -
     The stack's check is stricter than `summary::WebOrigin::parse`: it refuses every shape the
     notifier refuses, so that no value synthesizes that would fail the notifier's every run.
     """
-    with pytest.raises(ValueError, match=CONTEXT_WEB_ORIGIN):
-        build({"aws:cdk:bundling-stacks": [], CONTEXT_WEB_ORIGIN: origin})
+    with pytest.raises(ValueError, match=KEY_WEB_ORIGIN):
+        build_with({KEY_WEB_ORIGIN: origin})
+
+
+def _web(origin: str) -> dict[str, object]:
+    # The web app's origin and its domain, which the instance's values MUST keep alike.
+    return {"domain": origin.removeprefix("https://"), KEY_WEB_ORIGIN: origin}
 
 
 # The GitHub role.

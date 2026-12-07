@@ -53,9 +53,9 @@ from itinerarywatch_infra.config import (
     API_WARMING_SCHEDULE_ROLE_NAME,
     CHECKER_TABLE_VARIABLE,
     CHECKS_QUEUE_NAME,
-    CONTEXT_CLERK_PUBLIC_KEY,
     DATA_TABLE_NAME,
-    REGION,
+    INSTANCE_VARIABLE,
+    KEY_CLERK_PUBLIC_KEY,
 )
 
 if TYPE_CHECKING:
@@ -136,9 +136,6 @@ API_CORS_MAX_AGE = Duration.days(1)
 API_WARMING_EXPRESSION = "rate(3 minutes)"
 API_WARMING_INPUT = '{"warm":true}'
 
-# The longest queue URL the environment holds: SQS's in `us-east-2`, a 12-digit account id and the
-# queue's name. The stack's value is a token until deploy, so its size is checked as this one's.
-QUEUE_URL_SIZE_SAMPLE = f"https://sqs.{REGION}.amazonaws.com/{'0' * 12}/{CHECKS_QUEUE_NAME}"
 # Lambda's limit on a function's environment variables, names and values together, in bytes.
 LAMBDA_ENVIRONMENT_LIMIT_BYTES = 4096
 
@@ -153,21 +150,30 @@ class ApiResources:
     domain: apigateway.DomainName | None
 
 
-def environment_size(environment: Mapping[str, str]) -> int:
+def queue_url_size_sample(region: str) -> str:
+    """Return the longest queue URL the environment holds in `region`.
+
+    SQS's in the region, a 12-digit account id and the queue's name. The stack's value is a token
+    until deploy, so its size is checked as this one's.
+    """
+    return f"https://sqs.{region}.amazonaws.com/{'0' * 12}/{CHECKS_QUEUE_NAME}"
+
+
+def environment_size(environment: Mapping[str, str], region: str) -> int:
     """Return the bytes of `environment`'s names and values, the queue's URL at its longest."""
-    sized = {**environment, API_QUEUE_VARIABLE: QUEUE_URL_SIZE_SAMPLE}
+    sized = {**environment, API_QUEUE_VARIABLE: queue_url_size_sample(region)}
     return sum(len(name.encode()) + len(value.encode()) for name, value in sized.items())
 
 
-def check_api_environment_size(environment: Mapping[str, str]) -> None:
+def check_api_environment_size(environment: Mapping[str, str], region: str) -> None:
     """Refuse the API function's environment past Lambda's 4,096 bytes.
 
-    Clerk's public key is most of it, so the refusal names its context key.
+    Clerk's public key is most of it, so the refusal names its key in the instance's values.
     """
-    size = environment_size(environment)
+    size = environment_size(environment, region)
     if size > LAMBDA_ENVIRONMENT_LIMIT_BYTES:
         message = (
-            f"Context value {CONTEXT_CLERK_PUBLIC_KEY} is not valid: the API function's"
+            f"{INSTANCE_VARIABLE}'s {KEY_CLERK_PUBLIC_KEY} is not valid: the API function's"
             f" environment takes {size} bytes, past Lambda's {LAMBDA_ENVIRONMENT_LIMIT_BYTES}."
         )
         raise ValueError(message)
@@ -187,7 +193,7 @@ def api_environment(config: ApiConfig, queue: sqs.IQueue) -> dict[str, str]:
         ),
         API_QUEUE_VARIABLE: queue.queue_url,
     }
-    check_api_environment_size(environment)
+    check_api_environment_size(environment, Stack.of(queue).region)
     return environment
 
 
@@ -254,11 +260,12 @@ def _domain(stack: Stack, config: ApiConfig) -> apigateway.DomainName | None:
     if config.certificate_id is None:
         return None
     # The owner's certificate, made outside CloudFormation and imported by its id (D115). The ARN
-    # is built from the stack's own account, a pseudo parameter, so that no account id is written.
+    # is built from the stack's own account, a pseudo parameter, so that no account id is written,
+    # and its region, the instance's.
     certificate = acm.Certificate.from_certificate_arn(
         stack,
         "ApiCertificate",
-        f"arn:aws:acm:{REGION}:{Aws.ACCOUNT_ID}:certificate/{config.certificate_id}",
+        f"arn:aws:acm:{stack.region}:{Aws.ACCOUNT_ID}:certificate/{config.certificate_id}",
     )
     domain = apigateway.DomainName(
         stack,

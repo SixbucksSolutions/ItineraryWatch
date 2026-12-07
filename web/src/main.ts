@@ -7,7 +7,7 @@ import "./app.css";
 import App from "./App.svelte";
 import { loadClerk } from "./auth.ts";
 import { type Context, intlZone } from "./context.ts";
-import { instance } from "./instance.ts";
+import { instance } from "./configured.ts";
 import { pages } from "./pages.ts";
 import { resolve } from "./router.ts";
 import { startSession } from "./session.ts";

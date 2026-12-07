@@ -11,7 +11,7 @@
 # Its rules:
 # - It MUST run only by hand (`workflow_dispatch`) and only on main (D26, D51). The job's guard skips
 #   every other ref, and the role's trust policy accepts only GitHub's immutable OIDC subject for
-#   main: `repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main` (D50).
+#   main: `repo:<owner>@<owner id>/<repository>@<repository id>:ref:refs/heads/main` (D50).
 # - It MUST NOT name a GitHub environment (`environment:`): a job that does gets another `sub`,
 #   which the role's trust policy refuses.
 # - It assumes `itinerarywatch-github-history`, which MAY invoke the checker, the rehearsal, the
@@ -56,8 +56,8 @@ permissions:
   contents: read
 
 env:
-  # The Region is not a setting (D39).
-  AWS_REGION: us-east-2
+  # The instance's region, its awsRegion (D147 6, E0.9-T01-S01): the one use of the variable here.
+  AWS_REGION: ${{ fromJSON(vars.ITINERARYWATCH_INSTANCE).awsRegion }}
   HISTORY_FUNCTION: itinerarywatch-history
   # One attempt only, as each workflow that invokes a function makes it.
   AWS_RETRY_MODE: standard
@@ -107,9 +107,10 @@ jobs:
       # page's metadata goes to one file and its answer to another, and neither is printed but as
       # the steps below say. Each page is printed to the log as one line of compact JSON, so that
       # an agent can read it with `gh run view --log` (GitHub's API does not serve a job summary),
-      # with command processing off while it is printed, as probe-run.yml says why:
-      # `stop-commands` with a token made for this run turns it off, and only that token turns it
-      # back on. Each page is then written to the job summary as Markdown, with
+      # with command processing off while it is printed (the runner reads a workflow command in
+      # either syntax, `::cmd::` at a line's start or `##[cmd]` anywhere in it, and a cruise line's
+      # text MAY hold one): `stop-commands` with a token made for this run turns it off, and only
+      # that token turns it back on. Each page is then written to the job summary as Markdown, with
       # scripts/history_summary.py, then its raw JSON, collapsed. Each error message is fixed text:
       # nothing from an answer is printed as a workflow command.
       - name: Show the history, page by page

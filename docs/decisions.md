@@ -3231,3 +3231,74 @@ plan block as D148 proposed them, with every design call in it.
   milestone counts #89 to #99, as `v0.8` counted its stories only.
 - **Before T01-S01 merges, Terry sets `ITINERARYWATCH_INSTANCE`** ("What Terry provides"), walked
   through one step at a time.
+
+## D150: What v0.9's T01 settled
+
+**The architect, 2026-12-06**, accepting the calls E0.9-T01's dev lead put to it with its four
+PRs, #97 to #100, within D147 to D149. Terry MAY overrule any of them.
+
+**The instance's values (E0.9-T01-S01, PR #100):**
+
+- **`instance.example.json`, at the repository's root, holds the 17 keys** of
+  `ITINERARYWATCH_INSTANCE`, under the names CDK's context used before, with `example.com` values,
+  a key made for it, region `eu-west-1` and ids that are plainly not real. **Unknown keys are
+  refused**, and a missing key or a malformed value stops synthesis or the build, naming it.
+- **`webOrigin` MUST be `https://` and the `domain`**, and **the publishable key MUST name
+  `clerkFrontendApiOrigin`**. The GitHub ids MAY be strings or numbers. **`apiCertificateId` is
+  required and MAY be `null`**, for no custom domain (D115), and **`cloudflareZoneId` MAY be
+  `null`**, so that the `api` CNAME step is skipped with a notice, as D116 skips it with no token.
+- **The web app's custom domain stays declared in configuration**: the build writes the Worker's
+  configuration, with its route, from the instance's `domain`, and `wrangler deploy` reads it with
+  `--config`. `wrangler deploy --domain` was refused: its reviewer found it equivalent in the pinned
+  wrangler, but a mistake there would surface only in the merge's deploy, which is the web app's
+  only one.
+- **`check-run.yml`, `history-show.yml`, `rehearsal-run.yml` and `summary-run.yml` MAY read exactly
+  `fromJSON(vars.ITINERARYWATCH_INSTANCE).awsRegion`**, as their `AWS_REGION`, so that a fork in
+  another region can run them; `test_workflows.py` pins it. Only `deploy.yml` reads the whole
+  variable.
+- **`githubOidcProviderExists`, `githubBranch` and `clerkAuthorizedParties` stay CDK context**,
+  passed with `-c`, never written into `cdk.json`. `crates/Cargo.toml`'s `repository` stays this
+  repository's, as package metadata.
+- **Left for later stories:** the policy files keep `itinwatch` and `us-east-2`, as applied to
+  Terry's account (D147, 8), and E0.9-T03-S02 decides how a fresh instance gets its own, with a
+  story of its own if that needs code; E0.9-T03-S02 moves the READMEs' older runbooks that name
+  Terry's domain and region; E0.9-T02-S02 changes `crates/alert/src/zone.rs`'s tests off
+  `America/Denver`. **`web/src/pages/Privacy.svelte` names Terry's domain, region and contact**, and
+  is his approved policy text (D132, D134), so how a self-hoster's page differs is his call.
+
+**The probe and the backfill removed (E0.9-T01-S02, PR #98):**
+
+- **`lychee.toml` excludes exactly `/.github/workflows/probe-run.yml`**, which five links in
+  `docs/runs/` name: a record stays as it was written. Each such exclusion MUST name one removed
+  file.
+- **The deploy's two calls the policies do not allow are accepted**, as D53 accepted the first:
+  `ec2:DescribeNetworkInterfaces` and possibly `logs:DeleteDataProtectionPolicy`, in
+  CloudFormation's clean-up. A refusal there most likely leaves the resource behind rather than
+  rolling back, and is decided if it happens.
+
+**Admins from Clerk's claim (E0.9-T01-S03, PR #99):**
+
+- **The claim's value is `{{user.public_metadata.admin}}`**, from Clerk's page on session token
+  templates (`docs/research/clerk.md`).
+- **The user item holds `admin` only while it is `true`**, so a user who is not an admin is stored
+  exactly as before v0.9. **So `main` MUST NOT be rolled back past PR #99 once an admin exists**:
+  that admin's login, user and watch routes would answer 500, and the notifier would fail their
+  watches every day, until the attribute is removed by hand or `main` rolls forward.
+- **The admin check answers the one 404 to a signed-out caller and a refused token too** (D147, 1),
+  an admin's expired token included.
+- **For E0.9-T02-S01:** an admin path MUST answer a method it does not serve, and an `OPTIONS`, just
+  as an unknown path does, so that no one can tell it exists; and **`PATCH /admin/settings` SHOULD
+  give each of `store::SettingsError`'s cases its own 400 code and words** (PR #97).
+- **For E0.9-T02-S02:** the notifier MUST skip an `ADMINS` entry whose user is missing or not marked
+  an admin, which closes the gap a login cut off between its two writes leaves.
+
+## D151: v0.9's T01 cap is raised to 9 hours
+
+**Terry, 2026-12-07**: "Cap 9 hours", on the architect's proposal of 6.5. By about 5:15am EST
+`v0.9-T01` had used about 4 hours of its 3.75, about 3 of them waiting overnight for
+`ITINERARYWATCH_INSTANCE` before its cards were moved to Needs Terry (D107), with three merges
+and their deploys still to run.
+
+- **`v0.9-T01`'s cap is 9 hours**, set by hand.
+- **So `v0.9`'s cap becomes 28.25 hours** by D107, which counts a turn whose cap Terry set by hand
+  at that cap: 23, less T01's 3.75, plus its 9.

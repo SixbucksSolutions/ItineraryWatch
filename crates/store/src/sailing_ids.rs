@@ -1,6 +1,6 @@
 //! A sailing's id and its lookup (E0.8-T06-S01; D104, D108, D140, D141, D143): the `history`
 //! crate's [`SailingIds`] and [`SailingIdStore`] over the same table, in `docs/history-table.md`'s
-//! layout, and the backfill's `Scan` of every sailing ([`DynamoStore::sailing_keys`]).
+//! layout.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -22,19 +22,12 @@ use sailing::SailingKey;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{
-    Condition, DynamoStore, META, StoreError, decode_sailing_key, dynamo, from_item, sailing_pk,
-    to_item,
-};
+use crate::{Condition, DynamoStore, META, StoreError, from_item, sailing_pk, to_item};
 
 /// The sort key of a sailing's id item, under the sailing's partition key.
 const ID: &str = "ID";
 /// The prefix of a sailing's lookup's partition key.
 const SAILINGID: &str = "SAILINGID#";
-/// The prefix of a sailing's partition key, which [`DynamoStore::sailing_keys`] scans for.
-const SAILING: &str = "SAILING#";
-/// The sort key of a sailing's first version, which every stored sailing has.
-const FIRST_VERSION: &str = "V#000001";
 
 /// Both items' attributes but their keys.
 #[derive(Serialize, Deserialize)]
@@ -90,56 +83,6 @@ fn absent() -> Condition {
         expression: "attribute_not_exists(pk)",
         names: Vec::new(),
         values: Vec::new(),
-    }
-}
-
-impl DynamoStore {
-    /// Every sailing stored in the table, by its key, found by its first version: a `Scan`, every
-    /// page, filtered on `begins_with(pk, "SAILING#") AND sk = "V#000001"`, its projection `pk`
-    /// alone (E0.8-T06-S01, D143). **It is the backfill's read only**: no other reader of the data
-    /// table MAY scan it. The keys come back in [`SailingKey`]'s order.
-    ///
-    /// # Errors
-    ///
-    /// When `DynamoDB` fails, or a scanned item's `pk` is not a sailing's. **Its text names no
-    /// item**: the backfill logs counts and errors only.
-    pub fn sailing_keys(&self) -> Result<Vec<SailingKey>, StoreError> {
-        let stream = self
-            .client
-            .scan()
-            .table_name(&self.table)
-            .filter_expression("begins_with(#pk, :sailing) AND #sk = :first")
-            .projection_expression("#pk")
-            .expression_attribute_names("#pk", "pk")
-            .expression_attribute_names("#sk", "sk")
-            .expression_attribute_values(":sailing", AttributeValue::S(SAILING.to_owned()))
-            .expression_attribute_values(":first", AttributeValue::S(FIRST_VERSION.to_owned()))
-            .consistent_read(true)
-            .into_paginator()
-            .items()
-            .send();
-        let items: Result<Vec<HashMap<String, AttributeValue>>, _> =
-            self.block_on(stream.collect());
-        let items = items.map_err(|error| dynamo(&error))?;
-        let mut keys = items
-            .into_iter()
-            .map(|mut item| match item.remove("pk") {
-                Some(AttributeValue::S(pk)) => pk
-                    .strip_prefix(SAILING)
-                    .and_then(|text| decode_sailing_key(text).ok())
-                    .ok_or_else(|| {
-                        StoreError::Dynamo(
-                            "A scanned sailing's partition key is not a sailing key".to_owned(),
-                        )
-                    }),
-                _ => Err(StoreError::Dynamo(
-                    "A scanned item has no string pk".to_owned(),
-                )),
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        keys.sort();
-        keys.dedup();
-        Ok(keys)
     }
 }
 
@@ -310,7 +253,7 @@ mod tests {
     #[test]
     fn the_id_item_is_picked_up_by_no_versions_query() {
         assert!(!ID.starts_with(crate::V));
-        assert!(!super::SAILINGID.starts_with(super::SAILING));
-        assert_eq!(crate::version_sk(1), super::FIRST_VERSION);
+        // Nor is a lookup picked up by a read of the sailings' partition keys.
+        assert!(!super::SAILINGID.starts_with("SAILING#"));
     }
 }

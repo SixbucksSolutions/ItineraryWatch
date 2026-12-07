@@ -10,7 +10,6 @@ import pytest
 from aws_cdk import Stack
 from aws_cdk.assertions import Template
 
-from app import build
 from itinerarywatch_infra.api import (
     API_ANSWER_SECONDS,
     API_INTEGRATION_TIMEOUT_SECONDS,
@@ -33,10 +32,16 @@ from itinerarywatch_infra.app_stack import (
 from itinerarywatch_infra.config import (
     API_WARMING_SCHEDULE_NAME,
     API_WARMING_SCHEDULE_ROLE_NAME,
-    CONTEXT_API_CERTIFICATE_ID,
-    CONTEXT_WEB_ORIGIN,
-    DEFAULT_CLERK_PUBLIC_KEY,
-    DEFAULT_WEB_ORIGIN,
+    KEY_API_CERTIFICATE_ID,
+)
+from tests.instance import (
+    API_DOMAIN,
+    CLERK_ISSUER,
+    CLERK_PUBLIC_KEY,
+    EXAMPLE_PATH,
+    REGION,
+    WEB_ORIGIN,
+    build_with,
 )
 
 if TYPE_CHECKING:
@@ -55,13 +60,15 @@ LOG_GROUP = f"/aws/lambda/{FUNCTION}"
 DATA_TABLE = "itinerarywatch-data"
 PROJECT_TAG = {"Key": "project", "Value": "itinerarywatch"}
 PROJECT_TAG_MAP = {"project": "itinerarywatch"}
-# A placeholder certificate id, never a real one: the tests MUST NOT depend on cdk.json's.
+# A placeholder certificate id, never a real one, and the example's `null`, which means no domain.
 CERTIFICATE_ID = "0b7c4a7e-1f2d-4c3b-9a8e-123456789abc"
-WITH_DOMAIN = {CONTEXT_API_CERTIFICATE_ID: CERTIFICATE_ID}
-PEM_FIXTURE = ROOT / "fixtures" / "clerk" / "public-key.pem"
-SETTINGS_FIXTURE = ROOT / "fixtures" / "clerk" / "settings.json"
+WITH_DOMAIN = {KEY_API_CERTIFICATE_ID: CERTIFICATE_ID}
+NO_DOMAIN = {KEY_API_CERTIFICATE_ID: None}
 QUEUE_NAME = "itinerarywatch-checks.fifo"
 CDK_JSON = Path(__file__).resolve().parents[1] / "cdk.json"
+# Another instance's web app and API, for the tests that show a value is followed.
+OTHER_DOMAIN = "watch.example.org"
+OTHER_WEB = {"domain": OTHER_DOMAIN, "webOrigin": f"https://{OTHER_DOMAIN}"}
 
 
 @pytest.fixture(autouse=True)
@@ -69,10 +76,10 @@ def _placeholder_account(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CDK_DEFAULT_ACCOUNT", ACCOUNT)
 
 
-def _template(context: Mapping[str, object] | None = None) -> Template:
-    # No asset is bundled, so that the tests build no Rust; `cdk synth` in CI builds it. Only the
-    # context given here is read: `build` never reads cdk.json, so its certificate id is not used.
-    app = build({"aws:cdk:bundling-stacks": [], **(context or {})})
+def _template(settings: Mapping[str, object] | None = None) -> Template:
+    # No asset is bundled, so that the tests build no Rust; `cdk synth` in CI builds it. The
+    # instance is `instance.example.json`, with the instance's values `settings` changes.
+    app = build_with(settings)
     stack = app.node.find_child(APP)
     assert isinstance(stack, Stack)
     return Template.from_stack(stack)
@@ -121,14 +128,6 @@ def _resolved(value: object) -> str:
 
 def _crate_text(path: str) -> str:
     return (CRATES / path).read_text(encoding="utf-8")
-
-
-def _d114_key() -> str:
-    """The PEM key in D114's text block, with a newline after each line, as a file holds it."""
-    decisions = (ROOT / "docs" / "decisions.md").read_text(encoding="utf-8")
-    d114 = decisions.split("## D114:")[1].split("\n## D115:")[0]
-    block = d114.split("```text\n")[1].split("```")[0]
-    return "".join(line.strip() + "\n" for line in block.splitlines() if line.strip())
 
 
 # The crate.
@@ -403,18 +402,18 @@ def test_the_github_workflows_role_gets_nothing_new() -> None:
 
 
 def test_the_public_key_reaches_the_function_byte_for_byte_with_its_newlines() -> None:
-    """D111: the PEM is the variable's value exactly, D114's key, and the fixture's bytes."""
+    """D111: the PEM is the variable's value exactly, the instance's key with its newlines."""
     environment = _function(_template())[1]["Environment"]["Variables"]
     pem = environment["ITINERARYWATCH_CLERK_PUBLIC_KEY"]
-    assert pem.encode() == PEM_FIXTURE.read_bytes()
-    assert pem == _d114_key() == DEFAULT_CLERK_PUBLIC_KEY
-    assert pem.count("\n") == 11  # noqa: PLR2004 - Two labels and nine lines of base64.
-    assert pem.startswith("-----BEGIN PUBLIC KEY-----\nMIIBojAN")
-    assert pem.endswith("AgMBAAE=\n-----END PUBLIC KEY-----\n")
+    example = json.loads(EXAMPLE_PATH.read_text(encoding="utf-8"))["clerkPublicKey"]
+    assert pem == example == CLERK_PUBLIC_KEY
+    assert pem.count("\n") == 9  # noqa: PLR2004 - Two labels and seven lines of base64.
+    assert pem.startswith("-----BEGIN PUBLIC KEY-----\nMIIBIjAN")
+    assert pem.endswith("\n-----END PUBLIC KEY-----\n")
 
 
-def test_the_environment_holds_terrys_clerk_settings_the_table_and_the_queue() -> None:
-    """D114's issuer, the authorized party, and the queue's URL, and no publishable key.
+def test_the_environment_holds_the_instances_clerk_settings_the_table_and_the_queue() -> None:
+    """The instance's issuer, the authorized party, and the queue's URL, and no publishable key.
 
     The one party is the web app's origin: the API serves no page since E0.8-T04-S01 removed v0.7's
     demo page, so its own origin is none (D106, D120 9, D139).
@@ -422,51 +421,53 @@ def test_the_environment_holds_terrys_clerk_settings_the_table_and_the_queue() -
     template = _template()
     environment = _function(template)[1]["Environment"]["Variables"]
     assert environment["ITINERARYWATCH_TABLE"] == DATA_TABLE
-    assert environment["ITINERARYWATCH_CLERK_ISSUER"] == "https://clerk.itinerarywatch.com"
-    assert (
-        environment["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"] == '["https://itinerarywatch.com"]'
-    )
+    assert environment["ITINERARYWATCH_CLERK_ISSUER"] == CLERK_ISSUER
+    assert environment["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"] == json.dumps([WEB_ORIGIN])
     # Only v0.7's demo page read the publishable key, and the web app keeps its own (D139).
     assert "ITINERARYWATCH_CLERK_PUBLISHABLE_KEY" not in environment
     assert not any("PUBLISHABLE" in name for name in environment)
     assert environment["ITINERARYWATCH_QUEUE_URL"] == {"Ref": _checks_queue(template)}
 
 
-def test_a_publishable_key_in_context_changes_nothing() -> None:
-    """The function holds no publishable key (D139), so the old context key is no longer read."""
-    variables = _function(_template({"clerkPublishableKey": "pk_live_abc"}))[1]["Environment"][
-        "Variables"
-    ]
+def test_the_publishable_key_changes_nothing_in_the_function() -> None:
+    """The function holds no publishable key (D139): another instance's key changes nothing."""
+    other = {
+        "clerkPublishableKey": "pk_live_Y2xlcmsuZXhhbXBsZS5vcmck",
+        "clerkFrontendApiOrigin": "https://clerk.example.org",
+    }
+    variables = _function(_template(other))[1]["Environment"]["Variables"]
     assert variables == _function(_template())[1]["Environment"]["Variables"]
 
 
-def test_the_clerk_fixture_is_what_the_stack_sets_by_default() -> None:
-    """`fixtures/clerk/settings.json` is the stack's own defaults, as the function receives them.
+def test_the_function_reads_the_example_as_crates_api_lambda_tests_it() -> None:
+    """`crates/api-lambda`'s test reads `instance.example.json` for the stack's Clerk settings.
 
-    `crates/api-lambda`'s test reads the same file, so the function's configuration is checked
-    against the settings the stack really sets, not a copy of them.
+    So the function's configuration is checked against the settings the stack sets from the same
+    file: its issuer, its key and its web origin, the one authorized party.
     """
     environment = _function(_template())[1]["Environment"]["Variables"]
-    settings = json.loads(SETTINGS_FIXTURE.read_text(encoding="utf-8"))
-    assert set(settings) == {"issuer", "authorizedParties"}
-    assert environment["ITINERARYWATCH_CLERK_ISSUER"] == settings["issuer"]
-    assert (
-        json.loads(environment["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"])
-        == settings["authorizedParties"]
+    example = json.loads(EXAMPLE_PATH.read_text(encoding="utf-8"))
+    assert environment["ITINERARYWATCH_CLERK_ISSUER"] == example["clerkIssuer"]
+    assert json.loads(environment["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"]) == [
+        example["webOrigin"]
+    ]
+    assert environment["ITINERARYWATCH_CLERK_PUBLIC_KEY"] == example["clerkPublicKey"]
+    deadline = (CRATES / "api-lambda" / "tests" / "sign_in" / "deadline.rs").read_text(
+        encoding="utf-8"
     )
-    assert environment["ITINERARYWATCH_CLERK_PUBLIC_KEY"].encode() == PEM_FIXTURE.read_bytes()
+    assert '.join("../../instance.example.json")' in deadline
 
 
 def test_the_environment_fits_lambdas_4_kb() -> None:
     """Names and values, with the queue's URL at its longest, inside 4,096 bytes."""
     assert LAMBDA_ENVIRONMENT_LIMIT_BYTES == 4096  # noqa: PLR2004
     environment = _function(_template())[1]["Environment"]["Variables"]
-    size = environment_size(environment)
-    assert 800 < size < LAMBDA_ENVIRONMENT_LIMIT_BYTES  # noqa: PLR2004 - The key is most of it.
+    size = environment_size(environment, REGION)
+    assert 600 < size < LAMBDA_ENVIRONMENT_LIMIT_BYTES  # noqa: PLR2004 - The key is most of it.
 
 
 def test_a_public_key_past_lambdas_4_kb_fails_synthesis() -> None:
-    """A key so long that the environment passes 4 KB is refused, naming its context key."""
+    """A key so long that the environment passes 4 KB is refused, naming its key."""
     line = "A" * 64 + "\n"
     huge = "-----BEGIN PUBLIC KEY-----\n" + line * 60 + "-----END PUBLIC KEY-----\n"
     with pytest.raises(ValueError, match="clerkPublicKey"):
@@ -482,33 +483,34 @@ LONGEST_HOST = ".".join(["a" * 63] * 3 + ["a" * 57, "com"])
 @pytest.mark.parametrize(
     ("key", "value"),
     [
-        ("clerkPublicKey", DEFAULT_CLERK_PUBLIC_KEY.replace("\n", "")),
-        ("clerkPublicKey", DEFAULT_CLERK_PUBLIC_KEY.rstrip("\n")),
-        ("clerkPublicKey", DEFAULT_CLERK_PUBLIC_KEY.replace("\n", "\\n")),
-        ("clerkPublicKey", DEFAULT_CLERK_PUBLIC_KEY.replace("PUBLIC", "PRIVATE")),
-        ("clerkIssuer", "http://clerk.itinerarywatch.com"),
-        ("clerkIssuer", "https://clerk.itinerarywatch.com/"),
-        ("clerkIssuer", "https://Clerk.itinerarywatch.com"),
+        ("clerkPublicKey", CLERK_PUBLIC_KEY.replace("\n", "")),
+        ("clerkPublicKey", CLERK_PUBLIC_KEY.rstrip("\n")),
+        ("clerkPublicKey", CLERK_PUBLIC_KEY.replace("\n", "\\n")),
+        ("clerkPublicKey", CLERK_PUBLIC_KEY.replace("PUBLIC", "PRIVATE")),
+        ("clerkIssuer", "http://clerk.example.com"),
+        ("clerkIssuer", "https://clerk.example.com/"),
+        ("clerkIssuer", "https://Clerk.example.com"),
         ("clerkAuthorizedParties", "[]"),
-        ("clerkAuthorizedParties", '["https://itinerarywatch.com/"]'),
-        ("clerkAuthorizedParties", "https://itinerarywatch.com"),
+        ("clerkAuthorizedParties", '["https://example.com/"]'),
+        ("clerkAuthorizedParties", "https://example.com"),
         ("clerkAuthorizedParties", '["*"]'),
         ("clerkAuthorizedParties", "null"),
-        ("clerkAuthorizedParties", '{"https://itinerarywatch.com": true}'),
+        ("clerkAuthorizedParties", '{"https://example.com": true}'),
         ("clerkAuthorizedParties", "[1]"),
-        ("clerkAuthorizedParties", '["https://ItineraryWatch.com"]'),
-        ("clerkAuthorizedParties", '["http://itinerarywatch.com"]'),
+        ("clerkAuthorizedParties", '["https://Example.com"]'),
+        ("clerkAuthorizedParties", '["http://example.com"]'),
         ("clerkAuthorizedParties", f'["https://{LONG_HOST}"]'),
-        ("clerkAuthorizedParties", f'["https://itinerarywatch.com","https://{LONG_HOST}"]'),
+        ("clerkAuthorizedParties", f'["https://example.com","https://{LONG_HOST}"]'),
         ("clerkIssuer", f"https://{LONG_HOST}"),
-        ("apiDomainName", "API.itinerarywatch.com"),
+        ("apiDomainName", "API.example.com"),
         ("apiDomainName", "localhost"),
-        ("webOrigin", "http://itinerarywatch.com"),
-        ("webOrigin", "https://itinerarywatch.com/"),
-        ("webOrigin", "https://itinerarywatch.com:8443"),
-        ("webOrigin", "https://ItineraryWatch.com"),
+        ("webOrigin", "http://example.com"),
+        ("webOrigin", "https://example.com/"),
+        ("webOrigin", "https://example.com:8443"),
+        ("webOrigin", "https://Example.com"),
         ("webOrigin", "*"),
         ("webOrigin", ""),
+        ("webOrigin", "https://other.example.com"),
     ],
 )
 def test_a_clerk_setting_or_domain_the_function_would_refuse_fails_synthesis(
@@ -542,33 +544,31 @@ def test_a_host_of_the_longest_length_the_function_accepts_passes_synthesis() ->
 
 
 def test_the_authorized_parties_default_to_the_web_origin_alone() -> None:
-    """A self-hoster's web origin is the one party, and the API's own domain is none (D139)."""
-    environment = _function(
-        _template({"apiDomainName": "api.example.com", "webOrigin": "https://example.com"})
-    )[1]["Environment"]
+    """An instance's web origin is the one party, and the API's own domain is none (D139)."""
+    environment = _function(_template({"apiDomainName": "api.example.org", **OTHER_WEB}))[1][
+        "Environment"
+    ]
     assert environment["Variables"]["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"] == (
-        '["https://example.com"]'
+        f'["https://{OTHER_DOMAIN}"]'
     )
-    # The API's domain, set or not, never adds its own origin.
-    for context in ({}, WITH_DOMAIN, {"apiDomainName": "api.example.com"}):
-        variables = _function(_template(context))[1]["Environment"]["Variables"]
-        assert (
-            variables["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"] == '["https://itinerarywatch.com"]'
-        )
+    # The API's domain, with a certificate or not, never adds its own origin.
+    for settings in ({}, WITH_DOMAIN, NO_DOMAIN, {"apiDomainName": "api.example.org"}):
+        variables = _function(_template(settings))[1]["Environment"]["Variables"]
+        assert variables["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"] == json.dumps([WEB_ORIGIN])
 
 
 def test_given_authorized_parties_win_over_the_default() -> None:
     """`clerkAuthorizedParties` is used as given, as a string or as a list, in its order."""
-    given = '["https://api.example.com","https://example.com"]'
+    given = '["https://api.example.org","https://example.org"]'
     for value in (given, json.loads(given)):
         environment = _function(
-            _template({"apiDomainName": "api.example.com", "clerkAuthorizedParties": value})
+            _template({"apiDomainName": "api.example.org", "clerkAuthorizedParties": value})
         )[1]["Environment"]
         assert environment["Variables"]["ITINERARYWATCH_CLERK_AUTHORIZED_PARTIES"] == given
     alone = _function(
         _template(
             {
-                "webOrigin": "https://example.com",
+                **OTHER_WEB,
                 "clerkAuthorizedParties": '["https://a.example.com"]',
             }
         )
@@ -639,7 +639,7 @@ def test_cors_allows_the_web_origin_alone_with_the_apis_methods_and_headers() ->
     """API Gateway's own CORS: one origin, four methods, two headers, no credentials, a day."""
     _, api = _only(_template(), "AWS::ApiGatewayV2::Api")
     assert api["CorsConfiguration"] == {
-        "AllowOrigins": ["https://itinerarywatch.com"],
+        "AllowOrigins": [WEB_ORIGIN],
         "AllowMethods": ["GET", "POST", "PATCH", "DELETE"],
         "AllowHeaders": ["Authorization", "Content-Type"],
         "AllowCredentials": False,
@@ -648,9 +648,9 @@ def test_cors_allows_the_web_origin_alone_with_the_apis_methods_and_headers() ->
     assert "ExposeHeaders" not in api["CorsConfiguration"]
 
 
-@pytest.mark.parametrize("context", [{}, WITH_DOMAIN, {"webOrigin": "https://example.com"}])
+@pytest.mark.parametrize("settings", [{}, WITH_DOMAIN, NO_DOMAIN, OTHER_WEB])
 def test_every_preflight_goes_to_the_function_through_default(
-    context: Mapping[str, object],
+    settings: Mapping[str, object],
 ) -> None:
     """`$default` is the only route, so a preflight reaches the function, which answers 204 (D127).
 
@@ -658,19 +658,19 @@ def test_every_preflight_goes_to_the_function_through_default(
     after its deploy, a preflight at 9:53:10pm EST on 2026-12-05 was still the function's 405. The
     route is removed, and API Gateway adds the CORS configuration's headers to the function's 204.
     """
-    template = _template(context)
+    template = _template(settings)
     routes = template.find_resources("AWS::ApiGatewayV2::Route")
     assert [route["Properties"]["RouteKey"] for route in routes.values()] == ["$default"]
     _, api = _only(template, "AWS::ApiGatewayV2::Api")
     assert api["CorsConfiguration"]["AllowOrigins"]
 
 
-def test_cors_follows_a_self_hosters_web_origin() -> None:
+def test_cors_follows_an_instances_web_origin() -> None:
     """`webOrigin` is the one origin CORS allows, whatever the authorized parties are."""
     given = '["https://api.example.com"]'
-    template = _template({"webOrigin": "https://example.com", "clerkAuthorizedParties": given})
+    template = _template({**OTHER_WEB, "clerkAuthorizedParties": given})
     _, api = _only(template, "AWS::ApiGatewayV2::Api")
-    assert api["CorsConfiguration"]["AllowOrigins"] == ["https://example.com"]
+    assert api["CorsConfiguration"]["AllowOrigins"] == [f"https://{OTHER_DOMAIN}"]
 
 
 def test_the_function_sets_no_cors_header_of_its_own() -> None:
@@ -679,10 +679,13 @@ def test_the_function_sets_no_cors_header_of_its_own() -> None:
         assert "access-control-" not in path.read_text(encoding="utf-8").lower(), path
 
 
-def test_cdk_jsons_web_origin_is_the_default() -> None:
-    """The committed `webOrigin` is Terry's web app's, which the default repeats for the tests."""
-    context = json.loads(CDK_JSON.read_text(encoding="utf-8"))["context"]
-    assert context[CONTEXT_WEB_ORIGIN] == DEFAULT_WEB_ORIGIN == "https://itinerarywatch.com"
+def test_cdk_json_holds_no_instances_value() -> None:
+    """D147, 6: every instance's value is in `ITINERARYWATCH_INSTANCE`, none in `cdk.json`."""
+    settings = json.loads(CDK_JSON.read_text(encoding="utf-8"))
+    for key in ("webOrigin", "apiCertificateId", "apiDomainName", "clerkIssuer", "emailSender"):
+        assert key not in settings["context"], key
+    assert "@aws-cdk/core:bootstrapQualifier" not in settings["context"]
+    assert "toolkitStackName" not in settings
 
 
 # The custom domain (D115).
@@ -690,7 +693,7 @@ def test_cdk_jsons_web_origin_is_the_default() -> None:
 
 def test_with_no_certificate_id_the_api_has_no_domain_mapping_or_output() -> None:
     """Deployed and unreachable: no domain name, no mapping and no output."""
-    template = _template()
+    template = _template(NO_DOMAIN)
     assert not template.find_resources("AWS::ApiGatewayV2::DomainName")
     assert not template.find_resources("AWS::ApiGatewayV2::ApiMapping")
     outputs = template.to_json().get("Outputs", {})
@@ -700,13 +703,13 @@ def test_with_no_certificate_id_the_api_has_no_domain_mapping_or_output() -> Non
 
 
 def test_with_a_certificate_id_the_domain_imports_it_from_the_stacks_own_account() -> None:
-    """The ARN is built from the pseudo account and `us-east-2`, and the domain is regional."""
+    """The ARN is built from the pseudo account and the region, and the domain is regional."""
     template = _template(WITH_DOMAIN)
     _, domain = _only(template, "AWS::ApiGatewayV2::DomainName")
-    assert domain["DomainName"] == "api.itinerarywatch.com"
+    assert domain["DomainName"] == API_DOMAIN
     (configuration,) = domain["DomainNameConfigurations"]
     assert _resolved(configuration["CertificateArn"]) == (
-        f"arn:aws:acm:us-east-2:<account>:certificate/{CERTIFICATE_ID}"
+        f"arn:aws:acm:{REGION}:<account>:certificate/{CERTIFICATE_ID}"
     )
     assert configuration["EndpointType"] == "REGIONAL"
     assert configuration["SecurityPolicy"] == "TLS_1_2"
@@ -747,7 +750,7 @@ def test_with_a_certificate_id_the_output_names_the_regional_target_alone() -> N
     outputs = template.to_json()["Outputs"]
     output = outputs["ApiDomainTarget"]
     assert output["Value"] == {"Fn::GetAtt": [domain_id, "RegionalDomainName"]}
-    assert outputs["ApiDomainName"]["Value"] == "api.itinerarywatch.com"
+    assert outputs["ApiDomainName"]["Value"] == API_DOMAIN
     for name in ("ApiDomainTarget", "ApiDomainName"):
         assert ACCOUNT not in json.dumps(outputs[name])
         assert "AWS::AccountId" not in json.dumps(outputs[name])
@@ -758,7 +761,7 @@ def test_with_a_certificate_id_the_output_names_the_regional_target_alone() -> N
     [
         "",
         "0B7C4A7E-1F2D-4C3B-9A8E-123456789ABC",
-        f"arn:aws:acm:us-east-2:{ACCOUNT}:certificate/{CERTIFICATE_ID}",
+        f"arn:aws:acm:{REGION}:{ACCOUNT}:certificate/{CERTIFICATE_ID}",
         f"certificate/{CERTIFICATE_ID}",
         f"{{{CERTIFICATE_ID}}}",
         CERTIFICATE_ID[:-1],
@@ -770,13 +773,11 @@ def test_with_a_certificate_id_the_output_names_the_regional_target_alone() -> N
 def test_a_malformed_certificate_id_fails_synthesis(value: object) -> None:
     """Only the lowercase UUID MAY be given, never the ARN, which holds the account id (D92)."""
     with pytest.raises(ValueError, match="apiCertificateId"):
-        _template({CONTEXT_API_CERTIFICATE_ID: value})
+        _template({KEY_API_CERTIFICATE_ID: value})
 
 
-def test_cdk_jsons_certificate_id_if_any_is_a_lowercase_uuid_alone() -> None:
-    """The committed id, when there is one, is the UUID alone: never an ARN or an account id."""
-    context = json.loads(CDK_JSON.read_text(encoding="utf-8"))["context"]
-    value = context.get(CONTEXT_API_CERTIFICATE_ID)
-    if value is not None:
-        assert re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", value)
-        _template({CONTEXT_API_CERTIFICATE_ID: value})
+def test_the_examples_certificate_id_is_a_lowercase_uuid_alone() -> None:
+    """The committed example's id is the UUID alone: never an ARN or an account id."""
+    value = json.loads(EXAMPLE_PATH.read_text(encoding="utf-8"))[KEY_API_CERTIFICATE_ID]
+    assert re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", value)
+    assert _template().find_resources("AWS::ApiGatewayV2::DomainName")

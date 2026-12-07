@@ -589,7 +589,7 @@ fn a_sailing_with_no_id_in_the_data_table_is_sent_unlinked_with_a_warning() {
     world.web_origin = Some(WebOrigin::parse("https://example.com").expect("An origin"));
     world.baseline();
     world.read(3, "22:00", "20:00");
-    // A data table that holds no id for the sailing, as before the backfill.
+    // A data table that holds no id for the sailing, as for a sailing no check has listed yet.
     world.live = Some(MemoryStore::new());
     let response = world.run(3);
     let text = &world.mailer.given[0].text;
