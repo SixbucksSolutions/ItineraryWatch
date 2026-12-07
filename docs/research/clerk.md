@@ -21,6 +21,10 @@ instance is assumed to be on `itinerarywatch.com`, as D104 settles; every value 
 it, such as `https://clerk.itinerarywatch.com`, is inferred from Clerk's own examples, and Terry
 reads the real one from Clerk's Dashboard.
 
+**Added for v0.9:** [section 7](#7-the-admin-claim-from-public-metadata), the admin claim's
+shortcode, read by E0.9-T01-S03's implementer on 2026-12-06 at about 9:30pm EST under the same
+limits: Clerk's documentation pages only, with no account, sign-in, token or request to Clerk.
+
 ## The short answer
 
 - **A Clerk session token is an RS256 JWT that lives 60 seconds**, and Clerk's frontend SDK
@@ -553,6 +557,68 @@ the architect's to rewrite):
 - **E0.7-T05-S01, the demo**: Terry's steps run through the demo page, and the record says which
   page and route were used, with no token, Clerk id or address in it.
 
+## 7. The admin claim from public metadata
+
+**E0.9-T01-S03, 2026-12-06** (D147, 1, and [the v0.9 epic](../epics/v0.9.md)'s design calls):
+a user is an admin when their Clerk user's public metadata is `{"admin": true}`, and the session
+token carries it as the claim `admin`, beside D106's `email`. This section confirms the shortcode
+from Clerk's documentation, as the epic requires before the claim is built.
+
+**The shortcode is `{{user.public_metadata.admin}}`** (documented, S8, re-read on 2026-12-06).
+The page's table of user shortcodes lists `{{user.public_metadata}}`, of type `object`, as "The
+user's public metadata. Supports dot notation.", and its section "Metadata in shortcodes" says:
+"To keep your tokens lean, you can use the dot notation to access nested fields of the metadata
+object." Clerk's own example, for public metadata holding `interests` and `addresses`, is this
+template:
+
+```json
+{
+  "likes_to_do": "{{user.public_metadata.interests}}",
+  "shipping_address": "{{user.public_metadata.addresses.Home}}"
+}
+```
+
+The page shows it generating `"likes_to_do": ["hiking", "knitting"]`, an array, and
+`"shipping_address"` as the address's string. **A shortcode keeps its value's JSON type**: "Even
+though shortcodes are string values, their type in the generated token depends on the original
+type", and "`{{user.public_metadata}}` will be substituted for a JSON object, not a string" (S8).
+So the claims Terry sets on the Dashboard's **Sessions** page, under **Customize session token**,
+the admin claim beside the email claim (section 3), are these:
+
+```json
+{
+  "email": "{{user.primary_email_address}}",
+  "admin": "{{user.public_metadata.admin}}"
+}
+```
+
+**A user whose public metadata is `{"admin": true}` gets the JSON boolean `true`** (inferred
+from the two documented rules: dot notation, and the original type kept). The value MUST NOT be
+interpolated inside a longer string, since "Interpolated shortcodes will always result to string
+values" (S8).
+
+**When the field is absent: not settled.** The page shows a shortcode whose value the user lacks
+becoming `null`, as `"phone": null` for `{{user.primary_phone_number}}` and `"surname": null` for
+`{{user.last_name}}` (its user evidently has none), and an unknown shortcode,
+`{{user.i_dont_exist}}`, left in the token as its own text (S8). **It does not say what a
+dot-notation path into the metadata gives when the metadata lacks that field**: `null`, the claim
+left out, or the shortcode's text are each consistent with what it does say. Clerk's role-based
+access guide puts the whole object in the token, `"metadata": "{{user.public_metadata}}"`, and does
+not say either (S42). **The API does not depend on it**: only the JSON value `true` makes an admin,
+and a missing claim, `null`, `false`, a string (the shortcode's own text included) or any other
+value makes a caller not an admin and refuses no token (the epic's design call). Conditional
+expressions are documented as an alternative: the page's own example is
+`"{{user.public_metadata.age || user.unsafe_metadata.age || 30 }}"`, and its result is "that of
+the first operand that does not evaluate to `null` or `false`", or the last operand when every one
+does (S8). Applied here, which the page does not show, `"{{user.public_metadata.admin || false}}"`
+would give `false` when the field is absent; it is not needed, and is Terry's to choose when he
+adds the claim (E0.9-T04-S01).
+
+**A claim follows a change of the metadata within about a minute**: "a claim can be up to a
+minute out of date after the underlying data changes" (documented, S7, quoted in section 3). So
+an admin marked or unmarked in the Dashboard reaches the API on a later token, and reaches the user
+item and the `ADMINS` item on the next `POST /login` (inferred; `docs/history-table.md`).
+
 ## What the documentation did not settle
 
 - **Whether Clerk's Frontend API serves `/.well-known/openid-configuration`**, which API Gateway's
@@ -568,11 +634,14 @@ the architect's to rewrite):
   which sign-up methods that page offers an invited user. The fallback above avoids it.
 - **The full claims of an OAuth access token**, which matters only for option C.
 - **Whether Clerk's OAuth applications are on the free plan**, which matters only for option C.
+- **What `{{user.public_metadata.admin}}` gives when the metadata has no `admin` field**
+  (section 7): `null`, the claim left out, or the shortcode's text. The API treats each as not an
+  admin.
 
 ## Sources
 
-Every page was read on 2026-12-02. Clerk's documentation moves pages; the URL given is the one
-read.
+Every page was read on 2026-12-02, except that S8 was read again and S42 read on 2026-12-06 for
+section 7. Clerk's documentation moves pages; the URL given is the one read.
 
 | | Page | URL |
 | --- | --- | --- |
@@ -617,3 +686,4 @@ read.
 | S39 | AWS, "Create a JWT authorizer for a REST API" (additional claims; read by the reviewer) | <https://docs.aws.amazon.com/apigateway/latest/developerguide/rest-api-jwt-authorizer-create.html> |
 | S40 | Clerk, "Configure Clerk Content-Security-Policy headers" (read by the reviewer) | <https://clerk.com/docs/guides/secure/best-practices/csp-headers> |
 | S41 | Clerk, "Linking to Account Portal pages" (read by the reviewer) | <https://clerk.com/docs/guides/account-portal/direct-links> |
+| S42 | Clerk, "Implement basic Role Based Access Control (RBAC) with metadata" (read 2026-12-06) | <https://clerk.com/docs/guides/secure/basic-rbac> |

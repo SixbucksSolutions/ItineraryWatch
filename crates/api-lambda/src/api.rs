@@ -319,8 +319,29 @@ impl Api {
             .verify(request.authorization.as_deref(), now)?)
     }
 
+    /// The caller of an admin route (E0.9-T01-S03, D147, 1): **the one check every admin route
+    /// MUST make, before it reads anything**. A caller whose verified token's `admin` claim is
+    /// the JSON value `true` is given back; **every other caller gets the one 404** (D113), the
+    /// same in headers and body as every other 404: one who is signed in and not an admin, and one
+    /// whose token is missing or refused alike, so that no one else can tell an admin route
+    /// exists. It reads no store: **the token alone decides** (the v0.9 epic's design calls).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "No admin route exists until E0.9-T02-S01, which calls it from each one"
+        )
+    )]
+    fn admin(&self, request: &ApiRequest, now: u64) -> Result<Caller, Failure> {
+        match self.caller(request, now) {
+            Ok(caller) if caller.is_admin() => Ok(caller),
+            _ => Err(Failure::NotFound),
+        }
+    }
+
     /// `POST /login`: the caller's user, found through its identity or made, with its address
-    /// brought up to the token's.
+    /// brought up to the token's, and **marked an admin or not from the token's `admin` claim**
+    /// (E0.9-T01-S03, D147, 3), on the first login and every later one alike.
     fn login<A: AccountStore>(
         &self,
         store: &mut A,
@@ -330,21 +351,27 @@ impl Api {
         let caller = self.caller(request, now)?;
         let email = caller.email().ok_or(Failure::Unauthorized("email"))?;
         let identity = caller.identity();
-        match store
+        let user = match store
             .user_for_identity(identity)
             .map_err(|_| Failure::Store)?
         {
-            Some(user) if user.email() == email => Ok(user),
-            Some(user) => refresh(store, user.id(), email),
+            Some(user) if user.email() == email => user,
+            Some(user) => refresh(store, user.id(), email)?,
             None => match store
                 .make_user(identity, email)
                 .map_err(|_| Failure::Store)?
             {
-                MadeUser::Made(user) => Ok(user),
+                MadeUser::Made(user) => user,
                 // Another login made it first: its user, with this token's address.
-                MadeUser::Existing(id) => refresh(store, &id, email),
+                MadeUser::Existing(id) => refresh(store, &id, email)?,
             },
-        }
+        };
+        // The flag, then the admins' item, which `set_admin` writes on every login, so that a
+        // login cut off between them is put right by the next.
+        store
+            .set_admin(user.id(), caller.is_admin())
+            .map_err(|_| Failure::Store)?
+            .ok_or(Failure::Store)
     }
 }
 
@@ -503,12 +530,25 @@ fn time_zone_of(body: Option<&[u8]>) -> Result<Option<TimeZone>, Failure> {
     }
 }
 
-/// The caller's own user, as JSON: `{"id", "email", "timeZone"}`.
+/// The caller's own user, as JSON: `{"id", "email", "timeZone", "admin"}`, **`admin` always
+/// present, a boolean** (E0.9-T01-S03), from the user item, which `POST /login` has just brought
+/// up to the token's claim, so that the web app shows the link to `/admin` only to an admin, with
+/// no second call. `GET` and `PATCH /users/{id}` answer the item's flag as stored, which is the
+/// claim of the caller's last login.
 fn user_response(user: &User) -> ApiResponse {
-    match serde_json::to_value(user) {
-        Ok(json) => ApiResponse::json(200, &json),
-        Err(_) => internal_error(),
+    match user_json(user) {
+        Some(json) => ApiResponse::json(200, &json),
+        None => internal_error(),
     }
+}
+
+/// The user's JSON, with `admin` always present: the user item leaves it out unless it is `true`.
+fn user_json(user: &User) -> Option<Value> {
+    let Ok(Value::Object(mut fields)) = serde_json::to_value(user) else {
+        return None;
+    };
+    fields.insert("admin".to_owned(), Value::Bool(user.is_admin()));
+    Some(Value::Object(fields))
 }
 
 /// The one 500, with no detail.
@@ -533,8 +573,175 @@ fn not_found() -> ApiResponse {
 
 #[cfg(test)]
 mod tests {
+    use aws_lc_rs::encoding::{AsDer, PublicKeyX509Der};
+    use aws_lc_rs::rand::SystemRandom;
+    use aws_lc_rs::rsa::{KeyPair, KeySize};
+    use aws_lc_rs::signature::{self, KeyPair as _};
+    use base64::Engine as _;
+    use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+
     use super::*;
     use crate::event::CACHE_CONTROL;
+
+    /// The fixed time the admin check's tokens are verified at.
+    const NOW: u64 = 1_800_000_000;
+
+    /// A key made at test time, never Clerk's, and an API that trusts it.
+    fn key_and_api() -> (KeyPair, Api) {
+        let pair = KeyPair::generate(KeySize::Rsa2048).expect("A key is made");
+        let der: PublicKeyX509Der<'static> =
+            pair.public_key().as_der().expect("The public key as DER");
+        let body = STANDARD.encode(der.as_ref());
+        let mut pem = String::from("-----BEGIN PUBLIC KEY-----\n");
+        for line in body.as_bytes().chunks(64) {
+            pem.push_str(std::str::from_utf8(line).expect("Base64 is ASCII"));
+            pem.push('\n');
+        }
+        pem.push_str("-----END PUBLIC KEY-----\n");
+        let api = Api::new(&TokenSettings {
+            issuer: "https://clerk.example.com".to_owned(),
+            public_key_pem: pem,
+            authorized_parties: vec!["https://app.example.com".to_owned()],
+        })
+        .expect("The settings are good");
+        (pair, api)
+    }
+
+    /// A request to an admin route's path with a good token signed by `pair`, whose `admin` claim
+    /// is `admin`, or absent for `None`.
+    fn admin_request(pair: &KeyPair, admin: Option<Value>) -> ApiRequest {
+        let mut claims = json!({
+            "iss": "https://clerk.example.com",
+            "azp": "https://app.example.com",
+            "sts": "active",
+            "sub": "user_2exampleAdmin",
+            "email": "one@example.com",
+            "exp": NOW + 60,
+            "nbf": NOW - 5,
+            "iat": NOW - 5,
+        });
+        if let Some(admin) = admin {
+            claims["admin"] = admin;
+        }
+        let encode =
+            |value: &Value| URL_SAFE_NO_PAD.encode(serde_json::to_vec(value).expect("JSON"));
+        let input = format!(
+            "{}.{}",
+            encode(&json!({"alg": "RS256", "typ": "JWT"})),
+            encode(&claims)
+        );
+        let mut signed = vec![0; pair.public_modulus_len()];
+        pair.sign(
+            &signature::RSA_PKCS1_SHA256,
+            &SystemRandom::new(),
+            input.as_bytes(),
+            &mut signed,
+        )
+        .expect("Signed");
+        admin_request_with(Some(format!(
+            "Bearer {input}.{}",
+            URL_SAFE_NO_PAD.encode(signed)
+        )))
+    }
+
+    /// A request to an admin route's path with `authorization` as its header.
+    fn admin_request_with(authorization: Option<String>) -> ApiRequest {
+        ApiRequest {
+            method: "GET".to_owned(),
+            path: "/admin/settings".to_owned(),
+            query: String::new(),
+            authorization,
+            body: None,
+        }
+    }
+
+    #[test]
+    fn only_a_token_whose_admin_claim_is_true_passes_the_admin_check() {
+        let (pair, api) = key_and_api();
+        let caller = api
+            .admin(&admin_request(&pair, Some(json!(true))), NOW)
+            .unwrap_or_else(|_| panic!("An admin passes"));
+        assert!(caller.is_admin());
+        // Every other value, and none, is a caller who is not an admin: the one 404, never a 401.
+        for admin in [
+            None,
+            Some(json!(null)),
+            Some(json!(false)),
+            Some(json!("true")),
+            Some(json!(1)),
+            Some(json!([true])),
+            Some(json!({"admin": true})),
+        ] {
+            let request = admin_request(&pair, admin.clone());
+            // The token is good: the same caller is verified, and not an admin.
+            let verified = api
+                .caller(&request, NOW)
+                .unwrap_or_else(|_| panic!("A good token, admin {admin:?}"));
+            assert!(!verified.is_admin(), "{admin:?}");
+            assert!(
+                matches!(api.admin(&request, NOW), Err(Failure::NotFound)),
+                "{admin:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_signed_out_caller_or_a_refused_token_gets_the_one_404_from_the_admin_check() {
+        let (pair, api) = key_and_api();
+        let (_, other) = key_and_api();
+        for request in [
+            admin_request_with(None),
+            admin_request_with(Some("Bearer not.a.token".to_owned())),
+            admin_request_with(Some("Basic abc".to_owned())),
+        ] {
+            assert!(matches!(api.admin(&request, NOW), Err(Failure::NotFound)));
+        }
+        // An admin's token signed by a key the API does not trust, and one that has expired.
+        let admin = admin_request(&pair, Some(json!(true)));
+        assert!(matches!(other.admin(&admin, NOW), Err(Failure::NotFound)));
+        assert!(matches!(
+            api.admin(&admin, NOW + 3_600),
+            Err(Failure::NotFound)
+        ));
+    }
+
+    #[test]
+    fn the_admin_checks_404_is_the_one_404_in_headers_and_body() {
+        let (pair, api) = key_and_api();
+        let Err(failure) = api.admin(&admin_request(&pair, Some(json!(false))), NOW) else {
+            panic!("Not an admin");
+        };
+        let (response, refusal) = failed(failure);
+        assert_eq!(refusal, None);
+        // A path no route has is the one 404 every other case answers (D113).
+        let mut accounts = account::MemoryAccountStore::new();
+        let mut watches = watch::MemoryWatchStore::new();
+        let history = history::MemoryStore::new();
+        let mut queue = NoQueue;
+        let elsewhere = api.handle(
+            &mut accounts,
+            &mut watches,
+            &history,
+            &mut queue,
+            &admin_request_with(None),
+            NOW,
+        );
+        assert_eq!(elsewhere.status, 404);
+        assert_eq!(response, elsewhere);
+        assert_eq!(response, not_found());
+    }
+
+    /// A queue no test here sends to.
+    struct NoQueue;
+
+    impl Queue for NoQueue {
+        fn send_batch(
+            &mut self,
+            _batch: &[dispatcher_lambda::Message],
+        ) -> Result<Vec<dispatcher_lambda::Delivery>, String> {
+            unreachable!("Nothing is queued")
+        }
+    }
 
     #[test]
     fn a_path_is_routed_exactly() {

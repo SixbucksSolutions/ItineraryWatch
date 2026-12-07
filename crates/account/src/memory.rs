@@ -1,6 +1,6 @@
 //! An in-memory [`AccountStore`], for tests.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use watch::EmailAddress;
@@ -8,12 +8,14 @@ use watch::EmailAddress;
 use crate::{AccountStore, Identity, MadeUser, TimeZone, User, UserId};
 
 /// An in-memory store with the table's behaviour: a user is made with its identity written last,
-/// an identity that has a user is not made again, and a write to a user that is not stored writes
-/// nothing.
+/// an identity that has a user is not made again, a write to a user that is not stored writes
+/// nothing, and an admin's flag is written before their admins' item, which every
+/// [`AccountStore::set_admin`] puts or deletes.
 ///
 /// [`MemoryAccountStore::cut_off_after`] makes it refuse every [`AccountStore`] write after a
 /// given number, as if the API stopped there, so that a test can leave a user item with no
-/// identity, as a call cut off between the two writes does; [`MemoryAccountStore::reconnect`]
+/// identity, as a call cut off between the two writes does, or an admin's flag with no admins'
+/// item; [`MemoryAccountStore::reconnect`]
 /// lets writes through again. [`MemoryAccountStore::remove_user`] deletes a user item behind
 /// the store's back, as one deleted by hand would be, so that a test can leave an identity
 /// pointing at a missing user, which [`AccountStore::user_for_identity`] answers with
@@ -23,6 +25,7 @@ use crate::{AccountStore, Identity, MadeUser, TimeZone, User, UserId};
 pub struct MemoryAccountStore {
     users: BTreeMap<UserId, User>,
     identities: BTreeMap<Identity, UserId>,
+    admins: BTreeSet<UserId>,
     allowed: Option<usize>,
 }
 
@@ -53,9 +56,9 @@ impl MemoryAccountStore {
         Self::default()
     }
 
-    /// Lets `writes` more [`AccountStore`] writes through (each of a user item and an identity
-    /// item is one), then refuses every one with [`MemoryAccountError::CutOff`], storing nothing,
-    /// until [`MemoryAccountStore::reconnect`].
+    /// Lets `writes` more [`AccountStore`] writes through (each of a user item, an identity item
+    /// and an admins' item, put or deleted, is one), then refuses every one with
+    /// [`MemoryAccountError::CutOff`], storing nothing, until [`MemoryAccountStore::reconnect`].
     pub fn cut_off_after(&mut self, writes: usize) {
         self.allowed = Some(writes);
     }
@@ -77,6 +80,17 @@ impl MemoryAccountStore {
     /// an [`AccountStore`] write, so a cut-off store still lets it through.
     pub fn remove_user(&mut self, id: &UserId) {
         self.users.remove(id);
+    }
+
+    /// Puts or deletes the admins' item for `id` behind the store's back, as one put or deleted
+    /// by hand would be, for a test. It is not an [`AccountStore`] write, so a cut-off store still
+    /// lets it through.
+    pub fn mark_admin_by_hand(&mut self, id: UserId, admin: bool) {
+        if admin {
+            self.admins.insert(id);
+        } else {
+            self.admins.remove(&id);
+        }
     }
 
     /// How many identity items are stored.
@@ -167,6 +181,20 @@ impl AccountStore for MemoryAccountStore {
         time_zone: Option<&TimeZone>,
     ) -> Result<Option<User>, Self::Error> {
         self.change(id, |user| user.with_time_zone(time_zone.cloned()))
+    }
+
+    fn set_admin(&mut self, id: &UserId, admin: bool) -> Result<Option<User>, Self::Error> {
+        // The flag first, then the admins' item on every call, as the trait orders them.
+        let Some(user) = self.change(id, |user| user.with_admin(admin))? else {
+            return Ok(None);
+        };
+        self.admit()?;
+        self.mark_admin_by_hand(*id, admin);
+        Ok(Some(user))
+    }
+
+    fn admins(&self) -> Result<Vec<UserId>, Self::Error> {
+        Ok(self.admins.iter().copied().collect())
     }
 }
 
@@ -360,6 +388,149 @@ mod tests {
             "No user is made by a time zone"
         );
         assert_eq!(store.user_ids().len(), 1);
+    }
+
+    #[test]
+    fn a_user_made_an_admin_and_then_not_is_flagged_and_listed_then_neither() {
+        let mut store = MemoryAccountStore::new();
+        let user = made(
+            store
+                .make_user(&clerk("user_2exampleone"), &email("one@example.com"))
+                .expect("Made"),
+        );
+        assert_eq!(store.admins(), Ok(Vec::new()));
+        let admin = store
+            .set_admin(user.id(), true)
+            .expect("Set")
+            .expect("A user");
+        assert!(admin.is_admin());
+        assert_eq!(store.user(user.id()), Ok(Some(admin.clone())));
+        assert_eq!(store.admins(), Ok(vec![*user.id()]));
+        // Again: the flag is unchanged, and the admins' item is put again, a write.
+        store.cut_off_after(1);
+        assert_eq!(store.set_admin(user.id(), true), Ok(Some(admin.clone())));
+        assert_eq!(
+            store.set_admin(user.id(), true),
+            Err(MemoryAccountError::CutOff)
+        );
+        store.reconnect();
+        let cleared = store
+            .set_admin(user.id(), false)
+            .expect("Cleared")
+            .expect("A user");
+        assert_eq!(cleared, user);
+        assert_eq!(store.user(user.id()), Ok(Some(user.clone())));
+        assert_eq!(store.admins(), Ok(Vec::new()));
+        // Clearing again deletes an item that is not stored, which is no error.
+        assert_eq!(store.set_admin(user.id(), false), Ok(Some(user)));
+        assert_eq!(store.admins(), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_user_that_is_not_stored_is_marked_nothing() {
+        let mut store = MemoryAccountStore::new();
+        let nobody = UserId::random();
+        assert_eq!(store.set_admin(&nobody, true), Ok(None));
+        assert_eq!(store.admins(), Ok(Vec::new()));
+        assert_eq!(store.user_ids(), Vec::new());
+    }
+
+    #[test]
+    fn more_than_one_admin_is_listed_and_the_others_are_not() {
+        let mut store = MemoryAccountStore::new();
+        let mut ids = Vec::new();
+        for (subject, address, admin) in [
+            ("user_2exampleone", "one@example.com", true),
+            ("user_2exampletwo", "two@example.com", false),
+            ("user_2examplethree", "three@example.com", true),
+        ] {
+            let user = made(
+                store
+                    .make_user(&clerk(subject), &email(address))
+                    .expect("Made"),
+            );
+            store.set_admin(user.id(), admin).expect("Set");
+            if admin {
+                ids.push(*user.id());
+            }
+        }
+        let mut admins = store.admins().expect("Read");
+        admins.sort_unstable();
+        ids.sort_unstable();
+        assert_eq!(admins, ids);
+    }
+
+    #[test]
+    fn a_call_cut_off_between_the_flag_and_the_admins_item_is_put_right_by_the_next() {
+        let mut store = MemoryAccountStore::new();
+        let user = made(
+            store
+                .make_user(&clerk("user_2exampleone"), &email("one@example.com"))
+                .expect("Made"),
+        );
+        // Made an admin, cut off after the flag: flagged, not yet listed.
+        store.cut_off_after(1);
+        assert_eq!(
+            store.set_admin(user.id(), true),
+            Err(MemoryAccountError::CutOff)
+        );
+        assert!(
+            store
+                .user(user.id())
+                .expect("Read")
+                .expect("A user")
+                .is_admin()
+        );
+        assert_eq!(store.admins(), Ok(Vec::new()));
+        store.reconnect();
+        // The next call finds the flag already set, and still puts the admins' item.
+        store.set_admin(user.id(), true).expect("Set");
+        assert_eq!(store.admins(), Ok(vec![*user.id()]));
+
+        // No longer an admin, cut off after the flag: cleared, still listed.
+        store.cut_off_after(1);
+        assert_eq!(
+            store.set_admin(user.id(), false),
+            Err(MemoryAccountError::CutOff)
+        );
+        assert!(
+            !store
+                .user(user.id())
+                .expect("Read")
+                .expect("A user")
+                .is_admin()
+        );
+        assert_eq!(store.admins(), Ok(vec![*user.id()]));
+        store.reconnect();
+        store.set_admin(user.id(), false).expect("Cleared");
+        assert_eq!(store.admins(), Ok(Vec::new()));
+
+        // An admins' item put by hand for a user who is not one is deleted by their next call.
+        store.mark_admin_by_hand(*user.id(), true);
+        store.set_admin(user.id(), false).expect("Cleared");
+        assert_eq!(store.admins(), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn the_flag_survives_the_other_writes() {
+        let mut store = MemoryAccountStore::new();
+        let user = made(
+            store
+                .make_user(&clerk("user_2exampleone"), &email("one@example.com"))
+                .expect("Made"),
+        );
+        store.set_admin(user.id(), true).expect("Set");
+        let moved = store
+            .refresh_email(user.id(), &email("two@example.com"))
+            .expect("Written")
+            .expect("A user");
+        assert!(moved.is_admin());
+        let zoned = store
+            .set_time_zone(user.id(), Some(&zone("Asia/Tokyo")))
+            .expect("Set")
+            .expect("A user");
+        assert!(zoned.is_admin());
+        assert_eq!(store.admins(), Ok(vec![*user.id()]));
     }
 
     #[test]
