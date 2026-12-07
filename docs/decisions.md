@@ -3383,3 +3383,6 @@ them.
   under D128 or by Terry's word that `/admin`'s routes answer him once S01 is deployed.
 - **The `OWNER` item is deleted after S02's deploy**, as before. From his sign-in on, `main` MUST NOT
   be rolled back past PR #99 (D150).
+- **Done, 10:08am EST on 2026-12-07**: Terry saved the claim and the metadata and signed in, and a
+  count-only `Query` he ran on `pk = ADMINS` printed `1`, so his admin is recorded and S02 MAY merge
+  in its turn. The count printed no user id.

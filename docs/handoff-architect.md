@@ -39,8 +39,8 @@ RFC 2119 keywords; the capitals are load-bearing.
    In Progress); its brief in `.claude/briefs/v0.9-T02.md`, untracked. Its design calls are D152
    and D153. **Merge order: S03, then S01, then S02**, each after the one before deploys green.
    **Terry did D154's Clerk step by 10:06am EST**: the `admin` claim, `{"admin": true}` and one
-   sign-in. **S02 MUST NOT merge until his admin is seen recorded** (D154), for example by his word
-   that `/admin`'s routes answer him once S01 is deployed. The `OWNER`, `META` item is read until
+   sign-in, and his admin is recorded (a count-only `ADMINS` query printed `1`, D154), so S02 MAY
+   merge in its turn. The `OWNER`, `META` item is read until
    S02 merges, and Terry deletes it after S02's deploy.
 
 ## How the work is run
