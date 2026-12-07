@@ -3034,3 +3034,25 @@ D140 and D141. **No IAM policy outside the stack changes.**
    gives each sailing's `id`, or `null` for one with none**, which the web app shows unlinked.
 7. **The notifier reads each link's id from the live table's id item**, for a day's run and a
    rehearsal step alike; a sailing with none gets no link and the run warns (D141, 4).
+
+## D144: PR #95's calls, and step g checks id links
+
+The architect's calls on three points E0.8-T06-S01's dev lead put to it with PR #95.
+
+1. **A failed read of a sailing's id in the notifier MUST leave that sailing unlinked, and the
+   summary MUST still be sent**, as for a sailing with no id (D141, 4), the reviewer's suggestion.
+   A link is optional, and a summary MUST NOT wait on one: built as first proposed, a throttled
+   read would have held a watch's summary until the 12:00 UTC backstop, and an unreadable item
+   every day. **The run's warning MUST tell a failed read from a missing id.**
+2. **PR #95 merges on 2026-12-06 EST, before the notifier's run at 10:30am UTC on 2026-12-07.**
+   **Step g of v0.8's demo changes rather than waiting**: the first real summary's links are
+   checked as id links, `/sailings/<uuid>`, which checks T06 on a real summary as well. This
+   replaces D140's "its links are checked as they are". The old links in summaries already sent
+   answer the web app's 404 page, as D140, 3 accepted.
+3. **After the deploy, Terry's check** (D141) **uses rehearsal steps 1 and 2 and then the summary
+   run's `2`**: each link names the live table's id for the same sailing.
+
+The dev lead's other calls are accepted: the backfill stops at its first store error and fails its
+job, keeping the ids it made, and re-running the deploy finishes it; the web app refuses a sailing
+whose answer names another id; and a `?watch=` answer whose `id` is neither a UUIDv4 nor `null`
+fails.
