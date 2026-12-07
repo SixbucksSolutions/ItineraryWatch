@@ -3440,3 +3440,23 @@ overrule any of them.
   Review, its dev lead archived and `v0.9-T02` removed from `scripts/milestones.json`. **Terry
   deleted the `OWNER`, `META` item by 3:25pm EST on 2026-12-07** (D154), with a conditioned
   `DeleteItem`, and a `GetItem` of its keys alone then printed nothing.
+
+## D157: A fresh instance's policies are copies the guide makes, with its own region and qualifier
+
+**The architect, 2026-12-07**, accepting the T03 dev lead's recommendation for E0.9-T03-S02, which
+D150's "Left for later stories" left to it. Terry MAY overrule it.
+
+- **`infra/policies/` stays exactly what is applied to Terry's account** (D147, 8), with
+  `us-east-2` and `itinwatch` in it.
+- **`docs/setup.md`'s step that creates the three policies MUST first make the instance's own
+  copies in a scratch folder**, with one command for each shell, replacing `us-east-2` with the
+  instance's `awsRegion` and `itinwatch` with its `bootstrapQualifier`, read from the same local
+  instance JSON the bootstrap reads. **A check then prints how many of either string remain, which
+  MUST be 0** unless the instance chose those values, and `create-policy` reads the copies. Its
+  step for changing a policy later makes its copies the same way.
+- **Why:** it needs no code, so T05 does not wait on a story of its own. Today both strings appear
+  in the three files only as a region (in an ARN, a bootstrap role's or bucket's name, and two
+  `aws:RequestedRegion` conditions) and as the qualifier, so a whole-string replacement is exact.
+- **Accepted risk:** a later change to a policy file that used either string some other way would
+  be rewritten silently. A tested script that renders the copies MAY replace the step in a later
+  story, and SHOULD if T05 finds the step fails.
