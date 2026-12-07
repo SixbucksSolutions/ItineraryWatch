@@ -46,7 +46,19 @@ at most one instance.
    account to be listed as Active within a few minutes.
 2. **Sign in to the new account with an identity that holds administrator rights in it**, such as
    through IAM Identity Center or the `OrganizationAccountAccessRole` that Organizations makes in
-   it, and **configure the AWS CLI for it**, such as a named profile set as `AWS_PROFILE`.
+   it, and **configure the AWS CLI for it**, such as a named profile set as `AWS_PROFILE`. For the
+   role, with the new account's id from the console's list, your management account's existing
+   profile, and the region you will choose as `awsRegion` (section 3.2), PowerShell and bash:
+
+   ```bash
+   aws configure set role_arn arn:aws:iam::<new account id>:role/OrganizationAccountAccessRole --profile itinerarywatch
+   aws configure set source_profile <management profile> --profile itinerarywatch
+   aws configure set region <region> --profile itinerarywatch
+   ```
+
+   **Then set `AWS_PROFILE` to `itinerarywatch` in every window this guide uses**, before any AWS
+   command: `$env:AWS_PROFILE = "itinerarywatch"` in PowerShell, `export AWS_PROFILE=itinerarywatch`
+   in bash.
 3. **Check it**, PowerShell and bash:
 
    ```bash
@@ -94,22 +106,22 @@ Hobby** (D147 7); section 1.6 says what it holds.
    PowerShell and bash, with the fork's `owner/name`:
 
    ```bash
-   gh api repos/example-owner/ItineraryWatch --jq '"\(.owner.id) \(.id)"'
+   gh api repos/example-owner/ItineraryWatch --jq '.owner.id, .id'
    ```
 
-   **Expect** two numbers: the first is `githubOwnerId`, the second `githubRepositoryId`. They are
-   public, not secrets.
+   **Expect** two numbers, one a line: the first is `githubOwnerId`, the second
+   `githubRepositoryId`. They are public, not secrets.
 
 ### 1.6 What each account costs
 
 **AWS's figures are estimates**: the repository records no measured bill for an instance. An
 instance used by a family checks a few searches a day and serves a handful of visits a month
 (D83), and its AWS cost is expected to stay within cents a month, much of it inside the free tiers
-while an account's other use leaves room in them.
+while other use leaves room in them; a member account shares its organization's free tiers.
 
 | Account | Plan | What it costs | Source |
 | --- | --- | --- | --- |
-| AWS | Pay as you go | An estimate of well under $1 a month at a family's use. The API function's warming ping is about $0.02 a month before the free tiers. Lambda is $0.20 a million requests, its free tier 1 million requests and 400,000 GB-seconds a month; EventBridge Scheduler $1.00 a million invocations, the first 14 million a month free; HTTP APIs $1.00 a million requests; DynamoDB on demand about $0.25 a GB-month stored, 25 GB free, and point-in-time recovery about $0.20 a GB-month; SES $0.10 a thousand emails; ACM's public certificate no charge | [`docs/research/cold-start.md`](research/cold-start.md); <https://aws.amazon.com/lambda/pricing/>, <https://aws.amazon.com/eventbridge/pricing/>, <https://aws.amazon.com/api-gateway/pricing/>, <https://aws.amazon.com/dynamodb/pricing/on-demand/> (whose examples are priced for US East (N. Virginia)), <https://aws.amazon.com/ses/pricing/>, <https://aws.amazon.com/certificate-manager/pricing/> |
+| AWS | Pay as you go | An estimate of well under $1 a month at a family's use. The API function's warming ping is about $0.02 a month before the free tiers. Lambda is $0.20 a million requests, its free tier 1 million requests and 400,000 GB-seconds a month; EventBridge Scheduler $1.00 a million invocations, the first 14 million a month free; HTTP APIs $1.00 a million requests; DynamoDB on demand about $0.25 a GB-month stored, 25 GB free, and point-in-time recovery about $0.20 a GB-month; SES $0.10 a thousand emails; ACM's public certificate no charge; SQS, for the checks queue, 1 million requests a month free; CloudWatch Logs, for the functions' logs, 5 GB a month free, then about $0.50 a GB ingested; S3, for the bootstrap's bucket of each deploy's templates and function code, by the GB-month stored | [`docs/research/cold-start.md`](research/cold-start.md); <https://aws.amazon.com/lambda/pricing/>, <https://aws.amazon.com/eventbridge/pricing/>, <https://aws.amazon.com/api-gateway/pricing/>, <https://aws.amazon.com/dynamodb/pricing/on-demand/> (whose examples are priced for US East (N. Virginia)), <https://aws.amazon.com/ses/pricing/>, <https://aws.amazon.com/certificate-manager/pricing/>, <https://aws.amazon.com/sqs/pricing/>, <https://aws.amazon.com/cloudwatch/pricing/> (whose examples are priced for US East), <https://aws.amazon.com/s3/pricing/> |
 | Cloudflare | Free | $0 a month for the zone and its DNS. The web app is a Worker with static assets only, and requests to static assets are free and unlimited | <https://www.cloudflare.com/plans/network-cdn/>, <https://developers.cloudflare.com/workers/platform/pricing/> |
 | The domain | Cloudflare Registrar, at cost | About $10 a year (D147 7); Cloudflare's registrations start at $7.85, and the price depends on the top-level domain | <https://www.cloudflare.com/plans/network-cdn/> |
 | Clerk | Hobby | $0, with up to 50,000 monthly retained users an application, a custom domain and custom session tokens, and "Secured by Clerk" branding on Clerk's pages. Pro is $25 a month, or $20 a month billed annually; one instance ran on a paid plan at $240 a year (D114) | <https://clerk.com/pricing> |
@@ -146,7 +158,7 @@ Bash, from the clone's root:
 cp instance.example.json "$HOME/itinerarywatch-instance.json"
 ```
 
-**Then edit it now**, in any text editor, as section 3's table says, for every key but these, which
+**Then edit it now**, in any text editor, as section 3.2's table says, for every key but these, which
 later sections fill:
 
 - **The four Clerk keys** keep the example's values until section 5.
@@ -212,7 +224,19 @@ aws iam list-open-id-connect-providers --query "OpenIDConnectProviderList[].Arn"
 - **If an ARN ending in `oidc-provider/token.actions.githubusercontent.com` is listed**, the stack
   MUST use it: add `-c githubOidcProviderExists=true` to step 2.8's command and to every later
   deploy of that stack ([`infra/README.md`](../infra/README.md#for-a-self-hoster)), and MUST NOT
-  change that later.
+  change that later. A deploy that leaves it out tries to make a second provider, fails, and rolls
+  back. **Check that its client ids include `sts.amazonaws.com`**, once step 2.2 has set the
+  account's id. PowerShell:
+
+  ```powershell
+  aws iam get-open-id-connect-provider --open-id-connect-provider-arn "arn:aws:iam::${AccountId}:oidc-provider/token.actions.githubusercontent.com" --query ClientIDList
+  ```
+
+  Bash:
+
+  ```bash
+  aws iam get-open-id-connect-provider --open-id-connect-provider-arn "arn:aws:iam::${ACCOUNT_ID}:oidc-provider/token.actions.githubusercontent.com" --query ClientIDList
+  ```
 
 ### 2.4 Install the CDK app's dependencies
 
@@ -561,7 +585,15 @@ the account's settings before section 4.4 if it does.**
 
 **Without it, or with `cloudflareZoneId` `null`**, the deploy skips the CNAME with a notice, and the
 CNAME `api` MUST be added by hand after each first deploy that makes the domain: its target is the
-`itinerarywatch-app` stack's output `ApiDomainTarget`, DNS only.
+`itinerarywatch-app` stack's output `ApiDomainTarget`, DNS only, TTL Auto, which this prints, in
+section 2.2's window. PowerShell and bash:
+
+```bash
+aws cloudformation describe-stacks --stack-name itinerarywatch-app --region "$AWS_REGION" --query "Stacks[0].Outputs[?OutputKey=='ApiDomainTarget'].OutputValue" --output text
+```
+
+**Once the token is in place, the next deploy keeps a record that is already right**, and writes
+nothing.
 
 ### 4.4 The Workers token: `CLOUDFLARE_WORKERS_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
 
@@ -573,7 +605,8 @@ permissions:
 | Account | Workers Scripts, Edit | Include: the account |
 | Zone | Workers Routes, Edit | Include: Specific zone: the instance's zone |
 
-1. **Make it**: My Profile, then API Tokens, then Create Token, then Create Custom Token. Add the
+1. **Make it**: My Profile, then API Tokens, then Create Token, then Create Custom Token
+   (<https://developers.cloudflare.com/fundamentals/api/get-started/create-token/>). Add the
    two permissions above, with those resources. **The "Edit Cloudflare Workers" template MUST NOT
    be used**, and **the token MUST NOT be given User Details Read or any DNS permission**
    ([`web/README.md`](../web/README.md#the-tokens-permissions-from-cloudflares-documentation)
@@ -586,7 +619,9 @@ permissions:
    ```
 
 3. **Store the account's id as the secret `CLOUDFLARE_ACCOUNT_ID`** (D92), from Workers & Pages,
-   then Account Details, then the copy button beside Account ID. PowerShell and bash:
+   then Account Details, then the copy button beside Account ID
+   (<https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/>).
+   PowerShell and bash:
 
    ```bash
    gh secret set CLOUDFLARE_ACCOUNT_ID --repo example-owner/ItineraryWatch
@@ -644,8 +679,8 @@ on.** Other sign-in methods MAY stay off.
 2. **In Clerk**, on the SSO connections page, add Google with custom credentials: the client's id
    and secret. **The secret MUST be kept in Clerk only.**
 3. **While Google's app is in Testing status, only a Google account on its test-user list can sign
-   in with Google**; publishing it needs a home page and a privacy policy, which the web app has
-   (section 8.2).
+   in with Google**; publishing it needs a home page and a privacy policy, which MUST be the
+   instance's own (section 8.2).
 
 ### 5.4 Invite-only sign-up
 
@@ -885,25 +920,30 @@ gh variable list --repo example-owner/ItineraryWatch
 
 ### 8.2 The instance's privacy page
 
-**`web/src/pages/Privacy.svelte` is the upstream instance's privacy policy**, approved by its owner
-for that instance alone (D132, D134), and names its domain, its operator's services and its
-contact. **It MUST NOT be served as yours.** **An instance's privacy policy is its own owner's to
-write**, in that same file, true of the instance as it is set up: its domain, its contact (such as
-section 4.5's address), and the services it uses (AWS, Cloudflare, Clerk, and Google if section
-5.3 was done). [`web/README.md`](../web/README.md#its-pages) says what the page must stay, such as
-linked from every page.
+**`web/src/pages/Privacy.svelte` is the upstream instance's privacy policy**, approved by that
+instance's owner for that instance alone (D132, D134). It names that instance's domain, its region,
+its operator's services and its contact address. **It is not the new instance's policy, and MUST
+NOT be presented as yours**: until the fork replaces it, the page every visitor can open at
+`https://example.com/privacy` is another operator's text, which is not true of your instance, and
+whose contact reaches that operator, not you.
 
-- **It MUST be replaced before the instance serves anyone but its owner**, and before a Google OAuth
-  app is submitted for publishing. **A trial instance that only its owner signs in to, and that is
-  torn down after**, MAY keep it until a second user is invited.
-- **A change to that file in the fork MAY conflict with a later merge from upstream**, when
-  upstream changes it too; the fork's version is kept.
+- **An instance's privacy policy is its own owner's to write**, true of the instance as it is set
+  up: its domain, its region, its contact (such as section 4.5's address), and the services it uses
+  (AWS, Cloudflare, Clerk, and Google if section 5.3 was done).
+  [`web/README.md`](../web/README.md#its-pages) says what the page MUST stay, such as linked from
+  every page.
+- **It MUST be replaced before anyone but the owner is invited** (section 8.9), and before a Google
+  OAuth app is submitted for publishing.
+- **How a fork replaces it is not yet settled.** Writing the instance's own text into that file on
+  the fork's `main` works, and the push deploys it; but a later merge from upstream MAY then
+  conflict, whenever upstream changes the file too, and the fork's version MUST then be kept.
 
 ### 8.3 Start the deploy
 
-**`deploy.yml` runs on each push to `main`, and on nothing else.** Commit the privacy page to the
-fork's `main` and push it; or, for a trial instance that keeps the page (section 8.2), push an empty
-commit. PowerShell and bash, from the clone's root:
+**`deploy.yml` runs on each push to `main`, and on nothing else.** Commit the instance's own privacy
+page to the fork's `main` and push it; or, if it is not written yet, push an empty commit, and the
+instance serves the upstream text that section 8.2 describes until it is. PowerShell and bash, from
+the clone's root:
 
 ```bash
 git switch main
@@ -937,11 +977,20 @@ git push
   newest run is run again; only the newest run on `main` MAY be run again.
 - **For a minute or two after the API's domain is made, it MAY serve API Gateway's default
   certificate**, and then the instance's (D117).
-- **Check the API from your computer** once the name resolves. PowerShell and bash:
+- **Check the API from your computer** once the name resolves. PowerShell:
+
+  ```powershell
+  curl.exe -s -o NUL -w "%{http_code}\n" https://api.example.com/watches
+  ```
+
+  Bash:
 
   ```bash
   curl -s -o /dev/null -w "%{http_code}\n" https://api.example.com/watches
   ```
+
+  In PowerShell, `curl.exe` MUST be named in full: Windows PowerShell 5.1 takes `curl` for its own
+  `Invoke-WebRequest`.
 
   **Expect `401`**: the API answers, and refuses a call with no token.
 - **Open `https://example.com/`**: expect the signed-out home page, with "Sign in", and a link to
@@ -999,6 +1048,8 @@ day the last check did not.
    code, and land on the web app.
 3. **Each user sees only their own watches** (D104), and **each person MUST sign in from a browser
    window of their own**, a profile or a private window, so that two sessions do not mix.
+   **Chrome's Incognito windows share one session**, so two Incognito windows are one user, not
+   two.
 
 ## 9. The teardown
 
@@ -1141,7 +1192,7 @@ done
 PowerShell and bash:
 
 ```bash
-aws cloudformation list-stacks --region "$AWS_REGION" --stack-status-filter CREATE_COMPLETE UPDATE_COMPLETE DELETE_FAILED UPDATE_ROLLBACK_COMPLETE --query "StackSummaries[].StackName" --output text
+aws cloudformation list-stacks --region "$AWS_REGION" --stack-status-filter CREATE_COMPLETE UPDATE_COMPLETE DELETE_FAILED ROLLBACK_COMPLETE UPDATE_ROLLBACK_COMPLETE UPDATE_ROLLBACK_FAILED --query "StackSummaries[].StackName" --output text
 aws logs describe-log-groups --region "$AWS_REGION" --log-group-name-prefix /aws/lambda/itinerarywatch- --query "logGroups[].logGroupName" --output text
 aws iam list-policies --scope Local --query "Policies[?starts_with(PolicyName, 'itinerarywatch-')].PolicyName" --output text
 ```

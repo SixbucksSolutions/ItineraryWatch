@@ -519,8 +519,10 @@ instance's values ("The instance's values"); no file in `web/` holds an instance
   this app is the only page that calls the API with a session token.
 - **`src/pages/Privacy.svelte` is Terry's instance's privacy policy**, and names its domain, its
   operator's services and its contact. **A self-hoster MUST replace it with their own instance's
-  policy, in the same file**, before their instance serves anyone but its owner, and, if they
-  publish a Google OAuth app, before they submit it ([docs/setup.md](../docs/setup.md#82-the-instances-privacy-page)).
+  policy** before anyone but its owner is invited, and, if they publish a Google OAuth app, before
+  they submit it; until then, the page their instance serves is Terry's text, which is not true of
+  it. How a fork replaces it without conflicting with upstream is not yet settled
+  ([docs/setup.md](../docs/setup.md#82-the-instances-privacy-page)).
 - **A self-hoster's repository holds its own `CLOUDFLARE_WORKERS_TOKEN` and
   `CLOUDFLARE_ACCOUNT_ID`**, with the same two permissions on its own account and zone, or neither:
   the deploy step then skips with a notice, and `dist/` MAY be served some other way, so long as

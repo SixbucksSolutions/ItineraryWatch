@@ -1401,6 +1401,24 @@ name ("step 8 of the bootstrap"):
 | 7. Read the role ARN | [2.9](../docs/setup.md#29-read-the-roles-arn) |
 | 8. Set the two repository secrets and the instance's variable | [3.3](../docs/setup.md#33-set-the-two-aws-secrets-and-the-variable) |
 
+**What the bootstrap makes, and why it is given what it is given:**
+
+- **`CDKToolkit-<qualifier>` holds an S3 bucket for assets**
+  (`cdk-<qualifier>-assets-<account>-<region>`), an ECR repository for images, the SSM parameter
+  `/cdk-bootstrap/<qualifier>/version`, and five IAM roles (`cdk-<qualifier>-deploy-role-...`,
+  `cdk-<qualifier>-file-publishing-role-...`, `cdk-<qualifier>-image-publishing-role-...`,
+  `cdk-<qualifier>-lookup-role-...` and `cdk-<qualifier>-cfn-exec-role-...`), each tagged
+  `project: itinerarywatch`.
+- **`--cloudformation-execution-policies` is given both execution policies' ARNs**, the flag once
+  for each (the CDK CLI passes the list on comma-separated), so that the CloudFormation execution
+  role holds them and not `AdministratorAccess` (D47). CloudFormation uses that role to make the
+  stacks' resources, and only the bootstrap's deploy role can pass it.
+- **`--custom-permissions-boundary` is not given**: the bootstrap would put the boundary on its own
+  execution role, which could then make nothing ("What the boundary allows").
+- **The bootstrap's roles trust the whole account**, as `cdk bootstrap` makes them, so any IAM
+  principal in the account that is allowed `sts:AssumeRole` on them can use them. From GitHub, only
+  the deploy role can.
+
 ## After the notifier's first deploy
 
 **SES's DKIM records, the DMARC record and the sandbox's verified addresses are in
