@@ -27,7 +27,9 @@ The same watch could also hold a Norwegian search for the same trip.
 
 ItineraryWatch is open source, under the MIT License, and meant to be self-hosted: each instance is
 run by its owner for the people they give accounts to. The first instance is Terry's, for him and
-his family.
+his family. **[docs/setup.md](docs/setup.md) sets up a new instance**, from fresh AWS, Cloudflare,
+Clerk and GitHub accounts and a domain to its first scheduled check, with what each costs, and
+tears it down.
 
 ## Where it stands
 

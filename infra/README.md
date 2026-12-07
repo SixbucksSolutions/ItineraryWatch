@@ -5,13 +5,14 @@ RFC 2119 keywords; the capitals are load-bearing.
 This is ItineraryWatch's AWS infrastructure, defined with the AWS CDK in Python (D38). Every
 resource MUST be in the instance's region, `awsRegion` in its values ("The instance's values",
 below; D147 6). Terry's instance is deployed into the Sixbucks Solutions AWS account, which
-agentspace shares (D46).
+agentspace shares (D46). **A new instance is set up from [docs/setup.md](../docs/setup.md)**, the
+setup guide, from fresh accounts to the first scheduled check and the teardown (E0.9-T03-S02).
 
 ## What is here
 
 | Stack | Holds |
 | --- | --- |
-| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the checker (E0.4-T03-S01), which is the function `itinerarywatch-checker`, its log group, its execution role `itinerarywatch-checker-execution`, the checks queue `itinerarywatch-checks.fifo` that triggers it, one search a message, and its dead-letter queue `itinerarywatch-checks-dlq.fifo`, and the dispatcher `itinerarywatch-dispatcher`, its log group, its execution role `itinerarywatch-dispatcher-execution`, the schedule `itinerarywatch-dispatcher-daily` that runs it once a day to queue the day's searches, and that schedule's role `itinerarywatch-dispatcher-schedule` (E0.7-T04-S01); and the rehearsal and the history function (E0.4-T03-S02), which are the functions `itinerarywatch-rehearsal` and `itinerarywatch-history`, their log groups, their execution roles `itinerarywatch-rehearsal-execution` and `itinerarywatch-history-execution`, and the role `itinerarywatch-github-history` that `rehearsal-run.yml`, `history-show.yml`, `check-run.yml` and `summary-run.yml` assume to invoke them, the checker and the notifier; and the notifier (E0.6-T03-S01), which is SES's domain identity `itinerarywatch.com` with Easy DKIM, whose three DKIM records are the stack's outputs, the function `itinerarywatch-notifier`, its log group, its execution role `itinerarywatch-notifier-execution`, the schedule `itinerarywatch-notifier-daily` that runs it once a day as the day's backstop, at 12:00 UTC, and that schedule's role `itinerarywatch-notifier-schedule`; and the API (E0.7-T04-S02), which is the HTTP API `itinerarywatch-api`, its `$default` stage and route, its custom domain `api.itinerarywatch.com` and that domain's API mapping when `apiCertificateId` is set, the function `itinerarywatch-api`, its log group and its execution role `itinerarywatch-api-execution`, and the schedule `itinerarywatch-api-warming` that pings that function every 3 minutes to keep it warm, and that schedule's role `itinerarywatch-api-warming-schedule` (E0.8-T02-S03, D129) |
+| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the checker (E0.4-T03-S01), which is the function `itinerarywatch-checker`, its log group, its execution role `itinerarywatch-checker-execution`, the checks queue `itinerarywatch-checks.fifo` that triggers it, one search a message, and its dead-letter queue `itinerarywatch-checks-dlq.fifo`, and the dispatcher `itinerarywatch-dispatcher`, its log group, its execution role `itinerarywatch-dispatcher-execution`, the schedule `itinerarywatch-dispatcher-daily` that runs it once a day to queue the day's searches, and that schedule's role `itinerarywatch-dispatcher-schedule` (E0.7-T04-S01); and the rehearsal and the history function (E0.4-T03-S02), which are the functions `itinerarywatch-rehearsal` and `itinerarywatch-history`, their log groups, their execution roles `itinerarywatch-rehearsal-execution` and `itinerarywatch-history-execution`, and the role `itinerarywatch-github-history` that `rehearsal-run.yml`, `history-show.yml`, `check-run.yml` and `summary-run.yml` assume to invoke them, the checker and the notifier; and the notifier (E0.6-T03-S01), which is SES's domain identity for the instance's `emailDomain`, with Easy DKIM, whose three DKIM records are the stack's outputs, the function `itinerarywatch-notifier`, its log group, its execution role `itinerarywatch-notifier-execution`, the schedule `itinerarywatch-notifier-daily` that runs it once a day as the day's backstop, at 12:00 UTC, and that schedule's role `itinerarywatch-notifier-schedule`; and the API (E0.7-T04-S02), which is the HTTP API `itinerarywatch-api`, its `$default` stage and route, its custom domain, the instance's `apiDomainName`, and that domain's API mapping when `apiCertificateId` is set, the function `itinerarywatch-api`, its log group and its execution role `itinerarywatch-api-execution`, and the schedule `itinerarywatch-api-warming` that pings that function every 3 minutes to keep it warm, and that schedule's role `itinerarywatch-api-warming-schedule` (E0.8-T02-S03, D129) |
 | `itinerarywatch-deploy-role` | GitHub's OIDC provider for `token.actions.githubusercontent.com`, and the role `itinerarywatch-github-deploy`, which only this repository's `main` branch MAY assume |
 
 - **The deploy role's trust policy** has one statement: it accepts
@@ -476,13 +477,13 @@ the boundary (`RolesWithBoundary`, `Roles`), all named `itinerarywatch-*`. At ru
 
 ### The notifier and SES's identity (E0.6-T03-S01, D96, D100)
 
-- **`itinerarywatch.com` is SES's domain identity**, `AWS::SES::EmailIdentity`, which the stack
-  creates in `us-east-2` with Easy DKIM: SES makes a 2,048-bit key pair (`RSA_2048_BIT`), signs
-  every email from the domain with it, and gives three CNAME records, which verify the domain once
-  they are in its DNS ("After the notifier's first deploy"). **No custom MAIL FROM domain and no
-  configuration set are used**, as the epic says. It carries the tag `project: itinerarywatch`,
-  on the resource itself, which the execution policy requires to create it and to change it (D47);
-  no send depends on it (D102).
+- **The instance's `emailDomain` is SES's domain identity**, `AWS::SES::EmailIdentity`, which the
+  stack creates in the instance's region with Easy DKIM: SES makes a 2,048-bit key pair
+  (`RSA_2048_BIT`), signs every email from the domain with it, and gives three CNAME records, which
+  verify the domain once they are in its DNS (`docs/setup.md`, section 6.2). **No custom MAIL FROM
+  domain and no configuration set are used**, as the epic says. It carries the tag `project:
+  itinerarywatch`, on the resource itself, which the execution policy requires to create it and to
+  change it (D47); no send depends on it (D102).
 - **The stack's six outputs are the three DKIM records**: `DkimRecord1Name` and
   `DkimRecord1Value` to `DkimRecord3Name` and `DkimRecord3Value`, each record's name and the target
   its CNAME points to, from the identity's `DkimDNSTokenName<n>` and `DkimDNSTokenValue<n>`.
@@ -695,7 +696,7 @@ which `app_stack.py` calls with the data table and the checks queue).
   Clerk's token itself (D106), and **no CDN** (D104). Its default `execute-api` endpoint is
   switched off (`DisableExecuteApiEndpoint`), so it is reached only through its custom domain.
 - **CORS is API Gateway's own configuration** (E0.8-T01-S01), on the HTTP API, for the web app at
-  `webOrigin`, `https://itinerarywatch.com` (`web/README.md`): that one origin; the methods `GET`,
+  the instance's `webOrigin` (`web/README.md`): that one origin; the methods `GET`,
   `POST`, `PATCH` and `DELETE`; the headers `Authorization` and `Content-Type`; no credentials,
   since the token is a header and never a cookie (D106); and a preflight `max-age` of 86,400
   seconds. **AWS documents that, once CORS is configured, API Gateway adds the configured headers
@@ -730,7 +731,7 @@ which `app_stack.py` calls with the data table and the checks queue).
     `DeleteRoute` ("The preflight's route is removed with no policy change", below), and updates
     the function's code, as every deploy that changes `crates/api-lambda` does.
   - **After its deploy, one preflight from the host MUST answer `204`** with
-    `access-control-allow-origin: https://itinerarywatch.com` (D127).
+    `access-control-allow-origin` the instance's `webOrigin` (D127).
 - **Its one stage, `$default`, deploys every change itself and is throttled to 10 requests a
   second, with bursts of 20**, for every route. That throttle is the API's guard on cost: a request
   over it is API Gateway's 429, which invokes nothing.
@@ -938,8 +939,10 @@ against the statement meant to allow it:
 ## The execution policy and the boundary (D47)
 
 **Three customer-managed IAM policies, kept in `policies/`, hold ItineraryWatch to its own services
-and its own resources** in the account it shares with agentspace (D46). Terry creates all three
-with the AWS CLI before the bootstrap (step 4 below).
+and its own resources** in the account it shares with agentspace (D46). Each instance's owner
+creates all three with the AWS CLI before the bootstrap, from copies made with the instance's region
+and qualifier ([docs/setup.md](../docs/setup.md#25-make-the-instances-copies-of-the-policies),
+D157).
 
 | Policy | Attached to | Holds |
 | --- | --- | --- |
@@ -956,9 +959,11 @@ with the AWS CLI before the bootstrap (step 4 below).
 - **The policies' names are in `itinerarywatch_infra/config.py`**, beside the other names, and the
   tests check the files against them.
 - **The policies name the `itinwatch` qualifier and `us-east-2`**, Terry's instance's
-  `bootstrapQualifier` and `awsRegion`, as his bootstrap does. Another instance's qualifier and
-  region MUST be put in its copies of the files too (see "For a self-hoster"); the policies are
-  not yet made from the instance's values.
+  `bootstrapQualifier` and `awsRegion`, since the files MUST match what is applied to his account
+  (D147 8). **Another instance creates its policies from copies that name its own** (D157):
+  `docs/setup.md` makes them in a scratch folder, replacing every `us-east-2` and every `itinwatch`,
+  and checks that none is left. The files in the repository MUST NOT be changed for it, and the
+  policies are not yet rendered by a script.
 - **No account id is in either file (D3).** Every ARN's account field is `*`. **A policy variable
   MUST NOT be put in an ARN's account field**: IAM substitutes a variable in a `Resource` only in
   the resource part, after the ARN's fifth colon, and a test checks it. The policy variable
@@ -1164,7 +1169,8 @@ finding behind the move, recorded 2026-11-29:
 nothing else: not on a pull request, and it has no manual trigger. A failed run MAY be re-run from
 its page on GitHub, but **only the newest run on `main` MAY be re-run**: a re-run deploys the commit
 it first ran on, so re-running an older one would deploy older code over newer. Terry runs the
-bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is built on them.
+bootstrap and the deploy-role stack himself (D43, D48), as each instance's owner does
+(`docs/setup.md`, section 2); CI deploys only what is built on them.
 
 - **What the job does**, in order: it checks out the repository; reads the instance's region and
   bootstrap qualifier from the variable `ITINERARYWATCH_INSTANCE`, which its `env:` holds, and
@@ -1202,7 +1208,8 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   that job. `web/README.md` says what it deploys and with which token.
 - **Only `itinerarywatch-app` is deployed.** The job MUST NOT use `--all` and MUST NOT name
   `itinerarywatch-deploy-role`: that stack holds the role the job assumes, and CI MUST NOT change
-  its own access. A change to it is Terry's, as in step 6 above.
+  its own access. A change to it is the instance's owner's, as `docs/setup.md`'s "Redeploying the
+  deploy role" says.
 - **No job MAY name a GitHub environment**, because each role's trust policy accepts only the
   `sub` of a job with none (see "What is here"); `tests/test_workflows.py` checks every job. The
   AWS job holds `id-token: write` and `contents: read` and nothing else.
@@ -1268,8 +1275,8 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   `check-run.yml`, `history-show.yml`, `rehearsal-run.yml` and `summary-run.yml`, which use it for
   nothing else. It never appears in a `run:` script. The Cloudflare zone's id is the instance's
   `cloudflareZoneId` (E0.9-T01-S01), and the variable `CLOUDFLARE_ZONE_ID` is no longer read.
-  "Before and after the API's first deploy" says how Terry sets the CNAME step's token, and
-  `web/README.md` the web app's two.
+  `docs/setup.md`, sections 4.3 and 4.4, says how each is set, and `web/README.md` why the web
+  app's token holds what it holds.
 
 - **`AWS_ACCOUNT_ID` is not needed to deploy**: the role's ARN already holds the account, and the CDK
   CLI takes the account from the credentials. **Each workflow that invokes a function builds its
@@ -1277,10 +1284,10 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   the logs show it only as `***`. The role is `itinerarywatch-github-history`, for
   `check-run.yml`, `rehearsal-run.yml`, `history-show.yml` and `summary-run.yml`.
   It MUST NOT be used to put an account into the CDK app's environment.
-- **The two AWS values are secrets, not variables** (step 8, D92). Neither is a credential, but
-  the repository is public (D92), and a variable is printed in clear in every log that reads it,
-  which would show the account id to anyone. An empty `AWS_DEPLOY_ROLE_ARN` fails the job's check
-  step, before any AWS step, with a message that says so.
+- **The two AWS values are secrets, not variables** (`docs/setup.md`, section 3.3; D92). Neither is
+  a credential, but the repository is public (D92), and a variable is printed in clear in every log
+  that reads it, which would show the account id to anyone. An empty `AWS_DEPLOY_ROLE_ARN` fails the
+  job's check step, before any AWS step, with a message that says so.
 
 ### What a failed deploy means
 
@@ -1291,25 +1298,28 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   expected to succeed**. A second such failure is not propagation, and Terry checks the role.
 - **`AccessDenied` from CloudFormation**, naming an action and a resource, means the CloudFormation
   execution role's policy lacks that action (D47). The fix is a reviewed change that widens
-  `policies/` and its tests, as "Changing a policy later" says, and **Terry then applies the new
-  policy version from his laptop**: CI and agents MUST NOT. The job is run again afterwards.
+  `policies/` and its tests, as "Changing a policy later" says, and **the instance's owner then
+  applies the new policy version from their own computer**: CI and agents MUST NOT. The job is run
+  again afterwards.
 - **`Not authorized to perform sts:AssumeRoleWithWebIdentity` in the "Assume the deploy role"
   step** means the role's trust policy refused the OIDC token's `sub` or `aud`: the job names an
   environment, ran on a branch other than `main`, or the repository's subject is not the one the
-  trust policy names (its immutable form, or its ids; see "What is here"). Terry checks it against
-  the deploy-role stack and the `gh api` call there, and after a fix redeploys the role as
-  "Redeploying the deploy role" says.
+  trust policy names (its immutable form, or its ids; see "What is here"). The instance's owner
+  checks it against the deploy-role stack and the `gh api` call there, and after a fix redeploys
+  the role as `docs/setup.md`'s "Redeploying the deploy role" says.
 - **The CDK CLI's warning `current credentials could not be used to assume
-  'arn:aws:iam::...:role/cdk-itinwatch-...', but are for the right account. Proceeding anyway.`**
+  'arn:aws:iam::...:role/cdk-<qualifier>-...', but are for the right account. Proceeding anyway.`**
   in the deploy step, followed by an `AccessDenied`, means the GitHub deploy role could not assume
   that bootstrap role: its inline policy or the boundary lacks it, or the bootstrap's role is
-  missing. Terry checks the deploy-role stack and step 5.
+  missing. The instance's owner checks the deploy-role stack and the bootstrap (`docs/setup.md`,
+  steps 2.7 and 2.8).
 - **`Could not assume role` with the message that the identity provider is not found** means the
-  deploy-role stack's OIDC provider is missing or not GitHub's: Terry checks step 2.
+  deploy-role stack's OIDC provider is missing or not GitHub's: the instance's owner checks
+  `docs/setup.md`'s step 2.3.
 - **A `CheckBootstrapVersion` rule failure, or `This CDK deployment requires bootstrap stack
-  version '6', found ...`**, means the `CDKToolkit-itinwatch` stack is older than the version the
-  template requires (6 today). Terry runs `cdk bootstrap` again, with both execution policies as in
-  step 5.
+  version '6', found ...`**, means the `CDKToolkit-<qualifier>` stack is older than the version the
+  template requires (6 today). The instance's owner runs `cdk bootstrap` again, with both execution
+  policies, as `docs/setup.md`'s step 2.7 does.
 - **`itinerarywatch-app: stack has no resources, skipping deployment.`** was the warning of every
   deploy before E0.2-T04-S01: while the stack was empty the CDK CLI made no CloudFormation stack,
   so those deploys proved the OIDC login and the role chain, and not the execution policy. **The
@@ -1368,690 +1378,109 @@ Remove-Item Env:AWS_EC2_METADATA_DISABLED, Env:ITINERARYWATCH_INSTANCE
 - **`ruff` runs with its full rule set**, and each rule turned off is listed in `pyproject.toml` with
   its reason (D30).
 
-## The one-time bootstrap, run by Terry from his laptop
+## The one-time bootstrap
 
-**Terry MUST run this himself, from his laptop with his own AWS CLI** (D43). It MUST NOT be run on
-the agent host. After it, every deploy goes through GitHub's OIDC to the role below (D44), and no
-AWS key is stored anywhere.
+**The bootstrap's steps are in [docs/setup.md](../docs/setup.md), section 2, and the repository's
+secrets and variable in its section 3** (E0.9-T03-S02). Each instance's owner MUST run them
+themselves, from their own computer with their own AWS CLI (D43), and never on an agent's machine:
+Terry ran them for his instance on 2026-11-29 (D48). After them, every deploy goes through GitHub's
+OIDC to the deploy role, and no AWS key is stored anywhere (D44).
 
-**These steps use Terry's own credentials, so they MUST NOT carry `AWS_EC2_METADATA_DISABLED`**:
-run them in a new PowerShell window, not one where the checks above set it. **Every step MUST run
-in that one window**, because later steps use the variables earlier ones set.
+**The steps this section held, by their old numbers**, which the workflows' error messages still
+name ("step 8 of the bootstrap"):
 
-**Needs, on the laptop:**
+| Old step | Now in `docs/setup.md` |
+| --- | --- |
+| 1. Check the identity and read the instance's values | [2.2](../docs/setup.md#22-check-the-identity-and-read-the-instances-values) |
+| 2. Check for GitHub's OIDC provider | [2.3](../docs/setup.md#23-check-for-githubs-oidc-provider) |
+| 3. Install the dependencies | [2.4](../docs/setup.md#24-install-the-cdk-apps-dependencies) |
+| 4. Create the three policies | [2.5](../docs/setup.md#25-make-the-instances-copies-of-the-policies), which makes the instance's copies of the files (D157), and [2.6](../docs/setup.md#26-create-the-three-policies) |
+| 5. Bootstrap the account and region | [2.7](../docs/setup.md#27-bootstrap-the-account-and-region) |
+| 6. Deploy the deploy-role stack | [2.8](../docs/setup.md#28-deploy-the-deploy-role-stack) |
+| Redeploying the deploy role | ["Redeploying the deploy role"](../docs/setup.md#redeploying-the-deploy-role) |
+| 7. Read the role ARN | [2.9](../docs/setup.md#29-read-the-roles-arn) |
+| 8. Set the two repository secrets and the instance's variable | [3.3](../docs/setup.md#33-set-the-two-aws-secrets-and-the-variable) |
 
-- **The AWS CLI**, configured for the Sixbucks Solutions account (D46) with permission to create
-  IAM policies, IAM roles, an OIDC provider, an S3 bucket, an ECR repository, an SSM parameter and
-  CloudFormation stacks.
-- **Node.js** at the version in the repository's `.nvmrc`, for `npx` and the CDK CLI.
-- **`uv`**, which installs Python 3.15 and the pinned packages for the CDK app.
-- **The `gh` CLI**, signed in to GitHub as a user who can change the repository's settings.
-- **`jq`**, for bash only, to read the instance's values.
-- **A clone of this repository**, on an up-to-date `main`.
-- **The instance's values in a file outside the clone**, `itinerarywatch-instance.json` in the home
-  folder: a copy of `instance.example.json` with every value the instance's own ("The instance's
-  values"). **It MUST NOT be committed**, and it is the same JSON that step 8 puts in the
-  repository variable `ITINERARYWATCH_INSTANCE`, so the laptop and CI read one set of values.
+**What the bootstrap makes, and why it is given what it is given:**
 
-### 1. Check the identity and read the instance's values
-
-**Check that the account is the Sixbucks Solutions one before anything is created.** Then read
-the instance's values into `ITINERARYWATCH_INSTANCE`, which `cdk synth`, `cdk deploy` and step 6
-read, and take its region, bootstrap qualifier and repository from it for the later steps. **Run
-this from the repository's root.**
-
-PowerShell:
-
-```powershell
-aws sts get-caller-identity
-$AccountId = aws sts get-caller-identity --query Account --output text
-$env:ITINERARYWATCH_INSTANCE = Get-Content -Raw "$HOME\itinerarywatch-instance.json"
-$Instance = $env:ITINERARYWATCH_INSTANCE | ConvertFrom-Json
-$Region = $Instance.awsRegion
-$Qualifier = $Instance.bootstrapQualifier
-$Repository = $Instance.githubRepository
-$env:AWS_REGION = $Region
-"$Region $Qualifier $Repository"
-```
-
-Bash:
-
-```bash
-aws sts get-caller-identity
-ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-export ITINERARYWATCH_INSTANCE="$(cat "$HOME/itinerarywatch-instance.json")"
-REGION=$(jq -er .awsRegion <<<"$ITINERARYWATCH_INSTANCE")
-QUALIFIER=$(jq -er .bootstrapQualifier <<<"$ITINERARYWATCH_INSTANCE")
-REPOSITORY=$(jq -er .githubRepository <<<"$ITINERARYWATCH_INSTANCE")
-export AWS_REGION="$REGION"
-echo "$REGION $QUALIFIER $REPOSITORY"
-```
-
-- **The last line prints the region, the qualifier and the repository**, such as `eu-west-1 example
-  example-owner/itinerarywatch` for `instance.example.json`'s values. A blank value, or a `jq`
-  error, means the file lacks it, and the bootstrap MUST NOT go on until all three print.
-- **The CDK app checks every value when it runs**, in step 6, and stops naming any value that is
-  missing or malformed, before anything is deployed.
-
-### 2. Check for GitHub's OIDC provider
-
-**An account holds one OIDC provider per URL, and agentspace shares this account (D46)**, so
-GitHub's provider MAY already be there.
-
-PowerShell and bash:
-
-```bash
-aws iam list-open-id-connect-providers --query "OpenIDConnectProviderList[].Arn" --output text
-```
-
-- **If no ARN ending in `oidc-provider/token.actions.githubusercontent.com` is listed**, go on to
-  step 3; the deploy-role stack creates the provider.
-- **If one is listed**, the stack MUST use it instead of creating a second, or its deploy fails.
-  Check that its client IDs include `sts.amazonaws.com` (the command below prints them), then give
-  `-c githubOidcProviderExists=true` to every deploy of the deploy-role stack, in step 6 and in
-  each redeploy. Only that stack reads it, and CI never deploys it, so no file is changed. A
-  deploy that leaves it out tries to create a second provider, fails, and rolls back.
-
-PowerShell:
-
-```powershell
-aws iam get-open-id-connect-provider --open-id-connect-provider-arn "arn:aws:iam::${AccountId}:oidc-provider/token.actions.githubusercontent.com" --query ClientIDList
-```
-
-Bash:
-
-```bash
-aws iam get-open-id-connect-provider --open-id-connect-provider-arn "arn:aws:iam::${ACCOUNT_ID}:oidc-provider/token.actions.githubusercontent.com" --query ClientIDList
-```
-
-### 3. Install the dependencies
-
-**Run this from the repository's root.** Every later step runs from `infra/`.
-
-PowerShell:
-
-```powershell
-Set-Location infra
-uv sync --locked
-```
-
-Bash:
-
-```bash
-cd infra
-uv sync --locked
-```
-
-### 4. Create the three policies
-
-**This creates `itinerarywatch-boundary`, `itinerarywatch-cfn-exec` and
-`itinerarywatch-cfn-exec-2` from the files in `policies/`** (D47), each tagged
-`project: itinerarywatch`, and keeps their ARNs for step 5. All three MUST exist before the
-bootstrap: the execution role is created with the two execution policies, and every role the
-stacks create needs the boundary.
-
-PowerShell:
-
-```powershell
-$BoundaryArn = aws iam create-policy --policy-name itinerarywatch-boundary --policy-document file://policies/itinerarywatch-boundary.json --tags "Key=project,Value=itinerarywatch" --query Policy.Arn --output text
-$CfnExecArn = aws iam create-policy --policy-name itinerarywatch-cfn-exec --policy-document file://policies/itinerarywatch-cfn-exec.json --tags "Key=project,Value=itinerarywatch" --query Policy.Arn --output text
-$CfnExec2Arn = aws iam create-policy --policy-name itinerarywatch-cfn-exec-2 --policy-document file://policies/itinerarywatch-cfn-exec-2.json --tags "Key=project,Value=itinerarywatch" --query Policy.Arn --output text
-$BoundaryArn
-$CfnExecArn
-$CfnExec2Arn
-```
-
-Bash:
-
-```bash
-BOUNDARY_ARN=$(aws iam create-policy --policy-name itinerarywatch-boundary --policy-document file://policies/itinerarywatch-boundary.json --tags Key=project,Value=itinerarywatch --query Policy.Arn --output text)
-CFN_EXEC_ARN=$(aws iam create-policy --policy-name itinerarywatch-cfn-exec --policy-document file://policies/itinerarywatch-cfn-exec.json --tags Key=project,Value=itinerarywatch --query Policy.Arn --output text)
-CFN_EXEC_2_ARN=$(aws iam create-policy --policy-name itinerarywatch-cfn-exec-2 --policy-document file://policies/itinerarywatch-cfn-exec-2.json --tags Key=project,Value=itinerarywatch --query Policy.Arn --output text)
-echo "$BOUNDARY_ARN"
-echo "$CFN_EXEC_ARN"
-echo "$CFN_EXEC_2_ARN"
-```
-
-- **The last three lines print the three ARNs**, `arn:aws:iam::<account>:policy/<name>`. An empty
-  line means that `create-policy` failed, and the bootstrap MUST NOT go on until all three are
-  printed.
-- **If a policy already exists** (`EntityAlreadyExists`), as on a second run, its ARN is fixed by
-  its name, and the variable MUST be set to it by hand: in PowerShell,
-  `$CfnExecArn = "arn:aws:iam::${AccountId}:policy/itinerarywatch-cfn-exec"`, and in bash,
-  `CFN_EXEC_ARN="arn:aws:iam::${ACCOUNT_ID}:policy/itinerarywatch-cfn-exec"`. If its document
-  differs from the file, it MUST be updated as "Changing a policy later" says.
-
-### 5. Bootstrap the account and region
-
-**This creates the `CDKToolkit-<qualifier>` stack in the instance's region**, with the instance's
-own qualifier, `bootstrapQualifier` (D46): an S3 bucket for assets
-(`cdk-<qualifier>-assets-<account>-<region>`), an ECR repository for images, the SSM parameter
-`/cdk-bootstrap/<qualifier>/version` holding the bootstrap's version, and five IAM roles
-(`cdk-<qualifier>-deploy-role-...`, `cdk-<qualifier>-file-publishing-role-...`,
-`cdk-<qualifier>-image-publishing-role-...`, `cdk-<qualifier>-lookup-role-...` and
-`cdk-<qualifier>-cfn-exec-role-...`), each tagged `project: itinerarywatch`.
-
-- **`--cloudformation-execution-policies` MUST be given both execution policies' ARNs from step
-  4**, once each (the CDK CLI takes the flag repeated, and passes the list on comma-separated), so
-  that the CloudFormation execution role (`cdk-<qualifier>-cfn-exec-role-...`) holds
-  `itinerarywatch-cfn-exec` and `itinerarywatch-cfn-exec-2` and not `AdministratorAccess` (D47).
-  The CDK CLI prints `Execution policies:` and the two ARNs; if it instead warns that it is using
-  the default execution policy `AdministratorAccess`, or prints only one, an ARN was empty, and the
-  bootstrap MUST be run again with both. CloudFormation uses that role to create the
+- **`CDKToolkit-<qualifier>` holds an S3 bucket for assets**
+  (`cdk-<qualifier>-assets-<account>-<region>`), an ECR repository for images, the SSM parameter
+  `/cdk-bootstrap/<qualifier>/version`, and five IAM roles (`cdk-<qualifier>-deploy-role-...`,
+  `cdk-<qualifier>-file-publishing-role-...`, `cdk-<qualifier>-image-publishing-role-...`,
+  `cdk-<qualifier>-lookup-role-...` and `cdk-<qualifier>-cfn-exec-role-...`), each tagged
+  `project: itinerarywatch`.
+- **`--cloudformation-execution-policies` is given both execution policies' ARNs**, the flag once
+  for each (the CDK CLI passes the list on comma-separated), so that the CloudFormation execution
+  role holds them and not `AdministratorAccess` (D47). CloudFormation uses that role to make the
   stacks' resources, and only the bootstrap's deploy role can pass it.
-- **`--custom-permissions-boundary` MUST NOT be given**: the bootstrap would put the boundary on its
-  execution role, which could then create nothing (see "What the boundary allows").
+- **`--custom-permissions-boundary` is not given**: the bootstrap would put the boundary on its own
+  execution role, which could then make nothing ("What the boundary allows").
 - **The bootstrap's roles trust the whole account**, as `cdk bootstrap` makes them, so any IAM
-  principal in the shared account that is allowed `sts:AssumeRole` on them can use them. From
-  GitHub, only the role from step 6 can.
-- **The qualifier and the toolkit stack name MUST be given exactly as below**, from the
-  instance's `bootstrapQualifier`: the stacks look for the bootstrap under them, and `deploy.yml`
-  derives the same two from the same value.
-- **The policies in `policies/` name `itinwatch` and `us-east-2`**, Terry's qualifier and region
-  ("The execution policy and the boundary"). An instance with another qualifier or region MUST
-  change every one of them in its copies before step 4, or its deploys are refused.
+  principal in the account that is allowed `sts:AssumeRole` on them can use them. From GitHub, only
+  the deploy role can.
 
-PowerShell:
+## After the notifier's first deploy
 
-```powershell
-npx --yes aws-cdk@2.1149.0 bootstrap "aws://$AccountId/$Region" --qualifier $Qualifier --toolkit-stack-name "CDKToolkit-$Qualifier" --cloudformation-execution-policies $CfnExecArn --cloudformation-execution-policies $CfnExec2Arn --tags project=itinerarywatch
-```
+**SES's DKIM records, the DMARC record and the sandbox's verified addresses are in
+[docs/setup.md](../docs/setup.md), section 6** (E0.9-T03-S02). Terry ran them for his instance in
+v0.6 (`docs/runs/v0.6-summaries.md`).
 
-Bash:
-
-```bash
-npx --yes aws-cdk@2.1149.0 bootstrap "aws://${ACCOUNT_ID}/${REGION}" --qualifier "$QUALIFIER" --toolkit-stack-name "CDKToolkit-${QUALIFIER}" --cloudformation-execution-policies "$CFN_EXEC_ARN" --cloudformation-execution-policies "$CFN_EXEC_2_ARN" --tags project=itinerarywatch
-```
-
-### 6. Deploy the deploy-role stack
-
-**This creates GitHub's OIDC provider (unless step 2 found one) and the role**, with the
-`itinerarywatch-boundary` boundary, through the execution role and its scoped policy. The CDK CLI
-shows the IAM changes and asks for approval; Terry reads them, then answers `y`. The stack's output
-`DeployRoleArn` is the role's ARN. **An `AccessDenied` here names the action and resource the
-execution policy lacks**, and the policy is then widened as "Changing a policy later" says.
-**The role trusts the instance's `githubRepository`, `githubOwnerId` and `githubRepositoryId`**,
-read from `ITINERARYWATCH_INSTANCE`, which step 1 set. Add `-c githubOidcProviderExists=true` if
-step 2 found the provider.
-
-PowerShell:
-
-```powershell
-npx --yes aws-cdk@2.1149.0 deploy itinerarywatch-deploy-role --toolkit-stack-name "CDKToolkit-$Qualifier"
-```
-
-Bash:
-
-```bash
-npx --yes aws-cdk@2.1149.0 deploy itinerarywatch-deploy-role --toolkit-stack-name "CDKToolkit-${QUALIFIER}"
-```
-
-### Redeploying the deploy role
-
-**When a merged change alters the deploy-role stack, such as its trust policy, Terry redeploys it
-from his laptop**, as in step 6, with the same identity, the same `ITINERARYWATCH_INSTANCE` and
-the same `-c githubOidcProviderExists=true` if step 2 needed it, from `infra/` on an up-to-date
-`main`.
-CI MUST NOT deploy it, and no agent MAY. The CDK CLI shows the IAM change and asks for approval;
-Terry reads it, then answers `y`. The role keeps its name and ARN, so the repository secrets do
-not change. **The failed deploy run is then run again**; only the newest run on `main` MAY be run
-again, since a re-run deploys its original commit.
-
-```bash
-git switch main
-git pull
-export ITINERARYWATCH_INSTANCE="$(cat "$HOME/itinerarywatch-instance.json")"
-npx --yes aws-cdk@2.1149.0 deploy itinerarywatch-deploy-role --toolkit-stack-name "CDKToolkit-$(jq -er .bootstrapQualifier <<<"$ITINERARYWATCH_INSTANCE")"
-```
-
-### 7. Read the role ARN
-
-PowerShell:
-
-```powershell
-$RoleArn = aws cloudformation describe-stacks --stack-name itinerarywatch-deploy-role --region $Region --query "Stacks[0].Outputs[?OutputKey=='DeployRoleArn'].OutputValue" --output text
-$RoleArn
-```
-
-Bash:
-
-```bash
-ROLE_ARN=$(aws cloudformation describe-stacks --stack-name itinerarywatch-deploy-role --region "$REGION" --query "Stacks[0].Outputs[?OutputKey=='DeployRoleArn'].OutputValue" --output text)
-echo "$ROLE_ARN"
-```
-
-### 8. Set the two repository secrets and the instance's variable
-
-**The two AWS values MUST be GitHub Actions secrets, not variables** (D92): neither is a
-credential, but a variable is printed in clear in every workflow log that reads it, and a public
-repository's logs are public. The deploy workflow reads `AWS_DEPLOY_ROLE_ARN` only (see
-"Deploys"); the workflows that invoke a function read `AWS_ACCOUNT_ID` ("The repository's secrets
-and variable"). **`ITINERARYWATCH_INSTANCE` is a variable**, the file from step 1 as it is: it
-holds no secret and no account id, and `deploy.yml` and the by-hand workflows read it (D147 6).
-
-PowerShell:
-
-```powershell
-gh secret set AWS_ACCOUNT_ID --repo $Repository --body $AccountId
-gh secret set AWS_DEPLOY_ROLE_ARN --repo $Repository --body $RoleArn
-Get-Content -Raw "$HOME\itinerarywatch-instance.json" | gh variable set ITINERARYWATCH_INSTANCE --repo $Repository
-```
-
-Bash:
-
-```bash
-gh secret set AWS_ACCOUNT_ID --repo "$REPOSITORY" --body "$ACCOUNT_ID"
-gh secret set AWS_DEPLOY_ROLE_ARN --repo "$REPOSITORY" --body "$ROLE_ARN"
-gh variable set ITINERARYWATCH_INSTANCE --repo "$REPOSITORY" < "$HOME/itinerarywatch-instance.json"
-```
-
-**In the web interface instead:** the repository, then Settings, then Secrets and variables, then
-Actions, then the Secrets tab, then New repository secret. Add each secret's name and value there;
-the variable goes in the Variables tab, with the file's whole text as its value. **A change to the
-instance's values is made in the variable and in the file together**, never in the repository.
-
-## After the notifier's first deploy, run by Terry from his laptop
-
-**Terry MUST run these himself, one at a time and in order, after `deploy.yml` has deployed the
-notifier (E0.6-T03-S01)**, from his laptop with his own AWS CLI and credentials, in a PowerShell
-window with no `AWS_EC2_METADATA_DISABLED`, as in the bootstrap. No agent MAY run them (D43, D45),
-and no workflow MAY put the items, since a workflow's inputs show on its public run page (D96).
-Every command is in `us-east-2`. The epic's demo, E0.6-T04-S01, waits for all five steps; step 3,
-SES's check of the records, MAY take the longest.
-
-**No address MAY be committed** (D92): the files of step 5 MUST be kept outside the repository's
-checkout, and nothing here is pasted into a card, a commit or a pull request.
-
-### 1. Read the three DKIM records
-
-PowerShell and bash:
-
-```bash
-aws cloudformation describe-stacks --stack-name itinerarywatch-app --region us-east-2 --query "Stacks[0].Outputs[?starts_with(OutputKey, 'DkimRecord')].[OutputKey,OutputValue]" --output table
-```
-
-It prints six rows: `DkimRecord1Name` and `DkimRecord1Value` to `DkimRecord3Name` and
-`DkimRecord3Value`. **Each `Name` is a record's name**, such as
-`<token>._domainkey.itinerarywatch.com`, and **its `Value` the target its CNAME points to**, such
-as `<token>.dkim.amazonses.com`.
-
-### 2. Add the records in Cloudflare's DNS
-
-In Cloudflare's dashboard: the `itinerarywatch.com` zone, then DNS, then Records, then Add record,
-once for each record:
-
-| Type | Name | Target or content | Proxy status | TTL |
-| --- | --- | --- | --- | --- |
-| `CNAME` | `DkimRecord1Name`'s value | `DkimRecord1Value`'s value | DNS only | Auto |
-| `CNAME` | `DkimRecord2Name`'s value | `DkimRecord2Value`'s value | DNS only | Auto |
-| `CNAME` | `DkimRecord3Name`'s value | `DkimRecord3Value`'s value | DNS only | Auto |
-| `TXT` | `_dmarc` | `v=DMARC1; p=none` | Not offered | Auto |
-
-- **Each CNAME MUST be DNS only, the grey cloud, never proxied**: SES reads the record itself, and
-  a proxied one answers with Cloudflare's addresses instead. Cloudflare takes the full name and
-  shows it without the zone's suffix.
-- **The DMARC record is `_dmarc.itinerarywatch.com`** with `v=DMARC1; p=none`: it asks receivers to
-  deliver as usual and only says the domain has a policy. **It has no `rua` tag**: an aggregate
-  report address would be an address in public DNS, and v0.6 reads no reports.
-
-### 3. Wait for SES to show the domain verified
-
-SES checks the records on its own, usually within minutes and at most within 72 hours.
-
-PowerShell and bash:
-
-```bash
-aws sesv2 get-email-identity --email-identity itinerarywatch.com --region us-east-2 --query "[VerifiedForSendingStatus, DkimAttributes.Status]" --output text
-```
-
-- **Verified prints `True` and `SUCCESS`.** `False` and `PENDING` means SES has not seen the
-  records yet: run it again later. `FAILED` or `TEMPORARY_FAILURE` means a record is wrong or
-  proxied: check step 2.
-- **In SES's console instead**: Amazon SES in `US East (Ohio)`, then Configuration, then
-  Identities, then `itinerarywatch.com`: its Identity status reads Verified, and the
-  Authentication tab's DomainKeys Identified Mail (DKIM) reads Successful.
-
-### 4. Verify each address in SES's sandbox
-
-**SES stays in its sandbox in v0.6** (D96), so it sends only to a verified address. **Terry's own
-address, which his user item holds, each admin's and each recipient's MUST be verified**, one
-identity each. An admin's address that is not verified makes that admin's send fail, and every
-alerting search is told again the next day (D153).
-
-In SES's console, in `US East (Ohio)`: Configuration, then Identities, then Create identity, then:
-
-1. **Identity type**: Email address, and the address in Email address.
-2. **Tags**: Add new tag, with Key `project` and Value `itinerarywatch`. The tag SHOULD be added,
-   as every resource of the project carries it (D46); no send depends on it (D102).
-3. **Create identity.**
-
-**Or with the AWS CLI**, one address at a time, PowerShell and bash, with the address in place of
-`<address>`:
-
-```bash
-aws sesv2 create-email-identity --email-identity <address> --tags Key=project,Value=itinerarywatch --region us-east-2
-```
-
-**No send depends on the tag** (D102): the boundary allows a send through any identity in
-`us-east-2`, since SES does not give IAM an identity's tags when it authorizes one.
-
-- **An address already verified in the account**, such as one verified before this story, SHOULD
-  be given the tag too: in SES's console, its page in Identities, then the Tags tab, then Manage
-  tags, then Add new tag with Key `project` and Value `itinerarywatch`, then Save changes.
-- **To check an address's tags**, PowerShell and bash:
-
-  ```bash
-  aws sesv2 get-email-identity --email-identity <address> --region us-east-2 --query "[VerifiedForSendingStatus, Tags]" --output json
-  ```
-
-  It MUST print `true`, and SHOULD show a tag with `"Key": "project"` and `"Value":
-  "itinerarywatch"`.
-
-- **SES then emails the address**, from Amazon Web Services, with a subject such as "Amazon Web
-  Services – Email Address Verification Request in region US East (Ohio)", holding a link.
-  **The address's owner MUST click that link**, within 24 hours, or the request lapses and is made
-  again with Send verification email on the identity's page. Each family member clicks the one
-  sent to them.
-- **The identity's status then reads Verified**, on its page in Identities. An address not verified
-  makes that recipient's send fail, which `summary-run.yml` shows as failed for that recipient's
-  position, and the other recipients still get theirs.
-- **Each invited user's address MUST be verified the same way** while SES is in its sandbox (D104),
-  before the user's first summary: an owned watch emails its owner at the address in the user's
-  item, and a send to an address SES has not verified fails. The steps are in "The second user"
-  below.
-- **The sandbox sends at most 200 emails a day and 1 a second**, ample for one watch.
+- **SES stays in its sandbox** (D96), at least until v1.0 (D119), so every address the instance
+  emails MUST be verified first: each user's, and each admin's, whose send otherwise fails, and
+  every alerting search is told again the next day (D153). The sandbox sends at most 200 emails a
+  day and 1 a second.
+- **No send depends on the identity's tag** (D102): the boundary allows a send through any
+  identity in the instance's region, since SES does not give IAM an identity's tags when it
+  authorizes one.
 - **The first email landed in Gmail's Promotions tab**, not Primary, and the next three, minutes
   later, in Primary, by Gmail's own classification, which changes as it sees a new sending domain
   (`docs/runs/v0.6-summaries.md`, "Surprises"). **Deliverability is not yet addressed**: a custom
-  MAIL FROM domain, SPF and v1.0's production access are where it would go (the T04
-  demo's finding; D96 sets the sandbox until v1.0).
+  MAIL FROM domain, SPF and v1.0's production access are where it would go (D96 sets the sandbox
+  until v1.0).
+- **The v0.6 watch item that this section's step 5 put by hand is retired**: from v0.7 a watch is
+  made through the API, as an owned watch (`owned-watch.example.json` shows its form), and **a new
+  watch MUST NOT be put from `watch.example.json`**, the v0.6 form, which the store's tests still
+  read. Terry's one v0.6 watch was moved to his user on 2026-12-05 (`docs/runs/v0.7-accounts.md`),
+  and none is left (`docs/history-table.md`). **The owner's item is retired too** (E0.9-T02-S02,
+  D147): **no owner's item MAY be put.**
 
-### 5. Put the watch's item
+## Before and after the API's first deploy
 
-**Each item is a file Terry fills in from the example, kept outside the checkout**, such as in a
-folder of his home directory, so that no address can be committed.
+**The API's certificate, the Cloudflare token for its CNAME and the first sign-in are in
+[docs/setup.md](../docs/setup.md), sections 7, 4.3 and 8.6** (E0.9-T03-S02). Terry ran them for
+his instance on 2026-12-04 and 2026-12-05 (D114 to D117, `docs/runs/v0.7-accounts.md`): the
+certificate was issued at 9:02pm EST on 2026-12-04, and its id is `apiCertificateId` in his
+instance's values.
 
-PowerShell, from the repository's checkout:
+- **Only the certificate's id, the UUID after `certificate/`, is given or recorded, never its
+  ARN** (D115), which holds the account id (D92).
+- **No agent MAY hold, read or ask for the Cloudflare token** (D116), and no agent MAY run the
+  AWS commands (D43, D45).
+- **A step 7 put Terry's user's id on the owner's item**, on 2026-12-05. **It is gone with that
+  item** (E0.9-T02-S02, D147): the admins are read from their own items.
 
-```powershell
-New-Item -ItemType Directory -Force "$HOME\itinerarywatch-items"
-Copy-Item infra\watch.example.json "$HOME\itinerarywatch-items\watch.json"
-git status --short
-```
+## After the API's first deploy: the second user and the v0.6 watch's move
 
-**`git status --short` MUST print nothing about it**: it is outside the checkout.
-
-**Then fill in `watch.json`** (`docs/history-table.md`, "A watch"):
-
-- **`sk` MUST be `WATCH#` and then `id`**, and `id` a slug Terry picks of `a-z`, `0-9` and `-`,
-  such as the example's `jan-2028-caribbean`.
-- **`title`** is the summaries' title.
-- **`searches`** holds at most one URL a line. The example's two are Terry's searches, and since
-  E0.7-T04-S01 the watches' searches are the ones the dispatcher queues and the checker checks.
-- **`recipients`** lists each recipient in the order the emails go: `email`, an address verified in
-  step 4, and `timeZone`, an IANA name, or `{ "NULL": true }` for UTC.
-
-**The owner's item, which this step put beside the watch until E0.9-T02-S02, is retired**
-(`docs/history-table.md`, "The owner, retired", D147): the notifier emails its alerts to every
-admin, read from the admins' items that `POST /login` writes, and `infra/owner.example.json` is
-gone. **No owner's item MAY be put.**
-
-**From v0.7 a watch is made through the API**, as an owned watch (`infra/owned-watch.example.json`
-shows its form, with a placeholder `id` and `owner`), and `watch.example.json` is the v0.6 form
-Terry put by hand only for the one watch he already had, which "Moving the v0.6 watch" below moves
-to his user. **A new watch MUST NOT be put from it.**
-
-**Then put it, on the condition that no item is there yet**, so that it overwrites none:
-
-```powershell
-aws dynamodb put-item --table-name itinerarywatch-data --region us-east-2 --item "file://$HOME\itinerarywatch-items\watch.json" --condition-expression "attribute_not_exists(pk)"
-```
-
-- **It prints nothing when it put the item.** `ConditionalCheckFailedException` means an item
-  with that `pk` and `sk` is already there, and nothing was written.
-- **To change an item later**, the same command without `--condition-expression` replaces it whole.
-- **A malformed item is not fatal**: the notifier reports that watch as an error by its id, and
-  decides the others (D99, D100). `summary-run.yml` for the day then shows it.
-
-**The day's last check, or the 12:00pm UTC backstop, then decides the watch and emails its
-recipients, if any of its searches changed that day.** `summary-run.yml`'s `day` run does the same
-at once, and its job summary shows the decision; **it MUST NOT be run between 12:00am UTC and
-that day's last check**, as "`summary-run.yml`" above says why.
-
-## Before and after the API's first deploy, run by Terry
-
-**Terry MUST run these himself, in order** (D114, D115, D116): steps 1 to 4 before E0.7-T04-S02
-merges, and steps 5 and 6 after the deploy it starts. **Steps 5 and 6 were done on 2026-12-05.** The
-AWS commands run from his laptop with his own AWS CLI and credentials, in a window with no
-`AWS_EC2_METADATA_DISABLED`, as in the bootstrap, in `us-east-2`. **No agent MAY run them** (D43,
-D45), and **no agent MAY hold, read or ask for the Cloudflare token** (D116).
-
-**Steps 1 to 3 were done on 2026-12-04**: the certificate was issued at 9:02pm EST, and its id is
-`apiCertificateId` in the instance's values. They are kept here for a certificate made again and
-for a self-hoster, who uses their instance's region and `apiDomainName`.
-
-### 1. Request the certificate
-
-**The certificate MUST be in `us-east-2`**, for a regional domain name, with DNS validation and
-the tag `project: itinerarywatch`, which the execution policy needs to delete it or change it.
-
-PowerShell and bash:
-
-```bash
-aws acm request-certificate --domain-name api.itinerarywatch.com --validation-method DNS --region us-east-2 --tags Key=project,Value=itinerarywatch --query CertificateArn --output text
-```
-
-It prints the certificate's ARN, which holds the account id: **it MUST NOT be pasted into a card,
-a commit, a pull request or a message** (D92).
-
-### 2. Add its validation CNAME in Cloudflare, and wait for it to be issued
-
-PowerShell, with the ARN step 1 printed in `$CertArn`:
-
-```powershell
-aws acm describe-certificate --certificate-arn $CertArn --region us-east-2 --query "Certificate.DomainValidationOptions[0].ResourceRecord" --output table
-```
-
-Bash, with it in `CERT_ARN`:
-
-```bash
-aws acm describe-certificate --certificate-arn "$CERT_ARN" --region us-east-2 --query "Certificate.DomainValidationOptions[0].ResourceRecord" --output table
-```
-
-- **It prints the record's `Name` and `Value`**, a CNAME. In Cloudflare's dashboard: the
-  `itinerarywatch.com` zone, then DNS, then Records, then Add record, type `CNAME`, that name and
-  that target, **DNS only, the grey cloud**, TTL Auto. It MUST stay in place: ACM renews the
-  certificate through it.
-- **Then wait until the certificate is issued**, usually within minutes:
-
-  ```bash
-  aws acm describe-certificate --certificate-arn <the ARN> --region us-east-2 --query "Certificate.Status" --output text
-  ```
-
-  It MUST print `ISSUED` before step 3.
-
-### 3. Give the certificate's id
-
-**Terry gives the architect only the id, the UUID after `certificate/` in the ARN, never the
-ARN** (D115). It goes in the instance's values as `apiCertificateId`, in the variable
-`ITINERARYWATCH_INSTANCE` and in the laptop's file together (bootstrap, step 8), and the next
-deploy adds the domain, the instance's `apiDomainName`, its mapping and the outputs the CNAME step
-reads.
-
-### 4. Make the Cloudflare token, once
-
-**One Cloudflare API token lets `deploy.yml` write the CNAME `api` itself** (D116, "Deploys"):
-
-1. In Cloudflare's dashboard: My Profile, then API Tokens, then Create Token, then the **"Edit zone
-   DNS"** template. Under Zone Resources, Include, Specific zone, **the instance's zone only**.
-   Nothing else is added. Continue to summary, then Create Token.
-2. **Store it only as the repository secret `CLOUDFLARE_API_TOKEN`**, and nowhere else: not in a
-   file, a card, a message or a password manager an agent can read. `gh` prompts for the value, so
-   that it is in no command line or shell history:
-
-   ```bash
-   gh secret set CLOUDFLARE_API_TOKEN --repo <owner>/<repository>
-   ```
-
-3. **Put the zone's id in the instance's values as `cloudflareZoneId`**, in the variable and the
-   laptop's file together: it is on the zone's Overview page in Cloudflare's dashboard, under API,
-   Zone ID, 32 lowercase hexadecimal characters, and is not secret. It replaced the variable
-   `CLOUDFLARE_ZONE_ID` in E0.9-T01-S01, which MAY then be deleted.
-
-**If the token is not in place by E0.7-T04-S02's merge** (D116), the CNAME step skips with a
-notice, and Terry adds the CNAME by hand once, after the deploy: its name `api`, its target the
-stack's output `ApiDomainTarget`, DNS only, TTL Auto. PowerShell and bash:
-
-```bash
-aws cloudformation describe-stacks --stack-name itinerarywatch-app --region us-east-2 --query "Stacks[0].Outputs[?OutputKey=='ApiDomainTarget'].OutputValue" --output text
-```
-
-**Once the token is in place, the next deploy keeps that record**: it finds the one CNAME, already
-right, and writes nothing.
-
-### 5. Invite himself in Clerk, and sign in once alone
-
-**After the deploy, and before anyone else is invited** (D106, D114): in Clerk's dashboard,
-ItineraryWatch's production instance, then Users, then Invite, Terry's own address. He accepts the
-invitation, then signs in once, with no one else signed up. **The second user's invitation is "The
-second user" below, in T05.**
-
-- **As run in v0.7, on 2026-12-05, he opened <https://api.itinerarywatch.com/>, the API's demo
-  page.** E0.8-T04-S01 removed that page (D139), so `GET /` on the API answers its one 404 now. A
-  self-hoster, and Terry on a later instance, signs in on the web app at `webOrigin`
-  (`web/README.md`, "Signing in"), which sends `POST /login` after each sign-in.
-- **The sign-in works only once the CNAME is in place**, and its name has reached Terry's resolver,
-  since the web app calls the API at its custom domain. A name that does not resolve yet is DNS,
-  not the API.
-
-### 6. Log in
-
-**Signing in calls `POST /login`**: v0.7's demo page had a **Log in** button for it, and the web
-app sends it itself after each sign-in. **Its answer is his user, `{"id", "email", "timeZone"}`**:
-`id` is his user's UUID. The answer MUST NOT be pasted into a card, a
-commit or a message, since it holds his address. **Done on 2026-12-05, through the demo page.**
-
-**A step 7 put his user's id on the owner's item**, done and read back on 2026-12-05
-(`docs/runs/v0.7-accounts.md`). **It is gone with that item** (E0.9-T02-S02, D147): the admins are
-read from their own items, and Terry deletes the owner's item after E0.9-T02-S02's deploy, as the
-architect walks him through it.
-
-## After the API's first deploy, run by Terry: the second user and the v0.6 watch's move
-
-**Terry MUST run these himself, in order, with the architect's walk-through one step at a time**
-(E0.7-T05-S01, D104, D114). The AWS commands run from his laptop as in the steps above, in
-PowerShell with no `AWS_EC2_METADATA_DISABLED`, in `us-east-2`, with the JSON in files in
-`$HOME\itinerarywatch-items`. **No address MAY be committed or pasted into a card or a message**
-(D92). The demo's record is `docs/runs/v0.7-accounts.md`.
-
-### The second user
-
-**SES is in its sandbox** (D104), at least until v1.0 (D119), so **each user invited after Terry
-MUST have their address verified in SES by Terry**, before the user's first summary.
-
-1. **Verify the address in SES**, tagged `project: itinerarywatch`, as step 4 of "After the
-   notifier's first deploy" does, with the address in `$Second`:
-
-   ```powershell
-   aws sesv2 create-email-identity --email-identity $Second --tags Key=project,Value=itinerarywatch --region us-east-2
-   ```
-
-   SES emails the address a link, which its owner MUST click within 24 hours.
-2. **Read it back**: it MUST print `true`, and SHOULD show the tag.
-
-   ```powershell
-   aws sesv2 get-email-identity --email-identity $Second --region us-east-2 --query "[VerifiedForSendingStatus, Tags]" --output json
-   ```
-
-3. **Invite the address in Clerk's dashboard**: ItineraryWatch's production instance, then Users,
-   then Invite. The invited user signs up **with a password**, verified by the code Clerk emails
-   (D114), and lands on the demo page in v0.7's run, on the web app now (D139). **Each user MUST
-   have a browser window of their own**, a second profile or a private window, so that the two
-   sessions do not mix. **Chrome's Incognito windows share one session**, so two Incognito windows
-   are one user, not two.
-
-**A user's watches are theirs alone** (D104, D108, D113): another user's watch or user answers
-the one 404, and `GET /watches` lists the caller's own.
-
-### Moving the v0.6 watch
-
-**Terry's real watch moves to his user under a UUID** (D104, D108), in this order, and **the order
-MUST NOT change**. **Done on 2026-12-05** (`docs/runs/v0.7-accounts.md`): the watch was made at
-about 10:20pm UTC and the v0.6 item deleted by 10:34pm UTC. A self-hoster runs them in this
-order.
-
-1. **Make the watch again on the web app's `/watches/new`** (`web/README.md`), signed in as Terry:
-   a title of his choosing and **the exact URLs the v0.6 item holds**, as `history-show.yml` shows
-   them, so that the two watches hold one URL for each search (when they differ, the least in byte
-   order is the one kept, D108).
-   The searches keep their ids, since an id is the SHA-256 of the adapter's canonical form and not
-   of the URL, so **the history carries on**. **The v0.6 watch already holds both searches, so the
-   API queues nothing and no cruise line is read** (D113). **From 11:40pm UTC the API queues no new
-   search** (D113); it is checked the next day. **v0.7's run made it through the demo page**,
-   which E0.8-T04-S01 removed (D139); this step is written for the web app.
-2. **Read it back** from the signed-in `/`'s list of the caller's watches and from the watch's own
-   page, `/watches/{id}` (`web/README.md`). v0.7's run read it back from the demo page's "List my
-   watches" and "Read a watch by id".
-3. **Delete the v0.6 item, after the day's notifier run and before 10:00am UTC the next day**, so
-   that no UTC day decides both the old and the new watch, which would email the same searches'
-   changes twice (D104). **Between the new watch and this
-   delete, no run of the notifier MAY be made**, including `summary-run.yml`'s `day`. Key through a
-   file; the condition makes a wrong key delete nothing. PowerShell:
-
-   ```powershell
-   Set-Content -Encoding ascii "$HOME\itinerarywatch-items\old-watch-key.json" '{"pk":{"S":"WATCHES"},"sk":{"S":"WATCH#jan-2028-caribbean"}}'
-   aws dynamodb delete-item --table-name itinerarywatch-data --region us-east-2 --key "file://$HOME\itinerarywatch-items\old-watch-key.json" --condition-expression "attribute_exists(pk)"
-   ```
-
-4. **Read it back as gone**: a consistent `get-item` that prints nothing.
-
-   ```powershell
-   aws dynamodb get-item --table-name itinerarywatch-data --region us-east-2 --key "file://$HOME\itinerarywatch-items\old-watch-key.json" --consistent-read
-   ```
-
-- **`delete-item` prints nothing when it deleted the item.** `ConditionalCheckFailedException` means
-  no item has that key, and nothing was deleted.
-- **What stays**: every item under `SEARCH#<id>` and `SAILING#<key>`, the searches' checks,
-  listings, changes, versions and alert state. The old watch's own `WATCH#jan-2028-caribbean`,
-  `DAY#<date>` items stay, unread by anything; the new id's days start the next day.
-- **The v0.6 watch's recipients stop getting its summary**: an owned watch emails its owner only.
-- **The next day**, after 12:00pm UTC, one `history-show.yml` run and one `summary-run.yml` `day`
-  run show both searches read from 10:00am UTC and the notifier's decision for the new watch.
+**Inviting each further user, with their address verified in SES first, is in
+[docs/setup.md](../docs/setup.md), section 8.9** (E0.9-T03-S02). **Moving the v0.6 watch** to
+Terry's user was done once, on 2026-12-05, and is recorded in `docs/runs/v0.7-accounts.md`: no
+instance set up since v0.7 has a v0.6 watch to move.
 
 ## Changing a policy later
 
 **A later epic that adds a service MUST widen the execution policy and the boundary in the same
-change (D47)**, in `policies/`, with its tests. **Terry applies the new version himself, from his
-laptop**, as in the bootstrap: no agent MAY (D43, D45). The ARNs do not change, so the bootstrap
-does not need running again.
+change (D47)**, in `policies/`, with its tests. **Each instance's owner applies the new version
+themselves, from their own computer**, as [docs/setup.md](../docs/setup.md#changing-a-policy-later)
+says, from copies made with the instance's region and qualifier (D157): no agent MAY (D43, D45).
+The ARNs do not change, so the bootstrap does not need running again.
 
-PowerShell, from `infra/`, with `$AccountId` set as in step 1:
-
-```powershell
-aws iam list-policy-versions --policy-arn "arn:aws:iam::${AccountId}:policy/itinerarywatch-cfn-exec" --query "Versions[].[VersionId,IsDefaultVersion]" --output text
-aws iam create-policy-version --policy-arn "arn:aws:iam::${AccountId}:policy/itinerarywatch-cfn-exec" --policy-document file://policies/itinerarywatch-cfn-exec.json --set-as-default
-```
-
-Bash, from `infra/`, with `ACCOUNT_ID` set as in step 1:
-
-```bash
-aws iam list-policy-versions --policy-arn "arn:aws:iam::${ACCOUNT_ID}:policy/itinerarywatch-cfn-exec" --query "Versions[].[VersionId,IsDefaultVersion]" --output text
-aws iam create-policy-version --policy-arn "arn:aws:iam::${ACCOUNT_ID}:policy/itinerarywatch-cfn-exec" --policy-document file://policies/itinerarywatch-cfn-exec.json --set-as-default
-```
-
-- **The second execution policy and the boundary are updated the same way**, with
-  `itinerarywatch-cfn-exec-2` or `itinerarywatch-boundary` in place of `itinerarywatch-cfn-exec` in
-  both the ARN and the file name. **Each policy that changed MUST be updated**; one that did not
-  MUST be left alone, so that its versions are not spent.
+- **Each policy that changed MUST be updated; one that did not MUST be left alone**, so that its
+  versions are not spent.
 - **A boundary that is widened MUST be applied before the deploy that needs it**, and one that is
   narrowed only after the deploy that stops needing it, so that no running role loses a permission
   it still uses.
-- **IAM keeps at most five versions of a policy.** When `list-policy-versions` shows five, the
-  oldest version that is not the default MUST be deleted first, with
-  `aws iam delete-policy-version --policy-arn <the same ARN> --version-id <its id, such as v1>`.
-- **The new version takes effect at once**, for every role that holds the policy. An earlier one
-  MAY be restored with `aws iam set-default-policy-version --policy-arn <the same ARN> --version-id
-  <its id>`.
+- **IAM keeps at most five versions of a policy**: the oldest version that is not the default MUST
+  be deleted first when a policy holds five.
 
 ## The instance's values
 
@@ -2059,10 +1488,11 @@ aws iam create-policy-version --policy-arn "arn:aws:iam::${ACCOUNT_ID}:policy/it
 repository variable `ITINERARYWATCH_INSTANCE`** (D147 6, E0.9-T01-S01). `deploy.yml`'s AWS job and
 its `web` job read it, and the by-hand workflows that invoke a function read its region; the CDK app
 reads it from its environment, `web/`'s build and deploy read the same variable (`web/README.md`),
-and on the laptop it is read from a file (bootstrap, step 1). **No file in the repository holds an
-instance's values, and the code has no default for any of them.** `instance.example.json`, at the
-repository's root, holds `example.com` values, a made-up key and made-up ids: CI's checks build and
-synthesize with it, the tests read it, and a new instance starts from a copy of it.
+and on the owner's computer it is read from a file (`docs/setup.md`, step 2.2). **No file in the
+repository holds an instance's values, and the code has no default for any of them.**
+`instance.example.json`, at the repository's root, holds `example.com` values, a made-up key and
+made-up ids: CI's checks build and synthesize with it, the tests read it, and a new instance starts
+from a copy of it.
 
 | Key | Holds | `instance.example.json`'s |
 | --- | --- | --- |
@@ -2073,11 +1503,11 @@ synthesize with it, the tests read it, and a new instance starts from a copy of 
 | `clerkPublicKey` | The instance's Clerk public key, as PEM text with its newlines (D111), which the JSON string writes as `\n` | A made-up key's PEM |
 | `clerkPublishableKey` | Clerk's publishable key, `pk_live_` or `pk_test_` and the base64 of the Frontend API's host and `$`, which the web app loads Clerk with; it MUST name `clerkFrontendApiOrigin` | `pk_test_Y2xlcmsuZXhhbXBsZS5jb20k` |
 | `clerkFrontendApiOrigin` | Clerk's Frontend API origin, `https://` and a lowercase host, which the web app's Content Security Policy allows | `https://clerk.example.com` |
-| `emailDomain` | The domain the instance sends email from, which the stack makes SES's identity; its owner adds the DKIM records in its DNS ("After the notifier's first deploy") | `example.com` |
+| `emailDomain` | The domain the instance sends email from, which the stack makes SES's identity; its owner adds the DKIM records in its DNS (`docs/setup.md`, section 6.2) | `example.com` |
 | `emailSender` | The address every email is sent from, a plain lowercase address at `emailDomain` | `summaries@example.com` |
 | `awsRegion` | The AWS region every resource is in, such as `eu-west-1` | `eu-west-1` |
 | `checkerScheduleTime` | The UTC time of day the dispatcher queues the day's checks, as `HH:MM`, at 11:45 or earlier, so that it is at least 15 minutes before the notifier's 12:00 UTC backstop (D101, "The day's times") | `09:30` |
-| `apiCertificateId` | The id, a lowercase UUID, of the instance's ACM certificate for `apiDomainName` in `awsRegion`, never its ARN; `null` for no custom domain ("Before and after the API's first deploy") | `00000000-0000-4000-8000-000000000001` |
+| `apiCertificateId` | The id, a lowercase UUID, of the instance's ACM certificate for `apiDomainName` in `awsRegion`, never its ARN; `null` for no custom domain (`docs/setup.md`, section 7) | `00000000-0000-4000-8000-000000000001` |
 | `cloudflareZoneId` | The id of the Cloudflare zone that holds `apiDomainName`, 32 lowercase hexadecimal characters, which the CNAME step writes in ("Deploys"); `null` when the instance's DNS is not on Cloudflare, and the step then skips with a notice | `0123456789abcdef0123456789abcdef` |
 | `githubRepository` | The `owner/name` of the instance's repository, which the deploy role trusts and the bootstrap's `gh` commands name | `example-owner/itinerarywatch` |
 | `githubOwnerId` | GitHub's numeric id of the repository's owner, from the `gh api` call in "What is here", as a string or a number | `"999999990001"` |
@@ -2109,8 +1539,9 @@ synthesize with it, the tests read it, and a new instance starts from a copy of 
 
 ## For a self-hoster
 
-**A self-hosted instance (D3) needs an AWS account and runs the same steps**, with its own
-instance's values ("The instance's values") in its variable and its laptop's file. Three more
+**A self-hosted instance (D3) is set up from [docs/setup.md](../docs/setup.md)**, in an AWS account
+of its own, with its own instance's values ("The instance's values") in its variable and its
+owner's file. Three more
 settings are CDK context. The first two are read only by the deploy-role stack, which is deployed
 from the laptop, so they are given there with `-c key=value`; the third is the application
 stack's, which CI deploys, so a self-hoster who needs it sets it in `cdk.json`'s `context` block:
@@ -2118,7 +1549,7 @@ stack's, which CI deploys, so a self-hoster who needs it sets it in `cdk.json`'s
 | Context key | Default | Change it to |
 | --- | --- | --- |
 | `githubBranch` | `main` | The one branch allowed to deploy |
-| `githubOidcProviderExists` | `false` | `true` if the account already has GitHub's OIDC provider: an account holds one provider per URL, so the stack then uses it instead of creating a second (bootstrap, step 2) |
+| `githubOidcProviderExists` | `false` | `true` if the account already has GitHub's OIDC provider: an account holds one provider per URL, so the stack then uses it instead of creating a second (`docs/setup.md`, step 2.3) |
 | `clerkAuthorizedParties` | `["<webOrigin>"]` | A non-empty JSON list of the origins a session token's `azp` MAY name; the default follows `webOrigin`, and a list given here replaces it whole |
 
 - **The self-hoster's repository MUST have GitHub's immutable OIDC subject switched on**
@@ -2129,10 +1560,11 @@ stack's, which CI deploys, so a self-hoster who needs it sets it in `cdk.json`'s
 - **`githubOidcProviderExists` MUST NOT be changed after the deploy-role stack is first deployed**:
   turning it on would delete the provider the stack created, and turning it off would try to create
   a second one.
-- **The policies in `policies/` name Terry's qualifier, `itinwatch`, and region, `us-east-2`**: an
-  instance with another qualifier or region MUST change every one of them in its copies before
-  bootstrap step 4, since the policies name the bootstrap's bucket, parameter and roles and every
-  resource's region.
+- **The policies in `policies/` name Terry's qualifier, `itinwatch`, and region, `us-east-2`**
+  (D147 8): an instance with another qualifier or region MUST create its policies from copies that
+  replace every one of them, since the policies name the bootstrap's bucket, parameter and roles
+  and every resource's region. `docs/setup.md`, step 2.5, makes the copies and checks that none is
+  left (D157).
 - **A self-hoster's own repository holds its own `CLOUDFLARE_API_TOKEN`**, or none, when its DNS
   is not on Cloudflare: its `cloudflareZoneId` is then `null`, the CNAME step skips with a notice,
   and its owner points the CNAME at `ApiDomainTarget` by hand.

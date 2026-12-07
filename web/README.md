@@ -146,7 +146,8 @@ a finding in any of them MUST fail it (D30).
 
 ## Signing in
 
-**Sign-in goes through Clerk's Account Portal, at `accounts.itinerarywatch.com`** (D120 4). The app
+**Sign-in goes through Clerk's Account Portal, at the `accounts` subdomain of the instance's
+domain, such as `accounts.example.com`** (D120 4). The app
 uses Clerk's official JavaScript package for the session and its token only, and draws no sign-in
 form of its own.
 
@@ -426,12 +427,13 @@ through `scripts/deploy.ts`.
 
 ### The token's permissions, from Cloudflare's documentation
 
-**Terry makes one Cloudflare API token, once** (D120 3), with exactly these two permissions:
+**Each instance's owner makes one Cloudflare API token, once** (D120 3), with exactly these two
+permissions:
 
 | Scope | Permission group, as the dashboard names it (the API's name) | Resources | Why |
 | --- | --- | --- | --- |
-| Account | Workers Scripts, Edit (`Workers Scripts Write`) | Include: Terry's account | Uploading the Worker and its assets, setting its `workers.dev` and preview addresses, and attaching its custom domain |
-| Zone | Workers Routes, Edit (`Workers Routes Write`) | Include: Specific zone: `itinerarywatch.com` | Attaching the custom domain, which is a route in the zone |
+| Account | Workers Scripts, Edit (`Workers Scripts Write`) | Include: the instance's account | Uploading the Worker and its assets, setting its `workers.dev` and preview addresses, and attaching its custom domain |
+| Zone | Workers Routes, Edit (`Workers Routes Write`) | Include: Specific zone: the instance's zone | Attaching the custom domain, which is a route in the zone |
 
 **The dashboard labels the account's "Workers Scripts" group "Legacy"** (seen by Terry on
 2026-12-05, when he made the token as listed above), beside a newer "Workers" group with Editor and
@@ -483,36 +485,19 @@ Each comes from these pages of Cloudflare's documentation, read on 2026-12-05:
   cannot edit any DNS record directly.
 
 **If the first deploy is refused for a permission**, as D117 warns a new kind of resource MAY be,
-its log names the call, and the architect brings the one permission it needs to Terry. The token
+its log names the call, and the one permission it needs is added, as the architect brought it to
+Terry for his instance. The token
 MUST NOT be widened to a template to save the round trip, and MUST NOT be given User Details Read
 in any case.
 
-### Making the token and the secrets, by Terry, once
+### Making the token and the secrets, once
 
-1. **Terry SHOULD first check that the Cloudflare account's name holds no email address**, since
-   Cloudflare names a new account after its owner's address by default. If it does, he renames it
-   first: the name could reach the public log in a message from Cloudflare's API that wrangler
-   prints, beyond what `redact` catches.
-2. In Cloudflare's dashboard: My Profile, then API Tokens, then Create Token, then a custom token
-   (<https://developers.cloudflare.com/fundamentals/api/get-started/create-token/>). Add the two
-   permissions in the table above. Under Account Resources, Include Terry's account; under Zone
-   Resources, Include, Specific zone, **`itinerarywatch.com` only**. Nothing else is added.
-   Continue to summary, then Create Token.
-3. **Store it only as the repository secret `CLOUDFLARE_WORKERS_TOKEN`**, and nowhere else: not in
-   a file, a card, a message or a password manager an agent can read. `gh` prompts for the value,
-   so that it is in no command line or shell history:
-
-   ```bash
-   gh secret set CLOUDFLARE_WORKERS_TOKEN --repo SixbucksSolutions/ItineraryWatch
-   ```
-
-4. **Store the account's id as the repository secret `CLOUDFLARE_ACCOUNT_ID`** (D92): in the
-   dashboard, Workers & Pages, then Account Details, then the copy button beside Account ID
-   (<https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/>).
-
-   ```bash
-   gh secret set CLOUDFLARE_ACCOUNT_ID --repo SixbucksSolutions/ItineraryWatch
-   ```
+**Each instance's owner makes the token and stores the two secrets once**, as
+[docs/setup.md](../docs/setup.md#44-the-workers-token-cloudflare_workers_token-and-cloudflare_account_id)
+says, after checking that the Cloudflare account's name holds no email address (its section 4.2):
+Cloudflare names a new account after its owner's address by default, and the name could reach the
+public log in a message from Cloudflare's API that wrangler prints, beyond what `redact` catches.
+Terry made his instance's on 2026-12-05.
 
 ### A record already at the zone's apex
 
@@ -568,8 +553,8 @@ ITINERARYWATCH_INSTANCE="$(< ../instance.example.json)" npm run build
 
 ## For a self-hoster
 
-**A self-hoster sets their own instance's values** ("The instance's values"); no file in `web/`
-holds an instance's values.
+**A self-hoster sets up their instance from [docs/setup.md](../docs/setup.md)**, with their own
+instance's values ("The instance's values"); no file in `web/` holds an instance's values.
 
 - **The custom domain is the instance's `domain`**, and its `webOrigin` MUST be `https://` and
   that domain, since the API's CORS allows it alone; synthesis refuses any other
@@ -577,12 +562,14 @@ holds an instance's values.
 - **The web origin is also the one `azp` the API accepts** (E0.8-T04-S01, D139): the stack's
   `clerkAuthorizedParties` defaults to `["<webOrigin>"]`, so a session token minted for any other
   origin, the API's own included, is refused with the one 401. **The API serves no page**: v0.7's
-  demo page at its `/` was removed, and `GET https://api.itinerarywatch.com/` answers the API's
-  one 404, so this app is the only page that calls the API with a session token.
+  demo page at its `/` was removed, and `GET /` on the instance's API answers the API's one 404, so
+  this app is the only page that calls the API with a session token.
 - **`src/pages/Privacy.svelte` is Terry's instance's privacy policy**, and names its domain, its
   operator's services and its contact. **A self-hoster MUST replace it with their own instance's
-  policy** before their instance serves anyone, and, if they publish a Google OAuth app, before
-  they submit it.
+  policy** before anyone but its owner is invited, and, if they publish a Google OAuth app, before
+  they submit it; until then, the page their instance serves is Terry's text, which is not true of
+  it. How a fork replaces it without conflicting with upstream is not yet settled
+  ([docs/setup.md](../docs/setup.md#82-the-instances-privacy-page)).
 - **A self-hoster's repository holds its own `CLOUDFLARE_WORKERS_TOKEN` and
   `CLOUDFLARE_ACCOUNT_ID`**, with the same two permissions on its own account and zone, or neither:
   the deploy step then skips with a notice, and `dist/` MAY be served some other way, so long as
