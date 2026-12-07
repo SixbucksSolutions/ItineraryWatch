@@ -56,8 +56,8 @@ permissions:
   contents: read
 
 env:
-  # The Region is not a setting (D39).
-  AWS_REGION: us-east-2
+  # The instance's region, its awsRegion (D147 6, E0.9-T01-S01): the one use of the variable here.
+  AWS_REGION: ${{ fromJSON(vars.ITINERARYWATCH_INSTANCE).awsRegion }}
   HISTORY_FUNCTION: itinerarywatch-history
   # One attempt only, as each workflow that invokes a function makes it.
   AWS_RETRY_MODE: standard

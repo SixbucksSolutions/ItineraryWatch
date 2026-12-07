@@ -28,12 +28,23 @@ def test_the_workflows_that_assume_a_role_are_the_six_known() -> None:
     ]
 
 
-# The one variable a workflow that assumes a role MAY read: the instance's values (D147, 6), which
-# hold no secret and no account id, read by `deploy.yml` alone, once in its AWS job's `env:` and
-# once in its web job's.
+# The one variable a workflow MAY read: the instance's values (D147, 6), which hold no secret and no
+# account id. `deploy.yml` reads it whole, once in its AWS job's `env:` and once in its web job's;
+# the four by-hand workflows that invoke a function read its region alone, as `AWS_REGION` in their
+# workflow-level `env:`. No other workflow reads it, and none reads any other variable.
 INSTANCE_VARIABLE = "vars.ITINERARYWATCH_INSTANCE"
-ALLOWED_VARIABLES = {"deploy.yml": [INSTANCE_VARIABLE, INSTANCE_VARIABLE]}
 INSTANCE_ENV = "      ITINERARYWATCH_INSTANCE: ${{ vars.ITINERARYWATCH_INSTANCE }}\n"
+REGION_ENV = "  AWS_REGION: ${{ fromJSON(vars.ITINERARYWATCH_INSTANCE).awsRegion }}\n"
+REGION_READERS = ("check-run.yml", "history-show.yml", "rehearsal-run.yml", "summary-run.yml")
+ALLOWED_VARIABLES = {
+    "deploy.yml": [INSTANCE_VARIABLE, INSTANCE_VARIABLE],
+    **{name: [INSTANCE_VARIABLE] for name in REGION_READERS},
+}
+# Each line that MAY name a variable, by workflow.
+ALLOWED_LINES = {
+    "deploy.yml": {INSTANCE_ENV},
+    **{name: {REGION_ENV} for name in REGION_READERS},
+}
 
 
 @pytest.mark.parametrize("workflow", ASSUMING)
@@ -48,8 +59,8 @@ def test_a_workflow_that_assumes_a_role_masks_the_account_id(workflow: str) -> N
     )
 
 
-def test_only_the_deploy_reads_a_variable_and_only_the_instances() -> None:
-    """No workflow but `deploy.yml` reads any variable, and it reads the instance's alone (D147, 6).
+def test_only_the_deploy_and_the_region_readers_read_a_variable_and_only_the_instances() -> None:
+    """Only the instance's variable is read, by `deploy.yml` and the four, and nowhere else.
 
     The check is proved able to find one: a variable in a step is caught.
     """
@@ -58,6 +69,34 @@ def test_only_the_deploy_reads_a_variable_and_only_the_instances() -> None:
     for path in sorted(WORKFLOWS.glob("*.yml")):
         found = pattern.findall(path.read_text(encoding="utf-8"))
         assert found == ALLOWED_VARIABLES.get(path.name, []), path.name
+
+
+def test_each_variable_is_read_only_in_its_allowed_line() -> None:
+    """Every line that names a variable is one of its workflow's allowed lines, whole.
+
+    So the region's expression is `AWS_REGION` in an `env:` and never lands in a `run:` script, and
+    `deploy.yml` reads the whole JSON only into its jobs' `env:`. The check is proved able to find
+    one: the expression moved into a step's script is caught.
+    """
+    moved = "        run: echo ${{ fromJSON(vars.ITINERARYWATCH_INSTANCE).awsRegion }}\n"
+    assert moved not in ALLOWED_LINES["check-run.yml"]
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        named = {line for line in lines if "vars." in line}
+        assert named <= ALLOWED_LINES.get(path.name, set()), path.name
+
+
+@pytest.mark.parametrize("workflow", REGION_READERS)
+def test_a_by_hand_workflow_reads_its_region_from_the_instance_at_the_workflow_level(
+    workflow: str,
+) -> None:
+    """Its `AWS_REGION` is the instance's `awsRegion`, set once before its jobs, and no other."""
+    text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
+    head = text.split("\njobs:\n", 1)[0]
+    assert "\nenv:\n" in head
+    assert REGION_ENV in head.split("\nenv:\n", 1)[1]
+    assert text.count("AWS_REGION:") == 1
+    assert not re.search(r"AWS_REGION: [a-z]", text), "The region is the instance's"
 
 
 def test_the_instance_is_read_in_the_aws_and_web_jobs_env_alone() -> None:

@@ -1328,7 +1328,7 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
 | --- | --- | --- |
 | `AWS_DEPLOY_ROLE_ARN`, a secret | `deploy.yml` | The ARN of `itinerarywatch-github-deploy`, from the deploy-role stack's `DeployRoleArn` output |
 | `AWS_ACCOUNT_ID`, a secret | `probe-run.yml`, `check-run.yml`, `rehearsal-run.yml`, `history-show.yml` and `summary-run.yml` | The account's id |
-| `ITINERARYWATCH_INSTANCE`, a variable | `deploy.yml`'s AWS job and `web` job, each in its `env:` | The instance's values, one JSON object ("The instance's values"), which hold no secret and no account id (D147 6) |
+| `ITINERARYWATCH_INSTANCE`, a variable | `deploy.yml`'s AWS job and `web` job, each in its `env:`; its `awsRegion` alone, as `AWS_REGION`, in `check-run.yml`, `history-show.yml`, `rehearsal-run.yml` and `summary-run.yml` | The instance's values, one JSON object ("The instance's values"), which hold no secret and no account id (D147 6) |
 | `CLOUDFLARE_API_TOKEN`, a secret | `deploy.yml`'s CNAME step only | A Cloudflare API token that MAY edit the DNS of the instance's zone and nothing else (D116) |
 | `CLOUDFLARE_WORKERS_TOKEN`, a secret | `deploy.yml`'s `web` job's deploy step only, as wrangler's `CLOUDFLARE_API_TOKEN` | A Cloudflare API token that MAY deploy Workers in the account and their routes in the instance's zone, with the permissions `web/README.md` lists, and nothing else (D120 3) |
 | `CLOUDFLARE_ACCOUNT_ID`, a secret | `deploy.yml`'s `web` job's deploy step only | The Cloudflare account's id, a secret so that GitHub masks it (D92) |
@@ -1338,10 +1338,14 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   agent's environment. `tests/test_workflows.py` checks that no other workflow names either, or
   `CLOUDFLARE_ACCOUNT_ID`, and that `deploy.yml` reads no other secret. **`ITINERARYWATCH_INSTANCE`
   is the one variable any workflow MAY read**, since it holds nothing about the account; the test
-  allows exactly it, in `deploy.yml` alone, once in each of its two jobs' `env:`. The Cloudflare
-  zone's id is the instance's `cloudflareZoneId` (E0.9-T01-S01), and the variable
-  `CLOUDFLARE_ZONE_ID` is no longer read. "Before and after the API's first deploy" says how Terry
-  sets the CNAME step's token, and `web/README.md` the web app's two.
+  allows exactly it, and only in two forms: whole, in `deploy.yml` alone, once in each of its two
+  jobs' `env:`; and its region alone, `AWS_REGION: ${{
+  fromJSON(vars.ITINERARYWATCH_INSTANCE).awsRegion }}`, in the workflow-level `env:` of
+  `check-run.yml`, `history-show.yml`, `rehearsal-run.yml` and `summary-run.yml`, which use it for
+  nothing else. It never appears in a `run:` script. The Cloudflare zone's id is the instance's
+  `cloudflareZoneId` (E0.9-T01-S01), and the variable `CLOUDFLARE_ZONE_ID` is no longer read.
+  "Before and after the API's first deploy" says how Terry sets the CNAME step's token, and
+  `web/README.md` the web app's two.
 
 - **`AWS_ACCOUNT_ID` is not needed to deploy**: the role's ARN already holds the account, and the CDK
   CLI takes the account from the credentials. **Each workflow that invokes a function builds its
@@ -1701,7 +1705,7 @@ credential, but a variable is printed in clear in every workflow log that reads 
 repository's logs are public. The deploy workflow reads `AWS_DEPLOY_ROLE_ARN` only (see
 "Deploys"); the workflows that invoke a function read `AWS_ACCOUNT_ID` ("The repository's secrets
 and variable"). **`ITINERARYWATCH_INSTANCE` is a variable**, the file from step 1 as it is: it
-holds no secret and no account id, and `deploy.yml` reads it (D147 6).
+holds no secret and no account id, and `deploy.yml` and the by-hand workflows read it (D147 6).
 
 PowerShell:
 
@@ -2153,12 +2157,12 @@ aws iam create-policy-version --policy-arn "arn:aws:iam::${ACCOUNT_ID}:policy/it
 
 **Every value that differs between instances and is not a secret comes from one JSON object, the
 repository variable `ITINERARYWATCH_INSTANCE`** (D147 6, E0.9-T01-S01). `deploy.yml`'s AWS job and
-its `web` job read it; the CDK app reads it from its environment, `web/`'s build and deploy read
-the same variable (`web/README.md`), and on the laptop it is read from a file (bootstrap, step 1).
-**No file in the repository holds an instance's values, and the code has no default for any of
-them.** `instance.example.json`, at the repository's root, holds `example.com` values, a made-up
-key and made-up ids: CI's checks build and synthesize with it, the tests read it, and a new
-instance starts from a copy of it.
+its `web` job read it, and the by-hand workflows that invoke a function read its region; the CDK app
+reads it from its environment, `web/`'s build and deploy read the same variable (`web/README.md`),
+and on the laptop it is read from a file (bootstrap, step 1). **No file in the repository holds an
+instance's values, and the code has no default for any of them.** `instance.example.json`, at the
+repository's root, holds `example.com` values, a made-up key and made-up ids: CI's checks build and
+synthesize with it, the tests read it, and a new instance starts from a copy of it.
 
 | Key | Holds | `instance.example.json`'s |
 | --- | --- | --- |

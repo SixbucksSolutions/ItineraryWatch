@@ -70,8 +70,8 @@ permissions:
   contents: read
 
 env:
-  # The Region is not a setting (D39).
-  AWS_REGION: us-east-2
+  # The instance's region, its awsRegion (D147 6, E0.9-T01-S01): the one use of the variable here.
+  AWS_REGION: ${{ fromJSON(vars.ITINERARYWATCH_INSTANCE).awsRegion }}
   NOTIFIER_FUNCTION: itinerarywatch-notifier
   # One attempt only: the AWS CLI otherwise retries a timed-out or throttled call, which would run
   # the notifier again.
