@@ -75,6 +75,15 @@ fn admins(harness: &Harness) -> Vec<UserId> {
     admins
 }
 
+/// Asserts that `AccountStore::admins` names no one, with `context` in the message when it does.
+fn assert_no_admins(harness: &Harness, context: &str) {
+    assert_eq!(
+        admins(harness),
+        Vec::<UserId>::new(),
+        "The admins are not empty {context}"
+    );
+}
+
 /// `ids` sorted, for comparing with [`admins`].
 fn sorted<const N: usize>(mut ids: [UserId; N]) -> [UserId; N] {
     ids.sort_unstable();
@@ -225,10 +234,7 @@ fn any_other_value_than_true_makes_no_admin_and_still_accepts_the_token() {
             !is_admin(&harness, &id),
             "A claim that is {what} set the flag"
         );
-        assert!(
-            admins(&harness).is_empty(),
-            "A claim that is {what} made an admin"
-        );
+        assert_no_admins(&harness, &format!("after a claim that is {what}"));
     }
 }
 
@@ -251,7 +257,7 @@ fn a_user_with_no_admin_claim_on_an_existing_login_stays_not_an_admin() {
             !is_admin(&harness, &id),
             "A claim that is {what} set the flag"
         );
-        assert!(admins(&harness).is_empty());
+        assert_no_admins(&harness, "");
     }
 }
 
@@ -309,7 +315,7 @@ fn a_user_made_admin_and_then_not_by_a_claim_of_false_loses_the_flag_and_leaves_
     assert_eq!(reply.user_id(), id);
     assert_eq!(reply.json()["admin"], json!(false));
     assert!(!is_admin(&harness, &id));
-    assert!(admins(&harness).is_empty());
+    assert_no_admins(&harness, "");
 }
 
 #[test]
@@ -322,7 +328,7 @@ fn a_user_made_admin_and_then_with_no_claim_loses_the_flag_and_leaves_the_admins
     assert_eq!(reply.status(), 200);
     assert_eq!(reply.json()["admin"], json!(false));
     assert!(!is_admin(&harness, &id));
-    assert!(admins(&harness).is_empty());
+    assert_no_admins(&harness, "");
 }
 
 #[test]
@@ -348,10 +354,7 @@ fn every_claim_that_is_not_true_takes_the_admin_back() {
             !is_admin(&harness, &id),
             "A claim that is {what} kept the flag"
         );
-        assert!(
-            admins(&harness).is_empty(),
-            "A claim that is {what} kept the admin"
-        );
+        assert_no_admins(&harness, &format!("after a claim that is {what}"));
     }
 }
 
@@ -378,10 +381,7 @@ fn any_other_value_than_true_takes_the_admin_back() {
             !is_admin(&harness, &id),
             "A claim that is {what} kept the flag"
         );
-        assert!(
-            admins(&harness).is_empty(),
-            "A claim that is {what} kept the admin"
-        );
+        assert_no_admins(&harness, &format!("after a claim that is {what}"));
     }
 }
 
@@ -390,7 +390,7 @@ fn a_user_made_not_admin_and_then_admin_by_a_claim_of_true_gains_the_flag_and_jo
     let mut harness = Harness::new();
     let id = harness.login_as(&alice_with(json!(false)));
     assert!(!is_admin(&harness, &id));
-    assert!(admins(&harness).is_empty());
+    assert_no_admins(&harness, "");
 
     let reply = harness.login(&alice_with(json!(true)));
 
@@ -418,7 +418,7 @@ fn a_user_made_admin_then_not_then_admin_again_is_listed_once() {
     let id = harness.login_as(&alice_with(json!(true)));
 
     harness.login_as(&alice_with(json!(false)));
-    assert!(admins(&harness).is_empty());
+    assert_no_admins(&harness, "");
     let reply = harness.login(&alice_with(json!(true)));
 
     assert_eq!(reply.json()["admin"], json!(true));
@@ -585,7 +585,7 @@ fn a_patch_with_a_token_that_holds_true_does_not_set_the_flag() {
 
     assert_eq!(reply.status(), 200);
     assert!(!is_admin(&harness, &id), "Only a login writes the flag");
-    assert!(admins(&harness).is_empty());
+    assert_no_admins(&harness, "");
 }
 
 #[test]
@@ -636,7 +636,7 @@ fn a_refused_login_makes_no_admin() {
         0,
         "A refused login made a user"
     );
-    assert!(admins(&harness).is_empty());
+    assert_no_admins(&harness, "");
 }
 
 #[test]
