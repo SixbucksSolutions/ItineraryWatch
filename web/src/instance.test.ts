@@ -1,73 +1,119 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
-import raw from "../instance.json" with { type: "json" };
-import { instance, InstanceError, parseInstance } from "./instance.ts";
+import { INSTANCE_KEYS, InstanceError, parseInstance, readInstance } from "./instance.ts";
 
-const GOOD = {
-  apiOrigin: "https://api.example.com",
-  clerkPublishableKey: `pk_test_${btoa("clerk.example.com$")}`,
-  clerkFrontendApiOrigin: "https://clerk.example.com",
-};
+// The committed example (D147, 6), which CI builds with: `example.com` values only.
+const EXAMPLE_TEXT = readFileSync(new URL("../../instance.example.json", import.meta.url), "utf8");
+const EXAMPLE = asRecord(JSON.parse(EXAMPLE_TEXT));
 
-describe("instance.json", () => {
-  it("holds Terry's instance's public values", () => {
-    expect(instance).toEqual({
-      apiOrigin: "https://api.itinerarywatch.com",
-      clerkPublishableKey: "pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA",
-      clerkFrontendApiOrigin: "https://clerk.itinerarywatch.com",
+function asRecord(value: unknown): Readonly<Record<string, unknown>> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("instance.example.json is not a JSON object.");
+  }
+  return Object.fromEntries(Object.entries(value));
+}
+
+function changed(changes: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const values: Record<string, unknown> = { ...EXAMPLE, ...changes };
+  for (const [key, value] of Object.entries(changes)) {
+    if (value === undefined) {
+      delete values[key];
+    }
+  }
+  return values;
+}
+
+describe("instance.example.json", () => {
+  it("gives the app example.com's values", () => {
+    expect(readInstance(EXAMPLE_TEXT)).toEqual({
+      domain: "example.com",
+      apiOrigin: "https://api.example.com",
+      clerkPublishableKey: `pk_test_${btoa("clerk.example.com$").replace(/=+$/u, "")}`,
+      clerkFrontendApiOrigin: "https://clerk.example.com",
     });
-    expect(parseInstance(raw)).toEqual(instance);
+  });
+
+  it("holds exactly the keys the build knows, in their order", () => {
+    expect(Object.keys(EXAMPLE)).toEqual([...INSTANCE_KEYS]);
+  });
+});
+
+describe("readInstance", () => {
+  it.each([undefined, "", "  \n"])("refuses %j, naming the variable", (text) => {
+    expect(() => readInstance(text)).toThrow(/^ITINERARYWATCH_INSTANCE is not set/u);
+  });
+
+  it("refuses a value that is not JSON, naming the variable", () => {
+    expect(() => readInstance("{")).toThrow("ITINERARYWATCH_INSTANCE is not JSON.");
+  });
+
+  it("reads the JSON it is given", () => {
+    const text = JSON.stringify(
+      changed({ domain: "example.org", webOrigin: "https://example.org" }),
+    );
+    expect(readInstance(text).domain).toBe("example.org");
   });
 });
 
 describe("parseInstance", () => {
-  it("accepts a self-hoster's values", () => {
-    expect(parseInstance(GOOD)).toEqual(GOOD);
+  it.each([null, [], "text", 1])("refuses %j as the whole value", (value: unknown) => {
+    expect(() => parseInstance(value)).toThrow("ITINERARYWATCH_INSTANCE is not a JSON object.");
   });
 
-  it.each([null, [], "text", 1])("refuses %j as the whole file", (value: unknown) => {
-    expect(() => parseInstance(value)).toThrow(InstanceError);
+  it.each(["domain", "apiDomainName", "clerkPublishableKey", "clerkFrontendApiOrigin"])(
+    "refuses values with no %s, naming it",
+    (key) => {
+      expect(() => parseInstance(changed({ [key]: undefined }))).toThrow(
+        `ITINERARYWATCH_INSTANCE's ${key} is missing.`,
+      );
+    },
+  );
+
+  it("leaves the values the app does not read to the AWS deploy's checks", () => {
+    expect(parseInstance(changed({ awsRegion: undefined, clerkPublicKey: 7 })).domain).toBe(
+      "example.com",
+    );
   });
 
-  it.each([
-    ["apiOrigin", { ...GOOD, apiOrigin: undefined }],
-    ["clerkPublishableKey", { ...GOOD, clerkPublishableKey: undefined }],
-    ["clerkFrontendApiOrigin", { ...GOOD, clerkFrontendApiOrigin: undefined }],
-  ])("refuses a file with no %s", (key: string, value: unknown) => {
-    expect(() => parseInstance(value)).toThrow(key);
-  });
-
-  it("refuses an unknown key, such as a secret put in by mistake", () => {
-    expect(() => parseInstance({ ...GOOD, clerkSecretKey: "sk_test_x" })).toThrow("clerkSecretKey");
-  });
-
-  it.each([
-    "http://api.example.com",
-    "https://api.example.com/",
-    "https://api.example.com:8443",
-    "https://API.example.com",
-    "https://localhost",
-    "https://api.example.com/path",
-    "api.example.com",
-    "",
-  ])("refuses the API origin %j", (apiOrigin) => {
-    expect(() => parseInstance({ ...GOOD, apiOrigin })).toThrow("apiOrigin");
-  });
-
-  it("refuses a Frontend API origin that is not an https origin", () => {
-    expect(() =>
-      parseInstance({ ...GOOD, clerkFrontendApiOrigin: "https://clerk.example.com/" }),
-    ).toThrow("clerkFrontendApiOrigin");
+  it.each(["clerkSecretKey", "webOrign"])("refuses an unknown key, %s, naming it", (key) => {
+    expect(() => parseInstance(changed({ [key]: "x" }))).toThrow(key);
   });
 
   it.each([
-    "sk_test_abc",
+    ["domain", "Example.com"],
+    ["domain", "localhost"],
+    ["domain", "https://example.com"],
+    ["domain", 7],
+    ["apiDomainName", "api..example.com"],
+    ["apiDomainName", "API.example.com"],
+    ["apiDomainName", "https://api.example.com"],
+    ["apiDomainName", "api.example.com/"],
+    ["apiDomainName", "api.example.com:8443"],
+    ["apiDomainName", ""],
+    ["clerkFrontendApiOrigin", "https://clerk.example.com/"],
+    ["clerkFrontendApiOrigin", "http://clerk.example.com"],
+  ])("refuses the %s %j, naming it", (key, value) => {
+    expect(() => parseInstance(changed({ [key]: value }))).toThrow(
+      `ITINERARYWATCH_INSTANCE's ${key} is not valid`,
+    );
+  });
+
+  it.each([
+    "pk_prod_abc",
     "pk_test_",
     "pk_test_!!!",
     `pk_test_${btoa("clerk.example.com")}`,
     `pk_live_${btoa("clerk.other.example$")}`,
     42,
   ])("refuses the publishable key %j", (clerkPublishableKey) => {
-    expect(() => parseInstance({ ...GOOD, clerkPublishableKey })).toThrow("clerkPublishableKey");
+    expect(() => parseInstance(changed({ clerkPublishableKey }))).toThrow(
+      "ITINERARYWATCH_INSTANCE's clerkPublishableKey is not valid",
+    );
+  });
+
+  it("refuses an unknown key before reading any value", () => {
+    expect(() => parseInstance({ clerkSecretKey: "x" })).toThrow(InstanceError);
   });
 });

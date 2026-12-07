@@ -14,7 +14,7 @@ export interface Context {
    * gives the one session of the page load: Clerk is loaded, and the user logged in, once.
    */
   readonly session: () => Promise<Session>;
-  /** The app's own origin, such as `https://itinerarywatch.com`. */
+  /** The app's own origin, such as `https://example.com`. */
   readonly origin: string;
   /** The page's path, such as `/settings`. */
   readonly pathname: string;

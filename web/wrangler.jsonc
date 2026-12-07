@@ -5,9 +5,10 @@
 // - `assets.directory` is Vite's build output, which holds `_headers` (vite.config.ts).
 // - `not_found_handling` serves `index.html`, with a 200, for every path the build does not hold,
 //   so that the app's router draws each page, its "Not found" page included.
-// - The one route is the custom domain `itinerarywatch.com`: Cloudflare makes its DNS record and
-//   its certificate itself, and the deploy MUST NOT touch any other DNS record. A self-hoster puts
-//   their own domain here.
+// - The one route is the custom domain, the instance's `domain`, which `scripts/deploy.ts` passes
+//   as `wrangler deploy --domain` from `ITINERARYWATCH_INSTANCE` (E0.9-T01-S01), so that this file
+//   holds no instance's domain: Cloudflare makes its DNS record and its certificate itself, and the
+//   deploy MUST NOT touch any other DNS record.
 // - `workers_dev` and `preview_urls` are off, so the custom domain is the only address that serves
 //   the app: no `*.workers.dev` address, and no per-version preview address.
 {
@@ -18,7 +19,6 @@
     "directory": "./dist",
     "not_found_handling": "single-page-application",
   },
-  "routes": [{ "pattern": "itinerarywatch.com", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false,
 }
