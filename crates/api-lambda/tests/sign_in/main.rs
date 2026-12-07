@@ -11,6 +11,7 @@
 //! caller's own user holds an address, no body holds the token or the Clerk id, and a 204 has no
 //! body.
 
+mod admin;
 mod checks;
 mod common;
 mod config;

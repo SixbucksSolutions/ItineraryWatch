@@ -120,6 +120,43 @@ fn a_user_body_with_another_field_is_found() {
     check_every_response(&asked, &json_response(200, &body));
 }
 
+/// A user body with `admin` set to the JSON text `admin`, or without it.
+fn user_body_with_admin(admin: Option<&str>) -> String {
+    let admin = admin.map_or_else(String::new, |value| format!(r#","admin":{value}"#));
+    format!(
+        r#"{{"id":"3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13","email":"{ALICE_EMAIL}","timeZone":null{admin}}}"#
+    )
+}
+
+#[test]
+fn a_user_body_with_a_boolean_admin_passes_and_a_get_may_omit_it() {
+    let login = request("POST", "/login", Some(&Token::alice()), None);
+    let get = request("GET", "/users/x", Some(&Token::alice()), None);
+    for admin in ["true", "false"] {
+        let body = user_body_with_admin(Some(admin));
+        check_every_response(&login, &json_response(200, &body));
+        check_every_response(&get, &json_response(200, &body));
+    }
+    check_every_response(&get, &json_response(200, &user_body_with_admin(None)));
+}
+
+#[test]
+#[should_panic(expected = "The admin flag is a boolean")]
+fn a_user_body_with_an_admin_that_is_not_a_boolean_is_found() {
+    let asked = request("POST", "/login", Some(&Token::alice()), None);
+    check_every_response(
+        &asked,
+        &json_response(200, &user_body_with_admin(Some(r#""true""#))),
+    );
+}
+
+#[test]
+#[should_panic(expected = "always holds `admin`")]
+fn a_login_answer_with_no_admin_is_found() {
+    let asked = request("POST", "/login", Some(&Token::alice()), None);
+    check_every_response(&asked, &json_response(200, &user_body_with_admin(None)));
+}
+
 #[test]
 #[should_panic(expected = "echoes the token")]
 fn the_token_in_a_body_is_found() {

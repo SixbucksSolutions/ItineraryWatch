@@ -365,6 +365,10 @@ impl AccountStore for FaultyStore {
             .set_time_zone(id, time_zone)
             .map_err(|_| StoreFault)
     }
+
+    fn admins(&self) -> Result<Vec<UserId>, Self::Error> {
+        self.inner.admins().map_err(|_| StoreFault)
+    }
 }
 
 /// An answer, already put through the checks that hold for every response.
@@ -644,7 +648,7 @@ pub(crate) fn check_every_response(request: &ApiRequest, response: &ApiResponse)
         !body.contains(FAULT_MARK) && !body.contains("cut off") && !body.contains("stored nothing"),
         "The body holds a store's error text, {context}"
     );
-    check_addresses(response, facts.email.as_deref(), &context);
+    check_addresses(request, response, facts.email.as_deref(), &context);
 }
 
 fn assert_error_shape(json: &Value, context: &str) {
@@ -676,7 +680,7 @@ fn assert_error_shape(json: &Value, context: &str) {
 
 /// Checks that an address is in a body only as the `email` of a user body, and is then the
 /// caller's own, from the caller's token.
-fn check_addresses(response: &ApiResponse, own: Option<&str>, context: &str) {
+fn check_addresses(request: &ApiRequest, response: &ApiResponse, own: Option<&str>, context: &str) {
     let body = &response.body;
     let user_body = response.status == 200
         && serde_json::from_str::<Value>(body).is_ok_and(|json| json.get("email").is_some());
@@ -689,13 +693,26 @@ fn check_addresses(response: &ApiResponse, own: Option<&str>, context: &str) {
     }
     let json: Value = serde_json::from_str(body).expect("Checked above");
     let object = json.as_object().expect("A user body is an object");
-    let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
+    // `admin` is a boolean and is always in `POST /login`'s answer (E0.9-T01-S03); `GET` and
+    // `PATCH` of a user MAY answer it too, from the user item.
+    let mut keys: Vec<&str> = object
+        .keys()
+        .map(String::as_str)
+        .filter(|key| *key != "admin")
+        .collect();
     keys.sort_unstable();
     assert_eq!(
         keys,
         ["email", "id", "timeZone"],
         "A user body's keys, {context}"
     );
+    match object.get("admin") {
+        Some(admin) => assert!(admin.is_boolean(), "The admin flag is a boolean, {context}"),
+        None => assert!(
+            request.path != "/login",
+            "A login's answer always holds `admin`, {context}"
+        ),
+    }
     UserId::parse(object["id"].as_str().expect("The id is text"))
         .unwrap_or_else(|_| panic!("The id is a lowercase UUIDv4, {context}"));
     assert!(

@@ -237,6 +237,10 @@ impl AccountStore for Untouchable {
     ) -> Result<Option<User>, Touched> {
         self.touched()
     }
+
+    fn admins(&self) -> Result<Vec<UserId>, Touched> {
+        self.touched()
+    }
 }
 
 impl WatchStore for Untouchable {
