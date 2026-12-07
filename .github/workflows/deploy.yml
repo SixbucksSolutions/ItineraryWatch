@@ -21,26 +21,12 @@
 # Cloudflare call fails the job. It MUST NOT print the token, the outputs file or Cloudflare's
 # answers (scripts/api_cname.py).
 #
-# Then a second job, `sailing-ids`, gives every sailing in the data table its id (E0.8-T06-S01,
-# D143 5): it invokes the backfill, itinerarywatch-sailing-ids, once, synchronously, with exactly
-# `{"backfill":true}`, after the AWS job has succeeded, so that the function it invokes is the one
-# just deployed. It assumes `itinerarywatch-github-history` through OIDC, as summary-run.yml does,
-# with the repository secret `AWS_ACCOUNT_ID` (D92), which is not a credential and is masked; that
-# role MAY invoke the backfill and the functions the by-hand workflows invoke, and nothing else. Its
-# AWS CLI makes one attempt, and its read timeout, 930 seconds, is longer than the function's 900,
-# so that a slow run is never sent again. It fails when the invoke's status is not 200, when the
-# function errs, or when the answer is not the backfill's counts, and it prints the counts alone,
-# never the answer itself. It runs on every deploy, and finds nothing to do after the first: a
-# sailing that has its id keeps it.
-#
-# Then a third job, `web`, builds the web app in web/ from the same commit and deploys it to
+# Then a second job, `web`, builds the web app in web/ from the same commit and deploys it to
 # Cloudflare Workers with `wrangler deploy` (D40, D120 3, E0.8-T01-S01): a Worker with assets and no
 # code, on its custom domain, the instance's `domain`, whose DNS record Cloudflare makes itself. It
-# runs only once the AWS job and the `sailing-ids` job have succeeded, so the API's CORS is live
-# first, and the web app, which links each sailing by its id, goes live only on a table where every
-# sailing has one (D143 5). It holds no AWS credential and no OIDC token:
-# `configure-aws-credentials` exports the role's keys to every later step of its own job, and the
-# web build runs the code of hundreds of npm packages. It reads two
+# runs only once the AWS job has succeeded, so the API's CORS is live first. It holds no AWS
+# credential and no OIDC token: `configure-aws-credentials` exports the role's keys to every later
+# step of its own job, and the web build runs the code of hundreds of npm packages. It reads two
 # repository secrets, `CLOUDFLARE_WORKERS_TOKEN`, given to wrangler as `CLOUDFLARE_API_TOKEN`, and
 # `CLOUDFLARE_ACCOUNT_ID` (D92), in its last step only. It skips with a notice when either is not
 # set, and succeeds; a failed Cloudflare call fails it. It MUST NOT print either, nor the account's
@@ -52,7 +38,7 @@
 #   assumes are Terry's, and so is the bootstrap (D43, D48): CI never changes its own role. The stack
 #   is therefore named, with --exclusively, and --all is never used.
 # - Name a GitHub environment (`environment:`), in any job. A job that does gets another OIDC `sub`,
-#   and each role's trust policy accepts only GitHub's immutable subject for main (D50, D143 5),
+#   and each role's trust policy accepts only GitHub's immutable subject for main (D50),
 #   `repo:<owner>@<owner id>/<repository>@<repository id>:ref:refs/heads/main`, from the
 #   instance's `githubRepository`, `githubOwnerId` and `githubRepositoryId`.
 # - Cancel a running deploy: the concurrency group queues a later push behind it.
@@ -66,10 +52,10 @@
 # An AccessDenied in this job's log means the execution policy lacks an action: see "Deploys" in
 # infra/README.md (D47).
 #
-# Rust functions: the application stack's `RustFunction`s (cargo-lambda-cdk, D35, D38), the probe
-# (E0.2-T04-S01) and the checker (E0.4-T03-S01), are built while the CDK CLI runs the app, so the
-# job installs the pinned toolchain from crates/rust-toolchain.toml and cargo-lambda with ziglang
-# before the deploy step, as .github/workflows/rust.yml installs them. `CARGO_LAMBDA_VERSION` and
+# Rust functions: the application stack's `RustFunction`s (cargo-lambda-cdk, D35, D38), the checker
+# (E0.4-T03-S01) and the others, are built while the CDK CLI runs the app, so the job installs the
+# pinned toolchain from crates/rust-toolchain.toml and cargo-lambda with ziglang before the deploy
+# step, as .github/workflows/rust.yml installs them. `CARGO_LAMBDA_VERSION` and
 # `ZIGLANG_VERSION` below MUST stay equal to rust.yml's and infra.yml's. Without cargo-lambda on the
 # PATH, cargo-lambda-cdk would fall back to building in an unpinned Docker image, so the install
 # step MUST fail the job when `cargo lambda --version` does.
@@ -108,9 +94,6 @@ jobs:
       # The instance's values (D147, 6): the CDK app reads them from here, and so does the CNAME
       # step. Not a secret: the variable holds none.
       ITINERARYWATCH_INSTANCE: ${{ vars.ITINERARYWATCH_INSTANCE }}
-    # The region, for the `sailing-ids` job, which reads no variable of its own.
-    outputs:
-      region: ${{ steps.instance.outputs.region }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -138,7 +121,6 @@ jobs:
           fi
           echo "AWS_REGION=$region" >> "$GITHUB_ENV"
           echo "CDK_TOOLKIT_STACK_NAME=CDKToolkit-$qualifier" >> "$GITHUB_ENV"
-          echo "region=$region" >> "$GITHUB_OUTPUT"
           echo "The instance's region is $region, and its toolkit stack CDKToolkit-$qualifier."
 
       # Fails before any AWS step, with the cause, when the secret is missing: the credentials
@@ -232,95 +214,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: uv run --locked python -I ../scripts/api_cname.py "$RUNNER_TEMP/cdk-outputs.json"
 
-  # E0.8-T06-S01, D143 5: every sailing in the data table given its id, by the function the AWS job
-  # just deployed, before the web app, which links each sailing by its id, goes live. No checkout:
-  # it runs nothing from the repository. No `environment:`, which would change the OIDC subject.
-  sailing-ids:
-    needs: deploy
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      id-token: write
-      contents: read
-    env:
-      # The instance's region, which the AWS job read.
-      AWS_REGION: ${{ needs.deploy.outputs.region }}
-      SAILING_IDS_FUNCTION: itinerarywatch-sailing-ids
-      # One attempt only: the AWS CLI otherwise retries a timed-out or throttled call, which would
-      # run the backfill again.
-      AWS_RETRY_MODE: standard
-      AWS_MAX_ATTEMPTS: "1"
-    steps:
-      # Masks the account id for the rest of the log, and fails before any AWS step, with the
-      # cause, when the secret is missing or is not an account id.
-      - name: Check that the account is configured
-        env:
-          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
-        run: |
-          if [ -z "$AWS_ACCOUNT_ID" ]; then
-            echo "::error::The repository secret AWS_ACCOUNT_ID is empty or not set. Terry sets it in step 8 of the bootstrap in infra/README.md."
-            exit 1
-          fi
-          echo "::add-mask::$AWS_ACCOUNT_ID"
-          if ! [[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]; then
-            echo "::error::The repository secret AWS_ACCOUNT_ID is not a 12-digit account id."
-            exit 1
-          fi
-
-      # OIDC only: no access key is passed. The session name shows the run in CloudTrail. One
-      # attempt only: a trust policy's refusal does not change between attempts.
-      - name: Assume the history role
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/itinerarywatch-github-history
-          aws-region: ${{ env.AWS_REGION }}
-          role-session-name: itinerarywatch-sailing-ids-${{ github.run_id }}-${{ github.run_attempt }}
-          retry-max-attempts: 1
-          mask-aws-account-id: true
-
-      # The response's metadata goes to one file and the function's answer to another, and neither
-      # is printed: the counts are read from the answer and printed alone, and a function error's
-      # answer, which holds its sentence, is not shown at all.
-      - name: Give every sailing its id
-        run: |
-          aws lambda invoke \
-            --function-name "$SAILING_IDS_FUNCTION" \
-            --region "$AWS_REGION" \
-            --cli-binary-format raw-in-base64-out \
-            --payload '{"backfill":true}' \
-            --cli-connect-timeout 10 \
-            --cli-read-timeout 930 \
-            "$RUNNER_TEMP/sailing-ids-response.json" > "$RUNNER_TEMP/sailing-ids-invoke.json"
-          status="$(jq -r '.StatusCode // "none"' "$RUNNER_TEMP/sailing-ids-invoke.json")"
-          if [ "$status" != "200" ]; then
-            echo "::error::The backfill's invoke did not succeed: status $status."
-            exit 1
-          fi
-          function_error="$(jq -r '.FunctionError // empty' "$RUNNER_TEMP/sailing-ids-invoke.json")"
-          if [ -n "$function_error" ]; then
-            case "$function_error" in
-              Handled|Unhandled) kind="$function_error" ;;
-              *) kind="of an unknown kind" ;;
-            esac
-            echo "::error::The backfill failed ($kind). Its answer is not shown; its log group, /aws/lambda/itinerarywatch-sailing-ids, says why."
-            exit 1
-          fi
-          if ! counts="$(jq -er '
-              if type == "object" and (keys == ["found", "made", "sailings"])
-                and all(.[]; type == "number" and . >= 0 and . == floor)
-              then "Sailings \(.sailings), made \(.made), found \(.found)."
-              else error("not the counts") end
-            ' "$RUNNER_TEMP/sailing-ids-response.json" 2> /dev/null)"; then
-            echo "::error::The answer is not the backfill's counts, so nothing is shown."
-            exit 1
-          fi
-          echo "$counts"
-
-  # E0.8-T01-S01: the web app, after the API it calls is deployed with its CORS and every sailing
-  # has its id (D143 5), and only when both jobs succeeded. No AWS credential and no OIDC token: its
-  # permissions are its own.
+  # E0.8-T01-S01: the web app, after the API it calls is deployed with its CORS, and only when the
+  # AWS job succeeded. No AWS credential and no OIDC token: its permissions are its own.
   web:
-    needs: [deploy, sailing-ids]
+    needs: deploy
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

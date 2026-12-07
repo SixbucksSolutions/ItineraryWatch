@@ -16,13 +16,12 @@ ASSUMING = sorted(
 )
 
 
-def test_the_workflows_that_assume_a_role_are_the_six_known() -> None:
+def test_the_workflows_that_assume_a_role_are_the_five_known() -> None:
     """A new one MUST be added here on purpose, so that it is held to these rules."""
     assert ASSUMING == [
         "check-run.yml",
         "deploy.yml",
         "history-show.yml",
-        "probe-run.yml",
         "rehearsal-run.yml",
         "summary-run.yml",
     ]
@@ -105,7 +104,6 @@ def test_the_instance_is_read_in_the_aws_and_web_jobs_env_alone() -> None:
     for name in ("deploy", "web"):
         env = jobs[name].split("    steps:\n", 1)[0]
         assert INSTANCE_ENV in env, name
-    assert INSTANCE_VARIABLE not in jobs["sailing-ids"]
     text = (WORKFLOWS / "deploy.yml").read_text(encoding="utf-8")
     assert INSTANCE_VARIABLE not in text.split("\njobs:\n", 1)[0]
 
@@ -136,9 +134,6 @@ def test_the_deploy_reads_its_region_and_toolkit_from_the_instance_before_any_aw
     assert "aws-region: ${{ env.AWS_REGION }}" in steps[credentials]
     deploy = steps[_index(steps, "Deploy the application stack")]
     assert '--toolkit-stack-name "$CDK_TOOLKIT_STACK_NAME"' in deploy
-    jobs = _deploy_jobs()
-    assert "      region: ${{ steps.instance.outputs.region }}\n" in jobs["deploy"]
-    assert "      AWS_REGION: ${{ needs.deploy.outputs.region }}\n" in jobs["sailing-ids"]
     text = (WORKFLOWS / "deploy.yml").read_text(encoding="utf-8")
     assert not re.search(r"AWS_REGION: [a-z]", text), "The region is the instance's"
 
@@ -216,20 +211,18 @@ def _web_deploy_run() -> str:
     return steps[_index(steps, "Deploy the web app")].split("        run: |\n", 1)[1]
 
 
-def test_the_deploy_has_three_jobs_the_web_one_after_the_aws_one_and_the_sailing_ids() -> None:
-    """`web` needs `deploy` and `sailing-ids` (D143 5), and runs only when both succeeded."""
+def test_the_deploy_has_two_jobs_the_web_one_after_the_aws_one() -> None:
+    """`web` needs `deploy`, and runs only when it succeeded."""
     jobs = _deploy_jobs()
-    assert list(jobs) == ["deploy", "sailing-ids", "web"]
-    assert "    needs: [deploy, sailing-ids]\n" in jobs["web"]
-    assert "    needs: deploy\n" in jobs["sailing-ids"]
-    for name in ("sailing-ids", "web"):
-        assert not re.search(r"^\s+(?:- )?if:", jobs[name], re.MULTILINE), (
-            "Only success(), the default"
-        )
+    assert list(jobs) == ["deploy", "web"]
+    assert "    needs: deploy\n" in jobs["web"]
+    assert not re.search(r"^\s+(?:- )?if:", jobs["web"], re.MULTILINE), (
+        "Only success(), the default"
+    )
 
 
 def test_no_deploy_job_names_an_environment() -> None:
-    """An `environment:` changes a job's OIDC `sub`, which each role's trust refuses (D50, D143 5).
+    """An `environment:` changes a job's OIDC `sub`, which each role's trust refuses (D50).
 
     The check is proved able to find one: a job that names an environment is caught.
     """
@@ -239,38 +232,6 @@ def test_no_deploy_job_names_an_environment() -> None:
         assert not pattern.search(job), name
     text = (WORKFLOWS / "deploy.yml").read_text(encoding="utf-8")
     assert not pattern.search(text.split("\njobs:\n", 1)[0]), "Only a comment names it"
-
-
-def test_the_sailing_ids_job_assumes_the_history_role_and_invokes_the_backfill_once() -> None:
-    """D143 5: its own OIDC permissions, the history role and one synchronous invoke of it."""
-    job = _deploy_jobs()["sailing-ids"]
-    assert "    permissions:\n      id-token: write\n      contents: read\n    env:" in job
-    assert (
-        "role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/"
-        "itinerarywatch-github-history\n"
-    ) in job
-    assert "          retry-max-attempts: 1\n" in job
-    assert "          mask-aws-account-id: true\n" in job
-    assert 'echo "::add-mask::$AWS_ACCOUNT_ID"' in job
-    assert "SAILING_IDS_FUNCTION: itinerarywatch-sailing-ids\n" in job
-    assert 'AWS_MAX_ATTEMPTS: "1"' in job
-    assert job.count("aws lambda invoke") == 1
-    assert "--payload '{\"backfill\":true}'" in job
-    assert "--invocation-type" not in job, "RequestResponse, the default, is synchronous"
-    reads = [int(seconds) for seconds in re.findall(r"--cli-read-timeout (\d+)", job)]
-    found = re.findall(r"^    timeout-minutes: (\d+)$", job, re.MULTILINE)
-    minutes = [int(value) for value in found]
-    assert reads == [930], "Longer than the function's 900 s"
-    assert minutes[0] * 60 > reads[0]
-    # It fails on a status other than 200, on a function error and on an answer that is not the
-    # counts, and prints the counts alone, never the answer.
-    assert '[ "$status" != "200" ]' in job
-    assert 'if [ -n "$function_error" ]; then' in job
-    assert 'keys == ["found", "made", "sailings"]' in job
-    assert 'echo "$counts"' in job
-    assert "sailing-ids-response.json" in job
-    assert "cat " not in job
-    assert "actions/checkout" not in job, "It runs nothing from the repository"
 
 
 def test_the_web_job_holds_no_aws_credential_and_no_oidc_token() -> None:
@@ -289,13 +250,9 @@ def test_the_web_job_holds_no_aws_credential_and_no_oidc_token() -> None:
     assert "CLOUDFLARE_ACCOUNT_ID" not in aws
 
 
-def test_the_deploys_secrets_are_exactly_the_known_five() -> None:
-    """The role's ARN, D116's token, the history role's account id, the web app's token and id."""
+def test_the_deploys_secrets_are_exactly_the_known_four() -> None:
+    """The role's ARN, D116's token, and the web app's token and account id."""
     jobs = _deploy_jobs()
-    assert sorted(re.findall(r"secrets\.(\w+)", jobs["sailing-ids"])) == [
-        "AWS_ACCOUNT_ID",
-        "AWS_ACCOUNT_ID",
-    ]
     assert sorted(re.findall(r"secrets\.(\w+)", jobs["deploy"])) == [
         "AWS_DEPLOY_ROLE_ARN",
         "AWS_DEPLOY_ROLE_ARN",

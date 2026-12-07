@@ -17,7 +17,7 @@ use crate::{Fetch, FetchError, HttpRequest, HttpResponse};
 
 /// The window reqwest's blocking client gives to a request's headers, and then gives again, fresh,
 /// to its body (`bytes()`): one request MAY take up to twice this before it is given up. The
-/// probe's timeout in `infra/` is sized from that.
+/// checker's timeout in `infra/` is sized from that.
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The real transport, for the adapter through [`sailing::Fetch`]: reqwest 0.13.5 blocking, rustls

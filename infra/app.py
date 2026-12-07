@@ -46,7 +46,7 @@ def build(context: Mapping[str, object] | None = None, instance: Instance | None
     # roles, assets bucket and version parameter are the instance's own (D46).
     qualifier = instance.bootstrap_qualifier
     config = deploy_role_config(app, instance)
-    # The probe role trusts the same repository and branch as the deploy role, by the same
+    # The history role trusts the same repository and branch as the deploy role, by the same
     # immutable subject (D50, D51).
     AppStack(
         app,

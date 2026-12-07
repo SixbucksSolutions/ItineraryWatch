@@ -107,9 +107,10 @@ jobs:
       # page's metadata goes to one file and its answer to another, and neither is printed but as
       # the steps below say. Each page is printed to the log as one line of compact JSON, so that
       # an agent can read it with `gh run view --log` (GitHub's API does not serve a job summary),
-      # with command processing off while it is printed, as probe-run.yml says why:
-      # `stop-commands` with a token made for this run turns it off, and only that token turns it
-      # back on. Each page is then written to the job summary as Markdown, with
+      # with command processing off while it is printed (the runner reads a workflow command in
+      # either syntax, `::cmd::` at a line's start or `##[cmd]` anywhere in it, and a cruise line's
+      # text MAY hold one): `stop-commands` with a token made for this run turns it off, and only
+      # that token turns it back on. Each page is then written to the job summary as Markdown, with
       # scripts/history_summary.py, then its raw JSON, collapsed. Each error message is fixed text:
       # nothing from an answer is printed as a workflow command.
       - name: Show the history, page by page

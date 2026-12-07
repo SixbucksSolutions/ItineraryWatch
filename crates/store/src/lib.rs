@@ -33,14 +33,13 @@
 //!   function gives one, so that it answers before API Gateway gives up; a store with none runs
 //!   each call to the end its client's own timeouts allow.
 //! - **[`DynamoStore::delete_every_item`] empties the table, and MUST be called on the rehearsal's
-//!   table only** (E0.4-T03-S02): it is one of the store's two `Scan`s, and the rehearsal's step 1
-//!   its one caller. The data table's history MUST NOT be discarded (D10).
+//!   table only** (E0.4-T03-S02): it is the store's one `Scan`, and the rehearsal's step 1 its one
+//!   caller. The data table's history MUST NOT be discarded (D10).
 //! - **A sailing's id** (E0.8-T06-S01; D140, D143) is two items, the id item at `SAILING#<sailing
 //!   key>`, `ID`, and the lookup at `SAILINGID#<uuid>`, `META`: the `history` crate's
 //!   [`history::SailingIds`] and [`history::SailingIdStore`], in `sailing_ids.rs`, each read
 //!   consistent and each write one conditional put or one delete. **Every id read is checked by
-//!   `watch::parse_uuid_v4`.** [`DynamoStore::sailing_keys`] is the store's other `Scan`, of every
-//!   sailing's first version, **for the backfill function only**, `itinerarywatch-sailing-ids`.
+//!   `watch::parse_uuid_v4`.**
 //!
 //! # The watches' items (E0.6-T01-S03)
 //!

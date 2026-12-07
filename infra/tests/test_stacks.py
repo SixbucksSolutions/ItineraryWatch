@@ -157,6 +157,45 @@ def test_synthesis_needs_no_account(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "AWS::AccountId" in json.dumps(template.to_json())
 
 
+def test_the_application_stack_holds_the_functions_the_tables_and_nothing_else() -> None:
+    """The resources of the application stack, by type, and no OIDC provider (D51).
+
+    The two tables (E0.4-T01-S03) are checked by `test_tables.py`; the checker's function, its
+    asynchronous invocation's settings, its log group and its role, the checks queue, its
+    dead-letter queue and the queue's trigger of the checker, and the dispatcher's function, its
+    asynchronous invocation's settings, its log group, its role, its schedule and that schedule's
+    role (E0.7-T04-S01) by `test_checker.py`; the rehearsal's function, its asynchronous
+    invocation's settings, its log group and its role, the history function, its log group and its
+    role, and the role GitHub assumes to invoke them, the checker and the notifier (E0.4-T03-S02)
+    by `test_rehearsal_and_history.py`; SES's domain identity, the notifier's function, its
+    asynchronous invocation's settings, its log group, its role, its schedule and that schedule's
+    role (E0.6-T03-S01) by `test_notifier.py`; and the API's HTTP API, integration, route and
+    stage, its function, its permission for API Gateway, its log group and its role, with no custom
+    domain while no certificate id is given (E0.7-T04-S02), and its asynchronous invocation's
+    settings, its warming schedule and that schedule's role (E0.8-T02-S03) by `test_api.py`.
+    """
+    template = _template(APP, {"apiCertificateId": None})
+    resources = template.to_json()["Resources"].values()
+    assert sorted(resource["Type"] for resource in resources) == [
+        "AWS::ApiGatewayV2::Api",
+        "AWS::ApiGatewayV2::Integration",
+        "AWS::ApiGatewayV2::Route",
+        "AWS::ApiGatewayV2::Stage",
+        "AWS::DynamoDB::Table",
+        "AWS::DynamoDB::Table",
+        *["AWS::IAM::Role"] * 10,
+        *["AWS::Lambda::EventInvokeConfig"] * 5,
+        "AWS::Lambda::EventSourceMapping",
+        *["AWS::Lambda::Function"] * 6,
+        "AWS::Lambda::Permission",
+        *["AWS::Logs::LogGroup"] * 6,
+        "AWS::SES::EmailIdentity",
+        *["AWS::SQS::Queue"] * 2,
+        *["AWS::Scheduler::Schedule"] * 3,
+    ]
+    assert "Custom::AWSCDKOpenIdConnectProvider" not in json.dumps(template.to_json())
+
+
 def test_deploy_role_stack_has_one_provider_and_one_role_and_nothing_else() -> None:
     """The stack holds the OIDC provider and the role only."""
     template = _template(DEPLOY_ROLE)
@@ -303,12 +342,12 @@ def test_every_role_in_every_stack_carries_the_boundary(exists: object) -> None:
             roles += 1
             boundary = _resolved(role["Properties"]["PermissionsBoundary"])
             assert boundary == BOUNDARY_ARN
-    # The deploy role and the application stack's thirteen roles are there in both cases, so the
-    # loop above has checked something: the probe's, the notifier's (E0.6-T03-S01), the
-    # dispatcher's (E0.7-T04-S01) and the API's (E0.7-T04-S02, and its warming schedule's,
-    # E0.8-T02-S03) two each, the checker's one, the rehearsal's, the history function's and their
-    # GitHub role (E0.4-T03-S02), and the sailing ids' backfill's one (E0.8-T06-S01).
-    assert roles == 14  # noqa: PLR2004 - The deploy role and the application stack's thirteen.
+    # The deploy role and the application stack's ten roles are there in both cases, so the loop
+    # above has checked something: the notifier's (E0.6-T03-S01), the dispatcher's (E0.7-T04-S01)
+    # and the API's (E0.7-T04-S02, and its warming schedule's, E0.8-T02-S03) two each, the
+    # checker's one, and the rehearsal's, the history function's and their GitHub role
+    # (E0.4-T03-S02).
+    assert roles == 11  # noqa: PLR2004 - The deploy role and the application stack's ten.
 
 
 def test_a_role_a_later_story_adds_carries_the_boundary_too() -> None:

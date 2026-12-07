@@ -137,10 +137,11 @@ jobs:
           echo "Invoked the rehearsal for step $STEP: status $status."
 
       # Prints the function's answer to the log as one line of compact JSON, so that an agent can
-      # read it with `gh run view --log`: GitHub's API does not serve a job summary. Command
-      # processing MUST be off while it is printed, as probe-run.yml says why: `stop-commands`
-      # with a token made for this run turns it off, and only that token turns it back on. An
-      # answer that is not JSON is not printed.
+      # read it with `gh run view --log`: GitHub's API does not serve a job summary. The runner
+      # reads a workflow command in either syntax, `::cmd::` at a line's start or `##[cmd]`
+      # anywhere in it, and a cruise line's text MAY hold one, so command processing MUST be off
+      # while the answer is printed: `stop-commands` with a token made for this run turns it off,
+      # and only that token turns it back on. An answer that is not JSON is not printed.
       - name: Print the answer to the log
         run: |
           if ! answer="$(jq -c . "$RUNNER_TEMP/rehearsal-response.json")"; then
