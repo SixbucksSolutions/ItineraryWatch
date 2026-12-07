@@ -83,9 +83,10 @@ Hobby** (D147 7); section 1.6 says what it holds.
    gh repo fork SixbucksSolutions/ItineraryWatch --clone
    ```
 
-   **Expect** a new public repository, `<owner>/ItineraryWatch`, and a clone of it in a folder
-   named `ItineraryWatch`. Add `--org <organization>` to fork into an organization. The upstream repository is public, so its fork is too. **The fork's
-   `<owner>/<name>` is its `githubRepository`** (section 3).
+   **Expect** a new public repository, `<owner>/ItineraryWatch`, and a clone of it in a folder named
+   `ItineraryWatch`. Add `--org <organization>` to fork into an organization. The upstream
+   repository is public, so its fork is too. **The fork's `<owner>/<name>` is its
+   `githubRepository`** (section 3).
 2. **Switch the fork's Actions on**: on the fork's page, Actions, then "I understand my workflows,
    go ahead and enable them". GitHub turns a fork's workflows off until this is clicked, and the
    deploy is one of them.
