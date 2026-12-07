@@ -2,6 +2,7 @@
 //! other clock.
 
 use std::cell::Cell;
+use std::time::Duration;
 
 use celebrity::CelebrityAdapter;
 use checker::{Clock, SystemClock, check_search};
@@ -115,4 +116,108 @@ fn the_system_clock_reads_a_time_after_these_tests_were_written() {
 fn a_closure_is_a_clock() {
     let clock = || UtcSeconds(7);
     assert_eq!(Clock::now(&clock), UtcSeconds(7));
+}
+
+/// A clock whose monotonic readings are the given microseconds, one a reading, the last again after.
+struct Timed {
+    readings: Vec<Duration>,
+    taken: Cell<usize>,
+}
+
+impl Timed {
+    fn new(micros: &[u64]) -> Self {
+        Self {
+            readings: micros.iter().copied().map(Duration::from_micros).collect(),
+            taken: Cell::new(0),
+        }
+    }
+}
+
+impl Clock for Timed {
+    fn now(&self) -> UtcSeconds {
+        LONG_AGO
+    }
+
+    fn monotonic(&self) -> Option<Duration> {
+        let index = self.taken.get().min(self.readings.len() - 1);
+        self.taken.set(self.taken.get() + 1);
+        Some(self.readings[index])
+    }
+}
+
+#[test]
+fn a_read_is_timed_in_whole_milliseconds_from_the_clocks_two_readings() {
+    // E0.9-T02-S03: 1,250.9 milliseconds is 1,250.
+    let mut store = MemoryStore::new();
+    let fetch = FakeFetch::serving_fixture(STEP_1);
+    let clock = Timed::new(&[100_000, 1_350_900]);
+
+    let checked = check_search(&mut store, &CelebrityAdapter, TERRY, &fetch, day(1), &clock)
+        .expect("The check is accepted");
+
+    assert_eq!(checked.record.elapsed_ms, Some(1_250));
+    let stored = store.checks(&id_of(TERRY)).expect("The checks read");
+    assert_eq!(stored[0].elapsed_ms, Some(1_250));
+    assert_eq!(clock.taken.get(), 2, "Two readings time one read");
+}
+
+#[test]
+fn a_failed_read_is_timed_too() {
+    let mut store = MemoryStore::new();
+    let fetch = FakeFetch::failing("Connection reset");
+    let clock = Timed::new(&[10_000, 40_000]);
+
+    let checked = check_search(&mut store, &CelebrityAdapter, TERRY, &fetch, day(1), &clock)
+        .expect("The check is accepted");
+
+    assert!(checked.record.result.failure_reason().is_some());
+    assert_eq!(checked.record.elapsed_ms, Some(30));
+}
+
+#[test]
+fn a_clock_that_goes_back_gives_zero_not_a_wrapped_time() {
+    let mut store = MemoryStore::new();
+    let fetch = FakeFetch::serving_fixture(STEP_1);
+    let clock = Timed::new(&[500_000, 400_000]);
+
+    let checked = check_search(&mut store, &CelebrityAdapter, TERRY, &fetch, day(1), &clock)
+        .expect("The check is accepted");
+
+    assert_eq!(checked.record.elapsed_ms, Some(0));
+}
+
+#[test]
+fn a_clock_that_cannot_time_a_read_leaves_the_check_with_none() {
+    let mut store = MemoryStore::new();
+    let fetch = FakeFetch::serving_fixture(STEP_1);
+    let clock = || LONG_AGO;
+
+    let checked = check_search(&mut store, &CelebrityAdapter, TERRY, &fetch, day(1), &clock)
+        .expect("The check is accepted");
+
+    assert_eq!(checked.record.elapsed_ms, None);
+}
+
+#[test]
+fn the_system_clock_times_a_read_and_does_not_go_back() {
+    let first = SystemClock
+        .monotonic()
+        .expect("The system clock is monotonic");
+    let second = SystemClock
+        .monotonic()
+        .expect("The system clock is monotonic");
+    assert!(second >= first);
+
+    let mut store = MemoryStore::new();
+    let fetch = FakeFetch::serving_fixture(STEP_1);
+    let checked = check_search(
+        &mut store,
+        &CelebrityAdapter,
+        TERRY,
+        &fetch,
+        day(1),
+        &SystemClock,
+    )
+    .expect("The check is accepted");
+    assert!(checked.record.elapsed_ms.is_some());
 }

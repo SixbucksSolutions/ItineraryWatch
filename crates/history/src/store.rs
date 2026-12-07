@@ -328,6 +328,7 @@ mod tests {
             day: on,
             read_at: UtcSeconds(i64::try_from(index).expect("Small") * 1000),
             requests: 1,
+            elapsed_ms: None,
             outcome: Outcome::Read(reads()[index].clone()),
         }
     }
@@ -337,6 +338,7 @@ mod tests {
             day: on,
             read_at: UtcSeconds(99),
             requests: 1,
+            elapsed_ms: None,
             outcome: Outcome::Failed(Failure {
                 reason: FailureReason::Unreachable,
                 detail: "The site could not be reached".to_owned(),
@@ -547,6 +549,7 @@ mod tests {
             day: on,
             read_at: UtcSeconds(500),
             requests: 1,
+            elapsed_ms: None,
             outcome: Outcome::Read(sailings),
         }
     }

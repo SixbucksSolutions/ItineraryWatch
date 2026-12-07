@@ -9,7 +9,7 @@ use api_lambda::{Api, REQUEST_DEADLINE, config_from};
 use dispatcher_lambda::{DEADLINE_CODE, SqsQueue, sqs_config};
 use history::MemoryStore;
 use sailing::CruiseLine;
-use store::DynamoStore;
+use store::{DynamoStore, MemorySettingsStore};
 use watch::MemoryWatchStore;
 
 use crate::common::{FakeQueue, Harness, NOW, Token, request, settings};
@@ -68,6 +68,7 @@ fn a_login_whose_dynamodb_never_answers_is_a_500_at_the_deadline() {
         &mut MemoryWatchStore::new(),
         &MemoryStore::new(),
         &mut FakeQueue::default(),
+        &mut MemorySettingsStore::new(),
         &request("POST", "/login", Some(&Token::alice()), None),
         NOW,
     );
@@ -102,6 +103,7 @@ fn a_watch_whose_queue_never_answers_is_made_and_its_search_not_queued() {
         &mut harness.watches,
         &harness.history,
         &mut queue,
+        &mut harness.settings,
         &request("POST", "/watches", Some(&Token::alice()), Some(&made)),
         NOW,
     );

@@ -157,7 +157,16 @@ object as `M`, by one function each way in the `store` crate.
 | `day` | `S` | The UTC day the check is for, as in its `sk` |
 | `readAt` | `N` | When the search was read |
 | `requests` | `N` | How many requests the adapter made |
+| `elapsedMs` | `N` | How long the search's read took, in whole milliseconds, from E0.9-T02-S03 (D147, 5); **absent on a check stored before v0.9**, and left out when the checker's clock cannot time a read |
 | `result` | `M` | `outcome`, an `S`: `read`, with `sailings`, an `N`, the count of sailings; or `failed`, with `reason`, an `S`, its D9 reason in snake case, and `detail`, an `S` |
+
+- **`elapsedMs` is optional, and every reader of a check MUST read a check without it.** A store
+  leaves it out when it is none, and **MUST refuse to read a check whose `elapsedMs`, when
+  present, is not a whole number from 0 up** (`NULL` included), as it refuses any malformed field.
+- **The checker times the adapter's read, and only that**, as the difference of two readings of
+  its clock's monotonic time (`checker::Clock::monotonic`), so that a failed read is timed as well
+  as one that listed sailings. A time a line used on a day is the sum of its searches' `elapsedMs`
+  (E0.9-T02-S01).
 
 **A check is put on the condition `attribute_not_exists(pk)`**, so that it is written only if no
 check exists for its day. A failed condition writes nothing, and is no error: the day was

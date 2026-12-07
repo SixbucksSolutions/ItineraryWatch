@@ -8,6 +8,7 @@ use account::{AccountStore, MadeUser, TimeZone, User, UserId};
 use dispatcher_lambda::{Failed, Queue};
 use history::SailingIds;
 use serde_json::{Map, Value, json};
+use store::SettingsStore;
 use watch::{EmailAddress, OwnedWatchStore, Watch};
 
 use crate::config::{ConfigError, TokenSettings};
@@ -46,6 +47,10 @@ pub struct Handled {
     /// How many searches that no watch held before the write were not sent, since the request
     /// came in the last 20 minutes of its UTC day; the next day's dispatcher queues them.
     pub held_back: usize,
+    /// How many searches that no watch held before the write were not queued since their cruise
+    /// line is paused (E0.9-T02-S03, D152); the dispatcher skips them too, until the line is
+    /// resumed.
+    pub paused: usize,
 }
 
 impl Handled {
@@ -58,6 +63,7 @@ impl Handled {
             queued: 0,
             unqueued: Vec::new(),
             held_back: 0,
+            paused: 0,
         }
     }
 }
@@ -172,6 +178,8 @@ pub(crate) struct Queued {
     pub(crate) failed: Vec<Failed>,
     /// How many new searches were not sent, from 23:40:00 UTC on, for the next day's dispatcher.
     pub(crate) held_back: usize,
+    /// How many new searches were not queued since their cruise line is paused (E0.9-T02-S03).
+    pub(crate) paused: usize,
 }
 
 /// How a route ended other than with an [`Answer`].
@@ -217,14 +225,19 @@ impl Api {
 
     /// Answers one request at `now`, in Unix seconds, over the users in `accounts`, the watches in
     /// `watches`, the searches' and sailings' history in `history`, which it only reads, and the
-    /// checks queue `queue`. **It never panics on any input; a store error is a 500 with no
-    /// detail.**
-    pub fn handle<A, W, H, Q>(
+    /// checks queue `queue`, and the instance's settings in `settings` (E0.9-T02-S03, D152). **It
+    /// never panics on any input; a store error is a 500 with no detail.**
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Each store and the queue is one argument, as D152's design gives the handler"
+    )]
+    pub fn handle<A, W, H, Q, S>(
         &self,
         accounts: &mut A,
         watches: &mut W,
         history: &H,
         queue: &mut Q,
+        settings: &mut S,
         request: &ApiRequest,
         now: u64,
     ) -> ApiResponse
@@ -233,18 +246,24 @@ impl Api {
         W: OwnedWatchStore,
         H: SailingIds,
         Q: Queue,
+        S: SettingsStore,
     {
-        self.respond(accounts, watches, history, queue, request, now)
+        self.respond(accounts, watches, history, queue, settings, request, now)
             .response
     }
 
     /// Answers one request as [`Api::handle`] does, with what the log line needs.
-    pub fn respond<A, W, H, Q>(
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Each store and the queue is one argument, as D152's design gives the handler"
+    )]
+    pub fn respond<A, W, H, Q, S>(
         &self,
         accounts: &mut A,
         watches: &mut W,
         history: &H,
         queue: &mut Q,
+        settings: &mut S,
         request: &ApiRequest,
         now: u64,
     ) -> Handled
@@ -253,6 +272,7 @@ impl Api {
         W: OwnedWatchStore,
         H: SailingIds,
         Q: Queue,
+        S: SettingsStore,
     {
         let Some(route) = route(&request.path) else {
             return Handled::of(not_found(), NO_ROUTE, None);
@@ -274,13 +294,14 @@ impl Api {
             (Route::Watches, "GET") => {
                 caller().and_then(|caller| watches::list(accounts, watches, &caller))
             }
-            (Route::Watches, "POST") => caller()
-                .and_then(|caller| watches::make(accounts, watches, queue, &caller, body, now)),
+            (Route::Watches, "POST") => caller().and_then(|caller| {
+                watches::make(accounts, watches, queue, settings, &caller, body, now)
+            }),
             (Route::Watch(id), "GET") => {
                 caller().and_then(|caller| watches::read(accounts, watches, &caller, id))
             }
             (Route::Watch(id), "PATCH") => caller().and_then(|caller| {
-                watches::change(accounts, watches, queue, &caller, id, body, now)
+                watches::change(accounts, watches, queue, settings, &caller, id, body, now)
             }),
             (Route::Watch(id), "DELETE") => {
                 caller().and_then(|caller| watches::remove(accounts, watches, &caller, id))
@@ -407,6 +428,7 @@ fn answered(answer: Answer, route: &'static str) -> Handled {
                 queued: queued.sent,
                 unqueued: queued.failed,
                 held_back: queued.held_back,
+                paused: queued.paused,
             }
         }
         Answer::Removed => Handled::of(ApiResponse::no_content(), route, None),
@@ -718,11 +740,13 @@ mod tests {
         let mut watches = watch::MemoryWatchStore::new();
         let history = history::MemoryStore::new();
         let mut queue = NoQueue;
+        let mut settings = store::MemorySettingsStore::new();
         let elsewhere = api.handle(
             &mut accounts,
             &mut watches,
             &history,
             &mut queue,
+            &mut settings,
             &admin_request_with(None),
             NOW,
         );

@@ -3,8 +3,9 @@
 //! whose name holds `#`, `|` and `%` round-trips through every item that holds a sailing key.
 //! These tests run against `DynamoDB` Local, and skip without it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
+use aws_sdk_dynamodb::types::AttributeValue;
 use history::{Change, ChangeKind, Listing, SearchState, Store, Version, Write};
 use sailing::{CruiseLine, FailureReason};
 
@@ -193,6 +194,96 @@ fn a_read_check_and_a_failed_check_with_each_reason_round_trip() {
         None,
         "A day with no check has none"
     );
+}
+
+#[test]
+fn a_checks_time_is_an_n_attribute_when_known_and_left_out_when_not() {
+    let harness = start!();
+    let (mut store, table) = harness.store_and_table();
+    let id = search("round-trips");
+    let mut timed = read_record(1, 24);
+    timed.elapsed_ms = Some(1_250);
+    let mut failed = failed_record(
+        2,
+        FailureReason::Unreachable,
+        "Celebrity could not be reached.",
+    );
+    failed.elapsed_ms = Some(0);
+    let older = read_record(3, 2);
+    for record in [&timed, &failed, &older] {
+        assert!(
+            store
+                .put_check_if_absent(&id, record)
+                .expect("The check is stored")
+        );
+    }
+    for record in [&timed, &failed, &older] {
+        assert_eq!(
+            store.check(&id, record.day).expect("The check reads"),
+            Some(record.clone())
+        );
+    }
+    assert_eq!(
+        store.checks(&id).expect("The checks read"),
+        vec![timed, failed, older]
+    );
+    let items = harness.scan(&table);
+    let elapsed = |sk: &str| {
+        items
+            .iter()
+            .find(|item| item.get("sk") == Some(&AttributeValue::S(sk.to_owned())))
+            .expect("The item is stored")
+            .get("elapsedMs")
+            .cloned()
+    };
+    assert_eq!(
+        elapsed("CHECK#2026-12-01"),
+        Some(AttributeValue::N("1250".to_owned()))
+    );
+    assert_eq!(
+        elapsed("CHECK#2026-12-02"),
+        Some(AttributeValue::N("0".to_owned()))
+    );
+    assert_eq!(elapsed("CHECK#2026-12-03"), None, "None is left out");
+}
+
+#[test]
+fn a_check_whose_time_is_not_a_whole_number_is_unreadable() {
+    let harness = start!();
+    let (store, table) = harness.store_and_table();
+    let id = search("round-trips");
+    let s = |text: &str| AttributeValue::S(text.to_owned());
+    let n = |text: &str| AttributeValue::N(text.to_owned());
+    let bad = [
+        ("2026-12-01", n("-5")),
+        ("2026-12-02", n("1.5")),
+        ("2026-12-03", s("12")),
+        ("2026-12-04", AttributeValue::Null(true)),
+    ];
+    for (day_text, value) in bad {
+        harness.put_item(
+            &table,
+            HashMap::from([
+                ("pk".to_owned(), s("SEARCH#round-trips")),
+                ("sk".to_owned(), s(&format!("CHECK#{day_text}"))),
+                ("day".to_owned(), s(day_text)),
+                ("readAt".to_owned(), n("1")),
+                ("requests".to_owned(), n("1")),
+                ("elapsedMs".to_owned(), value),
+                (
+                    "result".to_owned(),
+                    AttributeValue::M(HashMap::from([
+                        ("outcome".to_owned(), s("read")),
+                        ("sailings".to_owned(), n("0")),
+                    ])),
+                ),
+            ]),
+        );
+    }
+    for of_month in 1..=4 {
+        assert!(store.check(&id, day(of_month)).is_err(), "Day {of_month}");
+    }
+    assert!(store.checks(&id).is_err());
 }
 
 #[test]

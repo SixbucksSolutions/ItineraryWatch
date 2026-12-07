@@ -17,6 +17,11 @@
 //!   run's claims are in, a rehearsal's too. **The owner's item, `OWNER`, `META`, is no longer
 //!   read.** **So are the sailings' ids** each link names (E0.8-T06-S01, D141, D143),
 //!   read with `GetItem` only, and only with a web origin, in a rehearsal too.
+//! - **The settings are read once a run, from the data table, with one `Query`** (E0.9-T02-S03,
+//!   D152), in a day's run; **a rehearsal uses the defaults.** A search with no check whose line
+//!   is paused is noted in its watch's summary as not checked because the line is paused. **When
+//!   the settings cannot be read, the run logs a warning that holds no content**, and decides and
+//!   sends the users' summaries as it always has.
 //! - **A summary sailing with no id is logged as a warning, by its watch and a count**, never by
 //!   its line, ship or date (D141, 4).
 //! - **A log line MUST NOT hold an email address, an email's body, a failure's detail, an error's
@@ -38,7 +43,7 @@ use notifier_lambda::{
 };
 use rehearsal_lambda::REHEARSAL_TABLE;
 use serde_json::Value;
-use store::DynamoStore;
+use store::{DynamoStore, Settings, SettingsStore};
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
@@ -107,8 +112,21 @@ async fn handle(event: LambdaEvent<Value>) -> Result<NotifierResponse, Error> {
             None => days_run(&data, day, now)?,
         };
         run.web_origin = web_origin;
-        // TODO(E0.9-T02-S03 merge): S03's one read of the settings replaces this.
-        let settings: Result<store::Settings, String> = Ok(store::Settings::default());
+        // The instance's settings, once a run (E0.9-T02-S03, D152): a rehearsal uses the defaults.
+        // The error is a fixed sentence, since the store's text MAY hold the item.
+        let settings = match mode {
+            Mode::Day => data
+                .settings()
+                .map_err(|_| "The settings could not be read".to_owned()),
+            Mode::Rehearsal(_) => Ok(Settings::default()),
+        };
+        if let Err(why) = &settings {
+            // A warning with no content: the users' summaries are still decided, a search with no
+            // check noted as having none, and the admins' alert is held (E0.9-T02-S02, D152).
+            tracing::warn!(
+                "{why}, so no search is noted as paused in a summary and the admins' alert is held"
+            );
+        }
         // The data table's users and admins, as `api-lambda` reads them: an owned watch's one
         // `GetItem` each, none for a v0.6 watch (D104, D110), and the admins' `Query` and one
         // `GetItem` an admin (E0.9-T02-S02).

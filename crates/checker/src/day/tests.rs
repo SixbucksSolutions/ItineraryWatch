@@ -83,6 +83,7 @@ fn read_check(on: Date) -> CheckRecord {
         day: on,
         read_at: UtcSeconds(1_796_119_200),
         requests: 1,
+        elapsed_ms: None,
         result: CheckResult::Read { sailings: 3 },
     }
 }
@@ -92,6 +93,7 @@ fn failed_check(on: Date) -> CheckRecord {
         day: on,
         read_at: UtcSeconds(1_796_119_200),
         requests: 1,
+        elapsed_ms: None,
         result: CheckResult::Failed(Failure {
             reason: FailureReason::Unreachable,
             detail: "The site could not be reached.".to_owned(),

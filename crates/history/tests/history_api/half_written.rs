@@ -123,6 +123,7 @@ fn on_day(check: &Check, of_month: u8) -> Check {
         day: day(of_month),
         read_at: ten_am(of_month),
         requests: check.requests,
+        elapsed_ms: None,
         outcome: check.outcome.clone(),
     }
 }

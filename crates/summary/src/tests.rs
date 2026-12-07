@@ -265,6 +265,10 @@ fn searches_not_checked_are_listed_in_order_without_their_detail() {
         ),
         (SearchStatus::NoCheck, "no check ran today."),
         (
+            SearchStatus::Paused,
+            "not checked today (checks of this cruise line are paused).",
+        ),
+        (
             failed(FailureReason::OtherMarket),
             "couldn't be checked today (the site answered for another market).",
         ),
@@ -289,6 +293,36 @@ fn searches_not_checked_are_listed_in_order_without_their_detail() {
         assert!(!got.text.contains(NORWEGIAN_URL));
         assert!(!got.text.contains("\nNorwegian\n"));
     }
+}
+
+#[test]
+fn a_paused_search_is_no_summary_alone_and_names_its_line() {
+    // E0.9-T02-S03, D152: like a search with no check, it never emails a user by itself.
+    assert_eq!(
+        summarize(
+            "Caribbean 2028",
+            today(),
+            &[
+                search(CruiseLine::Celebrity, SearchStatus::Paused),
+                search(CruiseLine::Norwegian, SearchStatus::Read(Vec::new())),
+            ]
+        )
+        .expect("The input holds together"),
+        None
+    );
+    let got = summary(&[
+        search(CruiseLine::Norwegian, SearchStatus::Paused),
+        search(CruiseLine::Celebrity, SearchStatus::Read(vec![any_new()])),
+    ]);
+    assert!(
+        got.text.contains(
+            "Not checked today:\n- Norwegian: not checked today (checks of this cruise line are \
+             paused).\n"
+        ),
+        "{}",
+        got.text
+    );
+    assert!(!got.text.contains("no check ran today"));
 }
 
 #[test]

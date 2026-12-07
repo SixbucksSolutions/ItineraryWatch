@@ -464,13 +464,14 @@ struct World {
     history: MemoryStore,
     watches: MemoryWatchStore,
     users: Users,
-    /// The settings the run is given, as the binary reads them (D152).
-    settings: Result<Settings, String>,
     mailer: FakeMailer,
     searches: Vec<ConfiguredSearch>,
     web_origin: Option<WebOrigin>,
     /// The sailings' ids a run reads, when they are not `history`'s own.
     live: Option<MemoryStore>,
+    /// The settings a run is given (E0.9-T02-S03): the defaults, no line paused, unless a test
+    /// says otherwise.
+    settings: Result<Settings, String>,
 }
 
 impl World {
@@ -484,12 +485,17 @@ impl World {
             history: MemoryStore::new(),
             watches,
             users,
-            settings: Ok(Settings::default()),
             mailer: FakeMailer::default(),
             searches: rehearsal_searches().expect("The rehearsal's two searches"),
             web_origin: None,
             live: None,
+            settings: Ok(Settings::default()),
         }
+    }
+
+    /// Pauses `lines` in the settings a run is given.
+    fn pause(&mut self, lines: &[CruiseLine]) {
+        self.settings = Ok(Settings::new(Some(7), lines.iter().copied()).expect("Valid settings"));
     }
 
     /// The configured Celebrity search's id.
@@ -511,6 +517,7 @@ impl World {
                 FIRST_DAY_SECONDS + (i64::from(of_month) - 1) * 86_400 + 36_000 + minutes_after_ten,
             ),
             requests: 1,
+            elapsed_ms: None,
             outcome,
         };
         record_check(&mut self.history, &self.searches[index].id, &check)
@@ -1053,6 +1060,110 @@ fn a_search_with_no_check_is_not_checked_in_a_summary_and_alerts_the_admin() {
     assert_eq!(answer["admins"]["outcome"], "sent");
     assert_eq!(answer["admins"]["alerts"], 1);
     assert_no_address(&answer);
+}
+
+#[test]
+fn a_paused_lines_search_with_no_check_is_noted_as_paused_in_a_summary() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(1, 3, CheckOutcome::Read(vec![joy("22:00")]));
+    world.pause(&[CruiseLine::Celebrity]);
+    let response = world.run(3);
+
+    let to_recipients = world.mailer.to_recipients();
+    assert_eq!(to_recipients.len(), 2);
+    let text = &to_recipients[0].text;
+    assert!(
+        text.contains(
+            "Not checked today:\n- Celebrity: not checked today (checks of this cruise line are \
+             paused).\n"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("no check ran today"), "{text}");
+    // The admins' alert does not decide a paused line's search (E0.9-T02-S02, D153).
+    assert!(world.mailer.to(ADMIN).is_empty());
+    let answer = answer(&response);
+    assert_eq!(watch_report(&answer, 0)["outcome"], "sent");
+    assert_eq!(search_report(&answer, 0)["decision"], "paused");
+    assert_eq!(search_report(&answer, 0)["alert"], Value::Null);
+    assert_no_address(&answer);
+}
+
+#[test]
+fn a_paused_lines_search_that_was_checked_that_day_is_summarised_from_its_check() {
+    let mut world = World::new();
+    world.baseline();
+    // Celebrity was queued before the pause and read, with a change; Norwegian's check failed.
+    world.check(0, 3, CheckOutcome::Read(vec![eclipse("22:00")]));
+    world.check(1, 3, failed("The site refused the request"));
+    world.pause(&[CruiseLine::Celebrity, CruiseLine::Norwegian]);
+    world.run(3);
+
+    let to_recipients = world.mailer.to_recipients();
+    assert_eq!(to_recipients.len(), 2);
+    let text = &to_recipients[0].text;
+    assert!(text.contains("Changed: Celebrity Eclipse"), "{text}");
+    assert!(
+        text.contains("- Norwegian: couldn't be checked today"),
+        "{text}"
+    );
+    assert!(!text.contains("paused"), "{text}");
+}
+
+#[test]
+fn a_line_that_is_not_paused_keeps_its_no_check_sentence() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(1, 3, CheckOutcome::Read(vec![joy("22:00")]));
+    world.pause(&[CruiseLine::Norwegian]);
+    world.run(3);
+
+    let text = &world.mailer.to_recipients()[0].text;
+    assert!(
+        text.contains("Not checked today:\n- Celebrity: no check ran today.\n"),
+        "{text}"
+    );
+    assert!(!text.contains("paused"), "{text}");
+}
+
+#[test]
+fn unreadable_settings_decide_and_send_the_summaries_exactly_as_before() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(1, 3, CheckOutcome::Read(vec![joy("22:00")]));
+    world.settings = Err("The settings could not be read".to_owned());
+    let mut default_world = World::new();
+    default_world.baseline();
+    default_world.check(1, 3, CheckOutcome::Read(vec![joy("22:00")]));
+
+    let response = world.run(3);
+    let expected = default_world.run(3);
+
+    let to_recipients = world.mailer.to_recipients();
+    assert_eq!(to_recipients.len(), 2);
+    assert!(
+        to_recipients[0]
+            .text
+            .contains("Not checked today:\n- Celebrity: no check ran today.\n"),
+        "{}",
+        to_recipients[0].text
+    );
+    assert!(!to_recipients[0].text.contains("paused"));
+    let texts = |world: &World| -> Vec<(String, String)> {
+        world
+            .mailer
+            .to_recipients()
+            .iter()
+            .map(|given| (given.subject.clone(), given.text.clone()))
+            .collect()
+    };
+    assert_eq!(texts(&world), texts(&default_world));
+    // The watches' answer is the same; the admins' alert is held (E0.9-T02-S02).
+    let (answer, expected) = (answer(&response), answer(&expected));
+    assert_eq!(answer["watches"], expected["watches"]);
+    assert_eq!(answer["admins"]["outcome"], "no_settings");
+    assert_eq!(expected["admins"]["outcome"], "sent");
 }
 
 #[test]
@@ -2461,6 +2572,7 @@ fn a_watchs_search_on_no_other_watch_is_still_checked() {
             day: day(of_month),
             read_at: run_at(of_month),
             requests: 1,
+            elapsed_ms: None,
             outcome: CheckOutcome::Read(vec![eclipse(departure)]),
         };
         record_check(&mut world.history, &solo, &check).expect("Recorded");

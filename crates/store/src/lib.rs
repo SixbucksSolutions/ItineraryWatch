@@ -1477,6 +1477,7 @@ mod tests {
                 day: date("2026-12-01"),
                 read_at: UtcSeconds(1_796_000_000),
                 requests: 2,
+                elapsed_ms: None,
                 result,
             };
             let item = to_item(&check, pk.to_owned(), check_sk(check.day)).expect("An item");
@@ -1487,6 +1488,49 @@ mod tests {
             };
             assert!(result.contains_key("outcome"));
             assert_eq!(check_from_item(pk, item).expect("It reads back"), check);
+        }
+    }
+
+    #[test]
+    fn a_checks_time_is_an_n_attribute_left_out_when_none_and_refused_when_malformed() {
+        let pk = "SEARCH#abc";
+        let mut check = CheckRecord {
+            day: date("2026-12-01"),
+            read_at: UtcSeconds(1),
+            requests: 1,
+            elapsed_ms: Some(1_250),
+            result: CheckResult::Read { sailings: 0 },
+        };
+        let item = to_item(&check, pk.to_owned(), check_sk(check.day)).expect("An item");
+        assert_eq!(
+            item.get("elapsedMs"),
+            Some(&AttributeValue::N("1250".to_owned()))
+        );
+        assert_eq!(check_from_item(pk, item).expect("It reads back"), check);
+
+        check.elapsed_ms = None;
+        let item = to_item(&check, pk.to_owned(), check_sk(check.day)).expect("An item");
+        assert!(!item.contains_key("elapsedMs"), "None is left out");
+        assert_eq!(
+            check_from_item(pk, item).expect("An older check reads"),
+            check
+        );
+
+        for bad in [
+            AttributeValue::N("-1".to_owned()),
+            AttributeValue::N("1.5".to_owned()),
+            AttributeValue::S("12".to_owned()),
+            AttributeValue::Null(true),
+        ] {
+            let mut item = to_item(&check, pk.to_owned(), check_sk(check.day)).expect("An item");
+            item.insert("elapsedMs".to_owned(), bad.clone());
+            assert!(
+                matches!(
+                    check_from_item(pk, item),
+                    Err(StoreError::Unreadable { .. })
+                ),
+                "{bad:?}"
+            );
         }
     }
 
@@ -1548,6 +1592,7 @@ mod tests {
             day: date("2026-12-01"),
             read_at: UtcSeconds(1),
             requests: 1,
+            elapsed_ms: None,
             result: CheckResult::Read { sailings: 0 },
         };
         let item = to_item(
@@ -2078,6 +2123,7 @@ mod tests {
             day: date("2026-12-01"),
             read_at: UtcSeconds(1),
             requests: 1,
+            elapsed_ms: None,
             result: CheckResult::Read { sailings: 0 },
         };
         assert!(matches!(

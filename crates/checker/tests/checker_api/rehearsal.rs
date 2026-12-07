@@ -25,6 +25,7 @@ fn step_1_is_a_baseline_of_six_sailings_with_no_change() {
             day: day(1),
             read_at: ten_am(1),
             requests: 1,
+            elapsed_ms: None,
             result: CheckResult::Read { sailings: 6 },
         }
     );
@@ -81,6 +82,7 @@ fn step_2_reports_one_changed_one_new_and_one_removed() {
             day: day(2),
             read_at: ten_am(2),
             requests: 1,
+            elapsed_ms: None,
             result: CheckResult::Read { sailings: 6 },
         }
     );
@@ -178,6 +180,7 @@ fn step_4_reads_step_2s_results_again_and_reports_no_change() {
             day: day(4),
             read_at: ten_am(4),
             requests: 1,
+            elapsed_ms: None,
             result: CheckResult::Read { sailings: 6 },
         }
     );

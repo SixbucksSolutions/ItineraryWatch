@@ -28,6 +28,12 @@
 //!   (`checker::days_searches`) before the write. **The write is the commit point**: a send the
 //!   queue refuses leaves the watch written and the answer a success, and is reported for the log
 //!   by the search's id and error code only; the next day's dispatcher queues it.
+//! - **A paused line's new search MUST NOT be queued either** (D147, 5, D152, E0.9-T02-S03). A
+//!   write that has a new search to queue reads the settings with one call, and **only then**: a
+//!   write with nothing to queue never reads them. **When they cannot be read, the write queues
+//!   nothing**, the log says so by a code and a search's id (`settings_unreadable`, never the
+//!   error's text), and the answer is exactly what it would have been; the write stays the commit
+//!   point, and the next day's dispatcher decides.
 //! - **No search MAY be queued in the last 20 minutes of a UTC day**, from 23:40:00 UTC
 //!   ([`HOLD_BACK_FROM`]), by the time the request is handled at, so that no check the API queues
 //!   runs past midnight UTC (D101); the next day's dispatcher queues it. A held-back search is
@@ -43,10 +49,15 @@ use dispatcher_lambda::{Failed, Queue, queue_searches};
 use history::{SearchId, UtcSeconds};
 use sailing::CruiseLine;
 use serde_json::{Map, Value};
+use store::SettingsStore;
 use watch::{OwnedWatch, OwnedWatchStore, Search, WatchId, WatchStore, WatchWrite, parse_uuid_v4};
 
 use crate::api::{Answer, Failure, Queued};
 use crate::token::Caller;
+
+/// The code a search is reported with in the log when the settings could not be read, so that
+/// nothing was queued (D152). It holds nothing of the item or of the error.
+pub(crate) const SETTINGS_UNREADABLE: &str = "settings_unreadable";
 
 /// The most characters a watch's title MAY hold (D99).
 pub(crate) const MAX_TITLE_CHARS: usize = 100;
@@ -106,10 +117,11 @@ pub(crate) fn read<A: AccountStore, W: OwnedWatchStore>(
 
 /// `POST /watches`: makes a watch for the caller, at an id the API makes, and queues each of its
 /// searches that no watch held before.
-pub(crate) fn make<A, W, Q>(
+pub(crate) fn make<A, W, Q, S>(
     accounts: &A,
     watches: &mut W,
     queue: &mut Q,
+    settings: &S,
     caller: &Caller,
     body: Option<&[u8]>,
     now: u64,
@@ -118,6 +130,7 @@ where
     A: AccountStore,
     W: OwnedWatchStore,
     Q: Queue,
+    S: SettingsStore,
 {
     let user = user_of(accounts, caller)?.ok_or(Failure::NoUser)?;
     let Body {
@@ -137,7 +150,7 @@ where
         // A random UUIDv4 already in use: no caller can cause it, and none is told of it.
         WatchWrite::NotTheCallers => return Err(Failure::Store),
     }
-    let queued = queue_new(queue, &searches, &held, now);
+    let queued = queue_new(queue, settings, &searches, &held, now);
     Ok(Answer::Watch {
         made: true,
         watch: watch.into_watch(),
@@ -147,10 +160,15 @@ where
 
 /// `PATCH /watches/{id}`: changes the title or the searches of one of the caller's watches, or
 /// both, and 404 for any other id. A search no watch held before is queued.
-pub(crate) fn change<A, W, Q>(
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Each store and the queue is one argument, as the handler's are"
+)]
+pub(crate) fn change<A, W, Q, S>(
     accounts: &A,
     watches: &mut W,
     queue: &mut Q,
+    settings: &S,
     caller: &Caller,
     id: &str,
     body: Option<&[u8]>,
@@ -160,6 +178,7 @@ where
     A: AccountStore,
     W: OwnedWatchStore,
     Q: Queue,
+    S: SettingsStore,
 {
     let (user, id) = target(accounts, caller, id)?;
     let current = watches
@@ -186,7 +205,7 @@ where
         WatchWrite::NotTheCallers => return Err(Failure::NotFound),
     }
     let queued = searches.map_or_else(Queued::default, |searches| {
-        queue_new(queue, &searches, &held, now)
+        queue_new(queue, settings, &searches, &held, now)
     });
     Ok(Answer::Watch {
         made: false,
@@ -281,9 +300,16 @@ const fn held_back(now: u64) -> bool {
 }
 
 /// Queues each of `searches` whose id is not in `held`, for the UTC day of `now`, in Unix seconds;
-/// from [`HOLD_BACK_FROM`] on, queues none and counts them as held back.
-fn queue_new<Q: Queue>(
+/// from [`HOLD_BACK_FROM`] on, queues none and counts them as held back. **A search of a paused
+/// line is not queued** (E0.9-T02-S03, D147, 5, D152), and is counted as paused.
+///
+/// **The settings are read with one call, and only when a search is new** (D152): a write with
+/// nothing to queue never reads them. **When they cannot be read, nothing is queued**, and each
+/// new search is reported as failed with the code [`SETTINGS_UNREADABLE`], never the error's text:
+/// the write stands, and the next day's dispatcher decides.
+fn queue_new<Q: Queue, S: SettingsStore>(
     queue: &mut Q,
+    settings: &S,
     searches: &[Checked],
     held: &BTreeSet<SearchId>,
     now: u64,
@@ -300,9 +326,34 @@ fn queue_new<Q: Queue>(
     if fresh.is_empty() {
         return Queued::default();
     }
+    let Ok(settings) = settings.settings() else {
+        return Queued {
+            failed: fresh
+                .into_iter()
+                .map(|search| Failed {
+                    search_id: search.id,
+                    code: SETTINGS_UNREADABLE.to_owned(),
+                })
+                .collect(),
+            ..Queued::default()
+        };
+    };
+    let total = fresh.len();
+    let fresh: Vec<DaySearch> = fresh
+        .into_iter()
+        .filter(|search| !settings.is_paused(search.cruise_line))
+        .collect();
+    let paused = total - fresh.len();
+    if fresh.is_empty() {
+        return Queued {
+            paused,
+            ..Queued::default()
+        };
+    }
     if held_back(now) {
         return Queued {
             held_back: fresh.len(),
+            paused,
             ..Queued::default()
         };
     }
@@ -321,6 +372,7 @@ fn queue_new<Q: Queue>(
                 })
                 .collect(),
             held_back: 0,
+            paused,
         };
     };
     let (sent, failed) = queue_searches(queue, day, &fresh);
@@ -328,6 +380,7 @@ fn queue_new<Q: Queue>(
         sent,
         failed,
         held_back: 0,
+        paused,
     }
 }
 
@@ -487,7 +540,13 @@ mod tests {
         };
         let searches = [search];
         let mut queue = Kept::default();
-        let queued = queue_new(&mut queue, &searches, &BTreeSet::new(), now);
+        let queued = queue_new(
+            &mut queue,
+            &store::MemorySettingsStore::new(),
+            &searches,
+            &BTreeSet::new(),
+            now,
+        );
         (queued, queue.0)
     }
 
