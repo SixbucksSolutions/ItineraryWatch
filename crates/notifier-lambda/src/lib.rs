@@ -1171,12 +1171,12 @@ where
     // 2 and 3. Held with no settings, no admin or the admins unreadable; else 4, the admins' day
     // claimed, and the emails sent only on this run's claim.
     let settled = match (settings, admins) {
-        (Err(error), _) => {
+        // One fixed sentence: `main.rs` gives no detail of the read's failure, and the settings
+        // are named once.
+        (Err(_), _) => {
             admins_report.outcome = AdminsOutcome::NoSettings;
-            admins_report.error = Some(format!(
-                "The settings could not be read, so the admins' alert is held: {}",
-                watch::hide_addresses(error)
-            ));
+            admins_report.error =
+                Some("The settings could not be read, so the admins' alert is held".to_owned());
             Settled::NOT
         }
         (Ok(_), Err(sentence)) => {
