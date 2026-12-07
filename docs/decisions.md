@@ -3171,3 +3171,11 @@ merges, with the first real summary's links still to check.
      first scheduled check runs.** The documentation ends with its teardown, which Terry runs.
    - **Its cost**, as put to Terry: about $10 for the domain and about 2 to 3 hours of his time
      over a sitting or two.
+8. **The setup documentation MUST always install the scoped policies** (D47), the boundary and the
+   execution policies, even in an AWS account that holds nothing else, so that a fresh instance
+   runs exactly as Terry's does. Terry: "recommendation approved". **The policy files in the
+   repository MUST match what is applied to Terry's account**, so that a fresh account starts at
+   the current versions. **Before v0.9's first change to `itinerarywatch-cfn-exec-2`, Terry deletes
+   its oldest version that is not the default** (D117), and **`acm:RequestCertificate` is dropped
+   from `itinerarywatch-cfn-exec` in the same change** (D115, D117). Not chosen: CDK's default
+   administrator role in a dedicated account.
