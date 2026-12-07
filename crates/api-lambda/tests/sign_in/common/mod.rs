@@ -365,6 +365,14 @@ impl AccountStore for FaultyStore {
             .set_time_zone(id, time_zone)
             .map_err(|_| StoreFault)
     }
+
+    fn set_admin(&mut self, id: &UserId, admin: bool) -> Result<Option<User>, Self::Error> {
+        self.inner.set_admin(id, admin).map_err(|_| StoreFault)
+    }
+
+    fn admins(&self) -> Result<Vec<UserId>, Self::Error> {
+        self.inner.admins().map_err(|_| StoreFault)
+    }
 }
 
 /// An answer, already put through the checks that hold for every response.
@@ -693,11 +701,15 @@ fn check_addresses(response: &ApiResponse, own: Option<&str>, context: &str) {
     keys.sort_unstable();
     assert_eq!(
         keys,
-        ["email", "id", "timeZone"],
+        ["admin", "email", "id", "timeZone"],
         "A user body's keys, {context}"
     );
     UserId::parse(object["id"].as_str().expect("The id is text"))
         .unwrap_or_else(|_| panic!("The id is a lowercase UUIDv4, {context}"));
+    assert!(
+        object["admin"].is_boolean(),
+        "The admin flag is a boolean, always present (E0.9-T01-S03), {context}"
+    );
     assert!(
         object["timeZone"].is_null() || object["timeZone"].is_string(),
         "The time zone is a name or null, {context}"

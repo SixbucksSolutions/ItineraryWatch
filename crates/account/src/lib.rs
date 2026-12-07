@@ -30,9 +30,15 @@
 //!   condition that no item has its key. An identity that exists always has its user; a user with
 //!   no identity is never reached from one.
 //! - **A write to an existing user puts the whole item on a condition** that it still holds what
-//!   was read ([`AccountStore::refresh_email`], [`AccountStore::set_time_zone`]), so that it never
-//!   makes a user without an identity and two writes never lose each other's field. No store
-//!   needs more than `GetItem`, `PutItem`, `Query` and `DeleteItem`.
+//!   was read ([`AccountStore::refresh_email`], [`AccountStore::set_time_zone`],
+//!   [`AccountStore::set_admin`]), so that it never makes a user without an identity and two
+//!   writes never lose each other's field. No store needs more than `GetItem`, `PutItem`, `Query`
+//!   and `DeleteItem`.
+//! - **An admin** (E0.9-T01-S03, D147) **is marked on the user** ([`User::is_admin`], written
+//!   only while `true`) **and by an admins' item**, `ADMINS`, `USER#<uuid>`, so that
+//!   [`AccountStore::admins`] finds every admin with one `Query`. [`AccountStore::set_admin`]
+//!   writes the flag first and the admins' item last, on every call, so that the next call puts
+//!   right one cut off between them.
 
 mod error;
 mod identity;

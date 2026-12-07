@@ -29,7 +29,9 @@ fn json_response(status: u16, body: &str) -> ApiResponse {
 }
 
 fn user_body(email: &str) -> String {
-    format!(r#"{{"id":"3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13","email":"{email}","timeZone":null}}"#)
+    format!(
+        r#"{{"id":"3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13","email":"{email}","timeZone":null,"admin":false}}"#
+    )
 }
 
 #[test]
@@ -115,7 +117,7 @@ fn another_users_address_in_a_user_body_is_found() {
 fn a_user_body_with_another_field_is_found() {
     let asked = request("GET", "/users/x", Some(&Token::alice()), None);
     let body = format!(
-        r#"{{"id":"3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13","email":"{ALICE_EMAIL}","timeZone":null,"sub":"x"}}"#
+        r#"{{"id":"3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13","email":"{ALICE_EMAIL}","timeZone":null,"admin":false,"sub":"x"}}"#
     );
     check_every_response(&asked, &json_response(200, &body));
 }

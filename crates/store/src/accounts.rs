@@ -11,10 +11,17 @@
 //!   deletes its own user item, with one `DeleteItem`, where it can; when it points at the call's
 //!   own, the put landed and the SDK's retry of it was refused, and nothing is deleted.
 //! - **A write to an existing user is a put of the whole item** on the condition that it exists
-//!   and still holds the address and time zone that were read, so that it makes no user without an
-//!   identity and loses no other write's field. It is read again and tried again, [`ATTEMPTS`]
-//!   times at most. The store makes only `GetItem`, `PutItem`, `Query` and `DeleteItem` calls, so
-//!   no role needs another (D47).
+//!   and still holds the address, time zone and admin flag that were read, so that it makes no
+//!   user without an identity and loses no other write's field. It is read again and tried again,
+//!   [`ATTEMPTS`] times at most. The store makes only `GetItem`, `PutItem`, `Query` and
+//!   `DeleteItem` calls, so no role needs another (D47).
+//! - **An admin** (E0.9-T01-S03, D147) **is marked twice**: the user item's `admin`, `true`, which
+//!   is written only while it is `true`, and an admins' item, `ADMINS`, `USER#<uuid>`, holding the
+//!   user's id, so that one `Query` of `pk = ADMINS` finds every admin and no scan of the users is
+//!   made. [`AccountStore::set_admin`] writes the flag first, on the same condition as any write
+//!   to a user, then puts or deletes the admins' item on every call, so that the next call puts
+//!   right a call cut off between the two. The condition of every write to a user holds the flag
+//!   as read, so that no write loses another's flag.
 //! - **Every read is strongly consistent**, through the store's one helper.
 //! - **A read refuses an item whose fields do not give back its own `pk` and `sk`**, or that has a
 //!   field the type does not list. **No error text holds an address** (every `@` word is hidden,
@@ -25,6 +32,7 @@ use std::collections::HashMap;
 
 use account::{AccountStore, Identity, IdentityRecord, MadeUser, TimeZone, User, UserId};
 use aws_sdk_dynamodb::types::AttributeValue;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use watch::EmailAddress;
 
@@ -32,8 +40,10 @@ use crate::{
     Condition, DynamoStore, META, StoreError, from_attribute, from_item, take_key, to_item,
 };
 
-/// The prefix of a user's partition key.
+/// The prefix of a user's partition key, and of an admins' item's sort key.
 const USER: &str = "USER#";
+/// The partition key of the admins' items.
+const ADMINS: &str = "ADMINS";
 /// The prefix of an identity's partition key.
 const IDENTITY: &str = "IDENTITY#";
 
@@ -54,6 +64,80 @@ fn identity_pk(identity: &Identity) -> String {
         identity.provider().as_str(),
         identity.subject().expose()
     )
+}
+
+/// An admins' item's sort key: `USER#<uuid>`.
+fn admin_sk(id: &UserId) -> String {
+    format!("{USER}{id}")
+}
+
+/// An admins' item's attributes but its keys: the admin's user id.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct AdminItem {
+    user_id: UserId,
+}
+
+/// An admins' item for the user `id`.
+fn admin_item(id: &UserId) -> Result<HashMap<String, AttributeValue>, StoreError> {
+    to_item(&AdminItem { user_id: *id }, ADMINS.to_owned(), admin_sk(id))
+}
+
+/// The user id an admins' item names, refused unless it gives back the item's keys. Its error
+/// holds no address, as the item holds none.
+fn admin_from_item(item: HashMap<String, AttributeValue>) -> Result<UserId, StoreError> {
+    from_item(item, |admin: &AdminItem| {
+        Ok((ADMINS.to_owned(), admin_sk(&admin.user_id)))
+    })
+    .map(|admin| admin.user_id)
+}
+
+/// The condition of a write to the user `read`: it exists and still holds the address, the time
+/// zone and the admin flag that were read. A user who is not an admin is stored with no `admin`
+/// or, if put by hand, with `admin` `false`.
+fn unchanged_since(read: &User) -> Condition {
+    // Each holds the user's existence and address, then the time zone read, a name or none, then
+    // the flag read, `true` or not an admin.
+    let expression = match (read.time_zone().is_some(), read.is_admin()) {
+        (true, true) => {
+            "attribute_exists(pk) AND #email = :email AND #timeZone = :timeZone AND #admin = :admin"
+        }
+        (true, false) => {
+            "attribute_exists(pk) AND #email = :email AND #timeZone = :timeZone AND \
+             (attribute_not_exists(#admin) OR #admin = :admin)"
+        }
+        (false, true) => {
+            "attribute_exists(pk) AND #email = :email AND \
+             (attribute_not_exists(#timeZone) OR attribute_type(#timeZone, :null)) AND \
+             #admin = :admin"
+        }
+        (false, false) => {
+            "attribute_exists(pk) AND #email = :email AND \
+             (attribute_not_exists(#timeZone) OR attribute_type(#timeZone, :null)) AND \
+             (attribute_not_exists(#admin) OR #admin = :admin)"
+        }
+    };
+    let zone = read.time_zone().map_or_else(
+        || (":null", AttributeValue::S("NULL".to_owned())),
+        |zone| (":timeZone", AttributeValue::S(zone.as_str().to_owned())),
+    );
+    Condition {
+        expression,
+        names: vec![
+            ("#email", "email"),
+            ("#timeZone", "timeZone"),
+            ("#admin", "admin"),
+        ],
+        values: vec![
+            (
+                ":email",
+                AttributeValue::S(read.email().expose().to_owned()),
+            ),
+            zone,
+            // A user who is not an admin is stored with no `admin`, or, put by hand, `false`.
+            (":admin", AttributeValue::Bool(read.is_admin())),
+        ],
+    }
 }
 
 /// The condition of a put that makes an item: no item has its key.
@@ -134,9 +218,9 @@ impl DynamoStore {
     }
 
     /// Reads the user `id`, makes `change` of it, and puts the whole item over the one read on the
-    /// condition that it still holds the address and time zone that were read: `None` when no user
-    /// is stored, and no put when `change` changes nothing. A condition that fails is a user
-    /// changed since the read, so it is read again, up to [`ATTEMPTS`] times.
+    /// condition that it still holds the address, time zone and admin flag that were read: `None`
+    /// when no user is stored, and no put when `change` changes nothing. A condition that fails is
+    /// a user changed since the read, so it is read again, up to [`ATTEMPTS`] times.
     fn update_user(
         &self,
         id: &UserId,
@@ -151,26 +235,7 @@ impl DynamoStore {
                 return Ok(Some(read));
             }
             let item = to_item(&changed, user_pk(id), META.to_owned())?;
-            let email = AttributeValue::S(read.email().expose().to_owned());
-            let condition = match read.time_zone() {
-                Some(zone) => Condition {
-                    expression: "attribute_exists(pk) AND #email = :email AND #timeZone = :timeZone",
-                    names: vec![("#email", "email"), ("#timeZone", "timeZone")],
-                    values: vec![
-                        (":email", email),
-                        (":timeZone", AttributeValue::S(zone.as_str().to_owned())),
-                    ],
-                },
-                None => Condition {
-                    expression: "attribute_exists(pk) AND #email = :email AND \
-                                 (attribute_not_exists(#timeZone) OR attribute_type(#timeZone, :null))",
-                    names: vec![("#email", "email"), ("#timeZone", "timeZone")],
-                    values: vec![
-                        (":email", email),
-                        (":null", AttributeValue::S("NULL".to_owned())),
-                    ],
-                },
-            };
+            let condition = unchanged_since(&read);
             if self.put_item(item, Some(condition))? {
                 return Ok(Some(changed));
             }
@@ -254,6 +319,26 @@ impl AccountStore for DynamoStore {
     ) -> Result<Option<User>, StoreError> {
         self.update_user(id, |user| user.with_time_zone(time_zone.cloned()))
     }
+
+    fn set_admin(&mut self, id: &UserId, admin: bool) -> Result<Option<User>, StoreError> {
+        // The flag first, then the admins' item on every call, as the trait orders them.
+        let Some(user) = self.update_user(id, |user| user.with_admin(admin))? else {
+            return Ok(None);
+        };
+        if admin {
+            self.put_item(admin_item(id)?, None)?;
+        } else {
+            self.delete_item(ADMINS.to_owned(), admin_sk(id))?;
+        }
+        Ok(Some(user))
+    }
+
+    fn admins(&self) -> Result<Vec<UserId>, StoreError> {
+        self.query_all(ADMINS, USER)?
+            .into_iter()
+            .map(admin_from_item)
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -264,7 +349,10 @@ mod tests {
     use aws_sdk_dynamodb::types::AttributeValue;
     use watch::EmailAddress;
 
-    use super::{after_refused_identity, identity_from_item, identity_pk, user_from_item, user_pk};
+    use super::{
+        admin_from_item, admin_item, after_refused_identity, identity_from_item, identity_pk,
+        unchanged_since, user_from_item, user_pk,
+    };
     use crate::{META, StoreError, to_item};
 
     const CLERK_ID: &str = "user_2exampleAbC123xYz";
@@ -324,6 +412,105 @@ mod tests {
         let mut item = to_item(&plain, user_pk(plain.id()), META.to_owned()).expect("An item");
         item.remove("timeZone");
         assert_eq!(user_from_item(item).expect("Read"), plain);
+    }
+
+    #[test]
+    fn an_admins_user_item_holds_admin_true_and_another_holds_no_admin() {
+        let plain = user(None);
+        let item = to_item(&plain, user_pk(plain.id()), META.to_owned()).expect("An item");
+        assert!(!item.contains_key("admin"), "{item:?}");
+        let admin = plain.with_admin(true);
+        let item = to_item(&admin, user_pk(admin.id()), META.to_owned()).expect("An item");
+        assert_eq!(item.len(), 6);
+        assert_eq!(item.get("admin"), Some(&AttributeValue::Bool(true)));
+        assert_eq!(user_from_item(item).expect("Read"), admin);
+        // `admin` false, as put by hand, reads as not an admin; a string is refused.
+        let mut item = to_item(&plain, user_pk(plain.id()), META.to_owned()).expect("An item");
+        item.insert("admin".to_owned(), AttributeValue::Bool(false));
+        assert_eq!(user_from_item(item.clone()).expect("Read"), plain);
+        item.insert("admin".to_owned(), s("true"));
+        let error = user_from_item(item).expect_err("Refused");
+        assert!(!error.to_string().contains("example.com"), "{error}");
+    }
+
+    #[test]
+    fn an_admins_item_is_keyed_admins_and_the_users_key_and_holds_only_its_id() {
+        let id = UserId::parse("3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13").expect("An id");
+        let item = admin_item(&id).expect("An item");
+        assert_eq!(item.len(), 3);
+        assert_eq!(item.get("pk"), Some(&s("ADMINS")));
+        assert_eq!(
+            item.get("sk"),
+            Some(&s("USER#3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13"))
+        );
+        assert_eq!(item.get("userId"), Some(&s(&id.to_string())));
+        assert_eq!(admin_from_item(item).expect("Read"), id);
+        // Its id is another's, it has a field it does not list, or its id is not a version 4 UUID.
+        let mut other = admin_item(&id).expect("An item");
+        other.insert("userId".to_owned(), s(&UserId::random().to_string()));
+        assert!(admin_from_item(other).is_err());
+        let mut extra = admin_item(&id).expect("An item");
+        extra.insert("email".to_owned(), s("one@example.com"));
+        let error = admin_from_item(extra).expect_err("Refused");
+        assert!(!error.to_string().contains("example.com"), "{error}");
+        let mut nil = admin_item(&id).expect("An item");
+        nil.insert(
+            "userId".to_owned(),
+            s("00000000-0000-0000-0000-000000000000"),
+        );
+        assert!(admin_from_item(nil).is_err());
+    }
+
+    #[test]
+    fn a_writes_condition_holds_the_flag_as_read() {
+        let plain = user(Some("Asia/Tokyo"));
+        let condition = unchanged_since(&plain);
+        assert!(
+            condition
+                .expression
+                .ends_with("(attribute_not_exists(#admin) OR #admin = :admin)"),
+            "{}",
+            condition.expression
+        );
+        assert!(condition.expression.contains("#timeZone = :timeZone"));
+        assert!(
+            condition
+                .values
+                .contains(&(":admin", AttributeValue::Bool(false)))
+        );
+        let admin = user(None).with_admin(true);
+        let condition = unchanged_since(&admin);
+        assert!(
+            condition.expression.ends_with(" AND #admin = :admin"),
+            "{}",
+            condition.expression
+        );
+        assert!(
+            condition
+                .expression
+                .contains("attribute_type(#timeZone, :null)")
+        );
+        assert!(
+            condition
+                .values
+                .contains(&(":admin", AttributeValue::Bool(true)))
+        );
+        // Every name and value the expression uses is given, and none it does not.
+        for read in [
+            user(None),
+            user(Some("Asia/Tokyo")),
+            user(None).with_admin(true),
+            user(Some("Asia/Tokyo")).with_admin(true),
+        ] {
+            let condition = unchanged_since(&read);
+            for (name, _) in &condition.names {
+                assert!(condition.expression.contains(name), "{name}");
+            }
+            for (name, _) in &condition.values {
+                assert!(condition.expression.contains(name), "{name}");
+            }
+            assert_eq!(condition.values.len(), 3);
+        }
     }
 
     #[test]

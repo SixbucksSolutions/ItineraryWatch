@@ -422,6 +422,14 @@ impl AccountStore for Users {
     ) -> Result<Option<User>, UsersDown> {
         unreachable!("The notifier changes no user")
     }
+
+    fn set_admin(&mut self, _: &UserId, _: bool) -> Result<Option<User>, UsersDown> {
+        unreachable!("The notifier changes no user")
+    }
+
+    fn admins(&self) -> Result<Vec<UserId>, UsersDown> {
+        unreachable!("The notifier reads no admins before E0.9-T02-S02")
+    }
 }
 
 /// Everything a day's run reads and writes, with the rehearsal's two searches configured.

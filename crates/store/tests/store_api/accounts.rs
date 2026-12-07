@@ -1,8 +1,9 @@
 //! The user and identity items (E0.7-T01-S02, D66, D104): a user made with its identity item as the
-//! commit point, found by identity and by id, its address and time zone written whole on a
-//! condition, and no item but the identity holding a provider's id, over the layout in
-//! `docs/history-table.md`. Items are put behind the store's back where the layout is held to the
-//! document. The tests run against `DynamoDB` Local, and skip without it.
+//! commit point, found by identity and by id, its address, time zone and admin flag written whole
+//! on a condition, the admins' items (E0.9-T01-S03, D147) put and deleted with the flag, and no
+//! item but the identity holding a provider's id, over the layout in `docs/history-table.md`.
+//! Items are put behind the store's back where the layout is held to the document. The tests run
+//! against `DynamoDB` Local, and skip without it.
 
 use std::collections::HashMap;
 use std::sync::Barrier;
@@ -471,6 +472,185 @@ fn items_that_break_a_rule_are_refused_and_their_errors_hold_no_address_and_no_p
         let text = format!("{error} {error:?}");
         assert!(!text.contains("2example"), "{text}");
     }
+}
+
+/// The admins' item for `id`, as the document lays it out.
+fn admins_item(id: &UserId) -> Item {
+    HashMap::from([
+        ("pk".to_owned(), s("ADMINS")),
+        ("sk".to_owned(), s(&format!("USER#{id}"))),
+        ("userId".to_owned(), s(&id.to_string())),
+    ])
+}
+
+#[test]
+fn a_user_made_an_admin_and_then_not_is_flagged_and_found_then_neither() {
+    let harness = start!();
+    let (mut store, table) = harness.store_and_table();
+    let user = made(
+        store
+            .make_user(&identity(CLERK_ONE), &email("one@example.com"))
+            .expect("Made"),
+    );
+    assert_eq!(store.admins().expect("Reads"), Vec::new());
+
+    let admin = store
+        .set_admin(user.id(), true)
+        .expect("Set")
+        .expect("A user");
+    assert!(admin.is_admin());
+    let mut flagged = user_item(user.id(), "one@example.com", None);
+    flagged.insert("admin".to_owned(), AttributeValue::Bool(true));
+    assert_eq!(item_at(&harness, &table, &user_pk(user.id())), flagged);
+    let admins: Vec<Item> = harness
+        .scan(&table)
+        .into_iter()
+        .filter(|item| item.get("pk") == Some(&s("ADMINS")))
+        .collect();
+    assert_eq!(admins, vec![admins_item(user.id())]);
+    assert_eq!(store.admins().expect("Reads"), vec![*user.id()]);
+    assert_eq!(store.user(user.id()).expect("Reads"), Some(admin.clone()));
+    // Again, unchanged: the same two items.
+    assert_eq!(store.set_admin(user.id(), true).expect("Set"), Some(admin));
+    assert_eq!(harness.keys(&table).len(), 3);
+
+    let cleared = store
+        .set_admin(user.id(), false)
+        .expect("Cleared")
+        .expect("A user");
+    assert_eq!(cleared, user);
+    // Not an admin: no `admin` attribute, exactly as before v0.9, and no admins' item.
+    assert_eq!(
+        item_at(&harness, &table, &user_pk(user.id())),
+        user_item(user.id(), "one@example.com", None)
+    );
+    assert_eq!(store.admins().expect("Reads"), Vec::new());
+    assert_eq!(harness.keys(&table).len(), 2);
+    // Clearing again deletes an item that is not stored, which is no error.
+    assert_eq!(
+        store.set_admin(user.id(), false).expect("Cleared"),
+        Some(user)
+    );
+}
+
+#[test]
+fn every_admin_is_found_with_one_query_and_a_user_that_is_not_stored_is_marked_nothing() {
+    let harness = start!();
+    let (mut store, table) = harness.store_and_table();
+    let mut expected = Vec::new();
+    for (subject, address, admin) in [
+        (CLERK_ONE, "one@example.com", true),
+        (CLERK_TWO, "two@example.com", false),
+        ("user_2exampleThree", "three@example.com", true),
+    ] {
+        let user = made(
+            store
+                .make_user(&identity(subject), &email(address))
+                .expect("Made"),
+        );
+        store.set_admin(user.id(), admin).expect("Set");
+        if admin {
+            expected.push(*user.id());
+        }
+    }
+    let mut found = store.admins().expect("Reads");
+    found.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(found, expected);
+    let before = harness.keys(&table);
+    assert_eq!(
+        store.set_admin(&UserId::random(), true).expect("No user"),
+        None
+    );
+    assert_eq!(harness.keys(&table), before);
+}
+
+#[test]
+fn an_admins_item_left_by_a_cut_off_or_by_hand_is_put_right_by_the_next_call() {
+    let harness = start!();
+    let (mut store, table) = harness.store_and_table();
+    let user = made(
+        store
+            .make_user(&identity(CLERK_ONE), &email("one@example.com"))
+            .expect("Made"),
+    );
+    // A call cut off after the flag: the flag set and no admins' item.
+    let mut flagged = user_item(user.id(), "one@example.com", None);
+    flagged.insert("admin".to_owned(), AttributeValue::Bool(true));
+    harness.put_item(&table, flagged);
+    assert_eq!(store.admins().expect("Reads"), Vec::new());
+    store.set_admin(user.id(), true).expect("Set");
+    assert_eq!(store.admins().expect("Reads"), vec![*user.id()]);
+    // An admins' item for a user who is not one, with `admin` false put by hand.
+    let mut cleared = user_item(user.id(), "one@example.com", None);
+    cleared.insert("admin".to_owned(), AttributeValue::Bool(false));
+    harness.put_item(&table, cleared);
+    assert!(
+        !store
+            .user(user.id())
+            .expect("Reads")
+            .expect("A user")
+            .is_admin()
+    );
+    store.set_admin(user.id(), false).expect("Cleared");
+    assert_eq!(store.admins().expect("Reads"), Vec::new());
+}
+
+#[test]
+fn an_admins_flag_survives_the_other_writes_and_a_write_made_at_once_keeps_it() {
+    let harness = start!();
+    let (mut store, table) = harness.store_and_table();
+    for round in 0..10 {
+        let user = made(
+            store
+                .make_user(
+                    &identity(&format!("user_2exampleAdmin{round}")),
+                    &email("one@example.com"),
+                )
+                .expect("Made"),
+        );
+        let barrier = Barrier::new(2);
+        std::thread::scope(|scope| {
+            let mut first = harness.store_over(&table);
+            let mut second = harness.store_over(&table);
+            let (barrier, id) = (&barrier, user.id());
+            scope.spawn(move || {
+                barrier.wait();
+                first.set_admin(id, true).expect("Written");
+            });
+            scope.spawn(move || {
+                barrier.wait();
+                second
+                    .set_time_zone(id, Some(&zone("Europe/Lisbon")))
+                    .expect("Written");
+            });
+        });
+        let stored = store.user(user.id()).expect("Reads").expect("A user");
+        assert!(stored.is_admin(), "Round {round}");
+        assert_eq!(
+            stored.time_zone(),
+            Some(&zone("Europe/Lisbon")),
+            "Round {round}"
+        );
+        let moved = store
+            .refresh_email(user.id(), &email("moved@example.com"))
+            .expect("Written")
+            .expect("A user");
+        assert!(moved.is_admin(), "Round {round}");
+    }
+}
+
+#[test]
+fn an_admins_item_that_breaks_a_rule_is_refused_and_its_error_holds_no_address() {
+    let harness = start!();
+    let (store, table) = harness.store_and_table();
+    let id = UserId::random();
+    let mut item = admins_item(&id);
+    item.insert("email".to_owned(), s("someone@example.com"));
+    harness.put_item(&table, item);
+    let error = store.admins().expect_err("Refused");
+    let text = format!("{error} {error:?}");
+    assert!(!text.contains("example.com"), "{text}");
 }
 
 #[test]
