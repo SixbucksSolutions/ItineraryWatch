@@ -3291,3 +3291,14 @@ PRs, #97 to #100, within D147 to D149. Terry MAY overrule any of them.
   give each of `store::SettingsError`'s cases its own 400 code and words** (PR #97).
 - **For E0.9-T02-S02:** the notifier MUST skip an `ADMINS` entry whose user is missing or not marked
   an admin, which closes the gap a login cut off between its two writes leaves.
+
+## D151: v0.9's T01 cap is raised to 9 hours
+
+**Terry, 2026-12-07**: "Cap 9 hours", on the architect's proposal of 6.5. By about 5:15am EST
+`v0.9-T01` had used about 4 hours of its 3.75, about 3 of them waiting overnight for
+`ITINERARYWATCH_INSTANCE` before its cards were moved to Needs Terry (D107), with three merges
+and their deploys still to run.
+
+- **`v0.9-T01`'s cap is 9 hours**, set by hand.
+- **So `v0.9`'s cap becomes 28.25 hours** by D107, which counts a turn whose cap Terry set by hand
+  at that cap: 23, less T01's 3.75, plus its 9.
