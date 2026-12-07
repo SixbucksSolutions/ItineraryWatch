@@ -14,8 +14,8 @@
 //! - **A summary is made only when at least one of the watch's searches was read that day and
 //!   changed** (D6, D7). A day of reads with no change is quiet, and [`summarize`] returns `None`.
 //! - **A failure alone MUST NOT email a user** (D9): a day on which every search failed, had no
-//!   check, or is not one the checker checks, and nothing changed, is `None` too. The owner's alert
-//!   (the `alert` crate, E0.6-T01-S02) covers it.
+//!   check, or is not one the checker checks, and nothing changed, is `None` too. The admins'
+//!   alert (the `alert` crate, E0.6-T01-S02, E0.9-T02-S02) covers it.
 //! - **A summary sent anyway lists every search of the watch that could not be checked, and why in
 //!   a few words** (D9, D96): a failed check by its D9 reason, never its detail; a search with no
 //!   check for the day; and a URL the checker does not check, so that none fails silently (D96).
@@ -45,7 +45,7 @@
 //!   `Changes found on <YYYY-MM-DD>, UTC.` A summary reports what changed on a day, which a
 //!   check's time does not change, and D96, 5 would show a check's time in each recipient's own
 //!   zone: without one, the crate takes no time zone, and one text serves every recipient of the
-//!   watch. The owner's alert (the `alert` crate, E0.6-T01-S02) is where a check's time is shown,
+//!   watch. The admins' alert (the `alert` crate, E0.6-T01-S02) is where a check's time is shown,
 //!   and that crate owns time zones: T02's notifier MAY add each check's time to a summary, in the
 //!   recipient's own zone, through it; this crate never does.
 //!

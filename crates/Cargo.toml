@@ -26,7 +26,7 @@ aws-sdk-sqs = { version = "1.123.0", default-features = false, features = ["defa
 aws-sdk-sesv2 = { version = "1.150.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
 # The request and response types the readers' transports share (E0.2-T03), as reqwest uses them.
 http = "1.5.0"
-# Time zones for the owner's alert email (E0.6-T01-S02), with the IANA database compiled in: no feature
+# Time zones for the admins' alert email (E0.6-T01-S02), with the IANA database compiled in: no feature
 # that reads the system's zone database (`tz-system`, `tzdb-zoneinfo`, `tzdb-concatenated`) is on, since
 # Lambda's runtime may lack it. `tzdb-bundle-always` is the whole database in the binary.
 jiff = { version = "1.0.3", default-features = false, features = ["std", "tzdb-bundle-always"] }
