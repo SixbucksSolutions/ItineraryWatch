@@ -262,11 +262,12 @@ NOTIFIER_BINARY = "notifier-lambda"
 # function's are. Terry's instance, with its two searches, one watch and one admin, makes
 # 2 + 2 + 2 x 3 + 6 + 9 = 25 calls before its sends and version reads; at the full 15 s each that
 # is 375 s, and with 30 s for the start, the clients and the answer, 405 s, which leaves 495 s, 33
-# more calls at their full 15 s, for the sends, version reads and id reads. A call within the region takes tens of milliseconds,
-# so 900 s holds thousands. Running out costs a watch's day, never a duplicate: a watch is claimed
-# before its sends, so one cut off after its claim is reported as a claim with no result and never
-# sent again by itself (D96), and one never reached stays unclaimed, for a later run that day, such
-# as `summary-run.yml`'s. `tests/test_notifier.py` pins the sum.
+# more calls at their full 15 s, for the sends, version reads and id reads. A call within the
+# region takes tens of milliseconds, so 900 s holds thousands. Running out costs a watch's day,
+# never a duplicate: a watch is claimed before its sends, so one cut off after its claim is reported
+# as a claim with no result and never sent again by itself (D96), and one never reached stays
+# unclaimed, for a later run that day, such as `summary-run.yml`'s. `tests/test_notifier.py` pins
+# the sum.
 NOTIFIER_ADMINS_CALLS = 2
 NOTIFIER_WATCHES_CALLS = 2
 NOTIFIER_ALERT_CALLS_PER_SEARCH = 3
