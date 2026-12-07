@@ -12,7 +12,6 @@ import pytest
 from aws_cdk import Stack
 from aws_cdk.assertions import Template
 
-from app import build
 from itinerarywatch_infra.app_stack import (
     CELEBRITY_MAX_REQUESTS,
     CELEBRITY_READ_SECONDS,
@@ -45,6 +44,7 @@ from itinerarywatch_infra.config import (
     CHECKS_BEFORE_BACKSTOP_MINUTES,
     NOTIFIER_BACKSTOP_MINUTES,
 )
+from tests.instance import build_with
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -79,7 +79,7 @@ def _placeholder_account(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _template(context: Mapping[str, object] | None = None) -> Template:
     # No asset is bundled, so that the tests build no Rust; `cdk synth` in CI builds it.
-    app = build({"aws:cdk:bundling-stacks": [], **(context or {})})
+    app = build_with(context)
     stack = app.node.find_child(APP)
     assert isinstance(stack, Stack)
     return Template.from_stack(stack)
@@ -445,7 +445,7 @@ def test_the_visibility_timeout_is_six_times_the_checkers_and_retention_a_day() 
 
 def test_the_stack_exposes_the_queue_for_the_api() -> None:
     """E0.7-T04-S02 grants the API's role a send on `checks_queue`."""
-    app = build({"aws:cdk:bundling-stacks": []})
+    app = build_with()
     stack = app.node.find_child(APP)
     assert stack.checks_queue.node.id == "ChecksQueue"  # type: ignore[attr-defined]
 
@@ -603,12 +603,12 @@ def test_the_dispatchers_role_queries_the_table_sends_to_the_queue_and_logs() ->
 
 
 def test_the_dispatchers_schedule_runs_at_the_configured_time_with_no_retry() -> None:
-    """10:00 UTC by default, `{}`, no flexible window, no retry, its own role."""
+    """The instance's time, 09:30 UTC in the example, `{}`, no flexible window, no retry."""
     template = _template()
     function_id, _ = _function_named(template, DISPATCHER)
     role_id, role = _role(template, DISPATCHER_SCHEDULE_ROLE)
     schedule = _schedule(template, DISPATCHER_SCHEDULE)
-    assert schedule["ScheduleExpression"] == "cron(0 10 * * ? *)"
+    assert schedule["ScheduleExpression"] == "cron(30 9 * * ? *)"
     assert schedule["ScheduleExpressionTimezone"] == "UTC"
     assert schedule["FlexibleTimeWindow"] == {"Mode": "OFF"}
     assert schedule["State"] == "ENABLED"
@@ -703,7 +703,7 @@ def test_synthesis_refuses_a_time_too_close_to_or_after_the_backstop(time: str) 
     with pytest.raises(
         ValueError, match=r"checkerScheduleTime is not valid: .* MUST be 11:45 or earlier"
     ):
-        build({"aws:cdk:bundling-stacks": [], "checkerScheduleTime": time})
+        build_with({"checkerScheduleTime": time})
 
 
 @pytest.mark.parametrize(
@@ -712,13 +712,13 @@ def test_synthesis_refuses_a_time_too_close_to_or_after_the_backstop(time: str) 
         ({"checkerScheduleTime": "10"}, "is not HH:MM"),
         ({"checkerScheduleTime": "24:00"}, "is not HH:MM"),
         ({"checkerScheduleTime": "9:00"}, "is not HH:MM"),
-        ({"checkerScheduleTime": 1000}, "MUST be a string"),
+        ({"checkerScheduleTime": 1000}, "is not a string"),
     ],
 )
 def test_synthesis_refuses_a_bad_checker_context(context: dict[str, object], words: str) -> None:
     """A malformed time stops synthesis, naming what is wrong."""
-    with pytest.raises((ValueError, TypeError), match=words):
-        build({"aws:cdk:bundling-stacks": [], **context})
+    with pytest.raises(ValueError, match=words):
+        build_with(context)
 
 
 def test_a_checker_searches_context_is_ignored() -> None:

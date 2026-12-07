@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from aws_cdk import CfnOutput, Duration, Environment, IStackSynthesizer, RemovalPolicy, Stack
+from aws_cdk import CfnOutput, Duration, IStackSynthesizer, RemovalPolicy, Stack
 from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
@@ -49,12 +49,13 @@ from itinerarywatch_infra.config import (
     api_config,
     checker_config,
     email_config,
+    environment,
 )
 
 if TYPE_CHECKING:
     from constructs import Construct
 
-    from itinerarywatch_infra.config import CheckerConfig, EmailConfig
+    from itinerarywatch_infra.config import CheckerConfig, EmailConfig, Instance
 
 # The numbers a read's timeouts come from (E0.4-T01-S02, E0.5-T03-S02). Each transport sets
 # reqwest's blocking `timeout` of 15 seconds (`celebrity` and `norwegian`, `src/transport.rs`), but
@@ -369,19 +370,20 @@ class AppStack(Stack):
         scope: Construct,
         construct_id: str,
         *,
-        env: Environment,
         synthesizer: IStackSynthesizer,
         github_subject: str,
+        instance: Instance,
     ) -> None:
-        """Create the stack in `env`, with the history role trusting `github_subject` only.
+        """Create the stack in the instance's region; its history role trusts `github_subject`.
 
-        The dispatcher's schedule time is read from the app's context and checked
-        (`config.checker_config`), so that synthesis stops on a bad one.
+        Its environment (`config.environment`), the dispatcher's schedule time, SES's domain and
+        sender, and the API's settings are the instance's values, checked when they were read
+        (`config.parse_instance`).
         """
         super().__init__(
             scope,
             construct_id,
-            env=env,
+            env=environment(instance),
             synthesizer=synthesizer,
             tags={PROJECT_TAG_KEY: PROJECT_TAG_VALUE},
         )
@@ -394,14 +396,14 @@ class AppStack(Stack):
             "GitHubOidcProvider",
             f"arn:aws:iam::{self.account}:oidc-provider/{GITHUB_OIDC_HOST}",
         )
-        config = checker_config(self)
+        config = checker_config(instance)
         self.checks_queue = self._checks_queue()
         rehearsal = self._rehearsal()
         history = self._history()
-        email = email_config(self)
+        email = email_config(instance)
         # The API's settings, the web app's origin among them, which the notifier's sailing links
         # name too (E0.8-T03-S02, D124).
-        api = api_config(self)
+        api = api_config(self, instance)
         identity = self._email_identity(email)
         notifier = self._notifier(email, identity, api.web_origin)
         self._notifier_schedule(notifier, config)

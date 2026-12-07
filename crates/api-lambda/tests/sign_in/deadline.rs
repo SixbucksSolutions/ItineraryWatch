@@ -1,6 +1,7 @@
 //! The request's deadline (E0.7-T04-S02, D111, D113): a store or a queue whose calls never end is
 //! cut off at its deadline, so that the API answers before API Gateway's 29 seconds; and the
-//! configuration the stack sets for Terry's instance (D114) is the one the function accepts.
+//! configuration the stack sets from an instance's values (D147, 6) is the one the function
+//! accepts.
 
 use std::time::{Duration, Instant};
 
@@ -118,27 +119,28 @@ fn a_watch_whose_queue_never_answers_is_made_and_its_search_not_queued() {
     assert!(took < Duration::from_secs(5), "{took:?}");
 }
 
-/// Terry's Clerk settings as the stack sets them (D106, D114): `fixtures/clerk/settings.json` and
-/// `public-key.pem`, which `infra/tests/test_api.py` checks are the stack's own defaults, as the
-/// function receives them.
+/// The Clerk settings the stack sets from an instance's values (D106, D147 6), read from
+/// `instance.example.json` at the repository's root, the file CI synthesizes with:
+/// `infra/tests/test_api.py` checks that the stack sets exactly its issuer, its key and its web
+/// origin, so the function's configuration is checked against what the stack sets, not a copy.
 #[test]
-fn the_stacks_clerk_settings_for_terrys_instance_are_accepted() {
-    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/clerk");
-    let pem = std::fs::read_to_string(fixtures.join("public-key.pem")).expect("The key's fixture");
-    assert!(pem.ends_with("-----END PUBLIC KEY-----\n"));
-    assert_eq!(pem.lines().count(), 11);
-    let settings: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(fixtures.join("settings.json")).expect("The settings' fixture"),
-    )
-    .expect("The settings' fixture is JSON");
+fn the_stacks_clerk_settings_from_the_example_instance_are_accepted() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../instance.example.json");
+    let instance: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).expect("The example instance"))
+            .expect("The example instance is JSON");
     let text = |key: &str| {
-        settings[key]
+        instance[key]
             .as_str()
-            .unwrap_or_else(|| panic!("The fixture's {key}"))
+            .unwrap_or_else(|| panic!("The example's {key}"))
             .to_owned()
     };
-    let issuer = text("issuer");
-    let parties = settings["authorizedParties"].to_string();
+    let pem = text("clerkPublicKey");
+    assert!(pem.starts_with("-----BEGIN PUBLIC KEY-----\n"));
+    assert!(pem.ends_with("-----END PUBLIC KEY-----\n"));
+    let issuer = text("clerkIssuer");
+    let web_origin = text("webOrigin");
+    let parties = serde_json::json!([web_origin]).to_string();
     let variables = |name: &str| {
         Some(match name {
             "ITINERARYWATCH_TABLE" => "itinerarywatch-data".to_owned(),
@@ -154,10 +156,8 @@ fn the_stacks_clerk_settings_for_terrys_instance_are_accepted() {
     };
     let config = config_from(variables).expect("The stack's configuration");
     assert_eq!(config.token.public_key_pem, pem);
+    assert_eq!(config.token.issuer, issuer);
     // The web app's origin alone since E0.8-T04-S01 (D139): the API's own is no party.
-    assert_eq!(
-        config.token.authorized_parties,
-        ["https://itinerarywatch.com"]
-    );
+    assert_eq!(config.token.authorized_parties, [web_origin]);
     Api::new(&config.token).expect("The key and settings are accepted");
 }

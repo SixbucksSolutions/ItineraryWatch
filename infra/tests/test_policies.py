@@ -13,10 +13,13 @@ from itinerarywatch_infra.config import (
     CFN_EXEC_POLICY_NAME,
     NAME_PREFIX,
     PERMISSIONS_BOUNDARY_NAME,
-    REGION,
 )
 
 POLICIES = Path(__file__).parent.parent / "policies"
+# The region the policy files are written for, which each regional ARN and condition in them
+# names. They hold the region and the bootstrap's qualifier as they are applied to the first
+# instance's account (D147, 8); how another instance's are written is open (E0.9-T01-S01's PR).
+REGION = "us-east-2"
 # The execution policy is split in two files, attached together to the execution role.
 EXECUTION = (CFN_EXEC_POLICY_NAME, CFN_EXEC_2_POLICY_NAME)
 NAMES = (*EXECUTION, PERMISSIONS_BOUNDARY_NAME)
@@ -380,7 +383,7 @@ def test_nothing_can_assume_the_lookup_role(name: str) -> None:
             "logs:PutLogEvents",
             f"arn:aws:logs:us-east-2:{ACCOUNT}:log-group:/aws/lambda/itinerarywatch-a:log-stream:s",
         ),
-        ("ses:SendEmail", f"arn:aws:ses:us-east-2:{ACCOUNT}:identity/itinerarywatch.com"),
+        ("ses:SendEmail", f"arn:aws:ses:us-east-2:{ACCOUNT}:identity/example.com"),
         (
             "secretsmanager:GetSecretValue",
             f"arn:aws:secretsmanager:us-east-2:{ACCOUNT}:secret:itinerarywatch-c-1",
@@ -421,7 +424,7 @@ def test_the_boundary_allows_nothing_outside_the_project(action: str, resource: 
 REQUEST_TAG = {"StringEquals": {"aws:RequestTag/project": "itinerarywatch"}}
 RESOURCE_TAG = {"StringEquals": {"aws:ResourceTag/project": "itinerarywatch"}}
 API = "arn:aws:apigateway:us-east-2::"
-IDENTITY = f"arn:aws:ses:us-east-2:{ACCOUNT}:identity/itinerarywatch.com"
+IDENTITY = f"arn:aws:ses:us-east-2:{ACCOUNT}:identity/example.com"
 CONFIGURATION_SET = f"arn:aws:ses:us-east-2:{ACCOUNT}:configuration-set/itinerarywatch-mail"
 
 
@@ -445,9 +448,9 @@ def test_creating_an_api_or_domain_needs_the_project_tag_in_the_request(collecti
         "/restapis/a1b2c3d4e5/deployments",
         "/restapis/a1b2c3d4e5/resources/r1/methods/GET",
         # A domain name and its mappings, which inherit its tags.
-        "/domainnames/api.itinerarywatch.com",
-        "/domainnames/api.itinerarywatch.com/basepathmappings",
-        "/domainnames/api.itinerarywatch.com/apimappings/m1",
+        "/domainnames/api.example.com",
+        "/domainnames/api.example.com/basepathmappings",
+        "/domainnames/api.example.com/apimappings/m1",
         # An HTTP API itself.
         "/apis/a1b2c3d4e5",
     ],
@@ -1404,7 +1407,7 @@ API_FUNCTION = f"arn:aws:lambda:us-east-2:{ACCOUNT}:function:itinerarywatch-api"
 API_EXECUTION_ROLE = f"arn:aws:iam::{ACCOUNT}:role/itinerarywatch-api-execution"
 API_LOG_GROUP = f"arn:aws:logs:us-east-2:{ACCOUNT}:log-group:/aws/lambda/itinerarywatch-api"
 HTTP_API = f"{API}/apis/a1b2c3d4e5"
-API_DOMAIN = f"{API}/domainnames/api.itinerarywatch.com"
+API_DOMAIN = f"{API}/domainnames/api.example.com"
 # The handlers' permissions in CloudFormation's registry schemas for `us-east-2`
 # (`aws-apigatewayv2-*.json` and `aws-lambda-permission.json` in
 # https://schema.cloudformation.us-east-2.amazonaws.com/CloudformationSchema.zip, 2026-12-04), each
@@ -1673,7 +1676,7 @@ def test_no_deploy_can_read_change_or_delete_a_certificate(action: str) -> None:
     `UnscopedInRegion` after D115, was dropped by E0.9-T01-S02 (D117, D147, 8).
     """
     certificate = (
-        f"arn:aws:acm:us-east-2:{ACCOUNT}:certificate/52d0e0c9-0000-4000-8000-000000000000"
+        f"arn:aws:acm:us-east-2:{ACCOUNT}:certificate/00000000-0000-4000-8000-000000000002"
     )
     assert not _allows(EXECUTION, action, certificate)
     assert not [

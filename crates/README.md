@@ -347,7 +347,7 @@ cargo lambda build --release --arm64 --locked
   leaves its sailing unlinked too, and the summary MUST still be sent** (a link is optional, D141,
   4): the run logs a warning of its own, with the count of such sailings, that says the ids could
   not be read, so that a read failure is told apart from a missing id. **The application stack
-  sets it to `webOrigin`, `https://itinerarywatch.com`, since E0.8-T03-S02**, the story that made
+  sets it to the instance's `webOrigin` since E0.8-T03-S02**, the story that made
   the sailing's history page, so that no real summary linked to a page that did not exist yet;
   synthesis refuses a `webOrigin` this check could refuse (`infra/README.md`, D124).
 - **`{}` is the day's run**: the UTC day the clock reads as the invocation starts, **the day's
@@ -605,10 +605,11 @@ cargo lambda build --release --arm64 --locked
   `PutItem` is a 500, and a send cut after the write leaves the answer a success, its search logged
   with the code `deadline`, for the next day's dispatcher. `tests/sign_in/deadline.rs` checks both
   over a store and a queue whose calls never end.
-- **The stack's Clerk settings for Terry are tested here too**: `tests/sign_in/deadline.rs` reads
-  `fixtures/clerk/public-key.pem`, D114's key byte for byte, which `infra/` sets as
-  `ITINERARYWATCH_CLERK_PUBLIC_KEY`, and checks that `config_from` and `Api::new` accept it with
-  the stack's issuer and parties.
+- **The stack's Clerk settings are tested here too**: `tests/sign_in/deadline.rs` reads the
+  `clerkPublicKey`, `clerkIssuer` and `webOrigin` of `instance.example.json`, at the repository's
+  root, which `infra/`'s tests synthesize with and set as `ITINERARYWATCH_CLERK_PUBLIC_KEY`,
+  `ITINERARYWATCH_CLERK_ISSUER` and the one authorized party, and checks that `config_from` and
+  `Api::new` accept them (E0.9-T01-S01).
 - **Its tests sign their tokens with an RSA key made at test time**; no private key MAY be
   committed, and no test MAY reach Clerk, AWS or a cruise line; the watches' tests run over
   `watch::MemoryWatchStore`, `account::MemoryAccountStore`, `history::MemoryStore`, seeded through
