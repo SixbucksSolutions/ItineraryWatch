@@ -226,6 +226,7 @@ fn record(history: &mut MemoryStore, search: &SearchId, day: Date, seconds: i64,
         day,
         read_at: UtcSeconds(epoch(day, seconds)),
         requests: 1,
+        elapsed_ms: None,
         outcome,
     };
     record_check(history, search, &check).expect("The check is recorded");

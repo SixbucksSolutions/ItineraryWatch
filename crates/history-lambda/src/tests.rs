@@ -169,6 +169,7 @@ fn it_reads_each_searchs_history_from_the_store() {
         day: Date::new(2026, 12, 1).expect("A real date"),
         read_at: UtcSeconds(1_796_119_200),
         requests: 1,
+        elapsed_ms: None,
         outcome: Outcome::Failed(Failure {
             reason: FailureReason::Refused,
             detail: "Akamai refused the request".to_owned(),

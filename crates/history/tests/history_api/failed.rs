@@ -48,6 +48,7 @@ fn a_failed_check_records_its_reason_detail_time_and_requests() {
         day: day(4),
         read_at: ten_am(4),
         requests: 3,
+        elapsed_ms: None,
         outcome: Outcome::Failed(Failure {
             reason: FailureReason::Incomplete,
             detail: "The search held more than 120 cruises.".to_owned(),

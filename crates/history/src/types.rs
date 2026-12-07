@@ -93,6 +93,9 @@ pub struct Check {
     pub read_at: UtcSeconds,
     /// How many requests the adapter made.
     pub requests: u32,
+    /// How long the search's read took, in whole milliseconds (E0.9-T02-S03, D147, 5), or `None`
+    /// for a check stored before v0.9.
+    pub elapsed_ms: Option<u64>,
     /// What the read gave.
     pub outcome: Outcome,
 }
@@ -206,8 +209,26 @@ pub struct CheckRecord {
     pub read_at: UtcSeconds,
     /// How many requests the adapter made.
     pub requests: u32,
+    /// How long the search's read took, in whole milliseconds (E0.9-T02-S03, D147, 5). **It is
+    /// left out of the stored item when `None`, and an item without it reads as `None`**, so that
+    /// every reader still reads a check stored before v0.9. **A value present that is not a whole
+    /// number from 0 up, `NULL` included, makes the check unreadable**, as any malformed field does.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_elapsed_ms"
+    )]
+    pub elapsed_ms: Option<u64>,
     /// What the read gave.
     pub result: CheckResult,
+}
+
+/// Reads a check's `elapsedMs` when it is present: a whole number from 0 up, and nothing else,
+/// not even `null` (an absent field is [`None`], by the field's `default`).
+fn present_elapsed_ms<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u64>, D::Error> {
+    u64::deserialize(deserializer).map(Some)
 }
 
 /// What a stored check's read gave. On the wire it is tagged by `outcome`: `"read"` with
@@ -325,6 +346,7 @@ mod tests {
             day,
             read_at: UtcSeconds(1_796_000_000),
             requests: 2,
+            elapsed_ms: None,
             result: CheckResult::Failed(Failure {
                 reason: FailureReason::OtherMarket,
                 detail: "The site answered for another market".to_owned(),
@@ -348,6 +370,45 @@ mod tests {
             serde_json::from_value::<CheckResult>(written).expect("It reads back"),
             ok
         );
+    }
+
+    #[test]
+    fn a_checks_time_is_written_when_known_and_read_as_optional() {
+        let day = Date::new(2026, 12, 1).expect("A real date");
+        let mut check = CheckRecord {
+            day,
+            read_at: UtcSeconds(1_796_000_000),
+            requests: 2,
+            elapsed_ms: Some(1_234),
+            result: CheckResult::Read { sailings: 3 },
+        };
+        let written = serde_json::to_value(&check).expect("A check serialises");
+        assert_eq!(written["elapsedMs"], json!(1_234));
+        assert_eq!(
+            serde_json::from_value::<CheckRecord>(written).expect("It reads back"),
+            check
+        );
+        check.elapsed_ms = None;
+        let written = serde_json::to_value(&check).expect("A check serialises");
+        assert!(written.get("elapsedMs").is_none(), "{written}");
+        assert_eq!(
+            serde_json::from_value::<CheckRecord>(written).expect("An older check reads"),
+            check
+        );
+    }
+
+    #[test]
+    fn a_checks_time_that_is_not_a_whole_number_makes_it_unreadable() {
+        for bad in [json!(-1), json!(1.5), json!("12"), json!(null), json!(true)] {
+            let item = json!({
+                "day": "2026-12-01", "readAt": 1, "requests": 1, "elapsedMs": bad,
+                "result": { "outcome": "read", "sailings": 0 },
+            });
+            assert!(
+                serde_json::from_value::<CheckRecord>(item).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

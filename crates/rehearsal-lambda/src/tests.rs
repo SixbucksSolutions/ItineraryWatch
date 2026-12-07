@@ -680,6 +680,7 @@ fn step_1_empties_the_table_and_sets_the_baseline() {
             day: day(1),
             read_at: ten_am(1),
             requests: 1,
+            elapsed_ms: None,
             result: CheckResult::Read { sailings: 6 },
         }
     );
@@ -702,6 +703,7 @@ fn step_1_empties_the_table_and_sets_the_baseline() {
             day: day(1),
             read_at: UtcSeconds(ten_am(1).0 + 900),
             requests: 3,
+            elapsed_ms: None,
             result: CheckResult::Read { sailings: 1 },
         }
     );
@@ -797,6 +799,7 @@ fn step_2_shows_one_changed_one_new_and_one_removed() {
             day: day(2),
             read_at: UtcSeconds(ten_am(2).0 + 900),
             requests: 3,
+            elapsed_ms: None,
             result: CheckResult::Read { sailings: 1 },
         }
     );

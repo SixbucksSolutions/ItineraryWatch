@@ -479,6 +479,7 @@ impl World {
                 FIRST_DAY_SECONDS + (i64::from(of_month) - 1) * 86_400 + 36_000 + minutes_after_ten,
             ),
             requests: 1,
+            elapsed_ms: None,
             outcome,
         };
         record_check(&mut self.history, &self.searches[index].id, &check)
@@ -2381,6 +2382,7 @@ fn a_watchs_search_on_no_other_watch_is_still_checked() {
             day: day(of_month),
             read_at: run_at(of_month),
             requests: 1,
+            elapsed_ms: None,
             outcome: CheckOutcome::Read(vec![eclipse(departure)]),
         };
         record_check(&mut world.history, &solo, &check).expect("Recorded");
