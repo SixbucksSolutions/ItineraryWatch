@@ -39,21 +39,17 @@ RFC 2119 keywords; the capitals are load-bearing.
    merged as 57ae8c9, #87 is moved to Ready For Review, its dev lead was archived on Terry's
    "Yes, archive", and `v0.8-T05` is out of `scripts/milestones.json`, the keeper told to send
    `stop`. **v0.8 is not accepted after T05**: T06 comes first (D141).
-7. **Start v0.8's T06, sailings by UUIDv4 id, on Terry's "Start T06"** (D140, D141, D142;
-   E0.8-T06-S01 in [docs/epics/v0.8.md](epics/v0.8.md)). Terry asked for it during the demo; a
-   sailing's versions stay numbered (D142). **Its story card is #88**, in Ready For Work and in
-   `v0.8`'s tickets, and epic card #76's description is refreshed. **The keeper makes its plan
-   lease at the turn boundary, in D80's order**, once T05's dev lead is archived, on Terry's
-   "Start T06" relayed to it. **Terry said "Start T06" on 2026-12-06 after T05's archive**, and
-   the keeper was asked for the lease; its brief is at
-   `/home/ubuntu/.cache/itinerarywatch-briefs/t06-brief.md` on the host. The keeper's GO-AHEAD
-   came with its lease, and on Terry's "start t06 dev lead" **its dev lead, "ItineraryWatch v0.8
-   T06 dev lead (EC2)", has run since 7:20pm EST at Opus/high**, with `v0.8-T06` in
-   `scripts/milestones.json`. **v0.8's cap is 38
-   hours**, on Terry's word (D141). After T06's deploy, Terry checks it with the architect as D141
-   says, and the outcome is added to `docs/runs/v0.8-web-app.md`. Then Terry's acceptance of v0.8.
+7. **v0.8's T06, sailings by UUIDv4 id, is done** (D140 to D146; E0.8-T06-S01, card #88). PR #95
+   merged as fb9cc31 and deployed at 8:29pm EST on 2026-12-06, its backfill giving all 19 stored
+   sailings ids; Terry's check passed by about 8:52pm; its record, PR #96, merged as d9d976f. Its
+   dev lead was archived on Terry's "Yes, archive", and `v0.8-T06` is out of
+   `scripts/milestones.json`, the keeper told to send `stop`. **v0.8 is accepted when Terry moves
+   its cards to Completed** (D146): then the keeper moves epic #76 out of In Progress and tells the
+   architect, which removes `v0.8` from `scripts/milestones.json` for the keeper's `stop`.
 8. **Check the first summary that carries sailing links** (D120, 2; D138), due from the notifier's
-   run at 10:30am UTC on 2026-12-07, when Terry has one: each link opens its sailing's page.
+   run at 10:30am UTC on 2026-12-07, when Terry has one: **each link is an id link,
+   `/sailings/<uuid>`** (D144, 2), and opens its sailing's page. Its outcome is added to step g of
+   `docs/runs/v0.8-web-app.md`.
 
 ## How the work is run
 
