@@ -16,6 +16,18 @@ describe("resolve", () => {
     expect(resolve("/privacy")).toEqual({ page: "privacy", params: {} });
   });
 
+  // The admin page (E0.9-T03-S01): `/admin` alone; the page itself is "Not found" to all but an admin.
+  it("shows the admin page at /admin", () => {
+    expect(resolve("/admin")).toEqual({ page: "admin", params: {} });
+  });
+
+  it.each(["/admin/", "/admin/searches", "/Admin", "/admins"])(
+    "shows Not found at %j",
+    (pathname: string) => {
+      expect(resolve(pathname)).toEqual({ page: "notFound", params: {} });
+    },
+  );
+
   // A sailing's history by its UUIDv4 id (E0.8-T03-S02, E0.8-T06-S01, D140).
   it("shows a sailing's history at /sailings/{id}, for a UUIDv4 in lowercase", () => {
     expect(resolve(`/sailings/${SAILING_ID}`)).toEqual({

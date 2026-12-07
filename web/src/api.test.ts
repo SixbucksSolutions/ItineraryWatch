@@ -18,7 +18,7 @@ describe("the API's routes", () => {
     const { api } = signedIn(fake.fetch);
     expect(await api.login()).toEqual({
       ok: true,
-      value: { id: USER_ID, timeZone: "Europe/Lisbon" },
+      value: { id: USER_ID, timeZone: "Europe/Lisbon", admin: false },
     });
     expect(fake.sent).toEqual([
       {
@@ -34,7 +34,10 @@ describe("the API's routes", () => {
   it("reads the caller's user with GET /users/{id}", async () => {
     const fake = new FakeFetch({ status: 200, body: userJson(null) });
     const { api } = signedIn(fake.fetch);
-    expect(await api.user(USER_ID)).toEqual({ ok: true, value: { id: USER_ID, timeZone: null } });
+    expect(await api.user(USER_ID)).toEqual({
+      ok: true,
+      value: { id: USER_ID, timeZone: null, admin: false },
+    });
     expect(fake.sent[0]?.url).toBe(`${API_ORIGIN}/users/${USER_ID}`);
     expect(fake.sent[0]?.method).toBe("GET");
   });
@@ -47,11 +50,11 @@ describe("the API's routes", () => {
     const { api } = signedIn(fake.fetch);
     expect(await api.setTimeZone(USER_ID, "Asia/Tokyo")).toEqual({
       ok: true,
-      value: { id: USER_ID, timeZone: "Asia/Tokyo" },
+      value: { id: USER_ID, timeZone: "Asia/Tokyo", admin: false },
     });
     expect(await api.setTimeZone(USER_ID, null)).toEqual({
       ok: true,
-      value: { id: USER_ID, timeZone: null },
+      value: { id: USER_ID, timeZone: null, admin: false },
     });
     expect(fake.sent.map(({ method, contentType, body }) => [method, contentType, body])).toEqual([
       ["PATCH", "application/json", { timeZone: "Asia/Tokyo" }],
@@ -254,7 +257,23 @@ describe("a failure, in words", () => {
 
 describe("userOf", () => {
   it("reads a user with no timeZone field as having none", () => {
-    expect(userOf({ id: USER_ID })).toEqual({ id: USER_ID, timeZone: null });
+    expect(userOf({ id: USER_ID })).toEqual({ id: USER_ID, timeZone: null, admin: false });
+  });
+
+  // Only the JSON value `true` makes an admin (E0.9-T03-S01, the epic).
+  it("reads a user whose admin is true as an admin", () => {
+    expect(userOf(userJson(null, true))).toEqual({ id: USER_ID, timeZone: null, admin: true });
+  });
+
+  it.each([[false], [null], ["true"], [1], [{}], [[true]]])(
+    "reads a user whose admin is %j as no admin",
+    (admin: unknown) => {
+      expect(userOf(userJson(null, admin))?.admin).toBe(false);
+    },
+  );
+
+  it("reads a user with no admin field as no admin", () => {
+    expect(userOf({ id: USER_ID, timeZone: null })?.admin).toBe(false);
   });
 
   it.each([null, [], "text", { id: "" }, { id: 1 }])("refuses %j", (value: unknown) => {

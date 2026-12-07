@@ -20,7 +20,7 @@ describe("startSession", () => {
     expect(await start(true, fake.fetch)).toEqual(
       expect.objectContaining({
         kind: "signedIn",
-        user: { id: USER_ID, timeZone: "Europe/Lisbon" },
+        user: { id: USER_ID, timeZone: "Europe/Lisbon", admin: false },
       }),
     );
     expect(fake.sent.map(({ method, url }) => `${method} ${url}`)).toEqual([
