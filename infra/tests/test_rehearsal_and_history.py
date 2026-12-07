@@ -529,7 +529,7 @@ def test_the_invoker_may_only_invoke_its_four_functions() -> None:
 
 
 def test_the_invoker_follows_the_configured_repository() -> None:
-    """Another instance's repository and branch reach the invoker's trust, as the deploy role's do."""
+    """Another instance's repository and branch reach the invoker's trust, as the deploy role's."""
     _, role = _role(
         _template(
             {

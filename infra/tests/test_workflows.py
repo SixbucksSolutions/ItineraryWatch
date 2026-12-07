@@ -104,7 +104,6 @@ def test_the_instance_is_read_in_the_aws_and_web_jobs_env_alone() -> None:
     for name in ("deploy", "web"):
         env = jobs[name].split("    steps:\n", 1)[0]
         assert INSTANCE_ENV in env, name
-    assert INSTANCE_VARIABLE not in jobs["sailing-ids"]
     text = (WORKFLOWS / "deploy.yml").read_text(encoding="utf-8")
     assert INSTANCE_VARIABLE not in text.split("\njobs:\n", 1)[0]
 

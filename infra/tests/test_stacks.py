@@ -174,7 +174,7 @@ def test_the_application_stack_holds_the_functions_the_tables_and_nothing_else()
     domain while no certificate id is given (E0.7-T04-S02), and its asynchronous invocation's
     settings, its warming schedule and that schedule's role (E0.8-T02-S03) by `test_api.py`.
     """
-    template = _template(APP)
+    template = _template(APP, {"apiCertificateId": None})
     resources = template.to_json()["Resources"].values()
     assert sorted(resource["Type"] for resource in resources) == [
         "AWS::ApiGatewayV2::Api",
