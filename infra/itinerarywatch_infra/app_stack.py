@@ -244,6 +244,7 @@ NOTIFIER_BINARY = "notifier-lambda"
 # checker's DynamoDB calls are (`DYNAMODB_CALL_TIMEOUT`: 3 s to connect, 5 s an attempt, at most 3
 # attempts, 15 s a call in all), SES's `SendEmail` too (`crates/notifier-lambda`, `ses.rs`). A run
 # makes, at most:
+#   The settings, read first (E0.9-T02-S03, D152): one Query on `SETTINGS`             1 call
 #   The admins (E0.9-T02-S02): their one Query, a call a page, and each admin's user read,
 #   with Terry's one admin                                                            2 calls
 #   The watches, listed twice (D112): once for the day's searches and once to decide each
@@ -260,14 +261,15 @@ NOTIFIER_BINARY = "notifier-lambda"
 # The watches, their recipients, the admins and the day's changes are not configuration, so no sum
 # bounds every run, and the timeout is Lambda's longest, 900 s, as the checker's and the history
 # function's are. Terry's instance, with its two searches, one watch and one admin, makes
-# 2 + 2 + 2 x 3 + 6 + 9 = 25 calls before its sends and version reads; at the full 15 s each that
-# is 375 s, and with 30 s for the start, the clients and the answer, 405 s, which leaves 495 s, 33
-# more calls at their full 15 s, for the sends, version reads and id reads. A call within the
-# region takes tens of milliseconds, so 900 s holds thousands. Running out costs a watch's day,
-# never a duplicate: a watch is claimed before its sends, so one cut off after its claim is reported
-# as a claim with no result and never sent again by itself (D96), and one never reached stays
-# unclaimed, for a later run that day, such as `summary-run.yml`'s. `tests/test_notifier.py` pins
-# the sum.
+# 1 + 2 + 2 + 2 x 3 + 6 + 9 = 26 calls before its sends and version reads; at the full 15 s each
+# that is 390 s, and with 30 s for the start, the clients and the answer, 420 s, which leaves
+# 480 s, 32 more calls at their full 15 s, for the sends, version reads and id reads. A call within
+# the region takes tens of milliseconds, so 900 s holds thousands. Running out costs a watch's
+# day, never a duplicate: a watch is claimed before its sends, so one cut off after its claim is
+# reported as a claim with no result and never sent again by itself (D96), and one never reached
+# stays unclaimed, for a later run that day, such as `summary-run.yml`'s. `tests/test_notifier.py`
+# pins the sum.
+NOTIFIER_SETTINGS_CALLS = 1
 NOTIFIER_ADMINS_CALLS = 2
 NOTIFIER_WATCHES_CALLS = 2
 NOTIFIER_ALERT_CALLS_PER_SEARCH = 3

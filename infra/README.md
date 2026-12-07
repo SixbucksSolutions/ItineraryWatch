@@ -511,7 +511,7 @@ the boundary (`RolesWithBoundary`, `Roles`), all named `itinerarywatch-*`. At ru
   `lambda:UpdateFunctionConfiguration`, which `itinerarywatch-cfn-exec`'s `lambda:Update*` holds
   (D47).
 - **Its reserved concurrency is 1.** Two runs at once are safe, since every watch's day and the
-  owner's are claimed with a conditional write, but SES's sandbox sends at most one email a
+  admins' are claimed with a conditional write, but SES's sandbox sends at most one email a
   second, and a run sends its emails one after another. **So `summary-run.yml` invoked while the
   schedule's run is going is refused by Lambda**, and its job fails, to be run again; the
   schedule's own invocation is asynchronous, and Lambda keeps a throttled one and tries it again
@@ -527,11 +527,13 @@ the boundary (`RolesWithBoundary`, `Roles`), all named `itinerarywatch-*`. At ru
   policies:
   - **`ReadWriteWatches`**: `dynamodb:GetItem`, `dynamodb:Query` and `dynamodb:PutItem`, the three
     calls the notifier makes through `store::DynamoStore`, on `itinerarywatch-data` and
-    `itinerarywatch-rehearsal`. `GetItem` reads the owner, a day's check, a version, a day's claim
-    and a search's alert state; `Query` reads the watches and a search's changes; `PutItem` writes
-    a day's claim, its result and an alert state. **It deletes and scans nothing**, which
-    `tests/test_notifier.py` checks in the store's source. A day's run uses the data table alone; a
-    rehearsal reads the owner from the data table and its claims and states are in the rehearsal's.
+    `itinerarywatch-rehearsal`. `GetItem` reads a user (an admin's or an owned watch's), a day's
+    check, a version, a day's claim and a search's alert state; `Query` reads the settings, the
+    admins, the watches and a search's changes; `PutItem` writes a day's claim, its result and an
+    alert state. **It deletes and scans nothing**, which `tests/test_notifier.py` checks in the
+    store's source. A day's run uses the data table alone; a rehearsal reads the admins from the
+    data table and its claims and states are in the rehearsal's. **The admins' reads, from
+    E0.9-T02-S02, needed no new action**: they are a `Query` and `GetItem`s on the data table.
   - **`SendFromTheSender`**: `ses:SendEmail` on the domain's identity and on
     `identity/*@*`, the account's address identities, which no domain identity's name matches, on
     the condition that `ses:FromAddress` is the sender. **The address identities are there for
@@ -565,21 +567,23 @@ checker's constants: 3 seconds to connect, 5 an attempt, at most 3 attempts, 15 
 
 | Part | Calls |
 | --- | --- |
-| The owner, read once | 1 |
+| The settings, read once (E0.9-T02-S03, D152): one `Query` | 1 |
+| The admins (E0.9-T02-S02): one `Query` a page, and each admin's user read, with Terry's one admin | 2 |
 | The watches, listed twice (D112): once for the day's searches and once to decide each watch, one `Query` a call for each page of them | 2 × 1 a page |
 | Each configured search's alert: its state and its check read, its new state put | 3 a search |
-| The owner's day: its claim and the read of a lost one, the one email, and its result read, put and read again | 6 |
+| The admins' day: its claim and the read of a lost one, one email an admin, with Terry's one, and its result read, put and read again | 6 |
 | Each watch: for each of its searches, at most one a line (D2), its check and its day's changes read; its claim and the read of a lost one; its result read, put and read again | 2 × 2 + 2 + 3 = 9 a watch |
 | Each change of the day: the two versions it names | 2 a change |
 | Each recipient of a watch with a summary: one `SendEmail` | 1 a recipient |
+| Each admin beyond the first: their user read and their `SendEmail` | 2 an admin |
 
-- **The watches, their recipients and the day's changes are not configuration**, so no sum bounds
-  every run, and **the timeout is Lambda's longest, 900 seconds**, as the checker's and the history
-  function's are. Terry's instance, with two searches and one watch, makes 1 + 2 + 2 × 3 + 6 + 9 =
-  24 calls before its sends and version reads: 360 seconds at the full 15 each, and 390 with 30 for
-  the start, the clients and the answer, which leaves 510, 34 more calls at their full 15, for the
-  sends and version reads. A call within the region takes tens of milliseconds, so 900 seconds
-  holds thousands. `tests/test_notifier.py` pins the sum.
+- **The watches, their recipients, the admins and the day's changes are not configuration**, so no
+  sum bounds every run, and **the timeout is Lambda's longest, 900 seconds**, as the checker's and
+  the history function's are. Terry's instance, with two searches, one watch and one admin, makes
+  1 + 2 + 2 + 2 × 3 + 6 + 9 = 26 calls before its sends and version reads: 390 seconds at the full
+  15 each, and 420 with 30 for the start, the clients and the answer, which leaves 480, 32 more
+  calls at their full 15, for the sends and version reads. A call within the region takes tens of
+  milliseconds, so 900 seconds holds thousands. `tests/test_notifier.py` pins the sum.
 - **Running out costs a watch's day, never a duplicate**: a watch is claimed before its sends, so
   one cut off after its claim is reported as a claim with no result and never sent again by itself
   (D96), and one never reached stays unclaimed, for a later run that day, such as
@@ -596,7 +600,7 @@ invocation with the AWS CLI's retries off.
 
 - **Its one input is the run**: `day`, the day's run, which sends each v0.6 watch's recipients, and
   each owned watch's owner, exactly as the schedule's run does, or a rehearsal step, `1` to `4`,
-  which sends to the owner only and is run after `rehearsal-run.yml`'s same step. It is checked
+  which sends to the admins only and is run after `rehearsal-run.yml`'s same step. It is checked
   before any AWS step.
 - **It MUST NOT print an address, an email's body or a failure's detail anywhere** (D92): the
   answer is not printed to the log and no raw JSON is written to the job summary, unlike
@@ -605,20 +609,22 @@ invocation with the AWS CLI's retries off.
   `Unhandled`, alone, its answer not shown.
 - **Its job summary is `scripts/history_summary.py summary`**: the UTC day and the run, each
   watch's position, id, outcome, subject and sends by recipient position, each search's decision,
-  state, reason and alert, and the owner's email's outcome, subject, count of alerts and send,
+  state, reason and alert, and the admins' email's outcome, subject, count of alerts, admins and
+  skipped entries, and sends by admin position,
   with every id, reason and subject from the answer shown as inline code, so that no Markdown,
   link or HTML in a watch's title is rendered, and any `@` word in it hidden.
   `tests/test_history_summary.py` tests it on an answer `crates/notifier-lambda` pins.
 - **The job MUST fail** when the role cannot be assumed, the function errs, its answer is not the
   notifier's or not for the run chosen, or any part of the run failed: a watch or a search with an
-  error, a send that failed, or the owner's email with an error or a failed send. It fails after
-  writing the summary, with a fixed message, so that the summary shows which part. A watch's day
-  claimed before with no result, and no owner stored, are warned of and do not fail it.
-- **A run MAY be repeated**: every watch's day and the owner's are claimed once a UTC day, so a
+  error, a send that failed, or the admins' email with an error (unreadable settings among them) or
+  a failed send to any admin. It fails after writing the summary, with a fixed message, so that the
+  summary shows which part. A watch's day claimed before with no result, and no admin stored, are
+  warned of and do not fail it.
+- **A run MAY be repeated**: every watch's day and the admins' are claimed once a UTC day, so a
   second run that day sends nothing and shows what the first decided. **It does not resend a send
   that failed**: the watch's day stays `sent` with its failed sends.
 - **A day run MUST NOT be made between 12:00am UTC and that day's last check**: it decides a day
-  with no checks, alerts the owner for every search as not checked, and claims the day, so the
+  with no checks, alerts the admins for every search as not checked, and claims the day, so the
   day's last check and the 12:00pm UTC backstop decide nothing new (`docs/runs/v0.6-summaries.md`, "Surprises").
 
 #### The notifier's first run
@@ -637,7 +643,9 @@ owner item in `itinerarywatch-data` yet, it answers, exactly:
 
 **So the run writes no item at all.** A search that was failing is decided again from no state on
 the next run, so its first alert is not lost once the owner is stored. `summary-run.yml` for the
-day shows the same, with a warning that no owner is stored.
+day shows the same, with a warning that no owner is stored. **From E0.9-T02-S02 the owner is
+retired and the admins are alerted**: an instance with no admin answers `no_admin` in the same
+way, claiming nothing and storing no state, and `summary-run.yml` warns that no admin is stored.
 
 **The first scheduled run came after both items were in place.** On 2026-12-02 at 10:30am UTC it
 decided Terry's watch `jan-2028-caribbean` quiet, with no change and nothing sent,
@@ -1706,7 +1714,9 @@ aws sesv2 get-email-identity --email-identity itinerarywatch.com --region us-eas
 ### 4. Verify each address in SES's sandbox
 
 **SES stays in its sandbox in v0.6** (D96), so it sends only to a verified address. **Terry's own
-address, which the owner's item holds, and each recipient's MUST be verified**, one identity each.
+address, which his user item holds, each admin's and each recipient's MUST be verified**, one
+identity each. An admin's address that is not verified makes that admin's send fail, and every
+alerting search is told again the next day (D153).
 
 In SES's console, in `US East (Ohio)`: Configuration, then Identities, then Create identity, then:
 
@@ -1756,7 +1766,7 @@ aws sesv2 create-email-identity --email-identity <address> --tags Key=project,Va
   MAIL FROM domain, SPF and v1.0's production access are where it would go (the T04
   demo's finding; D96 sets the sandbox until v1.0).
 
-### 5. Put the watch's and the owner's items
+### 5. Put the watch's item
 
 **Each item is a file Terry fills in from the example, kept outside the checkout**, such as in a
 folder of his home directory, so that no address can be committed.
@@ -1766,11 +1776,10 @@ PowerShell, from the repository's checkout:
 ```powershell
 New-Item -ItemType Directory -Force "$HOME\itinerarywatch-items"
 Copy-Item infra\watch.example.json "$HOME\itinerarywatch-items\watch.json"
-Copy-Item infra\owner.example.json "$HOME\itinerarywatch-items\owner.json"
 git status --short
 ```
 
-**`git status --short` MUST print nothing about them**: they are outside the checkout.
+**`git status --short` MUST print nothing about it**: it is outside the checkout.
 
 **Then fill in `watch.json`** (`docs/history-table.md`, "A watch"):
 
@@ -1782,24 +1791,23 @@ git status --short
 - **`recipients`** lists each recipient in the order the emails go: `email`, an address verified in
   step 4, and `timeZone`, an IANA name, or `{ "NULL": true }` for UTC.
 
-**And `owner.json`** (`docs/history-table.md`, "The owner"): `email`, Terry's verified address, and
-`timeZone`, an IANA name, or `{ "NULL": true }`. **`userId` MUST be left out until Terry's user
-exists** (D104), and the example holds none: step 7 of "Before and after the API's first deploy"
-added it on 2026-12-05, his user's UUID as `POST /login` returned it.
+**The owner's item, which this step put beside the watch until E0.9-T02-S02, is retired**
+(`docs/history-table.md`, "The owner, retired", D147): the notifier emails its alerts to every
+admin, read from the admins' items that `POST /login` writes, and `infra/owner.example.json` is
+gone. **No owner's item MAY be put.**
 
 **From v0.7 a watch is made through the API**, as an owned watch (`infra/owned-watch.example.json`
 shows its form, with a placeholder `id` and `owner`), and `watch.example.json` is the v0.6 form
 Terry put by hand only for the one watch he already had, which "Moving the v0.6 watch" below moves
 to his user. **A new watch MUST NOT be put from it.**
 
-**Then put each, on the condition that no item is there yet**, so that neither overwrites one:
+**Then put it, on the condition that no item is there yet**, so that it overwrites none:
 
 ```powershell
 aws dynamodb put-item --table-name itinerarywatch-data --region us-east-2 --item "file://$HOME\itinerarywatch-items\watch.json" --condition-expression "attribute_not_exists(pk)"
-aws dynamodb put-item --table-name itinerarywatch-data --region us-east-2 --item "file://$HOME\itinerarywatch-items\owner.json" --condition-expression "attribute_not_exists(pk)"
 ```
 
-- **Each prints nothing when it put the item.** `ConditionalCheckFailedException` means an item
+- **It prints nothing when it put the item.** `ConditionalCheckFailedException` means an item
   with that `pk` and `sk` is already there, and nothing was written.
 - **To change an item later**, the same command without `--condition-expression` replaces it whole.
 - **A malformed item is not fatal**: the notifier reports that watch as an error by its id, and
@@ -1813,7 +1821,7 @@ that day's last check**, as "`summary-run.yml`" above says why.
 ## Before and after the API's first deploy, run by Terry
 
 **Terry MUST run these himself, in order** (D114, D115, D116): steps 1 to 4 before E0.7-T04-S02
-merges, and steps 5 to 7 after the deploy it starts. **Steps 5 to 7 were done on 2026-12-05.** The
+merges, and steps 5 and 6 after the deploy it starts. **Steps 5 and 6 were done on 2026-12-05.** The
 AWS commands run from his laptop with his own AWS CLI and credentials, in a window with no
 `AWS_EC2_METADATA_DISABLED`, as in the bootstrap, in `us-east-2`. **No agent MAY run them** (D43,
 D45), and **no agent MAY hold, read or ask for the Cloudflare token** (D116).
@@ -1920,35 +1928,13 @@ second user" below, in T05.**
 
 **Signing in calls `POST /login`**: v0.7's demo page had a **Log in** button for it, and the web
 app sends it itself after each sign-in. **Its answer is his user, `{"id", "email", "timeZone"}`**:
-`id` is his user's UUID, the `userId` step 7 puts. The answer MUST NOT be pasted into a card, a
+`id` is his user's UUID. The answer MUST NOT be pasted into a card, a
 commit or a message, since it holds his address. **Done on 2026-12-05, through the demo page.**
 
-### 7. Put the user's id on the owner item, and read it back
-
-**The owner item gets `userId`, his user's UUID from step 6, on the condition that the item is
-there** (D104), and is read back the same day (D108). **Done, and read back, on 2026-12-05.**
-
-PowerShell, with the id in `$UserId`; the JSON goes through files in the folder of "After the
-notifier's first deploy", step 5, so that no quoting rule of PowerShell's can change it:
-
-```powershell
-Set-Content -Encoding ascii "$HOME\itinerarywatch-items\owner-key.json" '{"pk":{"S":"OWNER"},"sk":{"S":"META"}}'
-Set-Content -Encoding ascii "$HOME\itinerarywatch-items\user-id.json" ('{":u":{"S":"' + $UserId + '"}}')
-aws dynamodb update-item --table-name itinerarywatch-data --region us-east-2 --key "file://$HOME\itinerarywatch-items\owner-key.json" --update-expression "SET userId = :u" --expression-attribute-values "file://$HOME\itinerarywatch-items\user-id.json" --condition-expression "attribute_exists(pk)"
-aws dynamodb get-item --table-name itinerarywatch-data --region us-east-2 --key "file://$HOME\itinerarywatch-items\owner-key.json" --consistent-read --projection-expression userId
-```
-
-Bash, with it in `USER_ID`:
-
-```bash
-aws dynamodb update-item --table-name itinerarywatch-data --region us-east-2 --key '{"pk":{"S":"OWNER"},"sk":{"S":"META"}}' --update-expression "SET userId = :u" --expression-attribute-values "{\":u\":{\"S\":\"$USER_ID\"}}" --condition-expression "attribute_exists(pk)"
-aws dynamodb get-item --table-name itinerarywatch-data --region us-east-2 --key '{"pk":{"S":"OWNER"},"sk":{"S":"META"}}' --consistent-read --projection-expression userId
-```
-
-- **The read MUST print the same UUID**, in lowercase with hyphens: one of another shape makes the
-  owner item unreadable (`docs/history-table.md`, "The owner"), and the update MUST then be run
-  again with the right one. `ConditionalCheckFailedException` means there is no owner item yet,
-  and nothing was written: "After the notifier's first deploy", step 5, puts it.
+**A step 7 put his user's id on the owner's item**, done and read back on 2026-12-05
+(`docs/runs/v0.7-accounts.md`). **It is gone with that item** (E0.9-T02-S02, D147): the admins are
+read from their own items, and Terry deletes the owner's item after E0.9-T02-S02's deploy, as the
+architect walks him through it.
 
 ## After the API's first deploy, run by Terry: the second user and the v0.6 watch's move
 

@@ -687,9 +687,6 @@ fn the_settings_are_read_before_the_watches() {
             assert!(self.settings_read.get(), "The watches were read first");
             Ok(self.watches.watches().expect("Memory reads"))
         }
-        fn owner(&self) -> Result<Option<::watch::Owner>, Self::Error> {
-            unreachable!("The dispatcher reads no owner")
-        }
         fn claim_day(
             &mut self,
             _: &WatchId,

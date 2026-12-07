@@ -4,13 +4,13 @@
 # rehearsal step, and writes what it decided to the job summary (E0.6-T03-S01, D96, D97). The
 # day's run (`{}`) decides every watch in itinerarywatch-data for the UTC day, emails each owned
 # watch's owner its summary, if any of its searches changed (a v0.6 watch that still holds its own
-# recipients emails them, D110), and emails the owner the day's search alerts, each at most once a
-# UTC day, exactly as the scheduled run does (crates/notifier-lambda; D104, D113). A
+# recipients emails them, D110), and emails every admin the day's search alerts, each at most once
+# a UTC day, exactly as the scheduled run does (crates/notifier-lambda; D104, D113, D147). A
 # rehearsal step (`{"rehearsal": n}`) decides the rehearsal's one watch on step n's day, 2026-12-0n,
-# from itinerarywatch-rehearsal, and emails the owner only, each subject starting with
+# from itinerarywatch-rehearsal, and emails the admins only, each subject starting with
 # `Rehearsal:`; it is run after rehearsal-run.yml's step n (docs/epics/v0.6.md, "The demo"). The
 # summary shows each watch's decision, each email's subject and its sends by recipient position,
-# each search's alert state and the owner's email, as scripts/history_summary.py writes them.
+# each search's alert state and the admins' email, as scripts/history_summary.py writes them.
 #
 # Its rules:
 # - It MUST run only by hand (`workflow_dispatch`) and only on main (D26, D51). The job's guard skips
@@ -27,7 +27,7 @@
 # - It MUST invoke the notifier exactly once a run, synchronously (`RequestResponse`, the CLI's
 #   default), with no retry: the AWS CLI's retries are off, and its read timeout, 930 seconds, is
 #   longer than the function's 900, so that a slow run is never sent again. A run MAY be re-run by
-#   hand: every watch's day and the owner's are claimed once a UTC day, so a second run sends
+#   hand: every watch's day and the admins' are claimed once a UTC day, so a second run sends
 #   nothing and shows what the first decided.
 # - It MUST NOT print an email address, an email's body or a failure's detail anywhere, in the log
 #   or the job summary, since the repository's logs are public (D92): the answer is never printed
@@ -41,16 +41,17 @@
 #
 # The job MUST fail when the role cannot be assumed, the function errs, its answer is not the
 # notifier's or not for the run chosen, or any part of the run failed: a watch or a search with an
-# error, a send that failed, or the owner's email with an error or a failed send. It fails after the
-# summary is written, with a fixed message, so that the summary shows which part. A watch claimed
-# before with no result, and no owner stored, are shown and warned of, and do not fail it.
+# error, a send that failed, or the admins' email with an error or a failed send to any admin. It
+# fails after the summary is written, with a fixed message, so that the summary shows which part. A
+# watch claimed before with no result, and no admin stored, are shown and warned of, and do not fail
+# it.
 name: Summary run
 
 on:
   workflow_dispatch:
     inputs:
       run:
-        description: The day's run (sends each owned watch's owner its summary), or a rehearsal step, 1 to 4 (sends to the owner only)
+        description: The day's run (sends each owned watch's owner its summary), or a rehearsal step, 1 to 4 (sends to the admins only)
         required: true
         type: choice
         options:
@@ -190,13 +191,14 @@ jobs:
           if jq -e '[.watches[] | select(.outcome == "no_result")] | length > 0' "$response" > /dev/null; then
             echo "::warning::A watch's day was claimed before with no result, and nothing was sent for it: see the job summary."
           fi
-          if jq -e '.owner.outcome == "no_owner"' "$response" > /dev/null; then
-            echo "::warning::No owner is stored, so no search alert can be sent: see infra/README.md."
+          if jq -e '.admins.outcome == "no_admin"' "$response" > /dev/null; then
+            echo "::warning::No admin is stored, so no search alert can be sent: see infra/README.md."
           fi
           if jq -e '
               ([.watches[] | select(.outcome == "error" or .error != null or any(.sends[]; .ok == false))] | length > 0)
               or ([.searches[] | select(.decision == "error" or .error != null)] | length > 0)
-              or .owner.outcome == "error" or .owner.outcome == "send_failed" or .owner.error != null
+              or .admins.outcome == "error" or .admins.outcome == "send_failed" or .admins.error != null
+              or any(.admins.sends[]; .ok == false)
             ' "$response" > /dev/null; then
             echo "::error::Part of the run failed: the job summary shows which, with no error's text."
             exit 1

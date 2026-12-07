@@ -608,7 +608,7 @@ fn hidden(error: &impl std::fmt::Display) -> String {
 /// writes.
 pub fn notify<H, W, A, I, M>(
     run: &Run,
-    settings: Result<Settings, String>,
+    settings: &Result<Settings, String>,
     history: &H,
     store: &mut W,
     accounts: &A,
@@ -626,7 +626,7 @@ where
         history,
         accounts,
         ids,
-        settings: &settings,
+        settings,
     };
     let admins = read_admins(accounts);
     let mut watches = Vec::new();
@@ -666,7 +666,7 @@ where
             });
         }
     }
-    let (searches, admins) = alert_admins(run, &settings, &admins, history, store, mailer);
+    let (searches, admins) = alert_admins(run, settings, &admins, history, store, mailer);
     let (mode, step) = match run.mode {
         Mode::Day => (ModeName::Day, None),
         Mode::Rehearsal(step) => (ModeName::Rehearsal, Some(step.number())),
@@ -1084,6 +1084,23 @@ impl Settled {
     };
 }
 
+impl AdminsReport {
+    /// The report before the admins' day is held, claimed or sent: an `error` until it is.
+    fn before_the_day(alerts: usize, admins: &Result<Admins, String>) -> Self {
+        Self {
+            outcome: AdminsOutcome::Error,
+            already_claimed: false,
+            subject: None,
+            alerts,
+            admins: admins.as_ref().map_or(0, |admins| admins.positions.len()),
+            skipped: admins.as_ref().map_or(0, |admins| admins.skipped),
+            sends: Vec::new(),
+            ok: None,
+            error: None,
+        }
+    }
+}
+
 /// The admins' alert: decide, hold or claim and send, then store (the crate's rustdoc).
 fn alert_admins<H, W, M>(
     run: &Run,
@@ -1150,17 +1167,7 @@ where
         reports.push(report);
     }
 
-    let mut admins_report = AdminsReport {
-        outcome: AdminsOutcome::Error,
-        already_claimed: false,
-        subject: None,
-        alerts: alerts.len(),
-        admins: admins.as_ref().map_or(0, |admins| admins.positions.len()),
-        skipped: admins.as_ref().map_or(0, |admins| admins.skipped),
-        sends: Vec::new(),
-        ok: None,
-        error: None,
-    };
+    let mut admins_report = AdminsReport::before_the_day(alerts.len(), admins);
     // 2 and 3. Held with no settings, no admin or the admins unreadable; else 4, the admins' day
     // claimed, and the emails sent only on this run's claim.
     let settled = match (settings, admins) {
@@ -1180,14 +1187,9 @@ where
             admins_report.outcome = AdminsOutcome::NoAdmin;
             Settled::NOT
         }
-        (Ok(_), Ok(admins)) => send_to_admins(
-            run,
-            admins,
-            &alerts,
-            store,
-            mailer,
-            &mut admins_report,
-        ),
+        (Ok(_), Ok(admins)) => {
+            send_to_admins(run, admins, &alerts, store, mailer, &mut admins_report)
+        }
     };
 
     // 5. Each decided state stored once the admins' day is settled: one with no alert due always,

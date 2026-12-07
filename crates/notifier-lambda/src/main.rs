@@ -37,9 +37,9 @@ use checker::{Clock, SystemClock};
 use checker_lambda::{dynamodb_config, table_config, utc_day};
 use lambda_runtime::{Error, LambdaEvent, service_fn, tracing};
 use notifier_lambda::{
-    AdminsOutcome, Mode, NotifierResponse, Refused, Run, SENDER_VARIABLE, SesMailer, WEB_ORIGIN_VARIABLE,
-    WatchOutcome, days_run, mode, notify, rehearsal_searches, sender_from, ses_config,
-    web_origin_from,
+    AdminsOutcome, Mode, NotifierResponse, Refused, Run, SENDER_VARIABLE, SesMailer,
+    WEB_ORIGIN_VARIABLE, WatchOutcome, days_run, mode, notify, rehearsal_searches, sender_from,
+    ses_config, web_origin_from,
 };
 use rehearsal_lambda::REHEARSAL_TABLE;
 use serde_json::Value;
@@ -133,7 +133,7 @@ async fn handle(event: LambdaEvent<Value>) -> Result<NotifierResponse, Error> {
         // The data table's sailings' ids, which every link names, in a rehearsal too (D141, 3).
         Ok(notify(
             &run,
-            settings,
+            &settings,
             &history,
             &mut store,
             &data,

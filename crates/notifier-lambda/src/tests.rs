@@ -394,7 +394,9 @@ impl Users {
                 .set_time_zone(&id, Some(&zone))
                 .expect("The zone is set");
         }
-        self.inner.set_admin(&id, true).expect("The admin is marked");
+        self.inner
+            .set_admin(&id, true)
+            .expect("The admin is marked");
         id
     }
 
@@ -450,7 +452,9 @@ impl AccountStore for Users {
     fn admins(&self) -> Result<Vec<UserId>, UsersDown> {
         let ids = self.inner.admins().expect("The memory store reads");
         if self.admins_down {
-            return Err(UsersDown(ids.first().copied().unwrap_or_else(UserId::random)));
+            return Err(UsersDown(
+                ids.first().copied().unwrap_or_else(UserId::random),
+            ));
         }
         // The table's order is not promised: give them back reversed, so that the notifier's own
         // order is what a test sees.
@@ -547,7 +551,7 @@ impl World {
         };
         notify(
             &run,
-            self.settings.clone(),
+            &self.settings,
             &self.history,
             &mut self.watches,
             &self.users,
@@ -563,7 +567,7 @@ impl World {
             days_run(&self.watches, day(of_month), run_at(of_month)).expect("The watches are read");
         notify(
             &run,
-            self.settings.clone(),
+            &self.settings,
             &self.history,
             &mut self.watches,
             &self.users,
@@ -648,7 +652,7 @@ fn an_id_that_cannot_be_read_leaves_the_sailing_unlinked_and_the_summary_is_stil
     };
     let response = notify(
         &run,
-        world.settings.clone(),
+        &world.settings,
         &world.history,
         &mut world.watches,
         &world.users,
@@ -1456,7 +1460,10 @@ fn with_no_admin_nothing_is_claimed_sent_or_stored_and_the_next_day_alerts_again
     );
     // No state at all is stored, alerting or not (D153).
     for id in [world.celebrity_id(), world.norwegian_id()] {
-        assert_eq!(world.watches.alert_state(&id).expect("The state reads"), None);
+        assert_eq!(
+            world.watches.alert_state(&id).expect("The state reads"),
+            None
+        );
     }
 
     // An admin who signs in by the next day is told then.
@@ -1582,10 +1589,7 @@ fn an_owned_watch_is_sent_to_its_users_address_only() {
     // One send, to the user's address, whatever any admin or v0.6 recipient holds.
     assert_eq!(world.mailer.to(ANN).len(), 1);
     assert!(world.mailer.to(ANN)[0].subject.contains("Ann's watch"));
-    assert!(
-        world.mailer.to(ADMIN).is_empty(),
-        "Not to the admin"
-    );
+    assert!(world.mailer.to(ADMIN).is_empty(), "Not to the admin");
     assert_eq!(
         world
             .mailer
@@ -2170,7 +2174,7 @@ fn rehearse_with_users(
         let users = users();
         let response = notify(
             &run,
-            Ok(Settings::default()),
+            &Ok(Settings::default()),
             &history,
             &mut watches,
             &users,
@@ -2771,7 +2775,9 @@ fn two_admins_in_two_zones_each_get_their_own_email_in_their_own_zone() {
         to_first[0].text
     );
     assert!(
-        to_second[0].text.contains("Checked: 2026-12-03 10:00am WET"),
+        to_second[0]
+            .text
+            .contains("Checked: 2026-12-03 10:00am WET"),
         "{}",
         to_second[0].text
     );
@@ -2829,7 +2835,10 @@ fn a_second_run_on_the_day_sends_the_admins_nothing() {
     assert_eq!(again["admins"]["alreadyClaimed"], true);
     assert_eq!(again["admins"]["outcome"], "sent");
     assert_eq!(again["admins"]["ok"], true);
-    assert_eq!(again["admins"]["sends"].as_array().expect("A list").len(), 2);
+    assert_eq!(
+        again["admins"]["sends"].as_array().expect("A list").len(),
+        2
+    );
     assert_eq!(search_report(&again, 0)["decision"], "already_decided");
 }
 
@@ -2850,7 +2859,10 @@ fn an_admins_entry_with_no_user_and_one_whose_user_is_not_an_admin_are_skipped()
     assert_eq!(admins["outcome"], "sent");
     assert_eq!(admins["admins"], 1);
     assert_eq!(admins["skipped"], 2);
-    assert_eq!(admins["sends"], json!([{"recipient": 1, "ok": true, "error": null}]));
+    assert_eq!(
+        admins["sends"],
+        json!([{"recipient": 1, "ok": true, "error": null}])
+    );
     assert!(world.celebrity_state().is_some(), "Every admin was told");
     assert_no_address(&answer);
     assert!(
@@ -2925,7 +2937,10 @@ fn admins_that_cannot_be_listed_hold_the_alert_and_store_nothing() {
     assert!(world.mailer.to(ADMIN).is_empty());
     assert_eq!(answer["admins"]["outcome"], "error");
     let sentence = answer["admins"]["error"].as_str().expect("A sentence");
-    assert!(sentence.starts_with("The admins could not be read"), "{sentence}");
+    assert!(
+        sentence.starts_with("The admins could not be read"),
+        "{sentence}"
+    );
     assert!(!sentence.contains("USER#"), "{sentence}");
     assert!(world.watches.owner_day_record(day(3)).is_none());
     assert_eq!(world.celebrity_state(), None);
@@ -2939,16 +2954,24 @@ fn one_admins_send_failing_keeps_the_day_sent_but_stores_no_alerting_state() {
     world.add_second_admin();
     world.baseline();
     world.celebrity_fails(3);
-    world
-        .mailer
-        .fail_for(ADMIN_TWO, &format!("Email address is not verified: {ADMIN_TWO}"));
+    world.mailer.fail_for(
+        ADMIN_TWO,
+        &format!("Email address is not verified: {ADMIN_TWO}"),
+    );
     let answer = answer(&world.run(3));
 
     let admins = &answer["admins"];
-    assert_eq!(admins["outcome"], "sent", "One admin's email was accepted (D113)");
+    assert_eq!(
+        admins["outcome"], "sent",
+        "One admin's email was accepted (D113)"
+    );
     assert_eq!(admins["ok"], false);
     let order = world.admins_in_order();
-    let failed_at = order.iter().position(|a| a == ADMIN_TWO).expect("A position") + 1;
+    let failed_at = order
+        .iter()
+        .position(|a| a == ADMIN_TWO)
+        .expect("A position")
+        + 1;
     let failed = &admins["sends"][failed_at - 1];
     assert_eq!(failed["recipient"], failed_at);
     assert_eq!(failed["error"], "Email address is not verified: <address>");
@@ -2993,14 +3016,18 @@ fn every_admins_send_failing_is_send_failed_and_stores_no_alerting_state() {
     world.baseline();
     world.celebrity_fails(3);
     for address in [ADMIN, ADMIN_TWO] {
-        world
-            .mailer
-            .fail_for(address, &format!("Email address is not verified: {address}"));
+        world.mailer.fail_for(
+            address,
+            &format!("Email address is not verified: {address}"),
+        );
     }
     let answer = answer(&world.run(3));
     assert_eq!(answer["admins"]["outcome"], "send_failed");
     assert_eq!(answer["admins"]["ok"], false);
-    assert_eq!(answer["admins"]["sends"].as_array().expect("A list").len(), 2);
+    assert_eq!(
+        answer["admins"]["sends"].as_array().expect("A list").len(),
+        2
+    );
     let stored = world
         .watches
         .owner_day_record(day(3))
@@ -3082,7 +3109,10 @@ fn unreadable_settings_hold_the_alert_store_no_state_and_still_send_the_summarie
     assert_eq!(admins["alerts"], 1);
     assert_eq!(admins["sends"], json!([]));
     let sentence = admins["error"].as_str().expect("A sentence");
-    assert!(sentence.starts_with("The settings could not be read"), "{sentence}");
+    assert!(
+        sentence.starts_with("The settings could not be read"),
+        "{sentence}"
+    );
     assert!(world.watches.owner_day_record(day(3)).is_none());
     // No state at all is stored, since the run cannot tell which line is paused.
     assert_eq!(world.celebrity_state(), None);
@@ -3173,9 +3203,16 @@ fn the_rehearsal_sends_to_every_admin_and_with_none_sends_nothing() {
     // Step 3: the summary and the alert, each to both admins.
     assert_eq!(step.emails.len(), 4);
     for address in [ADMIN, ADMIN_TWO] {
-        let to: Vec<&Given> = step.emails.iter().filter(|given| given.to == address).collect();
+        let to: Vec<&Given> = step
+            .emails
+            .iter()
+            .filter(|given| given.to == address)
+            .collect();
         assert_eq!(to.len(), 2, "{address}");
-        assert!(to.iter().all(|given| given.subject.starts_with(REHEARSAL_PREFIX)));
+        assert!(
+            to.iter()
+                .all(|given| given.subject.starts_with(REHEARSAL_PREFIX))
+        );
     }
     let alert = rehearsal_subject("1 search alert on 2026-12-03");
     let in_utc = step
@@ -3188,7 +3225,13 @@ fn the_rehearsal_sends_to_every_admin_and_with_none_sends_nothing() {
         "An admin with no zone reads UTC, labelled: {}",
         in_utc.text
     );
-    assert_eq!(watch_report(&step.answer, 0)["sends"].as_array().expect("A list").len(), 2);
+    assert_eq!(
+        watch_report(&step.answer, 0)["sends"]
+            .as_array()
+            .expect("A list")
+            .len(),
+        2
+    );
     assert_eq!(step.answer["admins"]["outcome"], "sent");
     assert_eq!(step.answer["admins"]["admins"], 2);
     assert_no_address(&step.answer);
