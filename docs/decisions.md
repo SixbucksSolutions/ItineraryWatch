@@ -3302,3 +3302,40 @@ and their deploys still to run.
 - **`v0.9-T01`'s cap is 9 hours**, set by hand.
 - **So `v0.9`'s cap becomes 28.25 hours** by D107, which counts a turn whose cap Terry set by hand
   at that cap: 23, less T01's 3.75, plus its 9.
+
+## D152: T02's six design calls, before its implementers start
+
+**The architect, 2026-12-07**, accepting the T02 dev lead's six recommendations, within D111,
+D113, D127, D150 and the epic's design calls. Terry MAY overrule any of them.
+
+- **The function MUST answer `OPTIONS` with `204` on every path, an unknown one included**, before
+  anything else, so that a preflight never tells one path from another. This changes D127's "an
+  unknown path staying the one `404`" for `OPTIONS` only. Answering `404` to `OPTIONS` on an admin
+  path was refused: a browser refuses a preflight that is not `2xx`, so T03's `/admin` page could
+  not call the API.
+- **A method an admin path does not serve MUST answer the one `404`** (D113), with no `405` and no
+  `Allow`, for every caller, exactly as an unknown path does. This narrows D111's `405` for admin
+  paths only.
+- **When the dispatcher cannot read `SETTINGS`** (the Query fails or the item is malformed), it
+  MUST queue nothing and fail its invocation, logging that the settings could not be read and none
+  of their content. No search is checked that day, and the users' summaries say no check ran.
+  Queuing every search was refused, since it would un-pause a paused line.
+- **When the notifier cannot read `SETTINGS`**, the users' summaries MUST still be decided and
+  sent, a search with no check noted as it is now; the admins' alert MUST be held as with no admin
+  (no email, the run warns), and **no search's alert state MAY be stored**, since the run cannot
+  tell which searches are paused.
+- **The notifier's read of `SETTINGS` lands in S03**, and S02 builds on it. A paused line's search
+  with no check that day is summarised as "- Celebrity: not checked today (checks of this cruise
+  line are paused)." in place of "no check ran today."; a paused line's search that was checked
+  that day, queued before the pause, is summarised from its check.
+- **`GET /admin/searches` decides failing from the checks, not the alert state**: a search is
+  failing when its latest check failed, so a search shows as failing right after its check. The
+  day it started failing is the first failed check's day after its last read, or its first
+  check's day if it was never read. A search with no check is listed, not failing, with no latest
+  check. The order is failing first, then by search id (D112).
+- **`GET /admin/lines` counts today as the function's current UTC day** (D101): per line, the
+  searches whose latest check is today's, the sum of their requests, and their time as the sum of
+  `elapsedMs` when every one of today's checks carries it, else none. The caps are D57's and
+  D89's, from the adapter crates' constants; if depending on an adapter crate would pull its HTTP
+  client into `api-lambda`, the constants MAY move to a crate without one, and a test SHOULD tie
+  each answer to its constant.
