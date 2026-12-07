@@ -3368,3 +3368,18 @@ them.
   recipients are positions in user-id order. `scripts/history_summary.py` and its tests follow.
   The owner record and its read are removed if that stays small; otherwise the PR MUST say they
   are left unused.
+
+## D154: Terry becomes an admin during T02, before S02 merges
+
+**Terry, 2026-12-07**, taking the architect's recommendation ("whatever you recommend").
+
+- **Terry's Clerk step MUST be done before E0.9-T02-S02 merges**, not in E0.9-T04-S01 as the epic
+  first had it: the session token's claims given `"admin": "{{user.public_metadata.admin}}"`
+  (D150), his user's public metadata set to `{"admin": true}`, then one sign-in to the web app so
+  that his login records him as an admin. **Why:** from S02's deploy on, the admins' alert goes to
+  the admins only, and with none the day's alerts are held (D153), so the alerts would stop from
+  S02's deploy until T04.
+- **S02 MUST NOT merge until the architect has seen his admin recorded**, by a request it approves
+  under D128 or by Terry's word that `/admin`'s routes answer him once S01 is deployed.
+- **The `OWNER` item is deleted after S02's deploy**, as before. From his sign-in on, `main` MUST NOT
+  be rolled back past PR #99 (D150).
