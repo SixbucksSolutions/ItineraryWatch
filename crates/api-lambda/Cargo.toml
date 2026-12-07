@@ -1,6 +1,6 @@
 [package]
 name = "api-lambda"
-description = "The API Lambda function: the HTTP API's sign-in, its users', watches' and sailings' routes, behind Clerk's session token, and the warming ping's answer (E0.7-T02-S01, E0.7-T03-S01, E0.8-T01-S02, E0.8-T02-S03, E0.8-T04-S01, D104, D106, D120, D129, D139)."
+description = "The API Lambda function: the HTTP API's sign-in, its users', watches' and sailings' routes and its admin routes, behind Clerk's session token, and the warming ping's answer (E0.7-T02-S01, E0.7-T03-S01, E0.8-T01-S02, E0.8-T02-S03, E0.8-T04-S01, E0.9-T02-S01, D104, D106, D120, D129, D139)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,6 +17,10 @@ aws-sdk-dynamodb.workspace = true
 aws-sdk-sqs.workspace = true
 # The token's header and a base64 request body are decoded with it.
 base64 = "0.22.1"
+# Celebrity's caps on a read (`MAX_PAGES`, `PAGE_SIZE`, D57), which `GET /admin/lines` answers
+# (E0.9-T02-S01). The crate, and its HTTP client, are already in the build through `checker` and
+# `checker-lambda`, so this adds no crate and no HTTP client to the function.
+celebrity = { path = "../celebrity" }
 # A watch's search URL is checked by its line's adapter (`line_search_id`), and the searches the
 # watches hold are read before a write (`days_searches`).
 checker = { path = "../checker" }
@@ -32,12 +36,15 @@ jiff.workspace = true
 # Clerk's session token is verified by it (D106): RS256 on aws-lc-rs, already in the build, and a PEM key.
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs", "use_pem"] }
 lambda_runtime = "1.5.0"
+# Norwegian's caps on a read (`MAX_REQUESTS`, `DEADLINE`, D89), which `GET /admin/lines` answers
+# (E0.9-T02-S01); already in the build through `checker` and `checker-lambda`, as `celebrity` is.
+norwegian = { path = "../norwegian" }
 # A search's cruise line, as the watch's JSON names it.
 sailing = { path = "../sailing" }
 serde.workspace = true
 serde_json.workspace = true
-# The table's `AccountStore`, `OwnedWatchStore` and history `Store`, and the sailing key's text and
-# its longest, which a sailing's path is checked against.
+# The table's `AccountStore`, `OwnedWatchStore`, history `Store` and `SettingsStore`, and the
+# sailing key's text and its longest, which a sailing's path is checked against.
 store = { path = "../store" }
 # What changed between a sailing's versions, in the words a summary uses (D97).
 summary = { path = "../summary" }

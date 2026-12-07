@@ -1,12 +1,14 @@
 //! The API Lambda function's library (E0.7-T02-S01, E0.7-T03-S01, E0.8-T01-S01, E0.8-T01-S02,
-//! E0.8-T04-S01, E0.8-T06-S01; D92, D104, D106, D108, D112, D113, D120, D127, D139, D140, D143):
+//! E0.8-T04-S01, E0.8-T06-S01, E0.9-T02-S01; D92, D104, D106, D108, D112, D113, D120, D127, D139,
+//! D140, D143, D147, D152):
 //! API Gateway's HTTP API payload format 2.0 in and out ([`ApiRequest`], [`ApiResponse`]), Clerk's
 //! session token verified with no network call ([`Verifier`]), and the routes ([`Api`]): `POST
 //! /login`; `GET` and `PATCH /users/{id}`; `GET` and `POST /watches`; `GET`, `PATCH` and `DELETE
 //! /watches/{id}`; read from the history alone, `GET /sailings/{id}?user={userId}`, a sailing's
 //! history,
-//! and `GET /sailings?watch={id}`, the sailings a watch's searches have listed; and `OPTIONS` on
-//! every one of those paths, the CORS preflight.
+//! and `GET /sailings?watch={id}`, the sailings a watch's searches have listed; for an admin
+//! only, `GET /admin/searches`, `GET /admin/lines`, and `GET` and `PATCH /admin/settings`; and
+//! `OPTIONS` on every path, the CORS preflight.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -36,18 +38,25 @@
 //!   it and from `GET` and `PATCH /users/{id}`, always holds `admin`, a boolean** (D147, 3).
 //! - **Every admin route MUST first make the one admin check** (`Api::admin`, private): the
 //!   caller whose token's `admin` claim is `true`, and **the one 404 to everyone else**, signed in
-//!   or not (D113, D147, 1). No route makes it before E0.9-T02-S01.
+//!   or not (D113, D147, 1). **The admin routes** (E0.9-T02-S01), `GET /admin/searches`, `GET
+//!   /admin/lines`, and `GET` and `PATCH /admin/settings`, each make it first; `crate::admin`'s
+//!   rustdoc gives their bodies and their reads. **No admin route MAY read a cruise line, queue
+//!   anything, or write anything but `PATCH /admin/settings`'s settings item**, and no answer of
+//!   theirs MAY hold a watch's title, owner or id, a user's id or an address.
 //! - **Authentication comes before the route's 404** for `/login`, `/users/{id}`, `/watches`,
 //!   `/watches/{id}`, `/sailings` and `/sailings/{id}`, and every refusal is the same 401, so an
 //!   unauthenticated caller learns nothing.
+//! - **`OPTIONS`, the CORS preflight, MUST be a 204 with no body on every path, one no route has
+//!   included, before anything else** (D127, D152): before the path is routed, before
+//!   authentication and before the 405, so that a preflight never tells one path from another.
+//!   It MUST NOT read the token, any store, the history's and the settings' included, or the
+//!   queue, and carries `Cache-Control` alone: no `Allow`, and no CORS header, since API Gateway
+//!   adds the CORS configuration's headers, its max-age of a day among them, to the function's
+//!   answer. **No `Allow` list MAY name `OPTIONS`.**
 //! - **A method a known path does not answer is a 405 with `Allow`, before authentication**
-//!   (D111), **with one exception: `OPTIONS`, the CORS preflight, MUST be a 204 with no body on
-//!   every path a route has, before authentication and before the 405** (D127). It MUST NOT read
-//!   the token, any store, the history's included, or the queue, and carries `Cache-Control`
-//!   alone: no `Allow`, and no CORS header, since API Gateway adds the CORS configuration's
-//!   headers, its max-age of a day among them, to the function's answer. **No `Allow` list MAY
-//!   name `OPTIONS`.** A path no route has, `/` since E0.8-T04-S01 included, is the one 404
-//!   whatever the method, `OPTIONS` included.
+//!   (D111), **except on an admin path, where it is the one 404, with no `Allow`, for every
+//!   caller** (D152). A path no route has, `/` since E0.8-T04-S01 included, is the one 404
+//!   whatever the method but `OPTIONS`.
 //! - **The API MUST read only the user its caller's identity points at** (D108), and answers 404
 //!   for any other id, a malformed one, and a caller with no user yet.
 //! - **A watch is read, changed and removed only by its owner, and every other case is the one
@@ -84,8 +93,9 @@
 //!   JSON, `{"error": "<code>", "message": "<a sentence>"}`. A removal and a preflight are each a
 //!   204 with no body.
 //! - **The API serves no page**: v0.7's demo page at `/` was removed by E0.8-T04-S01 (D120 9,
-//!   D139), when the web app shipped. **`/` is no route**, so `GET`, `HEAD`, `OPTIONS`, `DELETE`
-//!   and every other method on it get the one 404 an unknown path gets (D113, D127).
+//!   D139), when the web app shipped. **`/` is no route**, so `GET`, `HEAD`, `DELETE` and every
+//!   other method on it but `OPTIONS` get the one 404 an unknown path gets (D113); `OPTIONS` gets
+//!   the preflight's 204, as on every path (D152).
 //! - **Every request's store and queue calls MUST end within [`REQUEST_DEADLINE`] of the
 //!   invocation's start** (E0.7-T04-S02, D111, D113), so that the function answers before API
 //!   Gateway's 29-second integration timeout: the binary gives its three stores and its queue that
@@ -94,11 +104,13 @@
 //!   write is a search not queued, logged by its id and the code `deadline`, and the answer stands.
 //! - **The library reads no clock or environment, and makes no request but through the stores and
 //!   the queue it is given**: the binary gives it the variables, the stores, the queue and the
-//!   time, from which the UTC day of a queued check is read. **No route makes a request to a
-//!   cruise line**: a URL is checked by its adapter's `canonical_search`, which fetches nothing.
+//!   time, from which the UTC day of a queued check, and `GET /admin/lines`' day, is read. **No
+//!   route makes a request to a cruise line**: a URL is checked by its adapter's
+//!   `canonical_search`, which fetches nothing.
 
 use std::time::Duration;
 
+mod admin;
 mod api;
 mod config;
 mod event;

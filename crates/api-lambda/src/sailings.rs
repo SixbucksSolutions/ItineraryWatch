@@ -283,7 +283,7 @@ fn callers_searches<W: WatchStore>(
 /// A stored check as `GET /sailings?watch=` gives it: `{"day", "readAt", "outcome": "read",
 /// "sailings"}`, or `{"day", "readAt", "outcome": "failed", "reason"}` with its D9 reason and
 /// never its detail.
-fn check_json(check: &CheckRecord) -> Value {
+pub(crate) fn check_json(check: &CheckRecord) -> Value {
     let read_at = rfc3339(check.read_at);
     match &check.result {
         CheckResult::Read { sailings } => json!({
