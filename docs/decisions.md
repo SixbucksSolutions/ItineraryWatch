@@ -3137,3 +3137,11 @@ merges, with the first real summary's links still to check.
    change of reason and the recovery are always sent**, a day's alerts in one email, as D96, 4
    has them. Not chosen: a setting per admin, which would track each search's last alert per
    admin.
+5. **`/admin` shows each cruise line's use today, read only, and offers one live control: pausing
+   a line.** Terry: "recommendation approved".
+   - **Per line:** the searches it checked today, the requests they made and how long they took,
+     and the fixed safety caps on a read (D57, D89), which stay in code.
+   - **A paused line's searches are not queued**, from the next day's dispatch, with no deploy;
+     a summary says each was not checked (D9), and `/admin` shows them paused, not failing.
+   - **No cap on a line's searches a day** (D104: "no silly config limits"), and the checker's
+     parallelism and pace are not settable.
