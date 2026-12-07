@@ -3460,3 +3460,37 @@ D150's "Left for later stories" left to it. Terry MAY overrule it.
 - **Accepted risk:** a later change to a policy file that used either string some other way would
   be rewritten silently. A tested script that renders the copies MAY replace the step in a later
   story, and SHOULD if T05 finds the step fails.
+
+## D158: What T03 settled, and Terry's call on a fork's privacy page
+
+**Terry, 2026-12-07, on the question D150 left him: "Yes, allow it".** A fork MAY serve his
+privacy page, `web/src/pages/Privacy.svelte`, until it replaces it, **while its owner is its only
+user**; it MUST replace it before anyone else is invited, and before a Google OAuth app is
+submitted for publishing. `docs/setup.md` 8.2 and 8.3 and `web/README.md` say so (PR #105). The
+page stays his approved text (D132, D134).
+
+**The architect, 2026-12-07**, accepting the T03 dev lead's and its reviewers' calls in PR #104
+(E0.9-T03-S01, merged as f09dacd at 3:48pm EST, deployed green at 3:56pm) and PR #105
+(E0.9-T03-S02, merged as 17fe301 at 4:07pm EST). Terry MAY overrule any of them.
+
+- **How a fork replaces the page stays documented, not built**: it writes its own text into that
+  file on its `main`, and keeps its version when a merge from upstream conflicts. Taking the
+  page's text from configuration MAY be a later epic's story.
+- **`/admin` is the one "Not found" page to anyone but an admin, a signed-out visitor included,
+  with no "Sign in"** (D147, 1), unlike `/settings`; a sign-in lost after the page is shown offers
+  "Sign in" with the error and keeps what it showed. **No admin route is called unless the login
+  said `admin: true`**, and any 404 or ended sign-in among the first reads is "Not found".
+  Accepted: a non-admin at `/admin` sees a blank page until the session resolves, where an unknown
+  path shows "Not found" at once; the bundle and the router are public, so it tells nothing new.
+- **A first read that fails otherwise shows the "Admin" heading and the error in words**, with no
+  partial lists. **A line's paused state follows the page's settings**, last read or stored, and a
+  paused line's search is never shown failing (D155). After a change, one sentence states the
+  whole stored item. The reminder is one select of every day, every 2 to 30 days, and never.
+- **A time taken that is not known is said in words, never 0**, and the lines' day is shown as
+  its UTC day, labelled (D152).
+- **The guide's gaps, left for T05 to find or close**: the command that switches a fork's GitHub
+  OIDC subject to its immutable form; five workflow messages that still point at "step 8 of the
+  bootstrap in infra/README.md", which a table maps to `docs/setup.md` 3.3, since fixing the
+  messages is a workflow change; whether Clerk's free plan allows invite-only sign-up; a `cdk
+  deploy` of the deploy role's stack from a laptop without `cargo-lambda`; and the guide's
+  PowerShell steps, checked by reading only.
