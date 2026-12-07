@@ -3161,3 +3161,13 @@ merges, with the first real summary's links still to check.
      one instance.
    - **Terry's own values leave git** and are changed in the variable, not by a reviewed PR. The
      public ones stay on record in these decisions (D114 and after).
+7. **The setup documentation is proved by Terry setting up a fresh instance from it**, walked
+   through one step per turn by the architect. Terry: "recommendation approved".
+   - **Fresh accounts only**: a new member account in Terry's AWS Organization, a throwaway domain
+     in a new Cloudflare account, a new Clerk application on its free plan, and a fork of this
+     repository. Nothing of Terry's own instance MAY be used.
+   - **Password sign-in only for the demo**; Google sign-in is documented, and optional.
+   - **The demo passes when the fresh instance deploys, Terry signs in, makes a watch, and its
+     first scheduled check runs.** The documentation ends with its teardown, which Terry runs.
+   - **Its cost**, as put to Terry: about $10 for the domain and about 2 to 3 hours of his time
+     over a sitting or two.
