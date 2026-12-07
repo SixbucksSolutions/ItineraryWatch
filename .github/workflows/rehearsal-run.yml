@@ -14,7 +14,7 @@
 # Its rules:
 # - It MUST run only by hand (`workflow_dispatch`) and only on main (D26, D51). The job's guard skips
 #   every other ref, and the role's trust policy accepts only GitHub's immutable OIDC subject for
-#   main: `repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main` (D50).
+#   main: `repo:<owner>@<owner id>/<repository>@<repository id>:ref:refs/heads/main` (D50).
 # - It MUST NOT name a GitHub environment (`environment:`): a job that does gets another `sub`,
 #   which the role's trust policy refuses.
 # - It assumes `itinerarywatch-github-history`, which MAY invoke the checker, the rehearsal, the

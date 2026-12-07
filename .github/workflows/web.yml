@@ -60,8 +60,11 @@ jobs:
       - name: Test
         run: npm run test
 
+      # The build reads the instance's values from ITINERARYWATCH_INSTANCE (web/README.md). Checks
+      # build with instance.example.json, at the repository's root, which holds example.com's values
+      # and no secret; only deploy.yml reads the repository's variable (E0.9-T01-S01).
       - name: Build
-        run: npm run build
+        run: ITINERARYWATCH_INSTANCE="$(< ../instance.example.json)" npm run build
 
       # Every file in dist/assets/ MUST have its immutable rule in dist/_headers.
       - name: Check the build's headers
