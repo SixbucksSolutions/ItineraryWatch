@@ -9,9 +9,11 @@
 //   here. A network failure, a refused token and an answer of the wrong shape are too.
 // - **A token Clerk does not give, `null` or a rejection, is a sign-in that has ended**, not a
 //   network failure: its failure carries `signIn`, so that the page offers "Sign in".
-// - **Only what a page shows is kept from an answer**: a user's id and time zone, never its address;
+// - **Only what a page shows is kept from an answer**: a user's id, time zone and whether they are
+//   an admin, never their address;
 //   a watch's id, title and searches; and what `watch-api.ts`' readers keep of its sailings.
 
+import { type AdminApi, adminCalls } from "./admin-api.ts";
 import { type Call, type WatchApi, watchCalls } from "./watch-api.ts";
 import { type SailingHistory, sailingHistoryPath, sailingOfId } from "./sailing-history.ts";
 
@@ -28,10 +30,14 @@ export interface Send {
 /** The one `fetch` the client uses, given `globalThis.fetch`; tests give a fake. */
 export type Fetch = (url: string, init: Send) => Promise<Response>;
 
-/** The caller's own user: its id, the one `POST /login` returns (D104), and its time zone. */
+/**
+ * The caller's own user: its id, the one `POST /login` returns (D104), its time zone, and whether
+ * it is an admin (E0.9-T01-S03), which only the JSON value `true` makes it.
+ */
 export interface User {
   readonly id: string;
   readonly timeZone: string | null;
+  readonly admin: boolean;
 }
 
 /** A watch as the home page lists it. */
@@ -55,8 +61,11 @@ export type Result<T> =
       readonly notFound: boolean;
     };
 
-/** The API's routes the web app calls so far, the watches' from `watch-api.ts` (E0.8-T03-S01). */
-export interface Api extends WatchApi {
+/**
+ * The API's routes the web app calls so far, the watches' from `watch-api.ts` (E0.8-T03-S01) and
+ * the admin routes from `admin-api.ts` (E0.9-T03-S01).
+ */
+export interface Api extends WatchApi, AdminApi {
   /** `POST /login`: the caller's user, made on the first login. */
   readonly login: () => Promise<Result<User>>;
   /** `GET /users/{id}`: the caller's own user. */
@@ -96,16 +105,35 @@ export const WORDS = {
     "ItineraryWatch does not read that cruise line. Use Celebrity Cruises or Norwegian Cruise Line.",
   invalidSearch:
     "One of the search URLs is not a search on its own cruise line's site. Run the search on www.celebritycruises.com for Celebrity Cruises or www.ncl.com for Norwegian Cruise Line, then copy the whole address from your browser.",
+  // The admin settings' 400s (E0.9-T03-S01, D150): the page sends only what it read or stored, so
+  // each is a sentence that says to reload.
+  invalidSettings: "ItineraryWatch could not read those settings. Reload the page and try again.",
+  reminderDaysOutOfRange:
+    "Choose reminders every day, every 2 to 30 days, or never. Reload the page and try again.",
+  unsupportedLine:
+    "One of the paused cruise lines is not one ItineraryWatch reads. Reload the page and try again.",
+  duplicateLine: "A cruise line can be paused only once. Reload the page and try again.",
 } as const;
 
-/** The words for each 400 a watch's body can get, by its error's code (E0.8-T03-S01). */
-const WATCH_REFUSALS: ReadonlyMap<string, string> = new Map([
+/**
+ * The words for each 400 a watch's body (E0.8-T03-S01) or the admin settings' (E0.9-T03-S01) can
+ * get, by its error's code. The API's own message MUST NOT be shown.
+ */
+const REFUSALS: ReadonlyMap<string, string> = new Map([
   ["invalid_body", WORDS.invalidBody],
   ["invalid_title", WORDS.invalidTitle],
   ["no_searches", WORDS.noSearches],
   ["two_searches_for_one_line", WORDS.twoSearchesForOneLine],
   ["unsupported_cruise_line", WORDS.unsupportedCruiseLine],
   ["invalid_search", WORDS.invalidSearch],
+  // `PATCH /admin/settings`' (E0.9-T02-S01): `invalid_body` is the watches' too.
+  ["missing_field", WORDS.invalidSettings],
+  ["unknown_field", WORDS.invalidSettings],
+  ["wrong_type", WORDS.invalidSettings],
+  ["invalid_settings", WORDS.invalidSettings],
+  ["reminder_days_out_of_range", WORDS.reminderDaysOutOfRange],
+  ["unsupported_line", WORDS.unsupportedLine],
+  ["duplicate_line", WORDS.duplicateLine],
 ]);
 
 /** Whether `value` is a JSON object, whose fields are each still to be checked. */
@@ -118,16 +146,19 @@ function fieldsOf(value: unknown): Readonly<Record<string, unknown>> {
   return isRecord(value) ? value : {};
 }
 
-/** A user from `value`, an answer's JSON, or `undefined` when it is not one. */
+/**
+ * A user from `value`, an answer's JSON, or `undefined` when it is not one. **Only `admin: true`
+ * makes an admin**: a missing `admin`, `false`, `null` or any other value is not one (the epic).
+ */
 export function userOf(value: unknown): User | undefined {
-  const { id, timeZone = null } = fieldsOf(value);
+  const { id, timeZone = null, admin } = fieldsOf(value);
   if (typeof id !== "string" || id === "") {
     return undefined;
   }
   if (timeZone !== null && typeof timeZone !== "string") {
     return undefined;
   }
-  return { id, timeZone };
+  return { id, timeZone, admin: admin === true };
 }
 
 /** The watches from `value`, `GET /watches`' JSON, or `undefined` when it is not that. */
@@ -158,7 +189,7 @@ export function wordsFor(status: number, code: string | undefined): string {
   if (status === 400 && code === "invalid_time_zone") {
     return WORDS.invalidTimeZone;
   }
-  const refusal = status === 400 && code !== undefined ? WATCH_REFUSALS.get(code) : undefined;
+  const refusal = status === 400 && code !== undefined ? REFUSALS.get(code) : undefined;
   if (refusal !== undefined) {
     return refusal;
   }
@@ -251,5 +282,6 @@ export function apiClient(origin: string, tokens: () => Promise<string | null>, 
     watches: () => call("GET", "/watches", undefined, watchesOf),
     sailing: (id, user) => call("GET", sailingHistoryPath(id, user), undefined, sailingOfId(id)),
     ...watchCalls(call),
+    ...adminCalls(call),
   };
 }

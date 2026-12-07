@@ -1,10 +1,13 @@
 // The home page's state at `/` (E0.8-T02-S01): signed out, what ItineraryWatch is and "Sign in";
 // signed in, the caller's watches from `GET /watches`, each linked to `/watches/{id}`, and
-// "New watch". RFC 2119 keywords; the capitals are load-bearing.
+// "New watch", and for an admin a link to `/admin` (E0.9-T03-S01). RFC 2119 keywords; the capitals
+// are load-bearing.
 //
 // Until the session is known, and whenever no user is signed in, the page says what
 // ItineraryWatch is, so that the signed-out page reads the same with or without Clerk. **"Sign in"
 // MUST be offered whenever no one is signed in any more**, a sign-in that ended mid-page included.
+// **The link to `/admin` MUST be shown only to a user whose login said `admin: true`** (the epic),
+// from `POST /login`'s answer, with no second call.
 import { type Context, signIn } from "./context.ts";
 
 /** A watch as the home page links it. */
@@ -21,6 +24,8 @@ export interface HomeView {
   readonly signedIn: boolean;
   /** Whether "Sign in" is offered. */
   readonly canSignIn: boolean;
+  /** Whether the link to `/admin` is shown: the caller's login said they are an admin. */
+  readonly admin: boolean;
   /** The caller's watches, in the API's order. */
   readonly watches: readonly WatchLink[];
   /** The sentence for a caller with no watches, or `null`. */
@@ -37,6 +42,7 @@ export const LOADING: HomeView = {
   loading: true,
   signedIn: false,
   canSignIn: false,
+  admin: false,
   watches: [],
   empty: null,
   error: null,
@@ -86,6 +92,7 @@ export class Home {
         ...done,
         signedIn: !watches.signIn,
         canSignIn: watches.signIn,
+        admin: !watches.signIn && session.user.admin,
         error: watches.error,
       });
       return;
@@ -94,6 +101,7 @@ export class Home {
     this.#set({
       ...done,
       signedIn: true,
+      admin: session.user.admin,
       watches: links,
       empty: links.length === 0 ? NO_WATCHES : null,
     });

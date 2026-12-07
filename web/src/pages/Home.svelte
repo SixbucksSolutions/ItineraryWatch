@@ -18,7 +18,10 @@
 
 {#if view.signedIn}
   <h1>Your watches</h1>
-  <p><a href="/watches/new">New watch</a> · <a href="/settings">Settings</a></p>
+  <p>
+    <a href="/watches/new">New watch</a> · <a href="/settings">Settings</a>{#if view.admin}
+      · <a href="/admin">Admin</a>{/if}
+  </p>
   {#if view.empty}
     <p>{view.empty}</p>
   {/if}

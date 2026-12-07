@@ -12,6 +12,8 @@ Portal, the signed-in `/` with the caller's watches, and `/settings`, the caller
 page. E0.8-T03-S01 added the watch pages: a new watch, a watch, and its change ([The watch
 pages](#the-watch-pages)). E0.8-T03-S02 added a sailing's history page, and E0.8-T06-S01 moved it to
 `/sailings/{id}`, the sailing's UUIDv4 (D140) ([A sailing's history](#a-sailings-history)).
+E0.9-T03-S01 added `/admin`, which an admin uses to see and run the instance, and which is the one
+"Not found" page to anyone else ([The admin page](#the-admin-page)).
 
 ## Its pages
 
@@ -24,6 +26,7 @@ pages](#the-watch-pages)). E0.8-T03-S02 added a sailing's history page, and E0.8
 | `/watches/{id}` | `watch` | `src/pages/Watch.svelte`: the watch's title, its searches with their latest checks and listed sailings, "Change" and "Remove" | E0.8-T03-S01 |
 | `/watches/{id}/change` | `watchChange` | `src/pages/WatchForm.svelte`: the form, filled in from the watch | E0.8-T03-S01 |
 | `/sailings/{id}` | `sailing` | `src/pages/Sailing.svelte`: a sailing's versions, newest first, and the caller's searches that listed it; a 404 is `NotFound.svelte` itself | E0.8-T03-S02, E0.8-T06-S01 |
+| `/admin` | `admin` | `src/pages/Admin.svelte`: for an admin, every search the instance checks, failing first, each line's use today with its pause switch, and the reminder setting; to anyone else, `NotFound.svelte` itself | E0.9-T03-S01 |
 | Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page | E0.8-T01-S01 |
 
 - **Every page MUST link to `/privacy`**, from the footer in `src/App.svelte`, signed in or out:
@@ -52,9 +55,12 @@ pages](#the-watch-pages)). E0.8-T03-S02 added a sailing's history page, and E0.8
 | `src/watch-form.ts`, `src/watch-page.ts` | The state of the watch's form, new or changed, and of a watch's page |
 | `src/sailing.ts` | The state of a sailing's history page, and its words for a stop, a version and a listing |
 | `src/sailing-history.ts` | A sailing's path, `/sailings/{id}`, on the web app and the API, the API's query, and the reader that checks its answer whole |
+| `src/admin-api.ts` | The client's admin routes (`/admin/searches`, `/admin/lines` and `/admin/settings`), and the readers that check each answer whole |
+| `src/admin-view.ts`, `src/admin.ts` | The admin page's words for a search, a line's use, a time taken and the reminder setting, and its state |
 | `src/uuid.ts` | The one check of a sailing's id, a UUIDv4 in lowercase with hyphens (D140) |
 | `src/time.ts` | The dates and times a person reads (D67, D120 6) |
 | `src/testing.ts`, `src/fake-clerk.ts` | The tests' fakes: a `fetch` that records each request, and a Clerk whose every token is new |
+| `src/admin-fixtures.ts` | The admin routes' answers, made up, for the admin page's tests |
 | `src/headers.ts` | Cloudflare's `_headers` file: the cache rules and the security headers |
 | `src/App.svelte`, `src/pages/*.svelte` | The components: markup and wiring only |
 | `src/app.css` | The one stylesheet |
@@ -198,7 +204,8 @@ form of its own.
   "Not found" page from it.
 - **"Sign out"** calls Clerk's `signOut` with `redirectUrl` the app's `/`, the signed-out home page.
 - **What a page shows**: the signed-in `/` lists the caller's watches from `GET /watches`, each by
-  its title and linked to `/watches/{id}`, with "New watch" (`/watches/new`) and "Settings".
+  its title and linked to `/watches/{id}`, with "New watch" (`/watches/new`) and "Settings", and
+  "Admin" (`/admin`) for an admin only.
   `/settings` shows the stored time zone from `GET /users/{id}`, sets one typed in or the
   browser's own (`Intl.DateTimeFormat().resolvedOptions().timeZone`) and clears it, with
   `PATCH /users/{id}` (D120 6). A signed-out visit to `/settings` asks the visitor to sign in, and
@@ -308,6 +315,46 @@ sailing's UUIDv4, which the service makes the first time a search lists the sail
 - **Signed out, the page asks the visitor to sign in**, comes back to the same path, and asks the
   API for nothing. A 401 is shown in words; a token Clerk does not give offers "Sign in", as on
   every page.
+
+## The admin page
+
+**`/admin` shows an admin the instance's own state, and lets them run it** (E0.9-T03-S01, D147),
+over the API's four admin routes (`crates/api-lambda/src/admin.rs`): `GET /admin/searches`,
+`GET /admin/lines`, `GET /admin/settings` and `PATCH /admin/settings`.
+
+- **Anyone but an admin MUST get the one "Not found" page** (D147 1, D113), which the page draws
+  with `NotFound.svelte` itself, exactly as for a path the router does not know: a signed-out
+  visitor, a visit when Clerk could not load, a failed login, a user whose `POST /login` answer's
+  `admin` is not the JSON `true`, a sign-in that ends before the page is shown, and an answer of
+  404 from any admin route, a change's included. **It MUST NOT offer "Sign in"** to a visitor it has
+  not shown itself to, as `/settings` and the watch pages do, since that would tell them the page
+  exists. **While the session and the routes are being read, it MUST show nothing** that names or
+  hints at an admin page, and it changes no document title.
+- **Whether the caller is an admin is `POST /login`'s `admin`**, which `src/api.ts`' `User` keeps
+  (E0.9-T01-S03): the page calls no admin route for anyone else, and the signed-in `/` shows its
+  link to an admin only, with no second call. The API decides again from the token on every admin
+  route; the web app's check only spares a call.
+- **What it shows**: the searches, failing first, in the API's order (D152), each with its line,
+  its URL, its latest check in a watch page's words (its day, when it was read, and its count of
+  sailings or its failure's reason), the last day it was read successfully, the day it started
+  failing, and "Paused" while its line is paused; a search with no check says so. Then each line's
+  use on the API's UTC day (D152): its searches checked, their requests, the time they took, in a
+  unit a person reads (`850 ms`, `12.3 s`, `2 min 5 s`, `1 h 5 min`), and its fixed caps on a read
+  (D57, D89), with its pause switch. **A time taken that a check did not record MUST be said to be
+  not known, never shown as 0.** Then the reminder setting: every day, every 2 to 30 days, or
+  never (D147, 4).
+- **A change of either setting MUST be one `PATCH /admin/settings` of the whole item**, built from
+  the settings the page last read or stored, and the page then shows what the answer says was
+  stored, its switches and labels included. The last write wins: no version is checked (the epic).
+  A 400 is shown in words (`src/api.ts`' `WORDS`), never as the API's message.
+- **Whether a line is paused is shown from the page's settings**, so that a stored pause shows on
+  its line and its searches at once. A search's failing day and the order stay as the page read
+  them until it is loaded again; a search of a paused line is never shown failing (D155).
+- **A sign-in that ends after the page was shown offers "Sign in"**, as on every page, and the page
+  keeps what it last read.
+- **No watch's title, owner, user id or address is shown**, nor a search's id, which is only its
+  list item's key. **Every time a person reads is `src/time.ts`' `instant`**, in the stored zone or
+  the browser's, labelled (D67, D120 6).
 
 ## How it deploys
 
