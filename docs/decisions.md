@@ -3211,3 +3211,19 @@ merges, with the first real summary's links still to check.
     T02-S02 merges, then deleted by Terry.
 - **Its milestone cap would be 23 hours** (D107). **No turn starts until Terry approves it** (D18,
   D42), and the `v0.9` milestone starts only then.
+
+## D149: Epic v0.9 is approved
+
+**Terry, 2026-12-06**: "Approve v0.9". This approves [docs/epics/v0.9.md](epics/v0.9.md) and its
+plan block as D148 proposed them, with every design call in it.
+
+- **v0.9's epic card MUST be in In Progress with the epic's description and its one
+  `agentspace-plan` block, and its eleven stories MUST have cards in Ready For Work**, made by the
+  keeper as Bot (D21). **The `v0.9` milestone starts when the epic card enters In Progress** (D84),
+  with a cap of 23 hours (D107): the architect adds it to `scripts/milestones.json` once the keeper
+  gives the cards' numbers.
+- **No turn starts until Terry says so.** T01's dev lead starts once the keeper has made T01's plan
+  lease and told agentspace's architect (D1); its milestone is added, and its cards move to In
+  Progress, only once the dev lead is running and its model and effort are checked (D82, D94).
+- **Before T01-S01 merges, Terry sets `ITINERARYWATCH_INSTANCE`** ("What Terry provides"), walked
+  through one step at a time.

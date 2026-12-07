@@ -127,6 +127,12 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 ## Next
 
+- **v0.9 Owner and self-hosting is laid out and approved** (2026-12-06, about 10:00pm EST): its ten
+  questions settled with Terry (D147), [docs/epics/v0.9.md](epics/v0.9.md) proposed (D148) and
+  approved (D149), eleven stories in five turns. Its epic card goes to In Progress and its stories
+  to Ready For Work; **no turn starts until Terry says so.** Step g of v0.8 is still due after the
+  notifier's 10:30am UTC run on 2026-12-07. **Terry's watch is the last January 2028 search**
+  (D147, 10): remind him to move it on the web before its sailings sail.
 - **Read [docs/handoff-v0.8-to-v0.9.md](handoff-v0.8-to-v0.9.md) first when starting v0.9**: it
   is v0.8's end, its step g, and v0.9's open questions in one place. **v0.8 is accepted** (D146):
   Terry completed epic #76 and cards #77 to #88 at 9:06pm EST on 2026-12-06.
