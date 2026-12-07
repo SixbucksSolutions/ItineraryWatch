@@ -470,13 +470,26 @@ def history(answer: object) -> list[str]:
 
 # The notifier's answer (`crates/notifier-lambda`, `NotifierResponse`): its keys, at each level, and
 # the words of each outcome and decision it MAY give, as the summary shows them.
-NOTIFIER_KEYS = frozenset({"day", "mode", "step", "watches", "searches", "owner"})
+NOTIFIER_KEYS = frozenset({"day", "mode", "step", "watches", "searches", "admins"})
 WATCH_KEYS = frozenset(
     {"position", "id", "alreadyClaimed", "outcome", "subject", "sends", "error"},
 )
 SEND_KEYS = frozenset({"recipient", "ok", "error"})
 SEARCH_KEYS = frozenset({"index", "id", "decision", "state", "reason", "alert", "error"})
-OWNER_KEYS = frozenset({"outcome", "alreadyClaimed", "subject", "alerts", "ok", "error"})
+# The admins' emails (E0.9-T02-S02): each send by an admin's position, never an address or user id.
+ADMINS_KEYS = frozenset(
+    {
+        "outcome",
+        "alreadyClaimed",
+        "subject",
+        "alerts",
+        "admins",
+        "skipped",
+        "sends",
+        "ok",
+        "error",
+    },
+)
 WATCH_OUTCOMES = {
     "sent": "Sent",
     "send_failed": "Send failed: every send failed, so nothing reached anyone",
@@ -488,6 +501,7 @@ WATCH_OUTCOMES = {
 DECISIONS = {
     "decided": "Decided",
     "already_decided": "Already decided",
+    "paused": "Paused: its line is paused, so not decided",
     "error": "Error: not decided",
 }
 STATES = {"healthy": "Healthy", "failing": "Failing"}
@@ -497,13 +511,16 @@ ALERTS = {
     "reminder": "Reminder",
     "recovered": "Recovered",
 }
-OWNER_OUTCOMES = {
-    "sent": "Sent",
-    "send_failed": "The send failed",
+ADMINS_OUTCOMES = {
+    "sent": "Sent: at least one admin's email was accepted",
+    "send_failed": "Send failed: no admin's email was accepted",
     "quiet": "Quiet: no alert, nothing sent",
-    "no_owner": "No owner is stored: no alert can be sent",
+    "no_admin": "No admin: the alerts were held, and no search's state was stored",
+    "no_settings": (
+        "The settings could not be read: the alerts were held, and no search's state was stored"
+    ),
     "no_result": "Claimed before with no result: nothing sent",
-    "error": "Error",
+    "error": "Error: the alerts were held",
 }
 # What the summary shows for an answer's `error`, whose text it MUST NOT show (D92).
 ERROR_SHOWN = "Yes, not shown"
@@ -568,11 +585,7 @@ def _checked_notifier(answer: object) -> dict[str, Any]:
         _shape(watch["outcome"] in WATCH_OUTCOMES, "watch's outcome")
         _shape(_text_or_none(watch["subject"]), "watch's subject")
         _shape(_text_or_none(watch["error"]), "watch's error")
-        for entry in _list(watch["sends"], "watch's sends"):
-            send = _exact(entry, SEND_KEYS, "send")
-            _shape(_is_int(send["recipient"]) and send["recipient"] >= 1, "send's recipient")
-            _shape(isinstance(send["ok"], bool), "send's ok")
-            _shape(_text_or_none(send["error"]), "send's error")
+        _check_sends(watch["sends"], "watch's sends")
     for item in _list(response["searches"], "searches"):
         search = _exact(item, SEARCH_KEYS, "search")
         _shape(_is_int(search["index"]) and search["index"] >= 0, "search's index")
@@ -582,14 +595,25 @@ def _checked_notifier(answer: object) -> dict[str, Any]:
         _shape(_text_or_none(search["reason"]), "search's reason")
         _shape(search["alert"] is None or search["alert"] in ALERTS, "search's alert")
         _shape(_text_or_none(search["error"]), "search's error")
-    owner = _exact(response["owner"], OWNER_KEYS, "owner")
-    _shape(owner["outcome"] in OWNER_OUTCOMES, "owner's outcome")
-    _shape(isinstance(owner["alreadyClaimed"], bool), "owner's alreadyClaimed")
-    _shape(_text_or_none(owner["subject"]), "owner's subject")
-    _shape(_is_int(owner["alerts"]) and owner["alerts"] >= 0, "owner's alerts")
-    _shape(owner["ok"] is None or isinstance(owner["ok"], bool), "owner's ok")
-    _shape(_text_or_none(owner["error"]), "owner's error")
+    admins = _exact(response["admins"], ADMINS_KEYS, "admins")
+    _shape(admins["outcome"] in ADMINS_OUTCOMES, "admins' outcome")
+    _shape(isinstance(admins["alreadyClaimed"], bool), "admins' alreadyClaimed")
+    _shape(_text_or_none(admins["subject"]), "admins' subject")
+    for count in ("alerts", "admins", "skipped"):
+        _shape(_is_int(admins[count]) and admins[count] >= 0, f"admins' {count}")
+    _check_sends(admins["sends"], "admins' sends")
+    _shape(admins["ok"] is None or isinstance(admins["ok"], bool), "admins' ok")
+    _shape(_text_or_none(admins["error"]), "admins' error")
     return response
+
+
+def _check_sends(value: object, what: str) -> None:
+    """Check each send of a watch's or the admins': a position from 1, `ok` and an error or none."""
+    for entry in _list(value, what):
+        send = _exact(entry, SEND_KEYS, "send")
+        _shape(_is_int(send["recipient"]) and send["recipient"] >= 1, "send's recipient")
+        _shape(isinstance(send["ok"], bool), "send's ok")
+        _shape(_text_or_none(send["error"]), "send's error")
 
 
 def _safe_code(value: object) -> str:
@@ -608,8 +632,11 @@ def notifier_problems(answer: dict[str, Any]) -> list[str]:
     """Return a sentence for each part of a checked answer that failed, none when nothing did.
 
     A watch that is `error` or holds an `error`, a send that failed, a search that could not be
-    decided or holds an `error`, and the owner's email that is `error`, failed to send or holds an
-    `error`, each count. `summary-run.yml` fails the job on the same parts.
+    decided or holds an `error`, and the admins' emails that are `error` or `send_failed`, hold an
+    `error` (such as settings that could not be read), or hold a send that failed, by the admin's
+    position, each count. `summary-run.yml` fails the job on the same parts. No admin is shown,
+    and is not counted: the alerts are held, and the next day's run sends them once an admin signs
+    in (E0.9-T02-S02, D153).
     """
     problems = []
     for watch in answer["watches"]:
@@ -625,16 +652,21 @@ def notifier_problems(answer: dict[str, Any]) -> list[str]:
         for search in answer["searches"]
         if search["decision"] == "error" or search["error"] is not None
     )
-    owner = answer["owner"]
-    if owner["outcome"] in {"error", "send_failed"} or owner["error"] is not None:
-        problems.append("The owner's email has an error.")
+    admins = answer["admins"]
+    if admins["outcome"] in {"error", "send_failed"} or admins["error"] is not None:
+        problems.append("The admins' email has an error.")
+    failed = [send for send in admins["sends"] if not send["ok"]]
+    if failed:
+        positions = ", ".join(cell(send["recipient"]) for send in failed)
+        problems.append(f"The admins' email to admin {positions} failed.")
     return problems
 
 
 def notifier_summary(answer: object) -> list[str]:
-    """Return the notifier's answer: the day, each watch, each search's alert, the owner's email.
+    """Return the notifier's answer: the day, each watch, each search's alert, the admins' email.
 
-    No `error` text is shown, only that there was one, and a recipient is its position (D92).
+    No `error` text is shown, only that there was one, and a recipient is its position (D92), an
+    admin too.
     """
     response = _checked_notifier(answer)
     step = response["step"]
@@ -648,7 +680,7 @@ def notifier_summary(answer: object) -> list[str]:
         f"- UTC day decided: {date(response['day'])}",
         f"- Run: {run}",
         f"- Watches: {len(watches)}",
-        f"- Searches decided for the owner's alert: {len(searches)}",
+        f"- Searches decided for the admins' alert: {len(searches)}",
         (
             "- Result: nothing failed."
             if not problems
@@ -656,8 +688,9 @@ def notifier_summary(answer: object) -> list[str]:
         ),
         "",
         (
-            "Recipients are shown by their position in their watch, and no error's text is shown,"
-            " so that no address or failure's detail reaches this public page (D92)."
+            "Recipients are shown by their position in their watch, and admins by theirs among the"
+            " admins, and no error's text is shown, so that no address, user id or failure's detail"
+            " reaches this public page (D92)."
         ),
         "",
         "### Watches",
@@ -682,7 +715,7 @@ def notifier_summary(answer: object) -> list[str]:
         lines.append("")
     else:
         lines += ["No watch is stored.", ""]
-    lines += ["### Searches, for the owner's alert", ""]
+    lines += ["### Searches, for the admins' alert", ""]
     if searches:
         lines += [
             "| Index | Id | Decision | State | Reason | Alert | Error |",
@@ -700,18 +733,24 @@ def notifier_summary(answer: object) -> list[str]:
         lines.append("")
     else:
         lines += ["No search is configured.", ""]
-    owner = response["owner"]
-    ok = owner["ok"]
-    result = "Not tried" if ok is None else ("Sent" if ok else "Failed")
+    admins = response["admins"]
+    ok = admins["ok"]
+    result = "Not tried" if ok is None else ("Every one sent" if ok else "Not every one sent")
+    sends = ", ".join(
+        f"Admin {cell(send['recipient'])}: {'sent' if send['ok'] else 'failed'}"
+        for send in admins["sends"]
+    )
     lines += [
-        "### The owner's email",
+        "### The admins' email",
         "",
-        f"- Outcome: {OWNER_OUTCOMES[owner['outcome']]}",
-        f"- Claimed before: {_yes(owner['alreadyClaimed'])}",
-        f"- Subject: {_safe_code(owner['subject'])}",
-        f"- Alerts in it: {cell(owner['alerts'])}",
-        f"- Send: {result}",
-        f"- Error: {_error_shown(owner['error'])}",
+        f"- Outcome: {ADMINS_OUTCOMES[admins['outcome']]}",
+        f"- Claimed before: {_yes(admins['alreadyClaimed'])}",
+        f"- Subject: {_safe_code(admins['subject'])}",
+        f"- Alerts in it: {cell(admins['alerts'])}",
+        f"- Admins: {cell(admins['admins'])}, skipped: {cell(admins['skipped'])}",
+        f"- Sends: {result}",
+        f"- Each send: {sends or NONE}",
+        f"- Error: {_error_shown(admins['error'])}",
         "",
     ]
     return lines

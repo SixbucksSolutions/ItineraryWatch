@@ -1,6 +1,6 @@
 [package]
 name = "alert"
-description = "The owner's alert: a search's alert state, its daily decision and the day's email (E0.6-T01-S02, D9, D96)."
+description = "The admins' alert: a search's alert state, its daily decision with the reminder setting, and the day's email (E0.6-T01-S02, E0.9-T02-S02, D9, D96, D147)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

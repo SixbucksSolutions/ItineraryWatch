@@ -1,7 +1,8 @@
-//! The notifier Lambda function's logic (E0.6-T02-S01, E0.7-T03-S02; D6, D7, D9, D67, D92, D96,
-//! D99, D103, D104): each watch's daily summary to its owner, or to a v0.6 watch's recipients, the
-//! owner's alert, and the day's decisions recorded, from the history, the watches and the users in
-//! one table, through a [`Mailer`].
+//! The notifier Lambda function's logic (E0.6-T02-S01, E0.7-T03-S02, E0.9-T02-S02; D6, D7, D9,
+//! D67, D92, D96, D99, D103, D104, D147, D152, D153): each watch's daily summary to its owner, or
+//! to a v0.6 watch's recipients, the admins' alert, and the day's decisions recorded, from the
+//! history, the watches, the users, the admins and the settings in one table, through a
+//! [`Mailer`].
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -19,19 +20,22 @@
 //! - **`{}` is the day's run** ([`Mode::Day`]): the UTC day the clock reads as the invocation
 //!   starts (`checker_lambda::utc_day`); **the day's searches, every distinct search the watches
 //!   hold, read from the data table's watches** ([`days_run`], `checker::days_searches`, since
-//!   E0.7-T02-S02, D104), whose name is `ITINERARYWATCH_TABLE`; and every watch, and the owner,
-//!   from that table. **`ITINERARYWATCH_SEARCHES` is no longer required, and is ignored if set.**
-//!   A search's `index` in the answer is its place among the day's searches, in the order of its
-//!   id. **A day's run that cannot read the watches at all is refused** ([`Refused::Watches`]),
-//!   before any claim or send, since it could not know the day's searches.
+//!   E0.7-T02-S02, D104), whose name is `ITINERARYWATCH_TABLE`; and every watch, the admins and
+//!   the settings, from that table. **`ITINERARYWATCH_SEARCHES` is no longer required, and is
+//!   ignored if set.** A search's `index` in the answer is its place among the day's searches, in
+//!   the order of its id. **A day's run that cannot read the watches at all is refused**
+//!   ([`Refused::Watches`]), before any claim or send, since it could not know the day's searches.
 //! - **`{"rehearsal": n}` is a rehearsal of step `n`** ([`Mode::Rehearsal`]): it reads
 //!   `itinerarywatch-rehearsal` (`rehearsal_lambda::REHEARSAL_TABLE`), fixed in code, for the
 //!   step's day (`Step::day`), and decides **one watch fixed in code** ([`rehearsal_watch`]),
 //!   [`REHEARSAL_WATCH_ID`], holding `REHEARSAL_CELEBRITY_URL` and `REHEARSAL_NORWEGIAN_URL`,
-//!   **whose one recipient is the owner**, read from the data table (`ITINERARYWATCH_TABLE`). Its
-//!   searches are the rehearsal's two ([`rehearsal_searches`]). **Every subject it sends starts
-//!   with [`REHEARSAL_PREFIX`].** Its claims, the owner's day and its alert states are kept in the
-//!   rehearsal's table, which the rehearsal's step 1 empties, so a rehearsal MAY be run again.
+//!   **whose recipients are every admin whose user is read**, each at their address and in their
+//!   zone, read from the data table (`ITINERARYWATCH_TABLE`; E0.9-T02-S02, D153); **with no admin
+//!   it sends nothing, and its watch is an `error` that says so.** Its searches are the
+//!   rehearsal's two ([`rehearsal_searches`]), and its alert goes to the admins as the day's run's
+//!   does. **Every subject it sends starts with [`REHEARSAL_PREFIX`].** Its claims, the admins'
+//!   day and its alert states are kept in the rehearsal's table, which the rehearsal's step 1
+//!   empties, so a rehearsal MAY be run again.
 //!
 //! # Each watch, on its own (D96, D99)
 //!
@@ -92,40 +96,69 @@
 //! seen on a quiet day too, and an owned watch costs one `GetItem` more than a v0.6 watch, which
 //! costs none.
 //!
-//! # The owner's alert, at most once a UTC day (D9, D96)
+//! # The admins' alert, at most once a UTC day (D9, D96, D147, D153)
 //!
-//! **The order MUST be this one**, so that the owner's email goes at most once a UTC day and each
+//! **The admins are every user an `ADMINS` item names** (E0.9-T02-S02, D147 3), found with one
+//! `Query` (`account::AccountStore::admins`), then **each one's user item read**
+//! (`AccountStore::user`) for their address and time zone. **An entry whose user is not stored, or
+//! whose user item does not mark them an admin (`User::is_admin`), is skipped** (D150), and
+//! counted in the answer with no user id; **an admin whose user item cannot be read is an error
+//! for that admin alone**: it keeps its position, its send is recorded as failed with a fixed
+//! sentence, and the others are sent to. **The admins are ordered by user id**, and each
+//! one's position, counted from 1, is their place in that order among the entries not skipped, so
+//! that a position names the same admin from day to day while the admins do not change. **The
+//! owner's item, `OWNER`, `META`, is no longer read** (D147, 3).
+//!
+//! **The settings** (`store::Settings`, read by the caller from `SETTINGS`, `META`) give the
+//! reminder interval (`alert::Reminders`, D147 4) and the paused lines (D147 5, D152).
+//!
+//! **The order MUST be this one**, so that the admins' emails go at most once a UTC day and each
 //! search's state converges on the day's decision:
 //!
 //! 1. **Each of the run's searches is decided, with no write**: its stored alert state
-//!    (`WatchStore::alert_state`) and its check for the day go to `alert::decide`. A search whose
-//!    state, check or decision cannot be read is an error in the answer, and the others go on.
-//! 2. **The day's alerts are rendered as one email** (`alert::render`), in the owner's time zone
-//!    (`alert::Zone::from_iana`); **a zone the database does not hold falls back to UTC,
-//!    labelled, and is not an error.**
-//! 3. **The owner's day is claimed** (`WatchStore::claim_owner_day`), whether or not there is an
-//!    email. **Only if this run claimed it and there is an email is the email sent**, to the owner
-//!    alone; then the result is recorded (`WatchStore::record_owner_result`): `sent` with its one
-//!    send, or **`send_failed` with its one send when it failed** (D103), its error hidden as a
-//!    recipient's is, or `quiet` with none. **A claim lost sends nothing, and is no error.** A
-//!    day recorded before E0.7-T03-S02 as `sent` with a failed send is still read from its send,
-//!    so it still answers `send_failed`.
-//! 4. **Then each search's decided state is stored** (`WatchStore::put_alert_state`), by this
-//!    rule (the architect, on PR #63): **a search's new state MUST be stored only when no alert is
-//!    due for it, or when this run claimed the owner's day and SES accepted the owner's email that
-//!    carries its alert.**
+//!    (`WatchStore::alert_state`) and its check for the day go to `alert::decide`, with the
+//!    settings' reminder interval. A search whose state, check or decision cannot be read is an
+//!    error in the answer, and the others go on. **A search whose line the settings pause is not
+//!    decided at all** (D153): its state and check are not read, it gives no alert, its state is
+//!    not written, whether it failed, was read or has no check, and it is reported as `paused`.
+//!    Its state is so left as it was, and resuming the line alerts as before.
+//! 2. **The admins' alert is held when the settings could not be read** (D152): no claim, no
+//!    email, the answer's `no_settings` with the reason, and **no search's state is stored**,
+//!    since the run cannot tell which searches are paused. Each search is then decided, with the
+//!    default reminder interval and no line paused, for the answer only.
+//! 3. **With no admin** (no entry, or every entry skipped), **the admins' day is not claimed,
+//!    nothing is sent, the answer says `no_admin`, and no search's state is stored**, so that the
+//!    next day alerts again (D100, D153). **When the admins cannot be listed at all**, the same
+//!    holds, as an `error`.
+//! 4. **The admins' day is claimed** (`WatchStore::claim_owner_day`, at the owner's key `OWNER`,
+//!    `DAY#<YYYY-MM-DD>`, which it keeps), whether or not there is an alert. **Only if this run
+//!    claimed it and there is an alert is it sent**: the day's alerts rendered once for each admin
+//!    (`alert::render`), **in that admin's own zone** (`alert::Zone::from_iana`; D96 5), **a zone
+//!    the database does not hold, or none, falling back to UTC, labelled, which is not an
+//!    error**, and sent to that admin alone, in the order of their positions, a failed send not
+//!    stopping the next. Then the result is recorded (`WatchStore::record_owner_result`): **`sent`
+//!    when at least one admin's email was accepted, `send_failed` when none was** (D113), each
+//!    send by the admin's position, its error hidden as a recipient's is; or `quiet` with none.
+//!    **A claim lost sends nothing, and is no error**, and reports what the stored result holds.
+//! 5. **Then each search's decided state is stored** (`WatchStore::put_alert_state`), by this
+//!    rule (the architect, on PR #63; D153): **a search's new state MUST be stored only when no
+//!    alert is due for it, or when this run claimed the admins' day and SES accepted every admin's
+//!    email that carries its alert.**
 //!
 //! **No alert is lost; one MAY be sent again the next day.** So:
 //!
-//! - **A failed send** is recorded with SES's error, and the alerting searches' states are not
-//!   stored: the next day decides them again from the old state, and tells the owner then.
+//! - **A failed send to any admin** is recorded with SES's error, the answer and the log name its
+//!   position, and the alerting searches' states are not stored: the next day decides them again
+//!   from the old state, and tells every admin then (D153). An admin whose user could not be read
+//!   counts as a failed send.
 //! - **A claim lost** sends nothing, and the alerting searches' states are not stored either: the
 //!   run that holds the claim, or the next day, owns them. A claim with no result is reported, and
 //!   never sent again by itself (D96).
-//! - **A state with no alert due** is stored whenever the owner's day is settled, claimed by this
+//! - **A state with no alert due** is stored whenever the admins' day is settled, claimed by this
 //!   run or before, so a second run the same day stores it again, which changes nothing.
-//! - **No state at all is stored when the owner's day could not be settled**: no owner stored, the
-//!   owner unreadable, or the claim failing. Each search is then decided again by the next run.
+//! - **No state at all is stored when the admins' day could not be settled**: unreadable
+//!   settings, no admin, the admins unreadable, or the claim failing. Each search is then decided
+//!   again by the next run.
 //!
 //! The `watch` crate's `AlertState` and the `alert` crate's share one JSON
 //! (`docs/history-table.md`, "A search's alert state"), and are converted through it.
@@ -134,8 +167,10 @@
 //!
 //! [`NotifierResponse`]: the day, the mode and step, each watch's position, id, outcome (`sent`,
 //! `send_failed`, `quiet`, `failures_only`, `no_result` or `error`), subject and sends by
-//! recipient position, each of the run's searches' index, id, decision, state, reason
-//! and alert kind, and the owner's email's outcome, subject and result.
+//! recipient position, each of the run's searches' index, id, decision (`decided`,
+//! `already_decided`, `paused` or `error`), state, reason and alert kind, and the admins' emails
+//! ([`AdminsReport`]): their outcome, subject, how many admins were emailed and skipped, and each
+//! send by admin position.
 //!
 //! ```json
 //! {
@@ -149,17 +184,21 @@
 //!     { "index": 0, "id": "3068bd77...", "decision": "decided", "state": "failing",
 //!       "reason": "refused", "alert": "started_failing", "error": null }
 //!   ],
-//!   "owner": { "outcome": "sent", "alreadyClaimed": false,
-//!              "subject": "ItineraryWatch: 1 search alert on 2026-12-03", "alerts": 1,
-//!              "ok": true, "error": null }
+//!   "admins": { "outcome": "sent", "alreadyClaimed": false,
+//!               "subject": "ItineraryWatch: 1 search alert on 2026-12-03", "alerts": 1,
+//!               "admins": 2, "skipped": 0,
+//!               "sends": [ { "recipient": 1, "ok": true, "error": null },
+//!                          { "recipient": 2, "ok": true, "error": null } ],
+//!               "ok": true, "error": null }
 //! }
 //! ```
 //!
 //! **It MUST NOT hold an email address, an email's body or a check's failure detail, and neither
 //! MAY any log line**: a recipient is its position, an error text has every `@` word hidden, and a
-//! failure's detail goes into the owner's email only. **Nor does it hold a user's id**: an owned
-//! watch's report is its own id, position, outcome and sends only, and a user's read error is a
-//! fixed sentence, never the store's text, which names the item. When the watches cannot be
+//! failure's detail goes into the admins' emails only. **Nor does it hold a user's id**: an owned
+//! watch's report is its own id, position, outcome and sends only, an admin is their position, and
+//! a user's or the admins' read error is a fixed sentence, never the store's text, which names the
+//! item. When the watches cannot be
 //! listed at all, the answer holds one watch report at position 0, with no id, that says so.
 
 mod payload;
@@ -180,7 +219,7 @@ use serde::{Deserialize, Serialize};
 use store::Settings;
 use summary::{DayChange, SailingLinks, SearchDay, SearchStatus, WebOrigin};
 use watch::{
-    Audience, Claim, DayResult, EmailAddress, Outcome, Owner, OwnerClaim, Recipient, ResultWrite,
+    Audience, Claim, DayResult, EmailAddress, Outcome, OwnerClaim, Recipient, ResultWrite,
     SendResult, Watch, WatchId, WatchStore,
 };
 
@@ -283,13 +322,15 @@ pub fn rehearsal_searches() -> Result<Vec<ConfiguredSearch>, String> {
 }
 
 /// The rehearsal's one watch, fixed in code: id [`REHEARSAL_WATCH_ID`], title
-/// [`REHEARSAL_TITLE`], the rehearsal's Celebrity search and then its Norwegian one, and **the
-/// owner as its one recipient**, in the owner's time zone.
+/// [`REHEARSAL_TITLE`], the rehearsal's Celebrity search and then its Norwegian one, and **every
+/// admin in `admins` whose user was read as its recipients**, in the order of their positions,
+/// each in their own time zone (E0.9-T02-S02, D153).
 ///
 /// # Errors
 ///
-/// A sentence, were a fixed part ever refused; a test shows none is.
-pub fn rehearsal_watch(owner: &Owner) -> Result<Watch, String> {
+/// A sentence when no admin's user was read, so that the watch has no recipient, or were a fixed
+/// part ever refused; a test shows none is.
+pub fn rehearsal_watch(admins: &Admins) -> Result<Watch, String> {
     let fixed =
         |error: &dyn std::fmt::Display| format!("The rehearsal's watch is refused: {error}");
     let id = WatchId::new(REHEARSAL_WATCH_ID).map_err(|error| fixed(&error))?;
@@ -299,15 +340,89 @@ pub fn rehearsal_watch(owner: &Owner) -> Result<Watch, String> {
         watch::Search::new(CruiseLine::Norwegian, REHEARSAL_NORWEGIAN_URL)
             .map_err(|error| fixed(&error))?,
     ];
-    let recipient = Recipient::new(owner.email().clone(), owner.time_zone().map(str::to_owned))
-        .map_err(|error| fixed(&error))?;
+    let recipients = admins
+        .readable()
+        .map(|(_, admin)| {
+            Recipient::new(admin.email.clone(), admin.time_zone.clone())
+                .map_err(|error| fixed(&error))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if recipients.is_empty() {
+        return Err(if admins.positions.is_empty() {
+            "No admin is stored, so the rehearsal's watch has no recipient".to_owned()
+        } else {
+            "No admin's user could be read, so the rehearsal's watch has no recipient".to_owned()
+        });
+    }
     Watch::new(
         id,
         REHEARSAL_TITLE,
         searches,
-        Audience::Recipients(vec![recipient]),
+        Audience::Recipients(recipients),
     )
     .map_err(|error| fixed(&error))
+}
+
+/// One admin the alert goes to, as their user item gave them. **Its `Debug` holds no address**
+/// (`EmailAddress`'s is `EmailAddress(..)`) **and no user id**, which it does not keep.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Admin {
+    /// The admin's address, from their user item.
+    pub email: EmailAddress,
+    /// The admin's IANA time zone, from their user item, or none (UTC, labelled).
+    pub time_zone: Option<String>,
+}
+
+/// The admins found for the day (E0.9-T02-S02, D147 3, D150), in the order of their user ids.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Admins {
+    /// Each admin not skipped, by position: position 1 is the first. `None` is an admin whose
+    /// user item could not be read, which keeps its position and is sent nothing.
+    pub positions: Vec<Option<Admin>>,
+    /// How many `ADMINS` entries were skipped: their user is not stored, or their user item does
+    /// not mark them an admin.
+    pub skipped: usize,
+}
+
+impl Admins {
+    /// Each admin whose user was read, with their position, counted from 1.
+    fn readable(&self) -> impl Iterator<Item = (u32, &Admin)> {
+        self.positions
+            .iter()
+            .zip(1_u32..)
+            .filter_map(|(admin, at)| admin.as_ref().map(|admin| (at, admin)))
+    }
+}
+
+/// The admins, from one `Query` on `ADMINS` (`AccountStore::admins`) and then each one's user item
+/// (`AccountStore::user`), in the order of their user ids (E0.9-T02-S02, D147 3).
+///
+/// **An entry whose user is not stored, or whose user item does not mark them an admin, is
+/// skipped** (D150), and only counted. **An entry whose user item cannot be read keeps its
+/// position**, as an error for that admin alone.
+///
+/// # Errors
+///
+/// A fixed sentence when the admins cannot be listed. **It never holds the store's text**, which
+/// MAY name a user's id.
+pub fn read_admins<A: AccountStore>(accounts: &A) -> Result<Admins, String> {
+    let Ok(mut ids) = accounts.admins() else {
+        return Err("The admins could not be read".to_owned());
+    };
+    ids.sort_unstable();
+    ids.dedup();
+    let mut admins = Admins::default();
+    for id in ids {
+        match accounts.user(&id) {
+            Ok(Some(user)) if user.is_admin() => admins.positions.push(Some(Admin {
+                email: user.email().clone(),
+                time_zone: user.time_zone().map(|zone| zone.as_str().to_owned()),
+            })),
+            Ok(_) => admins.skipped += 1,
+            Err(_) => admins.positions.push(None),
+        }
+    }
+    Ok(admins)
 }
 
 /// What one invocation returns. **It holds no email address, no email's body and no failure's
@@ -325,8 +440,8 @@ pub struct NotifierResponse {
     pub watches: Vec<WatchReport>,
     /// Each of the run's searches, in the order of the run's `searches`.
     pub searches: Vec<SearchReport>,
-    /// The owner's alert email.
-    pub owner: OwnerReport,
+    /// The admins' alert emails (E0.9-T02-S02).
+    pub admins: AdminsReport,
 }
 
 /// The mode's name in the answer.
@@ -418,43 +533,57 @@ pub enum Decided {
     Decided,
     /// Its stored state is for the day or a later one: decided by an earlier run.
     AlreadyDecided,
+    /// Its cruise line is paused in the settings: not decided, its state untouched (E0.9-T02-S02,
+    /// D147 5, D153).
+    Paused,
     /// It could not be decided.
     Error,
 }
 
-/// The owner's alert email for the day.
+/// The admins' alert emails for the day (E0.9-T02-S02, D147 3). **It holds no address and no
+/// user id**: an admin is their position, counted from 1 in the order of their user ids.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct OwnerReport {
-    /// What became of it.
-    pub outcome: OwnerOutcome,
-    /// True when the owner's day was claimed by an earlier run, and what it did is reported.
+pub struct AdminsReport {
+    /// What became of them.
+    pub outcome: AdminsOutcome,
+    /// True when the admins' day was claimed by an earlier run, and what it did is reported.
     pub already_claimed: bool,
-    /// The email's subject, where one was made (or stored).
+    /// The emails' subject, where one was made (or stored).
     pub subject: Option<String>,
-    /// The day's alerts in the email this run made.
+    /// The day's alerts in the emails this run made.
     pub alerts: usize,
-    /// The send's result, where one was tried.
+    /// How many admins the alert is for: every admin read, an unreadable one's user included.
+    pub admins: usize,
+    /// How many `ADMINS` entries were skipped: their user is not stored, or is not marked an admin.
+    pub skipped: usize,
+    /// Each send, by admin position, where any was tried (or stored).
+    pub sends: Vec<SendResult>,
+    /// Whether every admin's email was accepted, where any was tried (or stored).
     pub ok: Option<bool>,
-    /// SES's error text, its `@` words hidden, or a sentence.
+    /// A sentence: why the alert was held or could not be sent or recorded. SES's own text is in
+    /// the sends, its `@` words hidden.
     pub error: Option<String>,
 }
 
-/// What became of the owner's alert email.
+/// What became of the admins' alert emails.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum OwnerOutcome {
-    /// The email went.
+pub enum AdminsOutcome {
+    /// At least one admin's email was accepted.
     Sent,
-    /// The send was tried and failed.
+    /// Every admin's send was tried, and none was accepted (D113).
     SendFailed,
     /// No alert today: nothing to send.
     Quiet,
-    /// No owner stored: the alerts could not be sent.
-    NoOwner,
-    /// The owner's day was claimed before, with no result: nothing sent.
+    /// No admin: the alerts could not be sent, and no search's state was stored.
+    NoAdmin,
+    /// The settings could not be read: the alerts were held, and no search's state was stored
+    /// (D152).
+    NoSettings,
+    /// The admins' day was claimed before, with no result: nothing sent.
     NoResult,
-    /// A store error.
+    /// The admins could not be listed, or a store error.
     Error,
 }
 
@@ -463,32 +592,23 @@ fn hidden(error: &impl std::fmt::Display) -> String {
     watch::hide_addresses(&error.to_string())
 }
 
-/// Runs the notifier once. `owner` is the owner as read from the data table (the caller reads it:
-/// in a rehearsal the data table is not `store`). **`settings` are the instance's settings as the
-/// caller read them, once, from the data table** (E0.9-T02-S03, D152): in a rehearsal the caller
-/// gives the defaults. **The error is a short description that holds none of the item's content**,
-/// and a run given one decides and sends the users' summaries as it always has. `history` and
-/// `store` are the history and the watch store of the run's table (the data table for
-/// `Mode::Day`, the rehearsal table in a rehearsal). `accounts` is the data table's users, read only for an owned watch (D104, D110).
-/// `ids` is the data table's sailings' ids, **in a rehearsal too**, read only with a web origin,
-/// one for each sailing a summary names (E0.8-T06-S01, D141, D143). In `Mode::Day` the watches
-/// are `store.watches()`; in a rehearsal, the one fixed rehearsal watch ([`rehearsal_watch`]),
-/// whose one recipient is the owner, and which reads no user. It never panics on bad data and
-/// never returns an error: every failure is in the answer. The crate's rustdoc gives the order of
-/// its reads, claims, sends and writes.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The run, the owner, the settings and each store and the mailer are one argument each"
-)]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "The settings are given by value for E0.9-T02-S02, which consumes them for the \
-              admins' alert; this story only reads them"
-)]
+/// Runs the notifier once. **`settings` are the instance's settings as the caller read them,
+/// once, from the data table** (E0.9-T02-S03, D152), or why they could not be read: in a rehearsal
+/// the caller gives the defaults. **The error is a short description that holds none of the item's
+/// content**; a run given one decides and sends the users' summaries as it always has, and holds
+/// the admins' alert (E0.9-T02-S02). `history` and `store` are the history and the watch store of
+/// the run's table (the data table for `Mode::Day`, the rehearsal table in a rehearsal).
+/// `accounts` is the data table's users and admins: an owned watch's user (D104, D110), and the
+/// admins, with one `Query` and one user read each ([`read_admins`], E0.9-T02-S02). `ids` is the
+/// data table's sailings' ids, **in a rehearsal too**, read only with a web origin, one for each
+/// sailing a summary names (E0.8-T06-S01, D141, D143). In `Mode::Day` the watches are
+/// `store.watches()`; in a rehearsal, the one fixed rehearsal watch ([`rehearsal_watch`]), whose
+/// recipients are the admins. It never panics on bad data and never returns an error: every
+/// failure is in the answer. The crate's rustdoc gives the order of its reads, claims, sends and
+/// writes.
 pub fn notify<H, W, A, I, M>(
     run: &Run,
-    owner: Result<Option<Owner>, String>,
-    settings: Result<Settings, String>,
+    settings: &Result<Settings, String>,
     history: &H,
     store: &mut W,
     accounts: &A,
@@ -506,8 +626,9 @@ where
         history,
         accounts,
         ids,
-        settings: &settings,
+        settings,
     };
+    let admins = read_admins(accounts);
     let mut watches = Vec::new();
     match run.mode {
         Mode::Day => match store.watches() {
@@ -532,29 +653,20 @@ where
         },
         Mode::Rehearsal(_) => {
             let id = Some(REHEARSAL_WATCH_ID.to_owned());
-            watches.push(match &owner {
-                Ok(Some(owner)) => match rehearsal_watch(owner) {
+            watches.push(match &admins {
+                Ok(admins) => match rehearsal_watch(admins) {
                     Ok(watch) => decide_watch(run, 1, &watch, &reads, store, mailer),
                     Err(sentence) => WatchReport::failed(1, id, sentence),
                 },
-                Ok(None) => WatchReport::failed(
+                Err(sentence) => WatchReport::failed(
                     1,
                     id,
-                    "No owner is stored, so the rehearsal's watch has no recipient".to_owned(),
-                ),
-                Err(error) => WatchReport::failed(
-                    1,
-                    id,
-                    format!(
-                        "The owner could not be read, so the rehearsal's watch has no \
-                         recipient: {}",
-                        watch::hide_addresses(error)
-                    ),
+                    format!("{sentence}, so the rehearsal's watch has no recipient"),
                 ),
             });
         }
     }
-    let (searches, owner) = alert_owner(run, owner, history, store, mailer);
+    let (searches, admins) = alert_admins(run, settings, &admins, history, store, mailer);
     let (mode, step) = match run.mode {
         Mode::Day => (ModeName::Day, None),
         Mode::Rehearsal(step) => (ModeName::Rehearsal, Some(step.number())),
@@ -565,7 +677,7 @@ where
         step,
         watches,
         searches,
-        owner,
+        admins,
     }
 }
 
@@ -955,12 +1067,13 @@ struct ToStore {
     alerting: bool,
 }
 
-/// How far the owner's day got in step 3.
+/// How far the admins' day got in step 4.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Settled {
-    /// The owner's day is claimed, by this run or before.
+    /// The admins' day is claimed, by this run or before.
     settled: bool,
-    /// This run claimed the owner's day, and SES accepted the email that carries the day's alerts.
+    /// This run claimed the admins' day, and SES accepted every admin's email that carries the
+    /// day's alerts (D153).
     delivered: bool,
 }
 
@@ -971,20 +1084,48 @@ impl Settled {
     };
 }
 
-/// The owner's alert: decide, render, claim and send, then store (the crate's rustdoc).
-fn alert_owner<H, W, M>(
+impl AdminsReport {
+    /// The report before the admins' day is held, claimed or sent: an `error` until it is.
+    fn before_the_day(alerts: usize, admins: &Result<Admins, String>) -> Self {
+        Self {
+            outcome: AdminsOutcome::Error,
+            already_claimed: false,
+            subject: None,
+            alerts,
+            admins: admins.as_ref().map_or(0, |admins| admins.positions.len()),
+            skipped: admins.as_ref().map_or(0, |admins| admins.skipped),
+            sends: Vec::new(),
+            ok: None,
+            error: None,
+        }
+    }
+}
+
+/// The admins' alert: decide, hold or claim and send, then store (the crate's rustdoc).
+fn alert_admins<H, W, M>(
     run: &Run,
-    owner: Result<Option<Owner>, String>,
+    settings: &Result<Settings, String>,
+    admins: &Result<Admins, String>,
     history: &H,
     store: &mut W,
     mailer: &mut M,
-) -> (Vec<SearchReport>, OwnerReport)
+) -> (Vec<SearchReport>, AdminsReport)
 where
     H: history::Store,
     W: WatchStore,
     M: Mailer,
 {
-    // 1. Each search decided, with no write.
+    // The reminder interval and the paused lines; with no settings, the defaults, for the answer
+    // only, since nothing is sent or stored then.
+    let (reminders, paused): (alert::Reminders, &[CruiseLine]) = match settings {
+        Ok(settings) => (
+            alert::Reminders::from_days(settings.reminder_days()),
+            settings.paused_lines(),
+        ),
+        Err(_) => (alert::Reminders::DEFAULT, &[]),
+    };
+
+    // 1. Each search decided, with no write; a paused line's not at all.
     let mut reports = Vec::with_capacity(run.searches.len());
     let mut to_store = Vec::new();
     let mut alerts = Vec::new();
@@ -998,7 +1139,12 @@ where
             alert: None,
             error: None,
         };
-        match decide_search(run.day, search, history, store) {
+        if paused.contains(&search.cruise_line) {
+            report.decision = Decided::Paused;
+            reports.push(report);
+            continue;
+        }
+        match decide_search(run.day, search, reminders, history, store) {
             Ok(alert::Decision::AlreadyDecided { state }) => {
                 report.decision = Decided::AlreadyDecided;
                 describe(&mut report, &state);
@@ -1021,44 +1167,33 @@ where
         reports.push(report);
     }
 
-    // 2. The day's alerts as one email, in the owner's zone or UTC.
-    let zone = owner
-        .as_ref()
-        .ok()
-        .and_then(Option::as_ref)
-        .and_then(Owner::time_zone)
-        .and_then(|name| alert::Zone::from_iana(name).ok());
-    let email = alert::render(run.day, &alerts, zone.as_ref()).map(|email| alert::Email {
-        subject: subject_for(run.mode, email.subject),
-        text: email.text,
-    });
-
-    // 3. The owner's day claimed, and the email sent only on this run's claim.
-    let mut owner_report = OwnerReport {
-        outcome: OwnerOutcome::Error,
-        already_claimed: false,
-        subject: None,
-        alerts: alerts.len(),
-        ok: None,
-        error: None,
-    };
-    let settled = match owner {
-        Err(error) => {
-            owner_report.error = Some(format!(
-                "The owner could not be read: {}",
-                watch::hide_addresses(&error)
-            ));
+    let mut admins_report = AdminsReport::before_the_day(alerts.len(), admins);
+    // 2 and 3. Held with no settings, no admin or the admins unreadable; else 4, the admins' day
+    // claimed, and the emails sent only on this run's claim.
+    let settled = match (settings, admins) {
+        // One fixed sentence: `main.rs` gives no detail of the read's failure, and the settings
+        // are named once.
+        (Err(_), _) => {
+            admins_report.outcome = AdminsOutcome::NoSettings;
+            admins_report.error =
+                Some("The settings could not be read, so the admins' alert is held".to_owned());
             Settled::NOT
         }
-        Ok(None) => {
-            owner_report.outcome = OwnerOutcome::NoOwner;
+        (Ok(_), Err(sentence)) => {
+            admins_report.error = Some(format!("{sentence}, so the admins' alert is held"));
             Settled::NOT
         }
-        Ok(Some(owner)) => send_to_owner(run, &owner, email, store, mailer, &mut owner_report),
+        (Ok(_), Ok(admins)) if admins.positions.is_empty() => {
+            admins_report.outcome = AdminsOutcome::NoAdmin;
+            Settled::NOT
+        }
+        (Ok(_), Ok(admins)) => {
+            send_to_admins(run, admins, &alerts, store, mailer, &mut admins_report)
+        }
     };
 
-    // 4. Each decided state stored once the owner's day is settled: one with no alert due always,
-    // one with an alert due only when this run delivered the email that carries it.
+    // 5. Each decided state stored once the admins' day is settled: one with no alert due always,
+    // one with an alert due only when this run delivered every admin's email that carries it.
     if settled.settled {
         for ToStore {
             index,
@@ -1080,24 +1215,28 @@ where
             }
         }
     }
-    (reports, owner_report)
+    (reports, admins_report)
 }
 
-/// Claims the owner's day and, on this run's claim, sends `email` and records the result, filling
-/// `report`. Says whether the day is settled, claimed now or before, and whether this run's email
-/// was accepted by SES.
-fn send_to_owner<W: WatchStore, M: Mailer>(
+/// What an admin whose user item could not be read is recorded as, in place of SES's text: a fixed
+/// sentence, with no user id.
+pub const UNREADABLE_ADMIN: &str = "The admin's user could not be read, so nothing was sent";
+
+/// Claims the admins' day and, on this run's claim, sends the day's alerts to each admin in their
+/// own zone and records the result, filling `report`. Says whether the day is settled, claimed now
+/// or before, and whether every admin's email was accepted by SES.
+fn send_to_admins<W: WatchStore, M: Mailer>(
     run: &Run,
-    owner: &Owner,
-    email: Option<alert::Email>,
+    admins: &Admins,
+    alerts: &[alert::Alert],
     store: &mut W,
     mailer: &mut M,
-    report: &mut OwnerReport,
+    report: &mut AdminsReport,
 ) -> Settled {
     match store.claim_owner_day(run.day, run.now) {
         Err(error) => {
             report.error = Some(format!(
-                "The owner's day could not be claimed: {}",
+                "The admins' day could not be claimed: {}",
                 hidden(&error)
             ));
             Settled::NOT
@@ -1105,21 +1244,14 @@ fn send_to_owner<W: WatchStore, M: Mailer>(
         Ok(OwnerClaim::AlreadyClaimed(record)) => {
             report.already_claimed = true;
             match record.result {
-                None => report.outcome = OwnerOutcome::NoResult,
+                None => report.outcome = AdminsOutcome::NoResult,
                 Some(result) => {
                     report.subject = result.subject().map(str::to_owned);
-                    match result.sends().first() {
-                        None => report.outcome = OwnerOutcome::Quiet,
-                        Some(send) => {
-                            report.outcome = if send.ok() {
-                                OwnerOutcome::Sent
-                            } else {
-                                OwnerOutcome::SendFailed
-                            };
-                            report.ok = Some(send.ok());
-                            report.error = send.error().map(str::to_owned);
-                        }
-                    }
+                    report.sends = result.sends().to_vec();
+                    // The sends' own `ok` is the truth: a day recorded before E0.7-T03-S02 holds
+                    // `sent` for a send that failed (D103).
+                    report.outcome = sends_outcome(&report.sends);
+                    report.ok = sends_ok(&report.sends);
                 }
             }
             Settled {
@@ -1129,33 +1261,52 @@ fn send_to_owner<W: WatchStore, M: Mailer>(
         }
         Ok(OwnerClaim::Claimed) => {
             let mut delivered = false;
-            let result = match email {
-                None => {
-                    report.outcome = OwnerOutcome::Quiet;
-                    DayResult::new(Outcome::Quiet, None, Vec::new())
-                }
-                Some(email) => {
-                    let send = match mailer.send(owner.email(), &email.subject, &email.text) {
-                        Ok(()) => SendResult::succeeded(1),
-                        Err(error) => SendResult::failed(1, &error),
-                    };
-                    report.outcome = if send.ok() {
-                        OwnerOutcome::Sent
-                    } else {
-                        OwnerOutcome::SendFailed
-                    };
-                    report.ok = Some(send.ok());
-                    report.error = send.error().map(str::to_owned);
-                    report.subject = Some(email.subject.clone());
-                    delivered = send.ok();
-                    // A send that failed is recorded `send_failed`, as a watch's day is (D103).
-                    let outcome = if send.ok() {
-                        Outcome::Sent
-                    } else {
-                        Outcome::SendFailed
-                    };
-                    DayResult::new(outcome, Some(email.subject), vec![send])
-                }
+            let result = if alerts.is_empty() {
+                report.outcome = AdminsOutcome::Quiet;
+                DayResult::new(Outcome::Quiet, None, Vec::new())
+            } else {
+                let mut subject = None;
+                let sends: Vec<SendResult> = admins
+                    .positions
+                    .iter()
+                    .zip(1_u32..)
+                    .map(|(admin, at)| {
+                        let Some(admin) = admin else {
+                            return SendResult::failed(at, UNREADABLE_ADMIN);
+                        };
+                        let zone = admin
+                            .time_zone
+                            .as_deref()
+                            .and_then(|name| alert::Zone::from_iana(name).ok());
+                        let Some(email) = alert::render(run.day, alerts, zone.as_ref()) else {
+                            return SendResult::failed(at, "The alert's email could not be made");
+                        };
+                        let email_subject = subject_for(run.mode, email.subject);
+                        let sent = mailer.send(&admin.email, &email_subject, &email.text);
+                        subject.get_or_insert(email_subject);
+                        match sent {
+                            Ok(()) => SendResult::succeeded(at),
+                            Err(error) => SendResult::failed(at, &error),
+                        }
+                    })
+                    .collect();
+                let subject = subject.or_else(|| {
+                    alert::render(run.day, alerts, None)
+                        .map(|email| subject_for(run.mode, email.subject))
+                });
+                // At least one email accepted keeps the day `sent`; none is `send_failed` (D113).
+                let outcome = if sends.iter().any(SendResult::ok) {
+                    Outcome::Sent
+                } else {
+                    Outcome::SendFailed
+                };
+                report.outcome = sends_outcome(&sends);
+                report.ok = sends_ok(&sends);
+                report.subject.clone_from(&subject);
+                report.sends.clone_from(&sends);
+                // Every admin's email accepted, or no alerting state is stored (D153).
+                delivered = sends.iter().all(SendResult::ok);
+                DayResult::new(outcome, subject, sends)
             };
             if let Some(why) = record(result, |result| store.record_owner_result(run.day, result)) {
                 report.error = Some(match report.error.take() {
@@ -1171,10 +1322,28 @@ fn send_to_owner<W: WatchStore, M: Mailer>(
     }
 }
 
+/// The admins' outcome from their sends: `quiet` with none, `sent` when one worked, else
+/// `send_failed`.
+fn sends_outcome(sends: &[SendResult]) -> AdminsOutcome {
+    if sends.is_empty() {
+        AdminsOutcome::Quiet
+    } else if sends.iter().any(SendResult::ok) {
+        AdminsOutcome::Sent
+    } else {
+        AdminsOutcome::SendFailed
+    }
+}
+
+/// Whether every send worked, or `None` with none.
+fn sends_ok(sends: &[SendResult]) -> Option<bool> {
+    (!sends.is_empty()).then(|| sends.iter().all(SendResult::ok))
+}
+
 /// Decides one configured search for `day`, with no write.
 fn decide_search<H: history::Store, W: WatchStore>(
     day: Date,
     search: &ConfiguredSearch,
+    reminders: alert::Reminders,
     history: &H,
     store: &W,
 ) -> Result<alert::Decision, String> {
@@ -1191,6 +1360,7 @@ fn decide_search<H: history::Store, W: WatchStore>(
         &search.url,
         state.as_ref(),
         check.as_ref(),
+        reminders,
     )
     .map_err(|error| error.to_string())
 }

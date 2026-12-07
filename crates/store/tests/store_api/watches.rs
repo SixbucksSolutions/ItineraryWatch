@@ -1,6 +1,6 @@
-//! The watch items (E0.6-T01-S03, D96): the watches and the owner Terry puts in, a watch's day
-//! claimed once and its result written once, and a search's alert state, over the layout in
-//! `docs/history-table.md`. The watch and owner items are put behind the store's back, as Terry's
+//! The watch items (E0.6-T01-S03, D96): the watches Terry puts in, a watch's day and the admins'
+//! day claimed once and each result written once, and a search's alert state, over the layout in
+//! `docs/history-table.md`. The watch items are put behind the store's back, as Terry's
 //! `put-item` does, so that the layout is held to the document. The tests run against `DynamoDB`
 //! Local, and skip without it.
 
@@ -61,6 +61,7 @@ fn watch_item(id: &str) -> Item {
     ])
 }
 
+/// The retired owner's item (D147, 3), which no read takes for a watch.
 fn owner_item() -> Item {
     HashMap::from([
         ("pk".to_owned(), s("OWNER")),
@@ -88,11 +89,10 @@ fn quiet() -> DayResult {
 }
 
 #[test]
-fn no_watch_and_no_owner_are_stored_in_an_empty_table() {
+fn no_watch_is_stored_in_an_empty_table() {
     let harness = start!();
     let store = harness.store();
     assert_eq!(store.watches().expect("Watches read"), Vec::new());
-    assert_eq!(store.owner().expect("The owner reads"), None);
 }
 
 #[test]
@@ -129,16 +129,6 @@ fn every_watch_is_listed_in_the_order_of_its_id_and_only_watches_are() {
     assert_eq!(recipients[0].email().expose(), "one@example.com");
     assert_eq!(recipients[0].time_zone(), Some("Europe/Berlin"));
     assert_eq!(recipients[1].time_zone(), None);
-}
-
-#[test]
-fn the_owner_is_read_from_its_item() {
-    let harness = start!();
-    let (store, table) = harness.store_and_table();
-    harness.put_item(&table, owner_item());
-    let owner = store.owner().expect("The owner reads").expect("An owner");
-    assert_eq!(owner.email().expose(), "owner@example.com");
-    assert_eq!(owner.time_zone(), Some("Australia/Sydney"));
 }
 
 #[test]
@@ -181,13 +171,6 @@ fn an_item_that_breaks_a_rule_is_refused_on_its_own_and_its_error_holds_no_addre
         .collect();
     assert_eq!(ids, ["Bad Id", "<address>"]);
     assert!(!format!("{watches:?}").contains("example.com"));
-
-    let (store, table) = harness.store_and_table();
-    let mut item = owner_item();
-    item.insert("email".to_owned(), s("not an address@example.com"));
-    harness.put_item(&table, item);
-    let error = store.owner().expect_err("The owner is refused");
-    assert!(!error.to_string().contains("example.com"), "{error}");
 }
 
 #[test]
@@ -319,14 +302,13 @@ fn the_owners_day_is_claimed_once_and_its_result_written_once() {
     };
     assert_eq!(record.claimed_at, UtcSeconds(7));
     assert_eq!(record.result, Some(sent()));
-    // The owner's day is apart from a watch's, and from the owner's item.
+    // The admins' day, at the owner's key, is apart from a watch's.
     assert_eq!(
         store
             .claim_day(&id("owner"), today, UtcSeconds(1))
             .expect("Claimed"),
         Claim::Claimed
     );
-    assert_eq!(store.owner().expect("The owner reads"), None);
 }
 
 #[test]

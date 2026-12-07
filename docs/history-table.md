@@ -4,9 +4,10 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 **This is the item layout of `itinerarywatch-data`**, the one DynamoDB table (D37) that holds each
 search's checks, listings and changes and each sailing's versions (D10, D11), as epic v0.4 sets it
-out in "The design calls in this epic" (D66), and, since epic v0.6 (D96), the watches, the owner,
-each watch's days, the owner's days and each search's alert state; since v0.7 the users and their
-identities, and since v0.9 the admins and the instance's settings (D147). It is for the stories
+out in "The design calls in this epic" (D66), and, since epic v0.6 (D96), the watches, the owner
+(retired in v0.9), each watch's days, the owner's days (the admins' days from v0.9) and each
+search's alert state; since v0.7 the users and their identities, and since v0.9 the admins and the
+instance's settings (D147). It is for the stories
 that read and write the table: E0.4-T02-S01's store and E0.4-T03's functions. The table itself is
 made by the application stack (E0.4-T01-S03); [infra/README.md](../infra/README.md), "The tables",
 says how.
@@ -37,14 +38,14 @@ says how.
 | A version | `SAILING#<sailing key>` | `V#<nnnnnn>` | One version of the sailing's record (D57, D59) in the `sailing` crate's JSON, when it was first and last read |
 | A sailing's id | `SAILING#<sailing key>` | `ID` | The sailing's UUIDv4 id and its key; the commit point of making the id (E0.8-T06-S01, D140, D143) |
 | A sailing's lookup | `SAILINGID#<uuid>` | `META` | The same id and key, so that a sailing is found by its id; read only through its id item (D143) |
-| A search's alert state | `SEARCH#<id>` | `ALERT` | Whether the search's last decided day was failing, and the facts the owner's alert needs the next day (E0.6-T01-S03) |
+| A search's alert state | `SEARCH#<id>` | `ALERT` | Whether the search's last decided day was failing, and the facts the admins' alert needs the next day (E0.6-T01-S03, E0.9-T02-S02) |
 | A watch | `WATCHES` | `WATCH#<watch id>` | Its title, its searches, and its recipients (v0.6, put by Terry, D96) or its owner (v0.7, put by the API, D104) |
-| The owner | `OWNER` | `META` | The owner's address and time zone, and from v0.7 the owner's `userId`; put by Terry (D96) |
+| The owner, retired | `OWNER` | `META` | Retired by E0.9-T02-S02 (D147, 3): nothing reads it, and Terry deletes it after that story's deploy. It held the owner's address, time zone and `userId` (D96, D104) |
 | A user | `USER#<uuid>` | `META` | Its id, its address and its time zone, or none, and from v0.9 `admin` while the user is an admin; made by the API (E0.7-T01-S02, D104; E0.9-T01-S03, D147) |
 | An admin | `ADMINS` | `USER#<uuid>` | The admin's user id, so that one `Query` finds every admin; put and deleted by `POST /login` (E0.9-T01-S03, D147) |
 | An identity | `IDENTITY#<provider>\|<id>` | `META` | The provider, the caller's id there and the user it points at; **the only item that holds a provider's id**, and the commit point of making a user (D104) |
 | A watch's day | `WATCH#<watch id>` | `DAY#<YYYY-MM-DD>` | Who claimed the watch's UTC day and when, and what the notifier did, once it recorded it (D96) |
-| The owner's day | `OWNER` | `DAY#<YYYY-MM-DD>` | When the notifier claimed the owner's UTC day, and what it did with the day's alert email, once it recorded it (E0.6-T02-S01) |
+| The admins' day | `OWNER` | `DAY#<YYYY-MM-DD>` | When the notifier claimed the admins' UTC day, and what it did with the day's alert email to each admin, once it recorded it (E0.6-T02-S01's owner's day, E0.9-T02-S02) |
 | The settings | `SETTINGS` | `META` | How often the admins are reminded while a search keeps failing, and which cruise lines are paused; one item for the instance, with defaults when it is absent (E0.9-T01-S04, D147) |
 
 - **`<id>` is the search's id: the SHA-256 of its canonical form's UTF-8 bytes, written as 64
@@ -302,7 +303,7 @@ names no key of its own, so a read is of the item asked for by key.
 | `failing` | `BOOL` | Whether the search's last decided day was failing |
 | `reason` | `S` or `NULL` | While failing, the D9 reason in snake case, or `no_check`; `NULL` otherwise |
 | `since` | `S` or `NULL` | While failing, the first failing day of this run of failures, `YYYY-MM-DD` |
-| `lastTold` | `S` or `NULL` | While failing, the last day the owner was emailed about it, `YYYY-MM-DD` |
+| `lastTold` | `S` or `NULL` | While failing, the last day the admins were emailed about it, `YYYY-MM-DD`; before E0.9-T02-S02, the owner |
 | `lastDay` | `S` | The last UTC day the state was decided for, failing or not |
 
 **Not failing is exactly `failing` false with the other three `NULL`; failing is `true` with all
@@ -367,24 +368,13 @@ owned watch's item, with placeholder UUIDs.
 - **An address MUST NOT be committed, logged or shown** (D92). A store's error text for an
   unreadable item hides every word that holds an `@`.
 
-### The owner
+### The owner, retired
 
-**Terry puts it himself**, with `aws dynamodb put-item` from `infra/owner.example.json`, as he puts
-a v0.6 watch. It is read with one `GetItem` of `OWNER`, `META`, and its fields are a recipient's,
-with one more.
-
-| Attribute | Type | Holds |
-| --- | --- | --- |
-| `email` | `S` | The owner's address |
-| `timeZone` | `S`, `NULL` or absent | An IANA name, as a recipient's |
-| `userId` | `S`, `NULL` or absent | From v0.7, the UUID of the owner's own user (`USER#<uuid>`), a UUIDv4 in lowercase with hyphens, which Terry puts by hand once the user exists (D104) |
-
-- **`userId` is optional on read**: Terry's item had none until v0.7's demo put it on
-  2026-12-05, and the notifier reads the item every day, so its absence MUST NOT break a read.
-  **One that is there and is not a UUIDv4 (version 4, RFC 9562's variant) in lowercase with
-  hyphens makes the item unreadable.** `infra/owner.example.json` holds none, so that no
-  placeholder is ever copied into the table. A write of the item leaves `userId` out when there is
-  none.
+**Retired by E0.9-T02-S02** (D147, 3, D154): **the notifier no longer reads `OWNER`, `META`**, and
+emails every admin instead ("An admin" below). No code reads or writes the item, and no store has
+a record for it. **Terry deletes it after E0.9-T02-S02's deploy**, one step at a time, as the epic
+sets out; until then it stays in the table unread. It held the owner's `email`, `timeZone` and,
+from v0.7, `userId`, put by Terry from a file `infra/` no longer holds (D96, D104).
 
 ### A watch's day
 
@@ -426,31 +416,38 @@ with one more.
   has every word that holds an `@` replaced by `<address>` before it is stored, the full stops that
   end such a word kept after it, since they end the sentence.
 
-### The owner's day
+### The admins' day
 
-**The notifier claims it before it sends the owner's alert email, so that the owner is emailed at
-most once a UTC day** (E0.6-T02-S01, D96). It is a watch's day without the watch, and **holds no
-address** (D92).
+**The notifier claims it before it sends the admins' alert email, so that each admin is emailed at
+most once a UTC day** (E0.6-T02-S01's owner's day, E0.9-T02-S02, D96, D147). **It keeps the owner's
+key, `OWNER`, `DAY#<YYYY-MM-DD>`**, so that the days before E0.9-T02-S02 and after it are one
+series. It is a watch's day without the watch, and **holds no address** (D92).
 
 | Attribute | Type | Holds |
 | --- | --- | --- |
 | `day` | `S` | The UTC day, as in its `sk` |
 | `claimedAt` | `N` | When the day was claimed, in whole seconds since the Unix epoch |
-| `result` | `M` or `NULL` | `NULL` until the notifier records what it did, then a watch's day's result: `outcome` `sent` with `sends` holding the one send, recipient 1, the owner, which worked, and `subject` the email's; `outcome` `send_failed`, with the same, whose send failed and holds SES's error text (D103); or `outcome` `quiet`, with `subject` `NULL` and `sends` empty, on a day with no alert. A day recorded before E0.7-T03-S02 holds `sent` for a send that failed too, and the notifier reads the send's `ok`, not the outcome, to answer |
+| `result` | `M` or `NULL` | `NULL` until the notifier records what it did, then a watch's day's result: `outcome` `sent` with `sends` holding one send for each admin, at positions 1 to n in the order of the admins' user ids, **at least one of which worked**, and `subject` the email's; `outcome` `send_failed`, with the same, **none of which worked**, each holding SES's error text (D103, D113); or `outcome` `quiet`, with `subject` `NULL` and `sends` empty, on a day with no alert. A day recorded before E0.9-T02-S02 holds one send, recipient 1, the owner; one recorded before E0.7-T03-S02 holds `sent` for a send that failed too, and the notifier reads each send's `ok`, not the outcome, to answer |
 
 - **It is claimed and its result written with exactly a watch's day's conditions**: the claim on
-  `attribute_not_exists(pk)` with `result` `NULL`, every day, whether or not there is an alert,
-  and the result by a conditioned `PutItem` of the whole item, so that no role needs another
-  action than the history's four (D47).
+  `attribute_not_exists(pk)` with `result` `NULL`, every day there is an admin, whether or not
+  there is an alert, and the result by a conditioned `PutItem` of the whole item, so that no role
+  needs another action than the history's four (D47). **With no admin, the day is not claimed**,
+  nothing is sent and no search's alert state is stored, so the next day's run alerts again.
 - **Only the run that claims the day MAY send the email**, and only when the day has an alert. A
   run that finds the day claimed MUST send nothing, and reports the stored result, or that there is
   none: **a claim with no result is reported, never sent again by itself.**
-- **A search's alert state MUST NOT record an alert as told until the owner was told**: the
-  notifier stores an alerting search's new state only when its run claimed this day and SES
-  accepted the email. After a failed send or a claim lost, the state stays as it was, and the next
-  day's run alerts again (`crates/README.md`, "`notifier-lambda`").
+- **Each admin is emailed in their own time zone**, at the address in their user item. **An admin
+  whose user item cannot be read keeps their position, and their send is recorded as failed** with
+  a fixed sentence that holds no address, so that the day records every admin it meant to tell.
+- **A search's alert state MUST NOT record an alert as told until every admin was told** (D100,
+  D153): the notifier stores an alerting search's new state only when its run claimed this day and
+  SES accepted the email to every admin. After any failed send or a claim lost, the state stays as
+  it was, and the next day's run alerts every admin again: a duplicate is accepted, a loss is not.
+  A state that alerts no one, such as a healthy search's, is stored whatever became of the email
+  (`crates/README.md`, "`notifier-lambda`").
 - **A read refuses an item whose fields do not give back its `pk` and `sk`.** It sits under the
-  owner's `pk` beside the owner's `META` item, which `GetItem` reads by its own key, so neither is
+  `OWNER` `pk` beside the retired `META` item, which `GetItem` reads by its own key, so neither is
   read as the other.
 
 ### A user
@@ -510,8 +507,8 @@ the identity item points at the user, and the user does not point back.
   winner's user id. **When it points at the call's own user, the put landed and the SDK's retry of
   it was refused**, and the call MUST NOT delete that user. A call that finds the identity first
   writes nothing.
-- **No item but the identity holds a provider's id, and no item but a user, a watch and the owner
-  holds an address.**
+- **No item but the identity holds a provider's id, and no item but a user, a watch and the
+  retired owner holds an address.**
 
 ### An admin
 
@@ -526,8 +523,12 @@ no provider's id.**
 
 - **Every admin is found with one `Query` on `pk = ADMINS`, `sk` beginning with `USER#`, every
   page** (`AccountStore::admins`), in no promised order, and no scan of the users is made. **The
-  notifier reads them from E0.9-T02-S02**, then each admin's user item for their address and time
-  zone; until then nothing reads them, and the notifier still reads `OWNER`, `META`.
+  notifier reads them from E0.9-T02-S02**, once a run, then each admin's user item for their
+  address and time zone, with one `GetItem` each, in the order of their user ids. **It skips an
+  entry whose user item is not stored, or whose user is not an admin** (its `admin` cleared, a
+  login cut off between the two writes), and counts each one skipped. An admin whose user item
+  cannot be read is an error for that admin alone ("The admins' day" above). The rehearsal's watch
+  has every readable admin as a recipient, and with none it sends nothing.
 - **On every login, the user item's `admin` is written first, and only when it changed; the admin's
   item is then put, with no condition, while the claim is `true`, and deleted, with no condition,
   while it is not**, whether or not the flag changed, so that a login cut off between the two, or
@@ -564,8 +565,13 @@ by three functions more**, each through `SettingsStore::settings`, which is one 
   stays the commit point, and the next day's dispatcher decides.
 - **The notifier reads it once a run**, and a summary notes a search with no check whose line is
   paused as not checked because the line is paused (D9). **When it cannot be read, the summaries
-  are decided and sent as before**, and the run warns. The reminder interval and the admins'
-  alerts read it from E0.9-T02-S02.
+  are decided and sent as before**, and the run warns. **The admins' alert reads it too, from
+  E0.9-T02-S02** (D147, 4, D152): `reminderDays` sets how often a search that keeps failing is
+  told again, and a paused line's search is not decided for the alert at all, so its alert state
+  is left as it was. A search's first failing day, a change of its reason and its recovery are
+  told whatever `reminderDays` holds, `NULL` too. **When the settings cannot be read, the admins'
+  alert is held**: the day is not claimed, nothing is sent to the admins, and no search's alert
+  state is stored, so that a paused line's failure is not told as if it were not paused.
 
 | Attribute | Type | Holds |
 | --- | --- | --- |
@@ -618,11 +624,10 @@ by three functions more**, each through `SettingsStore::settings`, which is one 
 | A user | `GetItem` of `USER#<uuid>`, `META` |
 | The user an identity points at | `GetItem` of `IDENTITY#<provider>\|<id>`, `META`, then `GetItem` of the user it names |
 | Every admin | `Query` on `pk = ADMINS`, `sk` beginning with `USER#`, every page |
-| The owner | `GetItem` of `OWNER`, `META` |
 | A watch's day | `GetItem` of `WATCH#<watch id>`, `DAY#<YYYY-MM-DD>` |
-| The owner's day | `GetItem` of `OWNER`, `DAY#<YYYY-MM-DD>` |
+| The admins' day | `GetItem` of `OWNER`, `DAY#<YYYY-MM-DD>` |
 | A search's alert state | `GetItem` of `SEARCH#<id>`, `ALERT` |
-| The settings, for the dispatcher, the API's queue-at-once and the notifier's summary (E0.9-T02-S03) | `Query`, consistent, on `pk = SETTINGS` and `sk = META`; no item is the defaults |
+| The settings, for the dispatcher, the API's queue-at-once, and the notifier's summary and admins' alert (E0.9-T02-S02, E0.9-T02-S03) | `Query`, consistent, on `pk = SETTINGS` and `sk = META`; no item is the defaults |
 | A sailing's history, for `GET /sailings/{id}?user={user id}` (E0.8-T01-S02, D125; E0.8-T06-S01, D140) | The user the caller's identity points at, which the query's id MUST name; the sailing by its id, as above; every watch, kept to the caller's own; for each distinct search of theirs on the sailing's line, its listing of the sailing (`history::Store::listing`); and, only if one is found, the sailing's versions, oldest first |
 | A watch's sailings, for `GET /sailings?watch={id}` (E0.8-T01-S02, E0.8-T06-S01) | The user the caller's identity points at; the watch by its id; and for each of its searches, its latest check (`history::Store::latest_check`), its listings (`history::Store::listings`), each listed sailing's latest version, and each listed sailing's id, by its key (`history::SailingIds::sailing_id`), or none |
 | Every search's standing, for `GET /admin/searches` (E0.9-T02-S01, D152) | The settings, as above; every watch, for its distinct searches (`checker::days_searches`); and for each search, its checks, oldest first (`history::Store::checks`), from which its latest check, whether it is failing, since when, and its last read day are decided. No alert state is read |

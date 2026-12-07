@@ -785,10 +785,6 @@ impl watch::WatchStore for Changing {
         }
     }
 
-    fn owner(&self) -> Result<Option<watch::Owner>, Self::Error> {
-        unreachable!("The checker reads no owner")
-    }
-
     fn claim_day(
         &mut self,
         _watch: &WatchId,

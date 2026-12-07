@@ -9,8 +9,9 @@ read, `already_checked`, `not_after_last_success`, `error`, and a Norwegian fail
 responses' cache values, E0.5-T03-S01). An invocation's answer holds one search; the renderer is
 tested on every kind at once. And `data/notifier-answer.json`, which `crates/notifier-lambda`
 writes (E0.6-T03-S01): day 4's run after day 3's, with a sent summary whose second send failed, a
-watch that is `failures_only`, a search `recovered` and one `started_failing`, and the owner's
-email of two alerts.
+watch that is `failures_only`, a search `recovered` and one `started_failing`, and the admins'
+email of two alerts to two admins, the second of whose sends failed, beside one entry skipped
+(E0.9-T02-S02).
 """
 
 import copy
@@ -541,8 +542,11 @@ def test_the_summary_shows_the_day_the_run_and_the_counts() -> None:
     assert "- UTC day decided: 2026-12-04" in text
     assert "- Run: the day's run" in text
     assert "- Watches: 2" in text
-    assert "- Searches decided for the owner's alert: 2" in text
-    assert "- Result: something failed. Watch 1's send to recipient 2 failed." in text
+    assert "- Searches decided for the admins' alert: 2" in text
+    assert (
+        "- Result: something failed. Watch 1's send to recipient 2 failed."
+        " The admins' email to admin 2 failed." in text
+    )
 
 
 def test_each_watch_shows_its_decision_subject_and_sends_by_position() -> None:
@@ -605,7 +609,7 @@ def test_a_sent_watch_with_one_failed_send_of_two_is_still_sent() -> None:
 def test_each_search_shows_its_decision_state_reason_and_alert() -> None:
     """Celebrity recovered, Norwegian started failing, refused."""
     answer = _notifier_answer()
-    rows = _rows(_summary(answer), "### Searches, for the owner's alert")
+    rows = _rows(_summary(answer), "### Searches, for the admins' alert")
     celebrity, norwegian = (search["id"] for search in answer["searches"])
     assert rows == [
         f"| 0 | `{celebrity}` | Decided | Healthy | None | Recovered | None |",
@@ -613,18 +617,36 @@ def test_each_search_shows_its_decision_state_reason_and_alert() -> None:
     ]
 
 
-def test_the_owners_email_shows_its_outcome_subject_and_alerts() -> None:
-    """Sent, with its subject and its two alerts."""
+def test_the_admins_email_shows_its_outcome_subject_alerts_and_sends_by_position() -> None:
+    """Sent, with its subject, its two alerts, two admins and one skipped, the second failed."""
     text = _summary(_notifier_answer())
-    section = text.split("\n### The owner's email\n")[1]
-    assert section.splitlines()[1:7] == [
-        "- Outcome: Sent",
+    section = text.split("\n### The admins' email\n")[1]
+    assert section.splitlines()[1:9] == [
+        "- Outcome: Sent: at least one admin's email was accepted",
         "- Claimed before: No",
         "- Subject: `ItineraryWatch: 2 search alerts on 2026-12-04`",
         "- Alerts in it: 2",
-        "- Send: Sent",
+        "- Admins: 2, skipped: 1",
+        "- Sends: Not every one sent",
+        "- Each send: Admin 1: sent, Admin 2: failed",
         "- Error: None",
     ]
+
+
+def test_a_paused_search_and_held_alerts_are_shown() -> None:
+    """A paused line's search, and the admins' alert held for no admin or unreadable settings."""
+    answer = copy.deepcopy(_notifier_answer())
+    answer["searches"][0].update(decision="paused", state=None, reason=None, alert=None)
+    answer["admins"].update(outcome="no_admin", admins=0, skipped=0, sends=[], ok=None)
+    text = _summary(answer)
+    assert "| Paused: its line is paused, so not decided | None | None | None | None |" in text
+    assert "- Outcome: No admin: the alerts were held, and no search's state was stored" in text
+    assert "- Each send: None" in text
+    assert "The admins' email" not in text.split("### Watches")[0]
+    answer["admins"].update(outcome="no_settings", error="The settings could not be read")
+    text = _summary(answer)
+    assert "- Outcome: The settings could not be read: the alerts were held" in text
+    assert "The admins' email has an error." in text
 
 
 def _with_errors(answer: dict[str, Any]) -> dict[str, Any]:
@@ -635,9 +657,10 @@ def _with_errors(answer: dict[str, Any]) -> dict[str, Any]:
     errored["watches"][1]["error"] = sentence
     errored["searches"][1]["decision"] = "error"
     errored["searches"][1]["error"] = sentence
-    errored["owner"]["outcome"] = "send_failed"
-    errored["owner"]["ok"] = False
-    errored["owner"]["error"] = sentence
+    errored["admins"]["outcome"] = "send_failed"
+    errored["admins"]["ok"] = False
+    errored["admins"]["error"] = sentence
+    errored["admins"]["sends"][0].update(ok=False, error=sentence)
     return errored
 
 
@@ -645,6 +668,7 @@ def test_no_error_text_address_or_body_is_ever_shown() -> None:
     """Every `error` is shown as there being one, never its text, and no `@` reaches the page."""
     answer = _notifier_answer()
     assert answer["watches"][0]["sends"][1]["error"] is not None
+    assert answer["admins"]["sends"][1]["error"] is not None
     for case in (answer, _with_errors(answer)):
         text = _summary(case)
         assert "@" not in text
@@ -653,11 +677,12 @@ def test_no_error_text_address_or_body_is_ever_shown() -> None:
         assert "not verified" not in text
         assert "SES refused" not in text
     text = _summary(_with_errors(answer))
-    assert text.count("Yes, not shown") == 3  # noqa: PLR2004 - A watch, a search, the owner.
+    assert text.count("Yes, not shown") == 3  # noqa: PLR2004 - A watch, a search, the admins.
     assert "Watch 2 has an error." in text
     assert "Search 1 has an error." in text
-    assert "The owner's email has an error." in text
-    assert "- Send: Failed" in text
+    assert "The admins' email has an error." in text
+    assert "The admins' email to admin 1, 2 failed." in text
+    assert "- Sends: Not every one sent" in text
 
 
 def test_a_string_from_the_table_is_escaped_and_an_address_in_it_hidden() -> None:
@@ -669,7 +694,7 @@ def test_a_string_from_the_table_is_escaped_and_an_address_in_it_hidden() -> Non
     answer = copy.deepcopy(_notifier_answer())
     answer["watches"][0]["subject"] = "A <b>bold</b> | `tick` *subject* to x@example.com"
     answer["watches"][0]["id"] = "odd`id"
-    answer["owner"]["subject"] = "[Sign in](https://example.com/x) <script>alert(1)</script>"
+    answer["admins"]["subject"] = "[Sign in](https://example.com/x) <script>alert(1)</script>"
     text = _summary(answer)
     assert "| `A <b>bold</b> \\| 'tick' *subject* to <address>` |" in text
     assert "- Subject: `[Sign in](https://example.com/x) <script>alert(1)</script>`" in text
@@ -690,18 +715,21 @@ def test_a_rehearsal_steps_answer_names_its_step() -> None:
 
 
 def test_an_answer_with_nothing_to_decide_says_so() -> None:
-    """No watch stored, no search configured and no owner: each is said, not left blank."""
+    """No watch stored, no search configured and no admin: each is said, not left blank."""
     answer: dict[str, Any] = {
         "day": "2026-12-05",
         "mode": "day",
         "step": None,
         "watches": [],
         "searches": [],
-        "owner": {
-            "outcome": "no_owner",
+        "admins": {
+            "outcome": "no_admin",
             "alreadyClaimed": False,
             "subject": None,
             "alerts": 0,
+            "admins": 0,
+            "skipped": 0,
+            "sends": [],
             "ok": None,
             "error": None,
         },
@@ -709,8 +737,8 @@ def test_an_answer_with_nothing_to_decide_says_so() -> None:
     text = _summary(answer)
     assert "No watch is stored." in text
     assert "No search is configured." in text
-    assert "- Outcome: No owner is stored: no alert can be sent" in text
-    assert "- Send: Not tried" in text
+    assert "- Outcome: No admin: the alerts were held, and no search's state was stored" in text
+    assert "- Sends: Not tried" in text
     assert "- Result: nothing failed." in text
 
 
@@ -753,11 +781,17 @@ def _changed(path: tuple[object, ...], value: object) -> dict[str, Any]:
         (("searches", 0, "alert"), "panic", "The answer's search's alert is not the notifier's."),
         (("searches", 0, "index"), -1, "The answer's search's index is not the notifier's."),
         (("searches", 0, "id"), None, "The answer's search's id is not the notifier's."),
-        (("owner",), [], "The answer's owner is not an object."),
-        (("owner", "outcome"), "maybe", "The answer's owner's outcome is not the notifier's."),
-        (("owner", "alerts"), 1.0, "The answer's owner's alerts is not the notifier's."),
-        (("owner", "ok"), "true", "The answer's owner's ok is not the notifier's."),
-        (("owner", "email"), "x", "owner does not have exactly the notifier's keys"),
+        (("admins",), [], "The answer's admins is not an object."),
+        (("admins", "outcome"), "maybe", "The answer's admins' outcome is not the notifier's."),
+        (("admins", "outcome"), "no_owner", "The answer's admins' outcome is not the notifier's."),
+        (("admins", "alerts"), 1.0, "The answer's admins' alerts is not the notifier's."),
+        (("admins", "admins"), -1, "The answer's admins' admins is not the notifier's."),
+        (("admins", "skipped"), "1", "The answer's admins' skipped is not the notifier's."),
+        (("admins", "sends"), {}, "The answer's admins' sends is not a list."),
+        (("admins", "sends", 0, "recipient"), 0, "send's recipient is not the notifier's"),
+        (("admins", "ok"), "true", "The answer's admins' ok is not the notifier's."),
+        (("admins", "email"), "x", "admins does not have exactly the notifier's keys"),
+        (("owner",), {}, "does not have exactly the notifier's keys"),
     ],
 )
 def test_an_answer_that_is_not_the_notifiers_is_refused(

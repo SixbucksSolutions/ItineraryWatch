@@ -16,16 +16,17 @@ from aws_cdk.assertions import Template
 from itinerarywatch_infra.app_stack import (
     DYNAMODB_CALL_TIMEOUT_SECONDS,
     LAMBDA_MAX_TIMEOUT_SECONDS,
+    NOTIFIER_ADMINS_CALLS,
+    NOTIFIER_ADMINS_DAY_CALLS,
     NOTIFIER_ALERT_CALLS_PER_SEARCH,
     NOTIFIER_CLAIM_CALLS,
     NOTIFIER_HEADROOM_SECONDS,
     NOTIFIER_MANIFEST,
-    NOTIFIER_OWNER_CALLS,
-    NOTIFIER_OWNER_DAY_CALLS,
     NOTIFIER_READS_PER_WATCH_SEARCH,
     NOTIFIER_RESERVED_CONCURRENCY,
     NOTIFIER_RESULT_CALLS,
     NOTIFIER_SEARCHES_PER_WATCH,
+    NOTIFIER_SETTINGS_CALLS,
     NOTIFIER_TABLE_ACTIONS,
     NOTIFIER_TIMEOUT_SECONDS,
     NOTIFIER_WATCHES_CALLS,
@@ -200,17 +201,18 @@ def test_the_calls_are_bounded_by_the_checkers_constants() -> None:
 
 
 def test_the_timeout_is_lambdas_longest_and_holds_terrys_instances_fixed_calls() -> None:
-    """900 s; Terry's 24 calls before sends and version reads take 390 s at their bound, or less.
+    """900 s; Terry's 26 calls before sends and version reads take 420 s at their bound, or less.
 
     The watches are listed twice (D112): once for the day's searches, once to decide each watch.
     """
     assert NOTIFIER_TIMEOUT_SECONDS == LAMBDA_MAX_TIMEOUT_SECONDS == TIMEOUT_SECONDS
     searches, watches = 2, 1
     fixed = (
-        NOTIFIER_OWNER_CALLS
+        NOTIFIER_SETTINGS_CALLS
+        + NOTIFIER_ADMINS_CALLS
         + NOTIFIER_WATCHES_CALLS
         + searches * NOTIFIER_ALERT_CALLS_PER_SEARCH
-        + NOTIFIER_OWNER_DAY_CALLS
+        + NOTIFIER_ADMINS_DAY_CALLS
         + watches
         * (
             NOTIFIER_SEARCHES_PER_WATCH * NOTIFIER_READS_PER_WATCH_SEARCH
@@ -219,10 +221,12 @@ def test_the_timeout_is_lambdas_longest_and_holds_terrys_instances_fixed_calls()
         )
     )
     assert NOTIFIER_WATCHES_CALLS == 2  # noqa: PLR2004 - Listed twice, a page each (D112).
-    assert fixed == 24  # noqa: PLR2004 - The sum the comment states.
+    assert NOTIFIER_SETTINGS_CALLS == 1  # One Query on `SETTINGS` (E0.9-T02-S03, D152).
+    assert NOTIFIER_ADMINS_CALLS == 2  # noqa: PLR2004 - One Query, one admin's user (E0.9-T02-S02).
+    assert fixed == 26  # noqa: PLR2004 - The sum the comment states.
     used = fixed * DYNAMODB_CALL_TIMEOUT_SECONDS + NOTIFIER_HEADROOM_SECONDS
-    assert used == 390  # noqa: PLR2004 - The sum the comment states.
-    assert (NOTIFIER_TIMEOUT_SECONDS - used) // DYNAMODB_CALL_TIMEOUT_SECONDS == 34  # noqa: PLR2004
+    assert used == 420  # noqa: PLR2004 - The sum the comment states.
+    assert (NOTIFIER_TIMEOUT_SECONDS - used) // DYNAMODB_CALL_TIMEOUT_SECONDS == 32  # noqa: PLR2004
     # A watch holds at most one search a line, and there are two lines (D2).
     lines = (CRATES / "report" / "src" / "lib.rs").read_text(encoding="utf-8")
     enum = lines.split("pub enum CruiseLine {")[1].split("}")[0]
@@ -725,14 +729,22 @@ def test_summary_run_prints_no_answer_no_raw_json_and_no_errors_text() -> None:
 
 
 def test_summary_run_fails_on_any_part_that_failed_after_writing_the_summary() -> None:
-    """A watch, search or owner error, or a failed send, fails the job, after the summary."""
+    """A watch, search or admins' error, or any failed send, fails the job, after the summary.
+
+    No admin is warned of and does not fail it (E0.9-T02-S02).
+    """
     text = _summary_run()
     verdict = text.index(
         'select(.outcome == "error" or .error != null or any(.sends[]; .ok == false))'
     )
     assert text.index('cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"') < verdict
     assert 'select(.decision == "error" or .error != null)' in text
-    assert '.owner.outcome == "error" or .owner.outcome == "send_failed"' in text
-    assert ".owner.error != null" in text
+    assert '.admins.outcome == "error" or .admins.outcome == "send_failed"' in text
+    assert ".admins.error != null" in text
+    assert "any(.admins.sends[]; .ok == false)" in text
+    assert "no_admin" not in text[verdict : text.index("Part of the run failed", verdict)]
+    assert 'if jq -e \'.admins.outcome == "no_admin"\' "$response" > /dev/null; then' in text
+    assert "::warning::No admin is stored" in text
+    assert ".owner." not in text
     assert "expected='.mode == \"day\" and .step == null'" in text
     assert 'expected=".mode == \\"rehearsal\\" and .step == $RUN"' in text

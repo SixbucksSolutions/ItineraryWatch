@@ -287,25 +287,3 @@ fn the_notifiers_read_lists_owned_and_v0_6_watches_and_each_is_the_form_it_was()
         ]
     );
 }
-
-#[test]
-fn the_owners_user_id_is_read_when_there_and_its_absence_breaks_nothing() {
-    let harness = start!();
-    let (store, table) = harness.store_and_table();
-    let mut item: Item = HashMap::from([
-        ("pk".to_owned(), s("OWNER")),
-        ("sk".to_owned(), s("META")),
-        ("email".to_owned(), s("owner@example.com")),
-    ]);
-    harness.put_item(&table, item.clone());
-    let owner = store.owner().expect("Reads").expect("An owner");
-    assert_eq!(owner.user_id(), None);
-    item.insert("userId".to_owned(), s(MINE));
-    harness.put_item(&table, item.clone());
-    let owner = store.owner().expect("Reads").expect("An owner");
-    assert_eq!(owner.user_id(), Some(uuid(MINE)));
-    item.insert("userId".to_owned(), s("not a uuid"));
-    harness.put_item(&table, item);
-    let error = store.owner().expect_err("A bad userId is refused");
-    assert!(!error.to_string().contains("example.com"), "{error}");
-}

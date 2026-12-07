@@ -10,8 +10,8 @@ use serde_json::json;
 use uuid::Uuid;
 use watch::{
     AlertState, Audience, Claim, DayResult, EmailAddress, MemoryWatchError, MemoryWatchStore,
-    Outcome, OwnedWatch, OwnedWatchStore, Owner, OwnerClaim, Recipient, RecordError, ResultWrite,
-    Search, SendResult, UnreadableWatch, Watch, WatchId, WatchStore, WatchWrite, hide_addresses,
+    Outcome, OwnedWatch, OwnedWatchStore, OwnerClaim, Recipient, RecordError, ResultWrite, Search,
+    SendResult, UnreadableWatch, Watch, WatchId, WatchStore, WatchWrite, hide_addresses,
 };
 
 const CELEBRITY: &str = "https://www.celebritycruises.com/cruises?search=nights:9~11|visiting:CARI";
@@ -134,8 +134,6 @@ mod addresses {
         assert_eq!(format!("{address:#?}"), "EmailAddress(..)");
         let recipient = recipient("secret@example.com", Some("Europe/Berlin"));
         assert!(!format!("{recipient:?}").contains("secret"));
-        let owner = Owner::new(address, None).expect("An owner");
-        assert!(!format!("{owner:?}").contains("secret"));
         let error = EmailAddress::new("secret@nodot").expect_err("Refused");
         assert!(!error.to_string().contains("secret"));
         assert!(!format!("{error:?}").contains("secret"));
@@ -319,29 +317,6 @@ mod watches {
         assert!(zone("Not/AZone").is_ok());
         assert_eq!(zone(""), Err(RecordError::EmptyTimeZone));
         assert_eq!(zone(" "), Err(RecordError::EmptyTimeZone));
-        assert_eq!(
-            Owner::new(email("a@example.com"), Some(String::new())),
-            Err(RecordError::EmptyTimeZone)
-        );
-    }
-
-    #[test]
-    fn the_owner_is_written_and_read_as_json() {
-        let owner = Owner::new(email("owner@example.com"), Some("Asia/Tokyo".to_owned()))
-            .expect("An owner");
-        let json = serde_json::to_value(&owner).expect("JSON");
-        assert_eq!(
-            json,
-            json!({"email": "owner@example.com", "timeZone": "Asia/Tokyo"})
-        );
-        assert_eq!(
-            serde_json::from_value::<Owner>(json).expect("An owner"),
-            owner
-        );
-        assert!(
-            serde_json::from_value::<Owner>(json!({"email": "owner@example.com", "zone": "x"}))
-                .is_err()
-        );
     }
 }
 
@@ -533,10 +508,9 @@ mod memory {
     use super::*;
 
     #[test]
-    fn watches_come_back_in_the_order_of_their_ids_and_the_owner_is_optional() {
+    fn watches_come_back_in_the_order_of_their_ids() {
         let mut store = MemoryWatchStore::new();
         assert_eq!(store.watches(), Ok(vec![]));
-        assert_eq!(store.owner(), Ok(None));
         store.put_watch(watch("b"));
         store.put_watch(watch("a"));
         let ids: Vec<_> = store
@@ -546,9 +520,6 @@ mod memory {
             .map(|watch| watch.as_ref().expect("A watch").id().as_str().to_owned())
             .collect();
         assert_eq!(ids, ["a", "b"]);
-        let owner = Owner::new(email("owner@example.com"), None).expect("An owner");
-        store.set_owner(owner.clone());
-        assert_eq!(store.owner(), Ok(Some(owner)));
     }
 
     #[test]
@@ -844,7 +815,7 @@ mod forms {
     }
 
     #[test]
-    fn a_null_owner_or_user_id_reads_as_absent() {
+    fn a_null_owner_reads_as_absent() {
         let mut v06 = serde_json::to_value(watch("jan-2028")).expect("JSON");
         v06["owner"] = json!(null);
         let read: Watch = serde_json::from_value(v06).expect("A v0.6 watch");
@@ -852,10 +823,6 @@ mod forms {
         let mut neither = owned_json();
         neither["owner"] = json!(null);
         assert!(serde_json::from_value::<Watch>(neither).is_err());
-        let owner: Owner =
-            serde_json::from_value(json!({"email": "o@example.com", "userId": null}))
-                .expect("Owner");
-        assert_eq!(owner.user_id(), None);
     }
 
     #[test]
@@ -946,41 +913,6 @@ mod forms {
         assert!(
             OwnedWatch::new(WatchId::random(), uuid(USER), "T", search).is_ok(),
             "A random id makes an owned watch"
-        );
-    }
-
-    #[test]
-    fn the_owners_user_id_is_optional_and_a_uuid_v4_when_there() {
-        let none: Owner = serde_json::from_value(json!({"email": "o@example.com"})).expect("Owner");
-        assert_eq!(none.user_id(), None);
-        // Absent is written absent: the v0.6 item is unchanged.
-        assert_eq!(
-            serde_json::to_value(&none).expect("JSON"),
-            json!({"email": "o@example.com", "timeZone": null})
-        );
-        let with = Owner::new(email("o@example.com"), None)
-            .expect("An owner")
-            .with_user_id(uuid(USER))
-            .expect("A user id");
-        let json = serde_json::to_value(&with).expect("JSON");
-        assert_eq!(json["userId"], json!(USER));
-        assert_eq!(serde_json::from_value::<Owner>(json).expect("Owner"), with);
-        for bad in [
-            json!("not a uuid"),
-            json!("6F1C9A52-3B7E-4D08-8C41-0A5E2B9D7F13"),
-            json!("6f1c9a52-3b7e-1d08-8c41-0a5e2b9d7f13"),
-            json!(7),
-        ] {
-            let read =
-                serde_json::from_value::<Owner>(json!({"email": "o@example.com", "userId": bad}));
-            assert!(read.is_err(), "{bad}");
-        }
-        let v1 = uuid("6f1c9a52-3b7e-1d08-8c41-0a5e2b9d7f13");
-        assert_eq!(
-            Owner::new(email("o@example.com"), None)
-                .expect("An owner")
-                .with_user_id(v1),
-            Err(RecordError::NotUuidV4)
         );
     }
 }

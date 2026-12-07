@@ -108,7 +108,7 @@ pub enum AlertStatus {
         reason: AlertReason,
         /// The first failing day of this run of failures.
         since: Date,
-        /// The last day the owner was emailed about this failure.
+        /// The last day the admins were emailed about this failure.
         last_told: Date,
     },
 }

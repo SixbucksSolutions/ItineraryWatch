@@ -49,22 +49,24 @@
 //! # The watches' items (E0.6-T01-S03)
 //!
 //! - **A watch** is at `WATCHES`, `WATCH#<id>`, so that one `Query` lists every watch, every page
-//!   read; **the owner** at `OWNER`, `META`. Terry puts both himself (`infra/watch.example.json`
-//!   and `infra/owner.example.json`); the store only reads them, and **a read refuses an item
-//!   whose id is not a [`WatchId`](watch::WatchId) or whose fields do not give back its own keys**.
+//!   read. Terry put a v0.6 watch himself (`infra/watch.example.json`); the store only reads
+//!   one, and **a read refuses an item whose id is not a [`WatchId`](watch::WatchId) or whose
+//!   fields do not give back its own keys**.
 //!   **Each watch's item is read on its own** (E0.6-T02-S01, D99): one that is refused is an
 //!   [`UnreadableWatch`] in its place, its id the one its `sk` holds, and the others are still
 //!   read.
 //! - **An owned watch** (E0.7-T01-S03, D104) is the same item with an `owner` and no
-//!   `recipients`, and its id a `UUIDv4`; the owner's item gains an optional `userId`. **The API's
+//!   `recipients`, and its id a `UUIDv4`. **The API's
 //!   writes of one**, put and delete conditional on its owner, and the read of one by its id,
 //!   are `watch::OwnedWatchStore` for [`DynamoStore`], in `watch_writes.rs`.
 //! - **A watch's day** is at `WATCH#<id>`, `DAY#<YYYY-MM-DD>`, claimed with
 //!   `attribute_not_exists(pk)` and its result written by a put of the whole item, conditioned on
 //!   the claim read still being stored, with its `claimedAt`, and holding no result (so that the
 //!   store makes no `UpdateItem` call, which no role holds).
-//! - **The owner's day** (E0.6-T02-S01) is at `OWNER`, `DAY#<YYYY-MM-DD>`, claimed and recorded
-//!   with exactly a watch's day's conditions, through the same two helpers. It holds no address.
+//! - **The admins' day** (E0.6-T02-S01's owner's day, E0.9-T02-S02) is at `OWNER`,
+//!   `DAY#<YYYY-MM-DD>`, claimed and recorded with exactly a watch's day's conditions, through the
+//!   same two helpers. It holds no address. **The owner's own item, `OWNER`, `META`, is no longer
+//!   read** (D147, 3): the admins are the `account` crate's.
 //! - **A search's alert state** is at `SEARCH#<id>`, `ALERT`. **No history read can pick it up**:
 //!   each of those is a `Query` whose sort key begins with `CHECK#`, `LISTED#` or `CHANGE#`, and
 //!   a unit test pins that `ALERT` begins with none of them. The state has no field that names
@@ -109,7 +111,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Number, Value};
 use watch::{
-    AlertState, Claim, DayRecord, DayResult, Owner, OwnerClaim, OwnerDayRecord, ResultWrite,
+    AlertState, Claim, DayRecord, DayResult, OwnerClaim, OwnerDayRecord, ResultWrite,
     UnreadableWatch, Watch, WatchId, WatchStore,
 };
 
@@ -641,12 +643,6 @@ impl WatchStore for DynamoStore {
         Ok(watches.into_iter().map(|(_, watch)| watch).collect())
     }
 
-    fn owner(&self) -> Result<Option<Owner>, StoreError> {
-        self.get_item(OWNER, META)?
-            .map(|item| from_item(item, |_: &Owner| Ok((OWNER.to_owned(), META.to_owned()))))
-            .transpose()
-    }
-
     fn claim_day(
         &mut self,
         watch: &WatchId,
@@ -725,7 +721,8 @@ const V: &str = "V#";
 const WATCHES: &str = "WATCHES";
 /// The prefix of a watch's sort key, and of the partition key of its days.
 const WATCH: &str = "WATCH#";
-/// The partition key of the owner's item, whose sort key is [`META`].
+/// The partition key of the admins' day (`OWNER`, `DAY#<YYYY-MM-DD>`), which keeps the retired
+/// owner's key (E0.9-T02-S02, D147).
 const OWNER: &str = "OWNER";
 /// The prefix of a watch's day's sort key.
 const DAY: &str = "DAY#";
@@ -834,7 +831,7 @@ fn from_item<T: DeserializeOwned>(
 ) -> Result<T, StoreError> {
     let pk = take_key(&mut item, "pk");
     let sk = take_key(&mut item, "sk");
-    // A watch's or the owner's item holds addresses, which no error text MAY carry (D92).
+    // A watch's item holds addresses, which no error text MAY carry (D92).
     let unreadable = |why: String| StoreError::Unreadable {
         pk: watch::hide_addresses(&pk),
         sk: watch::hide_addresses(&sk),
@@ -1253,11 +1250,11 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        ALERT, CHANGE, CHECK, DayItem, Item, LISTED, META, OWNER, StoreError, WATCHES,
-        check_from_item, check_sk, day_from_item, day_pk, day_sk, decode_sailing_key,
-        encode_sailing_key, from_attribute, from_item, hide_account_ids, key_text, listed_sk,
-        search_pk, stored_watch_id, to_attribute, to_item, version_from_item, version_item,
-        version_sk, watch_from_item, watch_sk,
+        ALERT, CHANGE, CHECK, DayItem, Item, LISTED, META, StoreError, WATCHES, check_from_item,
+        check_sk, day_from_item, day_pk, day_sk, decode_sailing_key, encode_sailing_key,
+        from_attribute, from_item, hide_account_ids, key_text, listed_sk, search_pk,
+        stored_watch_id, to_attribute, to_item, version_from_item, version_item, version_sk,
+        watch_from_item, watch_sk,
     };
 
     fn date(text: &str) -> Date {
@@ -1655,7 +1652,6 @@ mod tests {
 
     const WATCH_EXAMPLE: &str = include_str!("../../../infra/watch.example.json");
     const OWNED_WATCH_EXAMPLE: &str = include_str!("../../../infra/owned-watch.example.json");
-    const OWNER_EXAMPLE: &str = include_str!("../../../infra/owner.example.json");
 
     #[test]
     fn the_watch_example_reads_as_a_valid_watch_and_is_what_the_store_writes() {
@@ -1712,64 +1708,6 @@ mod tests {
         for item in [both, neither, slug_owner, old_owner] {
             let error = watch_from_item(item).expect_err("The mix is refused");
             assert!(matches!(error, StoreError::Unreadable { .. }), "{error}");
-            assert!(!error.to_string().contains("example.com"), "{error}");
-        }
-    }
-
-    #[test]
-    fn the_owner_example_reads_as_a_valid_owner_and_is_what_the_store_writes() {
-        let item = dynamodb_json_item(OWNER_EXAMPLE);
-        let owner: watch::Owner = from_item(item.clone(), |_: &watch::Owner| {
-            Ok((OWNER.to_owned(), META.to_owned()))
-        })
-        .expect("The example is a valid owner");
-        assert!(owner.email().expose().ends_with("@example.com"));
-        assert_eq!(owner.time_zone(), Some("Australia/Sydney"));
-        // No placeholder `userId` that Terry could copy by mistake: he adds his own (D104).
-        assert_eq!(owner.user_id(), None);
-        let written = to_item(&owner, OWNER.to_owned(), META.to_owned()).expect("An item");
-        assert_eq!(written, item);
-    }
-
-    #[test]
-    fn an_owner_item_with_no_user_id_still_reads_a_good_one_reads_and_a_bad_one_is_refused() {
-        let mut item = dynamodb_json_item(OWNER_EXAMPLE);
-        let owner: watch::Owner = from_item(item.clone(), |_: &watch::Owner| {
-            Ok((OWNER.to_owned(), META.to_owned()))
-        })
-        .expect("Terry's item has no userId yet");
-        assert_eq!(owner.user_id(), None);
-        // An owner with no userId is written with none, not as NULL.
-        let written = to_item(&owner, OWNER.to_owned(), META.to_owned()).expect("An item");
-        assert_eq!(written, item);
-        // The owned example's owner, as the owner's own user.
-        let watch = watch_from_item(dynamodb_json_item(OWNED_WATCH_EXAMPLE)).expect("A watch");
-        let user = watch.owner().expect("An owner");
-        let mut with_user = item.clone();
-        with_user.insert(
-            "userId".to_owned(),
-            AttributeValue::S(user.hyphenated().to_string()),
-        );
-        let owner: watch::Owner = from_item(with_user.clone(), |_: &watch::Owner| {
-            Ok((OWNER.to_owned(), META.to_owned()))
-        })
-        .expect("An owner with a userId");
-        assert_eq!(owner.user_id(), Some(user));
-        let written = to_item(&owner, OWNER.to_owned(), META.to_owned()).expect("An item");
-        assert_eq!(written, with_user);
-        for bad in [
-            // Version 4 of another variant.
-            AttributeValue::S("6f1c9a52-3b7e-4d08-0c41-0a5e2b9d7f13".to_owned()),
-            AttributeValue::S("6F1C9A52-3B7E-4D08-8C41-0A5E2B9D7F13".to_owned()),
-            AttributeValue::S("not a uuid".to_owned()),
-            AttributeValue::N("7".to_owned()),
-        ] {
-            item.insert("userId".to_owned(), bad);
-            let error = from_item(item.clone(), |_: &watch::Owner| {
-                Ok((OWNER.to_owned(), META.to_owned()))
-            })
-            .map(|_: watch::Owner| ())
-            .expect_err("A bad userId is refused");
             assert!(!error.to_string().contains("example.com"), "{error}");
         }
     }
