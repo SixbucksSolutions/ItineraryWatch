@@ -590,7 +590,10 @@ def test_each_workflow_runs_by_hand_on_main_with_the_history_role(workflow: str)
     assert "    if: github.ref == 'refs/heads/main'\n" in text
     assert not re.search(r"^\s+environment:", text, re.MULTILINE), "Only a comment names it"
     assert set(re.findall(r"secrets\.(\w+)", text)) == {"AWS_ACCOUNT_ID"}, "No other secret"
-    assert "vars." not in text, "A variable is printed in clear in the log (D92)"
+    # One variable, the instance's region alone, and no other (D92, D147 6; test_workflows.py).
+    region = "  AWS_REGION: ${{ fromJSON(vars.ITINERARYWATCH_INSTANCE).awsRegion }}\n"
+    assert text.count("vars.") == 1
+    assert region in text
     assert "id-token: write" in text
     assert f"role/{INVOKER_ROLE}\n" in text
     assert "mask-aws-account-id: true" in text
