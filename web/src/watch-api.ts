@@ -7,7 +7,10 @@
 //   not know is refused whole, so that the change page can never send back a list without it.
 // - **Only what a page shows is kept from an answer**: a watch's id, title and searches, and each
 //   search's latest check and listed sailings, never a sailing's latest version's number.
+// - **A listed sailing's `id` MUST be a UUIDv4 or `null`** (D140, D143 6): a sailing with none is
+//   shown with no link, and an answer holding any other id is refused whole.
 import type { Result } from "./api.ts";
+import { isUuidV4 } from "./uuid.ts";
 
 /** A cruise line, as the API's `cruiseLine` names it (the `watch` crate's JSON). */
 export type CruiseLine = "celebrity" | "norwegian";
@@ -54,6 +57,8 @@ export type LatestCheck =
 
 /** A sailing a search has a listing of, and the days it was first and last listed. */
 export interface ListedSailing {
+  /** The sailing's id, a UUIDv4 (D140), or `null` for a sailing that has none. */
+  readonly id: string | null;
   readonly line: CruiseLine;
   readonly ship: string;
   readonly date: string;
@@ -187,6 +192,7 @@ export function checkOf(value: unknown): LatestCheck | null | undefined {
 /** A listed sailing from `value`, or `undefined` when it is not one. */
 export function listedSailingOf(value: unknown): ListedSailing | undefined {
   const {
+    id,
     line: lineText,
     ship,
     date,
@@ -198,6 +204,7 @@ export function listedSailingOf(value: unknown): ListedSailing | undefined {
   const firstListed = dayOrNull(first);
   const lastListed = dayOrNull(last);
   if (
+    (id !== null && !isUuidV4(id)) ||
     line === undefined ||
     typeof ship !== "string" ||
     ship === "" ||
@@ -209,7 +216,7 @@ export function listedSailingOf(value: unknown): ListedSailing | undefined {
   ) {
     return undefined;
   }
-  return { line, ship, date, listed, firstListed, lastListed };
+  return { id, line, ship, date, listed, firstListed, lastListed };
 }
 
 /** One search's sailings from `value`, or `undefined` when it is not that. */

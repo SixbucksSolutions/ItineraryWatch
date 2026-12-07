@@ -10,8 +10,9 @@ home page at `/`, which says what ItineraryWatch is. E0.8-T02-S01 added signing 
 Account Portal, the signed-in `/` with the caller's watches, and `/settings`, the caller's time zone
 ([Signing in](#signing-in)). E0.8-T02-S02 added the privacy policy at `/privacy`, linked from
 every page. E0.8-T03-S01 added the watch pages: a new watch, a watch, and its change
-([The watch pages](#the-watch-pages)). E0.8-T03-S02 added a sailing's history page at
-`/sailings/{line}/{ship}/{date}` ([A sailing's history](#a-sailings-history)).
+([The watch pages](#the-watch-pages)). E0.8-T03-S02 added a sailing's history page, and
+E0.8-T06-S01 moved it to `/sailings/{id}`, the sailing's UUIDv4 (D140)
+([A sailing's history](#a-sailings-history)).
 
 ## Its pages
 
@@ -23,7 +24,7 @@ every page. E0.8-T03-S01 added the watch pages: a new watch, a watch, and its ch
 | `/watches/new` | `watchNew` | `src/pages/WatchForm.svelte`: a new watch's form, a title and one search URL a line | E0.8-T03-S01 |
 | `/watches/{id}` | `watch` | `src/pages/Watch.svelte`: the watch's title, its searches with their latest checks and listed sailings, "Change" and "Remove" | E0.8-T03-S01 |
 | `/watches/{id}/change` | `watchChange` | `src/pages/WatchForm.svelte`: the form, filled in from the watch | E0.8-T03-S01 |
-| `/sailings/{line}/{ship}/{date}` | `sailing` | `src/pages/Sailing.svelte`: a sailing's versions, newest first, and the caller's searches that listed it; a 404 is `NotFound.svelte` itself | E0.8-T03-S02 |
+| `/sailings/{id}` | `sailing` | `src/pages/Sailing.svelte`: a sailing's versions, newest first, and the caller's searches that listed it; a 404 is `NotFound.svelte` itself | E0.8-T03-S02, E0.8-T06-S01 |
 | Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page | E0.8-T01-S01 |
 
 - **Every page MUST link to `/privacy`**, from the footer in `src/App.svelte`, signed in or out:
@@ -51,8 +52,9 @@ every page. E0.8-T03-S01 added the watch pages: a new watch, a watch, and its ch
 | `src/watch-api.ts` | The client's watch routes and `GET /sailings?watch={id}`, the supported lines and their names, and the readers that check each answer's shape |
 | `src/watch-form.ts`, `src/watch-page.ts` | The state of the watch's form, new or changed, and of a watch's page |
 | `src/sailing.ts` | The state of a sailing's history page, and its words for a stop, a version and a listing |
-| `src/sailing-history.ts` | The sailing route's path and query, and the reader that checks its answer whole |
-| `src/sailing-path.ts`, `src/time.ts` | A sailing page's path by D124's encoding, and the dates and times a person reads (D67, D120 6) |
+| `src/sailing-history.ts` | A sailing's path, `/sailings/{id}`, on the web app and the API, the API's query, and the reader that checks its answer whole |
+| `src/uuid.ts` | The one check of a sailing's id, a UUIDv4 in lowercase with hyphens (D140) |
+| `src/time.ts` | The dates and times a person reads (D67, D120 6) |
 | `src/testing.ts`, `src/fake-clerk.ts` | The tests' fakes: a `fetch` that records each request, and a Clerk whose every token is new |
 | `src/headers.ts` | Cloudflare's `_headers` file: the cache rules and the security headers |
 | `src/App.svelte`, `src/pages/*.svelte` | The components: markup and wiring only |
@@ -253,11 +255,13 @@ to sign in, comes back to the page after, and calls no API; a sign-in that ends 
   could not be read with its reason in the summaries' words, or that it has not been checked yet.
   Under it are the sailings the search has listed, each by its ship and date, whether it is listed
   now, and its first and last listed days.
-- **Every sailing's link MUST be `src/sailing-path.ts`' `sailingPath`** (D124), never built with
-  `encodeURIComponent`, and **every time a person reads MUST be `src/time.ts`' `instant`**, in the
-  user's stored zone, or the browser's labelled with its abbreviation (D120 6), or with its offset
-  from GMT, such as `GMT+9`, for a zone `Intl` names no abbreviation for. A date stays
-  `YYYY-MM-DD` (D67).
+- **Every sailing's link MUST be by its id, `src/sailing-history.ts`' `sailingPath`**, which names
+  `/sailings/{id}` (D140). **A sailing whose `id` is `null` MUST be shown with no link** (D143 6),
+  its words unchanged; `src/watch-page.ts`' `sailingLink` decides it. An answer holding an `id`
+  that is neither a UUIDv4 nor `null` is refused whole (`src/watch-api.ts`' `listedSailingOf`).
+- **Every time a person reads MUST be `src/time.ts`' `instant`**, in the user's stored zone, or
+  the browser's labelled with its abbreviation (D120 6), or with its offset from GMT, such as
+  `GMT+9`, for a zone `Intl` names no abbreviation for. A date stays `YYYY-MM-DD` (D67).
 - **"Remove" removes nothing until "Yes, remove" is chosen** in the confirmation the page shows,
   "Remove “…”? Its history is kept.", the watch's title in its quotes, with "Cancel" beside it. It sends
   `DELETE /watches/{id}`, and the browser goes to `/` on the 204.
@@ -271,28 +275,28 @@ to sign in, comes back to the page after, and calls no API; a sign-in that ends 
 
 ## A sailing's history
 
-**`/sailings/{line}/{ship}/{date}` shows one sailing's history** (E0.8-T03-S02, D120), from the
-API's `GET /sailings/{line}/{ship}/{date}?user={id}` (`crates/README.md`, `api-lambda`).
+**`/sailings/{id}` shows one sailing's history** (E0.8-T03-S02, E0.8-T06-S01, D120, D140), from
+the API's `GET /sailings/{id}?user={userId}` (`crates/README.md`, `api-lambda`). `{id}` is the
+sailing's UUIDv4, which the service makes the first time a search lists the sailing.
 
-- **The router decodes the ship's segment once, with `decodeURIComponent`**, which is the inverse
-  of D124's encoding (`src/sailing-path.ts`' `encodeSegment`), so a name goes path, page, API path
-  and back unchanged; `src/sailing-view.test.ts` checks a name holding a space, `(`, `)`, `*`,
-  `'`, `!`, `%` and non-ASCII letters. **The API's path MUST be built with `sailingPath`**, never
-  `encodeURIComponent` for a ship.
-- **Two kinds of ship name cannot be reached, and land on "Not found"**: a name holding `/`, whose
-  `%2F` API Gateway decodes into a segment break (D128), and a name that is exactly `.` or `..`,
-  which D124 leaves unencoded and a browser removes from the path as a dot segment. No ship of
-  either line has either. `src/router.test.ts` pins the summary's own test link, byte for byte.
-- **A `{line}` that is not `celebrity` or `norwegian`, a `{date}` that is not `YYYY-MM-DD`, and a
-  segment that is not valid percent-encoding are the one "Not found" page**, and the page asks the
-  API for no sailing. **So is the API's 404** (D113): the page draws `NotFound.svelte` itself, so
-  there is one wording. Every other failure is shown in words (`src/api.ts`' `WORDS`).
+- **The router MUST match `{id}` as a UUIDv4 in lowercase with hyphens, checked strictly**
+  (`src/uuid.ts`): version 4, and RFC 9562's variant, whose first nibble is `8`, `9`, `a` or `b`.
+  An uppercase id, another version or variant, a trailing slash or an extra segment is the one
+  "Not found" page, and the page asks the API for no sailing. The page gets its id by resolving
+  `context.pathname` with the router again (D137 3).
+- **D124's old path, `/sailings/{line}/{ship}/{date}`, is the one "Not found" page**, with no
+  redirect (D140 3), and the page asks the API for no sailing; `POST /login` still runs on its page
+  load, as on every page (D138 3). Only summaries sent before E0.8-T06-S01 carry that path.
+- **The API's 404 is the one "Not found" page too** (D113): the page draws `NotFound.svelte`
+  itself, so there is one wording. Every other failure is shown in words (`src/api.ts`' `WORDS`).
 - **The call sends `?user=` with the id `POST /login` returned** (D125), never a Clerk id; the id
   is neither logged nor shown. **The reader checks the answer whole** (`src/sailing-history.ts`):
   any part not of the route's shape is "an answer this page does not understand", and so are
-  versions whose numbers do not rise, oldest first. A listing's URL MUST be `https://`, since the
-  page puts it in a link, as for a watch's search.
-- **What it shows**: the ship, its line and its date; **the versions newest first**, each with its
+  versions whose numbers do not rise, oldest first, an `id` that is not a UUIDv4, and an `id` that
+  is not the one the page asked for. A listing's URL MUST be `https://`, since the page puts it in
+  a link, as for a watch's search.
+- **What it shows**: the ship, its line and its date, from the answer's `line`, `ship` and
+  `date`, since the path names only the id; **the versions newest first**, each with its
   itinerary, its days and their stops worded as a summary words them (D97), "At sea", a port's
   "arrives" and "departs", a scenic cruising's "starts" and "ends", each time the line's local time
   with no zone (`localTime`, D57, D67) and left out when the record has none; when it was first and

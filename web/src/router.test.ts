@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { resolve } from "./router.ts";
-import { sailingPath } from "./sailing-path.ts";
+import { SAILING_ID } from "./testing.ts";
 
 describe("resolve", () => {
   it("shows the home page at /", () => {
@@ -16,51 +16,47 @@ describe("resolve", () => {
     expect(resolve("/privacy")).toEqual({ page: "privacy", params: {} });
   });
 
-  // A sailing's history (E0.8-T03-S02).
-  it("shows a sailing's history, its ship decoded once", () => {
-    expect(resolve("/sailings/celebrity/Celebrity%20Eclipse/2028-01-17")).toEqual({
+  // A sailing's history by its UUIDv4 id (E0.8-T03-S02, E0.8-T06-S01, D140).
+  it("shows a sailing's history at /sailings/{id}, for a UUIDv4 in lowercase", () => {
+    expect(resolve(`/sailings/${SAILING_ID}`)).toEqual({
       page: "sailing",
-      params: { line: "celebrity", ship: "Celebrity Eclipse", date: "2028-01-17" },
+      params: { id: SAILING_ID },
     });
-    expect(
-      resolve("/sailings/norwegian/%C3%86gir%27s%20%28Mk%2AII%29%21%20100%25/2028-02-29"),
-    ).toEqual({
-      page: "sailing",
-      params: { line: "norwegian", ship: "Ægir's (Mk*II)! 100%", date: "2028-02-29" },
-    });
-    expect(resolve("/sailings/celebrity/A%2520B/2028-01-17")).toEqual({
-      page: "sailing",
-      params: { line: "celebrity", ship: "A%20B", date: "2028-01-17" },
-    });
+    for (const variant of ["8", "9", "a", "b"]) {
+      const id = `0a1b2c3d-4e5f-4a6b-${variant}c7d-8e9f0a1b2c3d`;
+      expect(resolve(`/sailings/${id}`)).toEqual({ page: "sailing", params: { id } });
+    }
   });
 
-  // The summary's own test link (`crates/summary/tests/summary_api/links.rs`,
-  // `a_ships_name_is_one_percent_encoded_segment`), byte for byte: the page the summary links MUST
-  // resolve, and `sailingPath` MUST name it again exactly.
-  it("resolves the summary's own test link, and names it again byte for byte", () => {
-    const path = "/sailings/celebrity/%C3%91and%C3%BA%20Star%2F%CE%A9%20~_-./2028-01-05";
-    const route = resolve(path);
-    expect(route).toEqual({
-      page: "sailing",
-      params: { line: "celebrity", ship: "Ñandú Star/Ω ~_-.", date: "2028-01-05" },
-    });
-    const { line = "", ship = "", date = "" } = route.params;
-    expect(sailingPath(line, ship, date)).toBe(path);
+  // D124's old path is gone, with no redirect (D140, 3): the summaries sent before T06 carry it.
+  it.each([
+    "/sailings/celebrity/Celebrity%20Eclipse/2028-01-17",
+    "/sailings/norwegian/Norwegian%20Joy/2028-01-09",
+    "/sailings/celebrity/%C3%91and%C3%BA%20Star%2F%CE%A9%20~_-./2028-01-05",
+  ])("shows Not found at the old sailing path %j", (pathname) => {
+    expect(resolve(pathname)).toEqual({ page: "notFound", params: {} });
   });
 
   it.each([
-    "/sailings",
-    "/sailings/celebrity/Ship",
-    "/sailings/carnival/Ship/2028-01-17",
-    "/sailings/CELEBRITY/Ship/2028-01-17",
-    "/sailings/celebrity/Ship/2028-01-7",
-    "/sailings/celebrity/Ship/2028-01-17T00:00",
-    "/sailings/celebrity/Ship/2028-01-17/",
-    "/sailings/celebrity//2028-01-17",
-    "/sailings/celebrity/%E0%A4%A/2028-01-17",
-    "/sailings/celebrity/50%/2028-01-17",
-    "/Sailings/celebrity/Ship/2028-01-17",
-  ])("shows Not found for a sailing's path at %j", (pathname) => {
+    ["no id", "/sailings"],
+    ["an empty id", "/sailings/"],
+    ["an uppercase id", "/sailings/7C9E6679-7425-40DE-944B-E07FC1F90AE7"],
+    ["an id partly uppercase", "/sailings/7c9e6679-7425-40de-944B-e07fc1f90ae7"],
+    ["a version 1 id", "/sailings/7c9e6679-7425-10de-944b-e07fc1f90ae7"],
+    ["a version 5 id", "/sailings/7c9e6679-7425-50de-944b-e07fc1f90ae7"],
+    ["a variant of 7", "/sailings/7c9e6679-7425-40de-744b-e07fc1f90ae7"],
+    ["a variant of c", "/sailings/7c9e6679-7425-40de-c44b-e07fc1f90ae7"],
+    ["no hyphens", "/sailings/7c9e6679742540de944be07fc1f90ae7"],
+    ["braces", "/sailings/{7c9e6679-7425-40de-944b-e07fc1f90ae7}"],
+    ["a URN", "/sailings/urn:uuid:7c9e6679-7425-40de-944b-e07fc1f90ae7"],
+    ["a short id", "/sailings/7c9e6679-7425-40de-944b-e07fc1f90ae"],
+    ["a long id", "/sailings/7c9e6679-7425-40de-944b-e07fc1f90ae70"],
+    ["a percent-encoded hyphen", "/sailings/7c9e6679%2D7425-40de-944b-e07fc1f90ae7"],
+    ["a trailing slash", "/sailings/7c9e6679-7425-40de-944b-e07fc1f90ae7/"],
+    ["an extra segment", "/sailings/7c9e6679-7425-40de-944b-e07fc1f90ae7/history"],
+    ["a segment before the id", "/sailings/x/7c9e6679-7425-40de-944b-e07fc1f90ae7"],
+    ["an uppercase route", "/Sailings/7c9e6679-7425-40de-944b-e07fc1f90ae7"],
+  ])("shows Not found for a sailing with %s", (_why: string, pathname: string) => {
     expect(resolve(pathname)).toEqual({ page: "notFound", params: {} });
   });
 

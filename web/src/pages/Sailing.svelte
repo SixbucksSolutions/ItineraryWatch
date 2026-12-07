@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A sailing's history page at `/sailings/{line}/{ship}/{date}` (E0.8-T03-S02). Markup and wiring
+  // A sailing's history page at `/sailings/{id}` (E0.8-T03-S02, E0.8-T06-S01). Markup and wiring
   // only (D120 11): its state is sailing.ts's, and its "Not found" is NotFound.svelte itself.
   import { untrack } from "svelte";
 
