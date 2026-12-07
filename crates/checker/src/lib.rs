@@ -207,8 +207,9 @@ impl Fetch for Counting<'_> {
 /// request, when the day is already checked or is not after the last successful check; otherwise
 /// one read through `adapter` and `fetch`, its requests counted, `read_at` taken from `clock`
 /// as the read starts and the read's time in whole milliseconds, from [`Clock::monotonic`], kept
-/// as the check's `elapsed_ms` whether the read gave sailings or failed (E0.9-T02-S03), then [`history::record_check`], which makes the id of each sailing the read
-/// lists that has none (E0.8-T06-S01).
+/// as the check's `elapsed_ms` whether the read gave sailings or failed (E0.9-T02-S03), then
+/// [`history::record_check`], which makes the id of each sailing the read lists that has none
+/// (E0.8-T06-S01).
 ///
 /// # Errors
 ///

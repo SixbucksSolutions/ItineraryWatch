@@ -152,6 +152,12 @@ fn log(method: &str, handled: &Handled) {
             handled.held_back
         );
     }
+    if handled.paused > 0 {
+        tracing::info!(
+            "Request {method} {route}: {} new searches of a paused line not queued",
+            handled.paused
+        );
+    }
     for failed in &handled.unqueued {
         tracing::warn!(
             "Request {method} {route}: search {} was not queued: code {}",

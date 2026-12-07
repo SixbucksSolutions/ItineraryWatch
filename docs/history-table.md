@@ -548,9 +548,24 @@ no provider's id.**
 
 **One item for the instance** (E0.9-T01-S04, D147, 4 and 5): `SETTINGS`, `META`, in the `store`
 crate's `settings` module. **It is written only by the API's `PATCH /admin/settings`, from
-E0.9-T02-S01**, which replaces it whole with what an admin sent, once the body is checked, and
-read by the API's admin routes from E0.9-T02-S01 and by the notifier and the dispatcher (E0.9-T02-S02
-and S03).
+E0.9-T02-S01**, which replaces it whole with what an admin sent, once the body is checked.
+
+**It is read by the API's admin routes from E0.9-T02-S01, and, from E0.9-T02-S03 (D147, 5, D152),
+by three functions more**, each through `SettingsStore::settings`, which is one consistent
+`Query`, and none of them writes it:
+
+- **The dispatcher reads it before the watches**, and does not queue a search whose cruise line is
+  paused. **When it cannot be read, the dispatcher queues nothing and fails its invocation**,
+  logging that and none of the item's content, since queuing every search would un-pause a paused
+  line.
+- **The API's `POST` and `PATCH /watches` read it once, and only when the write has a new search
+  to queue** (the queue-at-once, D113), and do not queue a paused line's search. **When it cannot
+  be read, that write queues nothing**, logs it by a code, and answers as it would have; the write
+  stays the commit point, and the next day's dispatcher decides.
+- **The notifier reads it once a run**, and a summary notes a search with no check whose line is
+  paused as not checked because the line is paused (D9). **When it cannot be read, the summaries
+  are decided and sent as before**, and the run warns. The reminder interval and the admins'
+  alerts read it from E0.9-T02-S02.
 
 | Attribute | Type | Holds |
 | --- | --- | --- |
@@ -560,8 +575,8 @@ and S03).
 - **No item means the defaults**: `reminderDays` 7 and no line paused, so a fresh instance needs no
   setup step.
 - **It is read with one consistent `Query`** on `pk = SETTINGS` and `sk = META`, so that the
-  dispatcher's role needs no action it lacks, and **written whole by one `PutItem` with no
-  condition**: a write replaces the item, and the last write wins.
+  dispatcher's, the API's and the notifier's roles need no action they lack, and **written whole
+  by one `PutItem` with no condition**: a write replaces the item, and the last write wins.
 - **Both attributes are always written.** A read **MUST refuse, and MUST NOT fall back to the
   defaults for**, an item whose `reminderDays` is not a whole number from 1 to 30 or `NULL`,
   whose `pausedLines` is not a list of strings, that holds an entry that is not a supported line
@@ -607,7 +622,7 @@ and S03).
 | A watch's day | `GetItem` of `WATCH#<watch id>`, `DAY#<YYYY-MM-DD>` |
 | The owner's day | `GetItem` of `OWNER`, `DAY#<YYYY-MM-DD>` |
 | A search's alert state | `GetItem` of `SEARCH#<id>`, `ALERT` |
-| The settings | `Query`, consistent, on `pk = SETTINGS` and `sk = META`; no item is the defaults |
+| The settings, for the dispatcher, the API's queue-at-once and the notifier's summary (E0.9-T02-S03) | `Query`, consistent, on `pk = SETTINGS` and `sk = META`; no item is the defaults |
 | A sailing's history, for `GET /sailings/{id}?user={user id}` (E0.8-T01-S02, D125; E0.8-T06-S01, D140) | The user the caller's identity points at, which the query's id MUST name; the sailing by its id, as above; every watch, kept to the caller's own; for each distinct search of theirs on the sailing's line, its listing of the sailing (`history::Store::listing`); and, only if one is found, the sailing's versions, oldest first |
 | A watch's sailings, for `GET /sailings?watch={id}` (E0.8-T01-S02, E0.8-T06-S01) | The user the caller's identity points at; the watch by its id; and for each of its searches, its latest check (`history::Store::latest_check`), its listings (`history::Store::listings`), each listed sailing's latest version, and each listed sailing's id, by its key (`history::SailingIds::sailing_id`), or none |
 | Every search's standing, for `GET /admin/searches` (E0.9-T02-S01, D152) | The settings, as above; every watch, for its distinct searches (`checker::days_searches`); and for each search, its checks, oldest first (`history::Store::checks`), from which its latest check, whether it is failing, since when, and its last read day are decided. No alert state is read |

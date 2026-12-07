@@ -49,6 +49,10 @@ pub struct Handled {
     /// How many searches that no watch held before the write were not sent, since the request
     /// came in the last 20 minutes of its UTC day; the next day's dispatcher queues them.
     pub held_back: usize,
+    /// How many searches that no watch held before the write were not queued since their cruise
+    /// line is paused (E0.9-T02-S03, D152); the dispatcher skips them too, until the line is
+    /// resumed.
+    pub paused: usize,
 }
 
 impl Handled {
@@ -61,6 +65,7 @@ impl Handled {
             queued: 0,
             unqueued: Vec::new(),
             held_back: 0,
+            paused: 0,
         }
     }
 }
@@ -195,6 +200,8 @@ pub(crate) struct Queued {
     pub(crate) failed: Vec<Failed>,
     /// How many new searches were not sent, from 23:40:00 UTC on, for the next day's dispatcher.
     pub(crate) held_back: usize,
+    /// How many new searches were not queued since their cruise line is paused (E0.9-T02-S03).
+    pub(crate) paused: usize,
 }
 
 /// How a route ended other than with an [`Answer`].
@@ -323,13 +330,14 @@ impl Api {
             (Route::Watches, "GET") => {
                 caller().and_then(|caller| watches::list(accounts, watches, &caller))
             }
-            (Route::Watches, "POST") => caller()
-                .and_then(|caller| watches::make(accounts, watches, queue, &caller, body, now)),
+            (Route::Watches, "POST") => caller().and_then(|caller| {
+                watches::make(accounts, watches, queue, settings, &caller, body, now)
+            }),
             (Route::Watch(id), "GET") => {
                 caller().and_then(|caller| watches::read(accounts, watches, &caller, id))
             }
             (Route::Watch(id), "PATCH") => caller().and_then(|caller| {
-                watches::change(accounts, watches, queue, &caller, id, body, now)
+                watches::change(accounts, watches, queue, settings, &caller, id, body, now)
             }),
             (Route::Watch(id), "DELETE") => {
                 caller().and_then(|caller| watches::remove(accounts, watches, &caller, id))
@@ -468,6 +476,7 @@ fn answered(answer: Answer, route: &'static str) -> Handled {
                 queued: queued.sent,
                 unqueued: queued.failed,
                 held_back: queued.held_back,
+                paused: queued.paused,
             }
         }
         Answer::Removed => Handled::of(ApiResponse::no_content(), route, None),

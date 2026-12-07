@@ -229,12 +229,13 @@ def test_the_deadline_the_answer_and_the_start_fit_api_gateways_29_seconds() -> 
     assert API_START_SECONDS == API_INTEGRATION_TIMEOUT_SECONDS - API_TIMEOUT_SECONDS == 4  # noqa: PLR2004
     assert API_INTEGRATION_TIMEOUT_SECONDS == 29  # noqa: PLR2004
     assert API_INTEGRATION_TIMEOUT_SECONDS <= HTTP_API_MAX_INTEGRATION_TIMEOUT_SECONDS
-    # No sum of the calls' own bounds fits: five calls at 15 s are 75 s. The deadline does.
-    assert 5 * DYNAMODB_CALL_TIMEOUT_SECONDS > API_INTEGRATION_TIMEOUT_SECONDS
-    # The binary gives the deadline to both stores and the queue.
+    # No sum of the calls' own bounds fits: six calls at 15 s are 90 s, a write's with a new
+    # search now that it reads the settings (E0.9-T02-S03, D152). The deadline does.
+    assert 6 * DYNAMODB_CALL_TIMEOUT_SECONDS > API_INTEGRATION_TIMEOUT_SECONDS
+    # The binary gives the deadline to every store and the queue.
     main = _crate_text("api-lambda/src/main.rs")
     assert "let deadline = Instant::now() + REQUEST_DEADLINE;" in main
-    assert main.count(".with_deadline(deadline)") == 4  # noqa: PLR2004 - Three stores, a queue.
+    assert main.count(".with_deadline(deadline)") == 5  # noqa: PLR2004 - Four stores, a queue.
     template = _template()
     assert _function(template)[1]["Timeout"] == API_TIMEOUT_SECONDS
     _, integration = _only(template, "AWS::ApiGatewayV2::Integration")

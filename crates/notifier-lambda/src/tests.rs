@@ -20,6 +20,7 @@ use sailing::{
     CruiseLine, Date, Day, Failure, FailureReason, Itinerary, Port, Sailing, SailingKey, TimeOfDay,
 };
 use serde_json::{Value, json};
+use store::Settings;
 use summary::WebOrigin;
 use watch::{
     AlertState, Audience, Claim, DayResult, EmailAddress, MemoryWatchStore, Outcome as DayOutcome,
@@ -442,6 +443,9 @@ struct World {
     web_origin: Option<WebOrigin>,
     /// The sailings' ids a run reads, when they are not `history`'s own.
     live: Option<MemoryStore>,
+    /// The settings a run is given (E0.9-T02-S03): the defaults, no line paused, unless a test
+    /// says otherwise.
+    settings: Result<Settings, String>,
 }
 
 impl World {
@@ -457,7 +461,13 @@ impl World {
             searches: rehearsal_searches().expect("The rehearsal's two searches"),
             web_origin: None,
             live: None,
+            settings: Ok(Settings::default()),
         }
+    }
+
+    /// Pauses `lines` in the settings a run is given.
+    fn pause(&mut self, lines: &[CruiseLine]) {
+        self.settings = Ok(Settings::new(Some(7), lines.iter().copied()).expect("Valid settings"));
     }
 
     /// The configured Celebrity search's id.
@@ -518,6 +528,7 @@ impl World {
         notify(
             &run,
             owner,
+            self.settings.clone(),
             &self.history,
             &mut self.watches,
             &self.users,
@@ -534,6 +545,7 @@ impl World {
         notify(
             &run,
             Ok(Some(owner())),
+            self.settings.clone(),
             &self.history,
             &mut self.watches,
             &self.users,
@@ -619,6 +631,7 @@ fn an_id_that_cannot_be_read_leaves_the_sailing_unlinked_and_the_summary_is_stil
     let response = notify(
         &run,
         Ok(Some(owner())),
+        Ok(Settings::default()),
         &world.history,
         &mut world.watches,
         &world.users,
@@ -1030,6 +1043,111 @@ fn a_search_with_no_check_is_not_checked_in_a_summary_and_alerts_the_owner() {
     assert_eq!(answer["owner"]["outcome"], "sent");
     assert_eq!(answer["owner"]["alerts"], 1);
     assert_no_address(&answer);
+}
+
+#[test]
+fn a_paused_lines_search_with_no_check_is_noted_as_paused_in_a_summary() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(1, 3, CheckOutcome::Read(vec![joy("22:00")]));
+    world.pause(&[CruiseLine::Celebrity]);
+    let response = world.run(3);
+
+    let to_recipients = world.mailer.to_recipients();
+    assert_eq!(to_recipients.len(), 2);
+    let text = &to_recipients[0].text;
+    assert!(
+        text.contains(
+            "Not checked today:\n- Celebrity: not checked today (checks of this cruise line are \
+             paused).\n"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("no check ran today"), "{text}");
+    // The owner's alert is S02's: it is decided and sent as before.
+    let to_owner = world.mailer.to(OWNER);
+    assert_eq!(to_owner.len(), 1);
+    assert!(
+        to_owner[0].text.contains("(no_check)"),
+        "{}",
+        to_owner[0].text
+    );
+    let answer = answer(&response);
+    assert_eq!(watch_report(&answer, 0)["outcome"], "sent");
+    assert_eq!(search_report(&answer, 0)["alert"], "started_failing");
+    assert_no_address(&answer);
+}
+
+#[test]
+fn a_paused_lines_search_that_was_checked_that_day_is_summarised_from_its_check() {
+    let mut world = World::new();
+    world.baseline();
+    // Celebrity was queued before the pause and read, with a change; Norwegian's check failed.
+    world.check(0, 3, CheckOutcome::Read(vec![eclipse("22:00")]));
+    world.check(1, 3, failed("The site refused the request"));
+    world.pause(&[CruiseLine::Celebrity, CruiseLine::Norwegian]);
+    world.run(3);
+
+    let to_recipients = world.mailer.to_recipients();
+    assert_eq!(to_recipients.len(), 2);
+    let text = &to_recipients[0].text;
+    assert!(text.contains("Changed: Celebrity Eclipse"), "{text}");
+    assert!(
+        text.contains("- Norwegian: couldn't be checked today"),
+        "{text}"
+    );
+    assert!(!text.contains("paused"), "{text}");
+}
+
+#[test]
+fn a_line_that_is_not_paused_keeps_its_no_check_sentence() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(1, 3, CheckOutcome::Read(vec![joy("22:00")]));
+    world.pause(&[CruiseLine::Norwegian]);
+    world.run(3);
+
+    let text = &world.mailer.to_recipients()[0].text;
+    assert!(
+        text.contains("Not checked today:\n- Celebrity: no check ran today.\n"),
+        "{text}"
+    );
+    assert!(!text.contains("paused"), "{text}");
+}
+
+#[test]
+fn unreadable_settings_decide_and_send_the_summaries_exactly_as_before() {
+    let mut world = World::new();
+    world.baseline();
+    world.check(1, 3, CheckOutcome::Read(vec![joy("22:00")]));
+    world.settings = Err("The settings could not be read".to_owned());
+    let mut default_world = World::new();
+    default_world.baseline();
+    default_world.check(1, 3, CheckOutcome::Read(vec![joy("22:00")]));
+
+    let response = world.run(3);
+    let expected = default_world.run(3);
+
+    let to_recipients = world.mailer.to_recipients();
+    assert_eq!(to_recipients.len(), 2);
+    assert!(
+        to_recipients[0]
+            .text
+            .contains("Not checked today:\n- Celebrity: no check ran today.\n"),
+        "{}",
+        to_recipients[0].text
+    );
+    assert!(!to_recipients[0].text.contains("paused"));
+    let texts = |world: &World| -> Vec<(String, String)> {
+        world
+            .mailer
+            .given
+            .iter()
+            .map(|given| (given.subject.clone(), given.text.clone()))
+            .collect()
+    };
+    assert_eq!(texts(&world), texts(&default_world));
+    assert_eq!(answer(&response), answer(&expected));
 }
 
 #[test]
@@ -1996,6 +2114,7 @@ fn rehearse_with_ids(
         let response = notify(
             &run,
             Ok(Some(owner)),
+            Ok(Settings::default()),
             &history,
             &mut watches,
             &users,

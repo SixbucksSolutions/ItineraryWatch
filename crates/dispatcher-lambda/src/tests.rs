@@ -1,18 +1,24 @@
 //! The dispatcher's tests, over `watch::MemoryWatchStore` and a fake [`Queue`]: no test reaches
 //! AWS or makes a request.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use aws_sdk_dynamodb::types::AttributeValue;
 use checker::search_id;
 use history::SearchId;
 use sailing::{CruiseLine, Date};
 use serde_json::{Value, json};
-use watch::{Audience, EmailAddress, MemoryWatchStore, Recipient, Search, Watch, WatchId};
+use store::{MemorySettingsStore, Settings, SettingsStore};
+use watch::{
+    Audience, EmailAddress, MemoryWatchStore, Recipient, Search, Watch, WatchId, WatchStore,
+};
 
 use crate::{
     BATCH_SIZE, Config, DEADLINE_CODE, Delivery, DispatchResponse, Failed, Message, QUEUE_VARIABLE,
-    Queue, Refused, SqsQueue, TABLE_VARIABLE, check_payload, config_from, dispatch, sqs_config,
+    Queue, Refused, SqsQueue, TABLE_VARIABLE, Unreadable, check_payload, config_from, dispatch,
+    sqs_config,
 };
 
 /// Terry's Celebrity search (D2), as `docs/history-table.md` gives it, and its id.
@@ -106,8 +112,17 @@ impl Queue for FakeQueue {
     }
 }
 
+/// The day's dispatch with no settings item, which is the defaults: no line paused.
 fn dispatched(store: &MemoryWatchStore, queue: &mut FakeQueue) -> DispatchResponse {
-    dispatch(store, queue, day()).expect("The watches are read")
+    dispatched_with(store, &MemorySettingsStore::new(), queue)
+}
+
+fn dispatched_with(
+    store: &MemoryWatchStore,
+    settings: &MemorySettingsStore,
+    queue: &mut FakeQueue,
+) -> DispatchResponse {
+    dispatch(store, settings, queue, day()).expect("The settings and the watches are read")
 }
 
 // The configuration and the payload.
@@ -301,7 +316,13 @@ fn a_run_again_the_same_day_sends_the_same_deduplication_ids() {
     assert_eq!(first.batches, second.batches);
     // The next day's are other ids, so that the next day's check is queued.
     let mut next = FakeQueue::default();
-    dispatch(&store, &mut next, Date::new(2026, 12, 4).expect("A date")).expect("Read");
+    dispatch(
+        &store,
+        &MemorySettingsStore::new(),
+        &mut next,
+        Date::new(2026, 12, 4).expect("A date"),
+    )
+    .expect("Read");
     assert_ne!(first.batches, next.batches);
     assert!(next.batches[0][0].deduplication.starts_with("2026-12-04-"));
 }
@@ -474,6 +495,7 @@ fn short_is_exactly_fewer_queued_than_searched() {
     let answer = |searches, queued| DispatchResponse {
         day: day(),
         searches,
+        paused: 0,
         queued,
         failed: Vec::new(),
         refused_urls: 0,
@@ -483,6 +505,252 @@ fn short_is_exactly_fewer_queued_than_searched() {
     assert!(!answer(2, 2).short());
     assert!(answer(2, 1).short());
     assert!(answer(2, 0).short());
+}
+
+// A paused line (E0.9-T02-S03, D147, 5, D152).
+
+/// Settings with `lines` paused, as stored.
+fn settings_pausing(lines: &[CruiseLine]) -> MemorySettingsStore {
+    let mut settings = MemorySettingsStore::new();
+    settings
+        .put_settings(&Settings::new(Some(7), lines.iter().copied()).expect("Valid settings"))
+        .expect("Stored");
+    settings
+}
+
+/// Two Celebrity searches and one Norwegian one, in three watches.
+fn both_lines() -> MemoryWatchStore {
+    let mut store = store_of(2);
+    store.put_watch(watch("norwegian", &[(CruiseLine::Norwegian, NORWEGIAN)]));
+    store
+}
+
+/// The lines of the messages a queue was sent, in the order sent.
+fn groups(queue: &FakeQueue) -> Vec<String> {
+    queue
+        .batches
+        .concat()
+        .into_iter()
+        .map(|message| message.group)
+        .collect()
+}
+
+#[test]
+fn with_no_settings_item_every_search_is_queued_and_none_is_paused() {
+    let store = both_lines();
+    let settings = MemorySettingsStore::new();
+    assert!(settings.item().is_none());
+    let mut queue = FakeQueue::default();
+    let response = dispatched_with(&store, &settings, &mut queue);
+    assert_eq!(
+        (response.searches, response.paused, response.queued),
+        (3, 0, 3)
+    );
+    assert_eq!(response.failure(), None);
+    assert_eq!(queue.batches.concat().len(), 3);
+}
+
+#[test]
+fn a_paused_lines_searches_are_not_queued_and_are_counted_and_the_run_does_not_fail() {
+    let store = both_lines();
+    let mut queue = FakeQueue::default();
+    let response = dispatched_with(
+        &store,
+        &settings_pausing(&[CruiseLine::Norwegian]),
+        &mut queue,
+    );
+    assert_eq!(
+        (response.searches, response.paused, response.queued),
+        (3, 1, 2)
+    );
+    assert_eq!(groups(&queue), ["celebrity", "celebrity"]);
+    assert_eq!(response.failed, []);
+    assert!(!response.short(), "A paused search is no failure to queue");
+    assert_eq!(response.failure(), None);
+
+    let mut queue = FakeQueue::default();
+    let response = dispatched_with(
+        &store,
+        &settings_pausing(&[CruiseLine::Celebrity]),
+        &mut queue,
+    );
+    assert_eq!(
+        (response.searches, response.paused, response.queued),
+        (3, 2, 1)
+    );
+    assert_eq!(groups(&queue), ["norwegian"]);
+    assert_eq!(response.failure(), None);
+
+    let mut queue = FakeQueue::default();
+    let response = dispatched_with(
+        &store,
+        &settings_pausing(&[CruiseLine::Celebrity, CruiseLine::Norwegian]),
+        &mut queue,
+    );
+    assert_eq!(
+        (response.searches, response.paused, response.queued),
+        (3, 3, 0)
+    );
+    assert!(
+        queue.batches.is_empty(),
+        "Nothing is sent when every line is paused"
+    );
+    assert_eq!(response.failure(), None);
+}
+
+#[test]
+fn a_search_the_queue_does_not_take_still_fails_the_run_beside_a_paused_one() {
+    let store = both_lines();
+    let mut probe = FakeQueue::default();
+    dispatched_with(
+        &store,
+        &settings_pausing(&[CruiseLine::Norwegian]),
+        &mut probe,
+    );
+    let mut queue = FakeQueue::default();
+    queue.silent.push(probe.batches[0][0].id.clone());
+    let response = dispatched_with(
+        &store,
+        &settings_pausing(&[CruiseLine::Norwegian]),
+        &mut queue,
+    );
+    assert_eq!(
+        (response.searches, response.paused, response.queued),
+        (3, 1, 1)
+    );
+    assert!(response.short());
+    assert_eq!(
+        response.failure().expect("D112 still holds"),
+        "Day 2026-12-03: 1 of the day's 2 searches were not queued"
+    );
+}
+
+#[test]
+fn settings_that_cannot_be_read_queue_nothing_and_fail_without_their_content() {
+    let store = both_lines();
+    let mut hand_made = std::collections::HashMap::new();
+    hand_made.insert("pk".to_owned(), AttributeValue::S("SETTINGS".to_owned()));
+    hand_made.insert("sk".to_owned(), AttributeValue::S("META".to_owned()));
+    hand_made.insert(
+        "reminderDays".to_owned(),
+        AttributeValue::S("secret@example.com https://example.com/x".to_owned()),
+    );
+    hand_made.insert("pausedLines".to_owned(), AttributeValue::L(Vec::new()));
+    let unreadable = MemorySettingsStore::with_item(hand_made);
+    let mut queue = FakeQueue::default();
+    let refused = dispatch(&store, &unreadable, &mut queue, day()).expect_err("Unreadable");
+    assert_eq!(refused, Unreadable::Settings);
+    assert!(queue.batches.is_empty(), "Nothing is queued");
+    let text = refused.to_string();
+    assert_eq!(
+        text,
+        "The settings could not be read, so nothing was queued."
+    );
+    assert!(
+        !text.contains("example.com") && !text.contains("secret"),
+        "{text}"
+    );
+    assert!(!format!("{refused:?}").contains("example.com"));
+
+    // A call that fails, whatever its text says, is dropped the same way.
+    let mut queue = FakeQueue::default();
+    let refused = dispatch(&store, &FailingSettings, &mut queue, day()).expect_err("Fails");
+    assert_eq!(refused, Unreadable::Settings);
+    assert_eq!(queue.batches, Vec::<Vec<Message>>::new());
+}
+
+/// A settings store whose every call fails with a text that holds content.
+struct FailingSettings;
+
+impl SettingsStore for FailingSettings {
+    type Error = String;
+
+    fn settings(&self) -> Result<Settings, String> {
+        Err("Item {reminderDays: someone@example.com} refused".to_owned())
+    }
+
+    fn put_settings(&mut self, _settings: &Settings) -> Result<(), String> {
+        Err("Refused".to_owned())
+    }
+}
+
+#[test]
+fn the_settings_are_read_before_the_watches() {
+    /// Watches that fail the test when they are read before the settings are.
+    struct Ordered<'a> {
+        settings_read: &'a Cell<bool>,
+        watches: MemoryWatchStore,
+    }
+    impl WatchStore for Ordered<'_> {
+        type Error = std::convert::Infallible;
+        fn watches(&self) -> Result<Vec<Result<Watch, ::watch::UnreadableWatch>>, Self::Error> {
+            assert!(self.settings_read.get(), "The watches were read first");
+            Ok(self.watches.watches().expect("Memory reads"))
+        }
+        fn owner(&self) -> Result<Option<::watch::Owner>, Self::Error> {
+            unreachable!("The dispatcher reads no owner")
+        }
+        fn claim_day(
+            &mut self,
+            _: &WatchId,
+            _: Date,
+            _: history::UtcSeconds,
+        ) -> Result<::watch::Claim, Self::Error> {
+            unreachable!("The dispatcher claims no day")
+        }
+        fn record_result(
+            &mut self,
+            _: &WatchId,
+            _: Date,
+            _: &::watch::DayResult,
+        ) -> Result<::watch::ResultWrite, Self::Error> {
+            unreachable!("The dispatcher records no result")
+        }
+        fn claim_owner_day(
+            &mut self,
+            _: Date,
+            _: history::UtcSeconds,
+        ) -> Result<::watch::OwnerClaim, Self::Error> {
+            unreachable!("The dispatcher claims no day")
+        }
+        fn record_owner_result(
+            &mut self,
+            _: Date,
+            _: &::watch::DayResult,
+        ) -> Result<::watch::ResultWrite, Self::Error> {
+            unreachable!("The dispatcher records no result")
+        }
+        fn alert_state(&self, _: &SearchId) -> Result<Option<::watch::AlertState>, Self::Error> {
+            unreachable!("The dispatcher reads no alert state")
+        }
+        fn put_alert_state(
+            &mut self,
+            _: &SearchId,
+            _: &::watch::AlertState,
+        ) -> Result<(), Self::Error> {
+            unreachable!("The dispatcher writes no alert state")
+        }
+    }
+    /// Settings that note they were read.
+    struct Noting<'a>(&'a Cell<bool>);
+    impl SettingsStore for Noting<'_> {
+        type Error = String;
+        fn settings(&self) -> Result<Settings, String> {
+            self.0.set(true);
+            Ok(Settings::default())
+        }
+        fn put_settings(&mut self, _: &Settings) -> Result<(), String> {
+            unreachable!("The dispatcher writes no settings")
+        }
+    }
+    let read = Cell::new(false);
+    let watches = Ordered {
+        settings_read: &read,
+        watches: both_lines(),
+    };
+    let mut queue = FakeQueue::default();
+    let response = dispatch(&watches, &Noting(&read), &mut queue, day()).expect("Read");
+    assert_eq!(response.queued, 3);
 }
 
 // The answer.
@@ -504,6 +772,7 @@ fn the_answer_is_written_as_the_crate_documents_it_and_holds_no_url() {
         json!({
             "day": "2026-12-03",
             "searches": 2,
+            "paused": 0,
             "queued": 1,
             "failed": [ { "searchId": first, "code": "InternalError" } ],
             "refusedUrls": 1,
