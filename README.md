@@ -41,7 +41,12 @@ from this repository in E0.2-T02-S03. What is here now:
 - **The backend is Rust**, in [crates/](crates/README.md) (D35).
 - **The infrastructure is the AWS CDK in Python**, in [infra/](infra/README.md) (D38).
 - **The web app is Svelte 5 in TypeScript**, in [web/](web/README.md), served by Cloudflare Workers
-  static assets at `https://itinerarywatch.com` (D13, D40).
+  static assets at the instance's domain (D13, D40).
+- **Every value that differs between instances and is not a secret is one JSON object**, the
+  repository variable `ITINERARYWATCH_INSTANCE`, which the AWS deploy and the web app's build both
+  read (D147 6); [infra/README.md](infra/README.md#the-instances-values) lists its keys, and
+  [instance.example.json](instance.example.json) holds `example.com` values for the checks and a
+  new instance's start.
 - **Markdown is linted** by three checks that CI runs, described in
   [docs/markdown-checks.md](docs/markdown-checks.md) (D69).
 - **Recorded and constructed responses from the cruise lines** are in [fixtures/](fixtures/), kept

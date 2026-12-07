@@ -2,17 +2,16 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-This is ItineraryWatch's web app (D13, D40): Svelte 5 on Vite, in TypeScript, built as static
-files and served by Cloudflare Workers static assets at `https://itinerarywatch.com`. It talks to
-the API at `https://api.itinerarywatch.com` and Clerk's Frontend API at
-`https://clerk.itinerarywatch.com` only (D13, D120 4). E0.8-T01-S01 made it, with the signed-out
-home page at `/`, which says what ItineraryWatch is. E0.8-T02-S01 added signing in through Clerk's
-Account Portal, the signed-in `/` with the caller's watches, and `/settings`, the caller's time zone
-([Signing in](#signing-in)). E0.8-T02-S02 added the privacy policy at `/privacy`, linked from
-every page. E0.8-T03-S01 added the watch pages: a new watch, a watch, and its change
-([The watch pages](#the-watch-pages)). E0.8-T03-S02 added a sailing's history page, and
-E0.8-T06-S01 moved it to `/sailings/{id}`, the sailing's UUIDv4 (D140)
-([A sailing's history](#a-sailings-history)).
+This is ItineraryWatch's web app (D13, D40): Svelte 5 on Vite, in TypeScript, built as static files
+and served by Cloudflare Workers static assets at the instance's domain. It talks to the instance's
+API and Clerk's Frontend API only (D13, D120 4), each named by the instance's values ([The
+instance's values](#the-instances-values)). E0.8-T01-S01 made it, with the signed-out home page at
+`/`, which says what ItineraryWatch is. E0.8-T02-S01 added signing in through Clerk's Account
+Portal, the signed-in `/` with the caller's watches, and `/settings`, the caller's time zone
+([Signing in](#signing-in)). E0.8-T02-S02 added the privacy policy at `/privacy`, linked from every
+page. E0.8-T03-S01 added the watch pages: a new watch, a watch, and its change ([The watch
+pages](#the-watch-pages)). E0.8-T03-S02 added a sailing's history page, and E0.8-T06-S01 moved it to
+`/sailings/{id}`, the sailing's UUIDv4 (D140) ([A sailing's history](#a-sailings-history)).
 
 ## Its pages
 
@@ -38,12 +37,12 @@ E0.8-T06-S01 moved it to `/sailings/{id}`, the sailing's UUIDv4 (D140)
 | Path | Holds |
 | --- | --- |
 | `package.json`, `package-lock.json` | The web app's own dependencies, each pinned to an exact version (D77), and its npm scripts. The root `package.json` holds the Markdown checks only |
-| `instance.json` | The instance's frontend configuration, all public ("For a self-hoster") |
 | `index.html` | The one HTML page, which Vite builds with the hashed script and stylesheet |
 | `src/main.ts` | The entry: it starts loading Clerk and the session, asks the router for the address's page and mounts it |
 | `src/router.ts` | The router: a path to the name of its page |
 | `src/pages.ts` | Each page's name to its Svelte component |
-| `src/instance.ts` | Reads `instance.json` and checks it |
+| `src/instance.ts` | Reads the instance's values from `ITINERARYWATCH_INSTANCE` and checks the app's part ("The instance's values") |
+| `src/configured.ts` | The app's part of the instance's values, which the build writes into the bundle |
 | `src/auth.ts` | The sign-in, `Auth`, behind a small interface over Clerk's package: whether a user is signed in, the session's token, sign-in and sign-out |
 | `src/api.ts` | The API's client: a fresh token before each call, and every failure mapped to words |
 | `src/session.ts` | The page load's session: Clerk loaded, then `POST /login` when a user is signed in |
@@ -119,8 +118,8 @@ a finding in any of them MUST fail it (D30).
 - **`dist/index.html`**, the one page, which loads the hashed script and stylesheet.
 - **`dist/assets/`**, the hashed scripts and styles: Vite names each by its content's hash, so a
   changed file is a new name. No asset is inlined, and no source map is published.
-- **`dist/_headers`**, Cloudflare's headers file, written by `vite.config.ts` from `instance.json`
-  and the build's own file names (`src/headers.ts`, D120 8):
+- **`dist/_headers`**, Cloudflare's headers file, written by `vite.config.ts` from the instance's
+  values and the build's own file names (`src/headers.ts`, D120 8):
   - **Every response is `Cache-Control: no-cache`**, so a browser revalidates `index.html`, which
     the Worker also serves for every path it does not hold, on every load.
   - **Each hashed file the build wrote is `public, max-age=31536000, immutable`**, in a rule of its
@@ -128,7 +127,7 @@ a finding in any of them MUST fail it (D30).
     hold, such as an old build's script, with `index.html`, which would then be cached for a year
     under a name a later build MAY serve again.
   - **The Content Security Policy** allows the app's own scripts, styles, images and fonts only,
-    connections to the API's origin and Clerk's Frontend API's origin, both from `instance.json`,
+    connections to the API's origin and Clerk's Frontend API's origin, both from the instance's values,
     and workers from `blob:` URLs, with `default-src 'none'`, no inline script or style,
     `base-uri`, `form-action` and `frame-ancestors` all `'none'`. [Its sources](#the-content-security-policy)
     gives the reason for each.
@@ -215,7 +214,7 @@ allows only those this app's build of Clerk loads:
 | --- | --- | --- |
 | `default-src` | `'none'` | Nothing is allowed that a directive below does not name |
 | `script-src`, `style-src`, `img-src`, `font-src`, `manifest-src` | `'self'` | The app's own hashed files only, with nothing inline |
-| `connect-src` | The API's origin and Clerk's Frontend API's origin, both from `instance.json` | The API's calls, and Clerk's calls to its Frontend API, which Clerk's page lists under `connect-src` |
+| `connect-src` | The API's origin and Clerk's Frontend API's origin, both from the instance's values | The API's calls, and Clerk's calls to its Frontend API, which Clerk's page lists under `connect-src` |
 | `worker-src` | `blob:` | Clerk's package runs its session's timers, which refresh the token, in a worker it makes from a `blob:` URL; its code warns "Consider adding worker-src blob: to your CSP" when the worker is refused. Clerk's page lists `'self' blob:`; the app has no worker of its own, so `'self'` is left out |
 | `base-uri`, `form-action`, `frame-ancestors` | `'none'` | No base, no form sent by the browser, and no framing |
 
@@ -325,8 +324,10 @@ request, then `npm run deploy`, which runs `wrangler deploy` through `scripts/de
   - **`assets.directory`**, `./dist`, and **`assets.not_found_handling`**,
     `single-page-application`: every path the build does not hold is answered with `index.html`
     and a 200, and the router draws its page, "Not found" included.
-  - **One route, the custom domain `itinerarywatch.com`** (`custom_domain: true`). Cloudflare makes
-    its DNS record and its certificate itself.
+  - **No route**: the one route, the custom domain, is the instance's `domain`, which
+    `scripts/deploy.ts` gives `wrangler deploy` as `--domain` from `ITINERARYWATCH_INSTANCE`, so
+    that the file holds no instance's domain. Cloudflare makes its DNS record and its certificate
+    itself.
   - **`workers_dev: false` and `preview_urls: false`**, so that the custom domain is the only
     address that serves the app.
 - **It reads two repository secrets, in its last step only** (D92, D120 3):
@@ -478,23 +479,46 @@ warning stands for any later instance, and for a record added by hand later:
   call.** No record of another name is touched either way, and MX and TXT records at the apex,
   such as email's, are not of the types a custom domain replaces.
 
+## The instance's values
+
+**The build reads the instance's values from the variable `ITINERARYWATCH_INSTANCE`**, one JSON
+object, the same one the AWS deploy reads (D147 6, E0.9-T01-S01); `infra/README.md` ("The
+instance's values") lists every key. `deploy.yml`'s `web` job holds the repository variable in its
+`env:`, and CI's checks build with `instance.example.json`, at the repository's root:
+
+```bash
+ITINERARYWATCH_INSTANCE="$(< ../instance.example.json)" npm run build
+```
+
+**The web app reads four of its values**, and every one is public (D3, D106):
+
+| Key | `instance.example.json`'s | What the app does with it |
+| --- | --- | --- |
+| `domain` | `example.com` | The Worker's custom domain, which `npm run deploy` gives `wrangler deploy --domain` |
+| `apiDomainName` | `api.example.com` | The API's origin is `https://` and it. The Content Security Policy allows connections to it alone |
+| `clerkPublishableKey` | `pk_test_Y2xlcmsuZXhhbXBsZS5jb20k` | The instance's Clerk publishable key, which Clerk is loaded with. The API holds none (E0.8-T04-S01, D139): only this app uses it |
+| `clerkFrontendApiOrigin` | `https://clerk.example.com` | The instance's Clerk Frontend API's origin, the stack's `clerkIssuer`. The Content Security Policy allows connections to it |
+
+- **`vite.config.ts` reads the variable with `src/instance.ts`, and writes the app's part into
+  the bundle and into `_headers`**; `npm run deploy` reads it the same way. **A variable that is
+  not set or not a JSON object stops the build and the deploy, naming `ITINERARYWATCH_INSTANCE`**,
+  and a missing or malformed value stops them naming the value: the domains MUST be lowercase
+  names of two or more labels, the Frontend API's origin MUST be `https://` and a lowercase host
+  with no path or port, the publishable key MUST be `pk_live_` or `pk_test_` and base64 whose
+  decoded host is the Frontend API's, and no key the instance's values do not list MAY be present,
+  so that a secret put in by mistake stops the build. The AWS deploy checks the other values.
+- **The tests need no variable**: Vitest runs with no instance, and `src/instance.test.ts` reads
+  `instance.example.json` itself.
+- **No secret MAY be put in the instance's values**: the app's part is in the page every visitor
+  loads.
+
 ## For a self-hoster
 
-**`instance.json` is the instance's frontend configuration**, as `infra/cdk.json`'s context is the
-stack's (D3). Every value in it is public:
+**A self-hoster sets their own instance's values** ("The instance's values"); no file in `web/`
+holds an instance's values.
 
-| Key | Terry's | Change it to |
-| --- | --- | --- |
-| `apiOrigin` | `https://api.itinerarywatch.com` | The API's origin, `https://` and the stack's `apiDomainName`. The Content Security Policy allows connections to it alone |
-| `clerkPublishableKey` | `pk_live_Y2xlcmsuaXRpbmVyYXJ5d2F0Y2guY29tJA` | The instance's Clerk publishable key. The API holds none (E0.8-T04-S01, D139): only this app uses it |
-| `clerkFrontendApiOrigin` | `https://clerk.itinerarywatch.com` | The instance's Clerk Frontend API's origin, the stack's `clerkIssuer`. The Content Security Policy allows connections to it |
-
-- **`src/instance.ts` checks it in the build and the tests**: each origin MUST be `https://` and a
-  lowercase host with no path or port, the publishable key MUST be `pk_live_` or `pk_test_` and
-  base64 whose decoded host is the Frontend API's, and no other key MAY be present, so that a
-  secret put in by mistake stops the build.
-- **The custom domain is in `wrangler.jsonc`**: a self-hoster puts their own in its one route, and
-  the stack's `webOrigin` MUST be that domain's origin, since the API's CORS allows it alone
+- **The custom domain is the instance's `domain`**, and its `webOrigin` MUST be `https://` and
+  that domain, since the API's CORS allows it alone; synthesis refuses any other
   (`infra/README.md`).
 - **The web origin is also the one `azp` the API accepts** (E0.8-T04-S01, D139): the stack's
   `clerkAuthorizedParties` defaults to `["<webOrigin>"]`, so a session token minted for any other
