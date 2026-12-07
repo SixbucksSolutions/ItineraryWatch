@@ -3112,3 +3112,13 @@ merges, with the first real summary's links still to check.
    - **More than one admin MAY exist.** People still see only their own watches and sailings.
    - **This ties who is an admin to Clerk**, which D104 otherwise hides behind ItineraryWatch's own
      ids; moving to another identity provider would mean marking the admins again there. Accepted.
+2. **`/admin` lists every search the instance checks**, failing ones first, each with its cruise
+   line, its URL, its latest check (when it was read, and `read` with its count of sailings or
+   `failed` with its D9 reason), its last successful day, and the day it started failing if it is
+   failing now. Terry: "Searches aren't owned. They have 1+ watches attached, one per user", on
+   the architect's worry that listing every search would show an admin other users' data.
+   - **A search belongs to no user**: it is shared by every watch that holds its URL (D108, D120,
+     5), so listing it shows no one's records. **`/admin` MUST NOT show which users or watches
+     hold a search, nor any watch's title or any address.**
+   - **A search no watch holds is not checked, and is not listed.** No history beyond the latest
+     check and the last success is shown; a sailing's own page holds that.
