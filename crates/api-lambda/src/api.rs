@@ -280,10 +280,6 @@ impl Api {
         clippy::too_many_arguments,
         reason = "Each store and the queue is one argument, as D152's design gives the handler"
     )]
-    #[expect(
-        unused_variables,
-        reason = "The settings are read by the queue-at-once of a watch's write, which E0.9-T02-S03's next commit adds"
-    )]
     pub fn respond<A, W, H, Q, S>(
         &self,
         accounts: &mut A,
@@ -304,7 +300,11 @@ impl Api {
         let route = route(&request.path);
         // The preflight comes first, on every path, an unknown one included (D152).
         if let Some(response) = preflight(&request.method) {
-            return Handled::of(response, route.as_ref().map_or(NO_ROUTE, Route::pattern), None);
+            return Handled::of(
+                response,
+                route.as_ref().map_or(NO_ROUTE, Route::pattern),
+                None,
+            );
         }
         let Some(route) = route else {
             return Handled::of(not_found(), NO_ROUTE, None);

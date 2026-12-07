@@ -137,12 +137,8 @@ fn refused(error: SettingsError) -> Failure {
         SettingsError::WrongType(field) => (
             "wrong_type",
             match field {
-                "reminderDays" => {
-                    "`reminderDays` MUST be a whole number or null.".to_owned()
-                }
-                "pausedLines" => {
-                    "`pausedLines` MUST be a list of cruise lines' names.".to_owned()
-                }
+                "reminderDays" => "`reminderDays` MUST be a whole number or null.".to_owned(),
+                "pausedLines" => "`pausedLines` MUST be a list of cruise lines' names.".to_owned(),
                 _ => format!("`{field}` is not of the type it MUST be."),
             },
         ),
@@ -413,7 +409,11 @@ mod tests {
             }
         );
         // A day with no check between failures changes nothing: the first failure counts.
-        let gappy = [read("2026-12-01"), failed("2026-12-04"), failed("2026-12-07")];
+        let gappy = [
+            read("2026-12-01"),
+            failed("2026-12-04"),
+            failed("2026-12-07"),
+        ];
         assert_eq!(standing(&gappy).failing_since, Some(day("2026-12-04")));
     }
 
@@ -619,7 +619,9 @@ mod tests {
         assert!(missing.contains("`reminderDays`"), "{missing}");
         let (_, missing) = refusal(Some(r#"{"reminderDays": 7}"#));
         assert!(missing.contains("`pausedLines`"), "{missing}");
-        let (_, wrong) = refusal(Some(r#"{"reminderDays": "secret-value", "pausedLines": []}"#));
+        let (_, wrong) = refusal(Some(
+            r#"{"reminderDays": "secret-value", "pausedLines": []}"#,
+        ));
         assert!(
             wrong.contains("`reminderDays`") && wrong.contains("whole number"),
             "{wrong}"
@@ -628,13 +630,18 @@ mod tests {
         let (_, wrong) = refusal(Some(r#"{"reminderDays": 7, "pausedLines": {}}"#));
         assert!(wrong.contains("`pausedLines`"), "{wrong}");
         let (_, range) = refusal(Some(r#"{"reminderDays": 99, "pausedLines": []}"#));
-        assert!(range.contains("1 to 30") && range.contains("null"), "{range}");
+        assert!(
+            range.contains("1 to 30") && range.contains("null"),
+            "{range}"
+        );
         assert!(!range.contains("99"), "{range}");
         let (_, unknown) = refusal(Some(
             r#"{"reminderDays": 7, "pausedLines": [], "secretField": 1}"#,
         ));
         assert!(!unknown.contains("secretField"), "{unknown}");
-        let (_, line) = refusal(Some(r#"{"reminderDays": 7, "pausedLines": ["secret-line"]}"#));
+        let (_, line) = refusal(Some(
+            r#"{"reminderDays": 7, "pausedLines": ["secret-line"]}"#,
+        ));
         assert!(!line.contains("secret-line"), "{line}");
         assert!(line.contains("celebrity, norwegian"), "{line}");
         let (_, twice) = refusal(Some(
