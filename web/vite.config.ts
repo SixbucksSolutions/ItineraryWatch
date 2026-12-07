@@ -11,12 +11,20 @@
 // set, or a value the app reads is missing or malformed, naming it** (src/instance.ts). The checked
 // values are written into the bundle as `ITINERARYWATCH_WEB_INSTANCE` (src/configured.ts). Vitest,
 // whose mode is `test`, reads no instance: the tests give their own.
+//
+// The build also writes the Worker's configuration, `wrangler.generated.json`, from
+// `wrangler.jsonc` and the instance's `domain`, the Worker's one route (src/worker-config.ts),
+// beside `wrangler.jsonc` and never into `dist/`.
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { type ConfigEnv, loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
 import { ASSETS_DIR, headersFile } from "./src/headers.ts";
 import { type Instance, INSTANCE_VARIABLE, readInstance } from "./src/instance.ts";
+import { BASE_CONFIG, WORKER_CONFIG, workerConfig } from "./src/worker-config.ts";
 
 /** Writes Cloudflare's `_headers` into the build output. */
 function cloudflareHeaders(instance: Instance): Plugin {
@@ -27,6 +35,23 @@ function cloudflareHeaders(instance: Instance): Plugin {
     generateBundle(_options, bundle) {
       const hashed = Object.keys(bundle).filter((path) => path.startsWith(`${ASSETS_DIR}/`));
       this.emitFile({ type: "asset", fileName: "_headers", source: headersFile(instance, hashed) });
+    },
+  };
+}
+
+/** Writes the Worker's configuration, with the instance's domain as its one route. */
+function workerConfiguration(instance: Instance): Plugin {
+  let root = ".";
+  return {
+    name: "itinerarywatch-worker-config",
+    apply: "build",
+    // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Vite's hook types.
+    configResolved(config) {
+      ({ root } = config);
+    },
+    closeBundle() {
+      const base = readFileSync(join(root, BASE_CONFIG), "utf8");
+      writeFileSync(join(root, WORKER_CONFIG), workerConfig(base, instance.domain));
     },
   };
 }
@@ -42,7 +67,9 @@ export default defineConfig(({ mode }: Readonly<ConfigEnv>) => {
     // No `svelte.config.*` file: the plugin's defaults are used, and none is a `.js` file.
     plugins: [
       svelte({ configFile: false }),
-      ...(instance === undefined ? [] : [cloudflareHeaders(instance)]),
+      ...(instance === undefined
+        ? []
+        : [cloudflareHeaders(instance), workerConfiguration(instance)]),
     ],
     define: instance === undefined ? {} : { ITINERARYWATCH_WEB_INSTANCE: JSON.stringify(instance) },
     build: {

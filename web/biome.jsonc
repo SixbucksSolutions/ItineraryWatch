@@ -7,7 +7,9 @@
 // component holds markup and wiring only (D120 11).
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "files": { "includes": ["**", "!**/*.svelte", "!dist", "!node_modules"] },
+  "files": {
+    "includes": ["**", "!**/*.svelte", "!dist", "!node_modules", "!wrangler.generated.json"],
+  },
   "formatter": { "enabled": false },
   "assist": { "enabled": false },
   "linter": {

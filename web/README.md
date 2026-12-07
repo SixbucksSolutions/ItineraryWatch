@@ -60,10 +60,11 @@ pages](#the-watch-pages)). E0.8-T03-S02 added a sailing's history page, and E0.8
 | `src/app.css` | The one stylesheet |
 | `src/*.test.ts` | Vitest's unit tests of the `.ts` modules |
 | `scripts/check-headers.ts` | The build's check that `dist/_headers` gives every hashed file its immutable rule |
-| `scripts/deploy.ts`, `scripts/redact.ts` | `npm run deploy`: `wrangler deploy`, each line it prints redacted, its exit status kept |
+| `scripts/deploy.ts`, `scripts/redact.ts` | `npm run deploy`: `wrangler deploy --config wrangler.generated.json`, each line it prints redacted, its exit status kept |
 | `scripts/*.test.ts`, `scripts/tsconfig.json` | The scripts' tests, and their type check, with Node's types |
 | `vite.config.ts` | Vite's and Vitest's configuration, and the plugin that writes `_headers` |
-| `wrangler.jsonc` | The Worker's configuration |
+| `wrangler.jsonc` | The Worker's configuration, but for its one route |
+| `src/worker-config.ts` | Writes `wrangler.generated.json`, not committed: `wrangler.jsonc` with the instance's domain as its one route |
 | `tsconfig.json`, `.oxlintrc.json`, `biome.jsonc`, `.prettierrc.json`, `.prettierignore` | The checks' configuration |
 
 ## The rules for its code
@@ -97,7 +98,7 @@ a finding in any of them MUST fail it (D30).
 | `npm run test` | Vitest's unit tests, once |
 | `npm run build` | Vite's build, into `dist/` |
 | `npm run check:headers` | `node scripts/check-headers.ts`, run by Node's own type stripping: fails unless `dist/_headers` gives every file in `dist/assets/` its immutable rule |
-| `npm run check:worker` | `wrangler deploy --dry-run`: reads `wrangler.jsonc` and `dist/`, and stops before any call to Cloudflare's account |
+| `npm run check:worker` | `wrangler deploy --dry-run --config wrangler.generated.json`: reads the configuration the build wrote and `dist/`, and stops before any call to Cloudflare's account |
 | `npm run check` | All of the above, in that order |
 
 - **`npm ci --ignore-scripts` is enough**: the lifecycle scripts in the tree are esbuild's and
@@ -312,7 +313,8 @@ sailing's UUIDv4, which the service makes the first time a search lists the sail
 **`.github/workflows/deploy.yml` deploys it on each push to `main`, in its job `web`, after the AWS
 job and only when that job succeeded** (D120 3): it runs `npm ci --ignore-scripts`,
 `npm run build` and `npm run check:headers` in `web/`, from the same commit CI checked on the pull
-request, then `npm run deploy`, which runs `wrangler deploy` through `scripts/deploy.ts`.
+request, then `npm run deploy`, which runs `wrangler deploy --config wrangler.generated.json`
+through `scripts/deploy.ts`.
 
 - **The `web` job MUST hold no AWS credential and no OIDC token**: its permissions are
   `contents: read` alone, with its own checkout and Node. The AWS job's credentials step exports
@@ -324,10 +326,15 @@ request, then `npm run deploy`, which runs `wrangler deploy` through `scripts/de
   - **`assets.directory`**, `./dist`, and **`assets.not_found_handling`**,
     `single-page-application`: every path the build does not hold is answered with `index.html`
     and a 200, and the router draws its page, "Not found" included.
-  - **No route**: the one route, the custom domain, is the instance's `domain`, which
-    `scripts/deploy.ts` gives `wrangler deploy` as `--domain` from `ITINERARYWATCH_INSTANCE`, so
-    that the file holds no instance's domain. Cloudflare makes its DNS record and its certificate
-    itself.
+  - **No route, and it MUST hold none**: the one route, the custom domain, is the instance's
+    `domain`. The build writes `wrangler.generated.json`, `wrangler.jsonc` with
+    `"routes": [{ "pattern": <domain>, "custom_domain": true }]` added after `assets`
+    (`src/worker-config.ts`), and `npm run deploy` and `npm run check:worker` each give wrangler
+    that file with `--config`, so a pull request's dry run checks the route built from
+    `instance.example.json`. **It MUST NOT be written into `dist/`**, which is uploaded whole, and
+    **MUST NOT be named `wrangler.json`**, which wrangler would find and use by itself; it sits
+    beside `wrangler.jsonc`, so `./dist` resolves the same, and is not committed. Cloudflare makes
+    the custom domain's DNS record and its certificate itself.
   - **`workers_dev: false` and `preview_urls: false`**, so that the custom domain is the only
     address that serves the app.
 - **It reads two repository secrets, in its last step only** (D92, D120 3):
@@ -494,19 +501,19 @@ ITINERARYWATCH_INSTANCE="$(< ../instance.example.json)" npm run build
 
 | Key | `instance.example.json`'s | What the app does with it |
 | --- | --- | --- |
-| `domain` | `example.com` | The Worker's custom domain, which `npm run deploy` gives `wrangler deploy --domain` |
+| `domain` | `example.com` | The Worker's custom domain, its one route, which the build writes into `wrangler.generated.json` |
 | `apiDomainName` | `api.example.com` | The API's origin is `https://` and it. The Content Security Policy allows connections to it alone |
 | `clerkPublishableKey` | `pk_test_Y2xlcmsuZXhhbXBsZS5jb20k` | The instance's Clerk publishable key, which Clerk is loaded with. The API holds none (E0.8-T04-S01, D139): only this app uses it |
 | `clerkFrontendApiOrigin` | `https://clerk.example.com` | The instance's Clerk Frontend API's origin, the stack's `clerkIssuer`. The Content Security Policy allows connections to it |
 
-- **`vite.config.ts` reads the variable with `src/instance.ts`, and writes the app's part into
-  the bundle and into `_headers`**; `npm run deploy` reads it the same way. **A variable that is
-  not set or not a JSON object stops the build and the deploy, naming `ITINERARYWATCH_INSTANCE`**,
-  and a missing or malformed value stops them naming the value: the domains MUST be lowercase
-  names of two or more labels, the Frontend API's origin MUST be `https://` and a lowercase host
-  with no path or port, the publishable key MUST be `pk_live_` or `pk_test_` and base64 whose
-  decoded host is the Frontend API's, and no key the instance's values do not list MAY be present,
-  so that a secret put in by mistake stops the build. The AWS deploy checks the other values.
+- **`vite.config.ts` reads the variable with `src/instance.ts`, and writes the app's part into the
+  bundle, into `_headers` and into `wrangler.generated.json`**, which `npm run deploy` deploys. **A
+  variable that is not set or not a JSON object stops the build, naming `ITINERARYWATCH_INSTANCE`**,
+  and a missing or malformed value stops it naming the value: the domains MUST be lowercase names of
+  two or more labels, the Frontend API's origin MUST be `https://` and a lowercase host with no path
+  or port, the publishable key MUST be `pk_live_` or `pk_test_` and base64 whose decoded host is the
+  Frontend API's, and no key the instance's values do not list MAY be present, so that a secret put
+  in by mistake stops the build. The AWS deploy checks the other values.
 - **The tests need no variable**: Vitest runs with no instance, and `src/instance.test.ts` reads
   `instance.example.json` itself.
 - **No secret MAY be put in the instance's values**: the app's part is in the page every visitor

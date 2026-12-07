@@ -1267,9 +1267,9 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   to do after the first, since a sailing that has its id keeps it; a later story MAY remove it.
 - **A third job, `web`, then builds the web app in `web/` and deploys it to Cloudflare Workers**
   (E0.8-T01-S01, D40, D120 3): `npm ci --ignore-scripts`, `npm run build`,
-  `npm run check:headers` and `npm run deploy`, which runs `wrangler deploy` with the instance's
-  `domain` as the Worker's custom domain. Its `env:` holds `ITINERARYWATCH_INSTANCE`, which the
-  build and the deploy read. It `needs:` the AWS
+  `npm run check:headers` and `npm run deploy`, which runs `wrangler deploy` with the
+  configuration the build wrote, whose one route is the instance's `domain` as the Worker's custom
+  domain. Its `env:` holds `ITINERARYWATCH_INSTANCE`, which the build reads. It `needs:` the AWS
   job and `sailing-ids`, so it runs only when both succeeded, after the API's CORS is live and
   every sailing has the id the web app links it by (D143 5). **It MUST hold no AWS
   credential and no OIDC token**: its permissions are `contents: read` alone, and it has its own

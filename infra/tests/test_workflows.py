@@ -360,8 +360,9 @@ def test_wrangler_runs_at_warn_with_its_output_redacted() -> None:
     package = (WORKFLOWS.parents[1] / "web" / "package.json").read_text(encoding="utf-8")
     assert '"deploy": "node scripts/deploy.ts"' in package
     script = (WORKFLOWS.parents[1] / "web" / "scripts" / "deploy.ts").read_text(encoding="utf-8")
-    assert 'spawn("node_modules/.bin/wrangler", ["deploy", "--domain", instance.domain]' in script
-    assert "readInstance(process.env[INSTANCE_VARIABLE])" in script
+    assert 'spawn("node_modules/.bin/wrangler", ["deploy", "--config", WORKER_CONFIG]' in script
+    assert 'import { WORKER_CONFIG } from "../src/worker-config.ts";' in script
+    assert '"check:worker": "wrangler deploy --dry-run --config wrangler.generated.json"' in package
     assert "redact(line)" in script
 
 

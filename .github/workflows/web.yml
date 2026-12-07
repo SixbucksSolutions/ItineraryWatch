@@ -70,6 +70,7 @@ jobs:
       - name: Check the build's headers
         run: npm run check:headers
 
-      # Reads wrangler.jsonc and the build's assets, and stops before any call to the account.
+      # Reads wrangler.generated.json, which the build wrote from wrangler.jsonc with the example's
+      # domain as the one route, and the build's assets, and stops before any call to the account.
       - name: Check the Worker's configuration
         run: npm run check:worker
