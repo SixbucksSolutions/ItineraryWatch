@@ -3145,3 +3145,19 @@ merges, with the first real summary's links still to check.
      a summary says each was not checked (D9), and `/admin` shows them paused, not failing.
    - **No cap on a line's searches a day** (D104: "no silly config limits"), and the checker's
      parallelism and pace are not settable.
+6. **The repository holds no instance's values.** Terry: "recommendation approved".
+   - **Every value that differs between instances and is not a secret MUST come from one JSON
+     value, the repository variable `ITINERARYWATCH_INSTANCE`**, read by the AWS deploy and the web
+     build alike: the domain, the API's domain, the web origin, Clerk's issuer, public key,
+     publishable key and Frontend API origin, the sender, the region, the checker's time, the API
+     certificate's id and the repository's GitHub ids. **No code MAY default to Terry's values**;
+     a missing value MUST stop synthesis or the build, naming it. Credentials stay repository
+     secrets, as today.
+   - **A committed `instance.example.json`, with `example.com` values, serves the tests and the
+     setup documentation**, so a fork sets one variable and its secrets, edits no file, and merges
+     upstream with no conflict over its own settings.
+   - **The region becomes a value**; Terry's stays `us-east-2` (D39). **The `itinerarywatch` name
+     prefix stays fixed**, since the scoped policies name it (D47), so an AWS account holds at most
+     one instance.
+   - **Terry's own values leave git** and are changed in the variable, not by a reviewed PR. The
+     public ones stay on record in these decisions (D114 and after).
