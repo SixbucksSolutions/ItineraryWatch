@@ -538,8 +538,10 @@ no provider's id.**
 ### The settings
 
 **One item for the instance** (E0.9-T01-S04, D147, 4 and 5): `SETTINGS`, `META`, in the `store`
-crate's `settings` module. **Nothing writes it until the admin API does (E0.9-T02-S01)**, and
-nothing reads it until the notifier and the dispatcher do (E0.9-T02-S02 and S03).
+crate's `settings` module. **It is written only by the API's `PATCH /admin/settings`, from
+E0.9-T02-S01**, which replaces it whole with what an admin sent, once the body is checked, and
+read by the API's admin routes from E0.9-T02-S01 and by the notifier and the dispatcher (E0.9-T02-S02
+and S03).
 
 | Attribute | Type | Holds |
 | --- | --- | --- |
@@ -599,6 +601,9 @@ nothing reads it until the notifier and the dispatcher do (E0.9-T02-S02 and S03)
 | The settings | `Query`, consistent, on `pk = SETTINGS` and `sk = META`; no item is the defaults |
 | A sailing's history, for `GET /sailings/{id}?user={user id}` (E0.8-T01-S02, D125; E0.8-T06-S01, D140) | The user the caller's identity points at, which the query's id MUST name; the sailing by its id, as above; every watch, kept to the caller's own; for each distinct search of theirs on the sailing's line, its listing of the sailing (`history::Store::listing`); and, only if one is found, the sailing's versions, oldest first |
 | A watch's sailings, for `GET /sailings?watch={id}` (E0.8-T01-S02, E0.8-T06-S01) | The user the caller's identity points at; the watch by its id; and for each of its searches, its latest check (`history::Store::latest_check`), its listings (`history::Store::listings`), each listed sailing's latest version, and each listed sailing's id, by its key (`history::SailingIds::sailing_id`), or none |
+| Every search's standing, for `GET /admin/searches` (E0.9-T02-S01, D152) | The settings, as above; every watch, for its distinct searches (`checker::days_searches`); and for each search, its checks, oldest first (`history::Store::checks`), from which its latest check, whether it is failing, since when, and its last read day are decided. No alert state is read |
+| Each line's use today, for `GET /admin/lines` (E0.9-T02-S01, D152) | The settings, as above; every watch, for its distinct searches; and for each search, its latest check (`history::Store::latest_check`), counted when its day is the function's current UTC day |
+| The settings, for `GET /admin/settings` (E0.9-T02-S01) | The settings, as above, alone |
 
 **The API's sailings' routes only read** (E0.8-T01-S02, D120): each of their reads is one of the
 `GetItem`s and `Query`s above, which the API function's role already holds, and they MUST NOT
@@ -608,3 +613,9 @@ sailing's reads is the one its id's lookup names**, once the id item names the s
 is not a UUIDv4 in lowercase with hyphens is answered the one 404 (D113) before any read of the
 history. **`GET /sailings/{line}/{ship}/{date}` is no longer a route** (D140, 3): it is answered
 the one 404, with no redirect.
+
+**The API's admin routes only read, but for `PATCH /admin/settings`** (E0.9-T02-S01, D147): each of
+their reads is one of the `Query`s above, which the API function's role already holds, and
+`PATCH /admin/settings` makes one write, the settings' `PutItem`, and no read. **Each reads only
+once the caller is found an admin**, from the token alone, and none reads a user, an identity, an
+admin's item or a search's alert state.

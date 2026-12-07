@@ -196,15 +196,14 @@ fn a_user_route_with_another_method_is_405_and_allows_get_and_patch() {
     }
 }
 
-/// Every method a request to `/` might carry, `OPTIONS` and `HEAD` included.
-const ROOT_METHODS: [&str; 8] = [
-    "GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE", "TRACE",
-];
+/// Every method a request to `/` might carry but `OPTIONS`, `HEAD` included.
+const ROOT_METHODS: [&str; 7] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "TRACE"];
 
 #[test]
 fn the_root_is_the_one_404_an_unknown_path_is_for_every_method() {
     // E0.8-T04-S01 removed v0.7's demo page (D120 9, D139): `/` is no route, so no method is
-    // answered there, `OPTIONS` (D127) and a method no route has (405) included.
+    // answered there, a method no route has (405) included. `OPTIONS` is the preflight's 204 on
+    // every path since E0.9-T02-S01 (D152), and is tested below.
     let mut harness = Harness::new();
     let unknown = harness.get("/nope", None);
     unknown.assert_error(404, "not_found");
@@ -228,6 +227,28 @@ fn the_root_is_the_one_404_an_unknown_path_is_for_every_method() {
                 unknown.header("content-type")
             );
         }
+    }
+}
+
+#[test]
+fn options_on_the_root_is_the_preflight_every_path_answers() {
+    // D152: `OPTIONS` is the same 204 on every path, `/` included, so a preflight tells no path
+    // from another.
+    let mut harness = Harness::new();
+    let known = harness.respond(&request("OPTIONS", "/login", None, None));
+    assert_eq!(known.response.status, 204);
+    for token in [
+        None,
+        Some(Token::alice()),
+        Some(Token::alice().signed_by(other_key())),
+    ] {
+        let handled = harness.respond(&request("OPTIONS", "/", token.as_ref(), Some("{}")));
+
+        assert_eq!(handled.response, known.response, "OPTIONS /");
+        assert_eq!(handled.response.body, "", "OPTIONS /");
+        assert_eq!(handled.route, "other", "OPTIONS /");
+        assert_eq!(handled.refusal, None, "OPTIONS /");
+        assert_eq!(handled.queued, 0, "OPTIONS /");
     }
 }
 
