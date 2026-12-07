@@ -19,6 +19,10 @@
 //! - **A summary sent anyway lists every search of the watch that could not be checked, and why in
 //!   a few words** (D9, D96): a failed check by its D9 reason, never its detail; a search with no
 //!   check for the day; and a URL the checker does not check, so that none fails silently (D96).
+//!   **A search with no check for the day whose cruise line is paused** (E0.9-T02-S03, D147, 5)
+//!   is listed as `- Celebrity: not checked today (checks of this cruise line are paused).`
+//!   ([`SearchStatus::Paused`]) in place of "no check ran today."; one that was checked that day
+//!   is listed from its check as usual.
 //! - **Each cruise line's section links to the watch's own search URL for that line, written out
 //!   in full, and names each sailing in full**: its ship, its departure date, and its itinerary's
 //!   title and code. **A summary MUST NOT carry a link to a sailing's page on a cruise line's
@@ -114,6 +118,11 @@ pub enum SearchStatus {
     NotConfigured,
     /// The search has no check for the day (D96 counts it as not checked).
     NoCheck,
+    /// The search has no check for the day **and its cruise line is paused** (E0.9-T02-S03, D147,
+    /// 5, D152): the dispatcher did not queue it. **A paused line's search that was checked that
+    /// day is [`SearchStatus::Read`] or [`SearchStatus::Failed`] from its check as usual**: it was
+    /// queued before the pause.
+    Paused,
     /// The day's check failed, with its D9 reason and detail.
     Failed(Failure),
     /// The day's check read the search; the day's changes, each with the versions it names.
@@ -427,6 +436,9 @@ pub fn summarize_with_links(
                     "this search is not one ItineraryWatch checks yet.".to_owned()
                 }
                 SearchStatus::NoCheck => "no check ran today.".to_owned(),
+                SearchStatus::Paused => {
+                    "not checked today (checks of this cruise line are paused).".to_owned()
+                }
                 SearchStatus::Failed(failure) => format!(
                     "couldn't be checked today ({}).",
                     words::failure_words(failure.reason)

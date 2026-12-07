@@ -8,8 +8,15 @@
 //! - **The configuration MUST be [`TABLE_VARIABLE`] and [`QUEUE_VARIABLE`]**, checked at start
 //!   ([`config_from`]): the table's name, and an `https` SQS queue URL whose path ends in `.fifo`.
 //!   **A refusal names the variable and MUST NOT hold its value.**
+//! - **The settings MUST be read before the watches** (E0.9-T02-S03, D147, 5, D152), with one
+//!   `SettingsStore::settings` call, no item meaning the defaults, none paused. **When they cannot
+//!   be read, the call failing or the item malformed, the invocation MUST queue nothing and fail**
+//!   ([`Unreadable::Settings`]); queuing every search was refused, since it would un-pause a paused
+//!   line. **Its error and its log say only that the settings could not be read**, none of their
+//!   content: no item text, URL or address.
 //! - **For the UTC day the clock reads as the invocation starts, it MUST send one message for each
-//!   distinct search the watches hold** (`checker::days_searches`), and nothing else ([`dispatch`]):
+//!   distinct search the watches hold whose cruise line is not paused** (`checker::days_searches`),
+//!   and nothing else ([`dispatch`]):
 //!   - **The body is exactly the search's id**, `{"searchId":"<64 hex>"}`, never a URL: the checker
 //!     reads the URL from the table (D86).
 //!   - **`MessageGroupId` is the cruise line's name** as the `sailing` crate writes it in JSON,
@@ -20,9 +27,13 @@
 //! - **Messages MUST be sent in batches of at most [`BATCH_SIZE`]**, SQS's most, behind the
 //!   [`Queue`] trait. **A failed entry, or a failed batch, MUST be reported and MUST NOT stop the
 //!   rest**: every other batch is still sent.
-//! - **An invocation that queued fewer messages than the day's searches MUST fail, after sending
-//!   every one it can** (D112, [`DispatchResponse::short`]), so that a search left unqueued shows as
-//!   the function's error, never as a success.
+//! - **A paused line's search MUST NOT be queued** (D147, 5): it is counted in
+//!   [`DispatchResponse::paused`] and in no other count, and **it MUST NOT count as a failure to
+//!   queue**.
+//! - **An invocation that queued fewer messages than the searches it meant to queue, the day's
+//!   searches but the paused ones, MUST fail, after sending every one it can** (D112,
+//!   [`DispatchResponse::short`]), so that a search left unqueued shows as the function's error,
+//!   never as a success.
 //! - **An invocation MUST fail when any watch item could not be read, or any watch's search URL was
 //!   refused by its adapter, but only after every readable watch's searches are queued** (D117,
 //!   [`DispatchResponse::incomplete`]): one bad item MUST NOT cost the other watches their day.
@@ -35,7 +46,8 @@
 //! ```json
 //! {
 //!   "day": "2026-12-03",
-//!   "searches": 2,
+//!   "searches": 3,
+//!   "paused": 1,
 //!   "queued": 1,
 //!   "failed": [ { "searchId": "3068bd77...", "code": "InternalError" } ],
 //!   "refusedUrls": 0,
@@ -43,9 +55,10 @@
 //! }
 //! ```
 //!
-//! `searches` is the day's distinct searches, `queued` those SQS accepted, and `refusedUrls` and
-//! `unreadableWatches` the counts `checker::days_searches` reports beside them, which stop no other
-//! watch's searches being queued but fail the invocation (D117).
+//! `searches` is the day's distinct searches, `paused` those among them whose line is paused, which
+//! are not queued, `queued` those SQS accepted, and `refusedUrls` and `unreadableWatches` the counts
+//! `checker::days_searches` reports beside them, which stop no other watch's searches being queued
+//! but fail the invocation (D117).
 
 use std::fmt;
 
@@ -54,6 +67,7 @@ use history::SearchId;
 use sailing::{CruiseLine, Date};
 use serde::Serialize;
 use serde_json::{Value, json};
+use store::SettingsStore;
 use watch::WatchStore;
 
 mod sqs;
@@ -265,8 +279,12 @@ pub struct Failed {
 pub struct DispatchResponse {
     /// The UTC day the searches were queued for.
     pub day: Date,
-    /// How many distinct searches the watches held.
+    /// How many distinct searches the watches held, those of a paused line included.
     pub searches: usize,
+    /// How many of them were not queued because their cruise line is paused (E0.9-T02-S03, D147,
+    /// 5). **A paused search is no failure to queue**: `searches - paused` is what the invocation
+    /// meant to queue.
+    pub paused: usize,
     /// How many the queue accepted.
     pub queued: usize,
     /// Each search the queue did not accept, in the order of its id.
@@ -278,11 +296,12 @@ pub struct DispatchResponse {
 }
 
 impl DispatchResponse {
-    /// Whether fewer messages were queued than the day's searches, so that the invocation MUST
-    /// fail (D112), once every one it could send is sent.
+    /// Whether fewer messages were queued than the searches the invocation meant to queue, the
+    /// day's searches but the paused ones, so that it MUST fail (D112), once every one it could
+    /// send is sent.
     #[must_use]
     pub const fn short(&self) -> bool {
-        self.queued < self.searches
+        self.queued < self.searches.saturating_sub(self.paused)
     }
 
     /// Whether a watch item could not be read, or a watch's search URL was refused by its adapter,
@@ -299,10 +318,11 @@ impl DispatchResponse {
     pub fn failure(&self) -> Option<String> {
         let mut reasons = Vec::new();
         if self.short() {
+            let meant = self.searches.saturating_sub(self.paused);
             reasons.push(format!(
                 "{} of the day's {} searches were not queued",
-                self.searches - self.queued,
-                self.searches
+                meant - self.queued,
+                meant
             ));
         }
         if self.unreadable_watches > 0 {
@@ -325,43 +345,63 @@ impl DispatchResponse {
     }
 }
 
-/// The watches could not be read at all, so nothing was queued. Its text is a sentence for a
-/// person, and holds no secret.
+/// The settings or the watches could not be read at all, so nothing was queued. Its text is a
+/// sentence for a person, and holds no secret.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Unreadable(pub String);
+pub enum Unreadable {
+    /// The watches could not be read, with why.
+    Watches(String),
+    /// The settings could not be read (E0.9-T02-S03, D152): the call failed, or the item is
+    /// malformed. **It holds no why**, so that none of the item's content reaches a log or an
+    /// error.
+    Settings,
+}
 
 impl fmt::Display for Unreadable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "The watches could not be read, so nothing was queued: {}",
-            self.0
-        )
+        match self {
+            Self::Watches(why) => write!(
+                f,
+                "The watches could not be read, so nothing was queued: {why}"
+            ),
+            Self::Settings => f.write_str("The settings could not be read, so nothing was queued."),
+        }
     }
 }
 
 impl std::error::Error for Unreadable {}
 
 /// Queues each of the day's searches, read from `watches`, in batches of [`BATCH_SIZE`], in the
-/// order of the searches' ids. A failed entry or batch is in the answer, and the rest are sent.
+/// order of the searches' ids, **but those of a line `settings` pauses** (E0.9-T02-S03, D147, 5).
+/// A failed entry or batch is in the answer, and the rest are sent. **The settings are read
+/// first, before the watches.**
 ///
 /// # Errors
 ///
-/// [`Unreadable`] when the watches cannot be read at all; then nothing is sent.
-pub fn dispatch<W: WatchStore, Q: Queue>(
+/// [`Unreadable::Settings`] when the settings cannot be read, and [`Unreadable::Watches`] when
+/// the watches cannot be read at all; then nothing is sent. **The settings' error is dropped**: it
+/// is the item's content that MUST NOT reach a log (D152).
+pub fn dispatch<W: WatchStore, S: SettingsStore, Q: Queue>(
     watches: &W,
+    settings: &S,
     queue: &mut Q,
     day: Date,
 ) -> Result<DispatchResponse, Unreadable> {
+    let settings = settings.settings().map_err(|_| Unreadable::Settings)?;
     let DaysSearches {
         searches,
         refused,
         unreadable,
-    } = days_searches(watches).map_err(|error| Unreadable(error.to_string()))?;
-    let (queued, failed) = queue_searches(queue, day, &searches);
+    } = days_searches(watches).map_err(|error| Unreadable::Watches(error.to_string()))?;
+    let held = searches.len();
+    let (paused, to_queue): (Vec<DaySearch>, Vec<DaySearch>) = searches
+        .into_iter()
+        .partition(|search| settings.is_paused(search.cruise_line));
+    let (queued, failed) = queue_searches(queue, day, &to_queue);
     Ok(DispatchResponse {
         day,
-        searches: searches.len(),
+        searches: held,
+        paused: paused.len(),
         queued,
         failed,
         refused_urls: refused.len(),

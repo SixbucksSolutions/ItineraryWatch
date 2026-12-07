@@ -25,7 +25,8 @@
 use std::cell::Cell;
 use std::fmt;
 use std::fmt::Write as _;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use history::{
     Change, Check, CheckRecord, CompareError, Outcome, RecordError, SailingIdStore, SearchId,
@@ -56,6 +57,17 @@ pub fn search_id(canonical: &str) -> SearchId {
 pub trait Clock {
     /// The instant now.
     fn now(&self) -> UtcSeconds;
+
+    /// A reading of a monotonic clock, the time since an origin of the clock's own, or `None`
+    /// when the clock cannot time a read (E0.9-T02-S03, D147, 5). **A later reading MUST NOT be
+    /// less than an earlier one.** [`check_search`] times its read as the difference of two
+    /// readings, and stores that as the check's `elapsed_ms`; with `None` the check holds none.
+    /// The default is `None`, so that a clock made of a closure, as the tests and the rehearsal
+    /// use, leaves a check with no time; [`SystemClock`] gives the real one, and a test MAY
+    /// implement this for its own clock.
+    fn monotonic(&self) -> Option<Duration> {
+        None
+    }
 }
 
 impl<F: Fn() -> UtcSeconds> Clock for F {
@@ -69,6 +81,12 @@ impl<F: Fn() -> UtcSeconds> Clock for F {
 pub struct SystemClock;
 
 impl Clock for SystemClock {
+    /// The time since the process first asked, from [`std::time::Instant`].
+    fn monotonic(&self) -> Option<Duration> {
+        static ORIGIN: OnceLock<Instant> = OnceLock::new();
+        Some(ORIGIN.get_or_init(Instant::now).elapsed())
+    }
+
     /// Whole seconds since the Unix epoch, rounded down; an instant before the epoch, which a
     /// working clock never gives, is negative.
     fn now(&self) -> UtcSeconds {
@@ -187,9 +205,11 @@ impl Fetch for Counting<'_> {
 
 /// One check of one search for the UTC day `day`: its canonical form and id; refused, before any
 /// request, when the day is already checked or is not after the last successful check; otherwise
-/// one read through `adapter` and `fetch`, its requests counted and `read_at` taken from `clock`
-/// as the read starts, then [`history::record_check`], which makes the id of each sailing the read
-/// lists that has none (E0.8-T06-S01).
+/// one read through `adapter` and `fetch`, its requests counted, `read_at` taken from `clock`
+/// as the read starts and the read's time in whole milliseconds, from [`Clock::monotonic`], kept
+/// as the check's `elapsed_ms` whether the read gave sailings or failed (E0.9-T02-S03), then
+/// [`history::record_check`], which makes the id of each sailing the read lists that has none
+/// (E0.8-T06-S01).
 ///
 /// # Errors
 ///
@@ -230,15 +250,20 @@ pub fn check_search<S: SailingIdStore>(
         calls: Cell::new(0),
     };
     let read_at = clock.now();
+    let started = clock.monotonic();
     let outcome = match adapter.read(search_url, &counting) {
         Ok(sailings) => Outcome::Read(sailings),
         Err(ReadError::Failed(failure)) => Outcome::Failed(failure),
         Err(ReadError::NotASearch(sentence)) => return Err(CheckError::NotASearch(sentence)),
     };
+    let elapsed_ms = started
+        .zip(clock.monotonic())
+        .map(|(started, ended)| elapsed_ms(started, ended));
     let check = Check {
         day,
         read_at,
         requests: counting.calls.get(),
+        elapsed_ms,
         outcome,
     };
     let changes = record_check(store, &search, &check)?;
@@ -248,6 +273,12 @@ pub fn check_search<S: SailingIdStore>(
         record: check_record(&check),
         changes,
     })
+}
+
+/// The whole milliseconds from `started` to `ended`, rounded down: zero when a clock that MUST NOT
+/// has gone back, and the most a `u64` holds when it is more than that.
+fn elapsed_ms(started: Duration, ended: Duration) -> u64 {
+    u64::try_from(ended.saturating_sub(started).as_millis()).unwrap_or(u64::MAX)
 }
 
 /// A refusal of the URL as [`CheckError::NotASearch`]. An adapter never fails

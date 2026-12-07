@@ -89,6 +89,9 @@ async fn handle(event: LambdaEvent<Value>) -> Result<Value, Error> {
         .with_deadline(deadline);
     let mut watches = DynamoStore::new(client.clone(), config.table.clone(), runtime.clone())
         .with_deadline(deadline);
+    // The instance's settings (E0.9-T02-S03, D152): the same table, one `Query` on `SETTINGS`.
+    let mut settings = DynamoStore::new(client.clone(), config.table.clone(), runtime.clone())
+        .with_deadline(deadline);
     // The history the sailings' routes read, and never write.
     let history = DynamoStore::new(client, config.table, runtime.clone()).with_deadline(deadline);
     let sqs = aws_sdk_sqs::Client::from_conf(queue_config);
@@ -103,6 +106,7 @@ async fn handle(event: LambdaEvent<Value>) -> Result<Value, Error> {
             &mut watches,
             &history,
             &mut queue,
+            &mut settings,
             &request,
             now,
         )
@@ -146,6 +150,12 @@ fn log(method: &str, handled: &Handled) {
         tracing::info!(
             "Request {method} {route}: {} new searches held back for the next day's dispatcher",
             handled.held_back
+        );
+    }
+    if handled.paused > 0 {
+        tracing::info!(
+            "Request {method} {route}: {} new searches of a paused line not queued",
+            handled.paused
         );
     }
     for failed in &handled.unqueued {

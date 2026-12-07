@@ -7,6 +7,11 @@
 //!   [`dispatcher_lambda::DispatchResponse`]. **The configuration, the payload (exactly `{}`) and
 //!   Lambda's region and credentials are checked before anything is read**, and any of them missing
 //!   or malformed refuses the invocation ([`dispatcher_lambda::Refused`]).
+//! - **The settings MUST be read before the watches, and an invocation that cannot read them MUST
+//!   queue nothing and return an error** (E0.9-T02-S03, D152), which and whose log line say only
+//!   that the settings could not be read. **A paused line's searches are not queued**
+//!   ([`dispatcher_lambda::DispatchResponse::paused`]) and are no failure. The function reads them
+//!   with the data table's `Query` its role already holds, so no policy changes.
 //! - **The dispatch MUST run inside `tokio::task::spawn_blocking`** (D50): `store::DynamoStore` and
 //!   [`dispatcher_lambda::SqsQueue`] run the SDKs' futures on the runtime's handle, and MUST be
 //!   called from outside its async context. Every call is bounded by the checker's constants.
@@ -56,9 +61,10 @@ async fn handle(event: LambdaEvent<Value>) -> Result<DispatchResponse, Error> {
     );
     let sqs = aws_sdk_sqs::Client::from_conf(sqs_config(variable).map_err(refused)?);
     let runtime = tokio::runtime::Handle::current();
-    let watches = DynamoStore::new(dynamodb, config.table, runtime.clone());
+    // The one store, over the data table, reads the settings and then the watches.
+    let store = DynamoStore::new(dynamodb, config.table, runtime.clone());
     let mut queue = SqsQueue::new(sqs, config.queue_url, runtime);
-    let response = tokio::task::spawn_blocking(move || dispatch(&watches, &mut queue, day))
+    let response = tokio::task::spawn_blocking(move || dispatch(&store, &store, &mut queue, day))
         .await
         .map_err(|_| {
             tracing::error!("The dispatch stopped before it returned");
@@ -80,9 +86,10 @@ async fn handle(event: LambdaEvent<Value>) -> Result<DispatchResponse, Error> {
 /// or message.
 fn log(response: &DispatchResponse) {
     tracing::info!(
-        "Day {}: searches {}, queued {}, failed {}, refused URLs {}, unreadable watches {}",
+        "Day {}: searches {}, paused {}, queued {}, failed {}, refused URLs {}, unreadable watches {}",
         response.day,
         response.searches,
+        response.paused,
         response.queued,
         response.failed.len(),
         response.refused_urls,

@@ -101,6 +101,7 @@ fn a_baseline_writes_versions_and_listings_and_no_change() {
             day: day(1),
             read_at: ten_am(1),
             requests: 1,
+            elapsed_ms: None,
             result: CheckResult::Read { sailings: 2 },
         }))
     );
@@ -123,6 +124,7 @@ fn a_failed_check_is_its_check_record_alone() {
             day: day(2),
             read_at: ten_am(2),
             requests: 1,
+            elapsed_ms: None,
             result: CheckResult::Failed(unreachable_failure()),
         })]
     );

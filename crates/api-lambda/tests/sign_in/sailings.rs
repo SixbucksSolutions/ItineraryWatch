@@ -226,6 +226,7 @@ fn record(history: &mut MemoryStore, search: &SearchId, day: Date, seconds: i64,
         day,
         read_at: UtcSeconds(epoch(day, seconds)),
         requests: 1,
+        elapsed_ms: None,
         outcome,
     };
     record_check(history, search, &check).expect("The check is recorded");
@@ -446,6 +447,7 @@ impl Rig {
             &mut self.harness.watches,
             &self.history,
             &mut self.harness.queue,
+            &mut self.harness.settings,
             &request,
             now,
         );
@@ -1584,6 +1586,7 @@ fn the_user_query_is_checked_after_authentication_and_never_logged() {
         &mut rig.harness.watches,
         &rig.history,
         &mut rig.harness.queue,
+        &mut rig.harness.settings,
         &request,
         NOW,
     );

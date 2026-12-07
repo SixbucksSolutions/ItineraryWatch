@@ -266,6 +266,7 @@ mod tests {
             day: on,
             read_at: UtcSeconds(1_780_000_000),
             requests: 1,
+            elapsed_ms: None,
             result: CheckResult::Read { sailings: 3 },
         }
     }
@@ -275,6 +276,7 @@ mod tests {
             day: on,
             read_at: UtcSeconds(1_780_000_100),
             requests: 1,
+            elapsed_ms: None,
             result: CheckResult::Failed(Failure {
                 reason: why,
                 detail: format!("The site said {why} today."),

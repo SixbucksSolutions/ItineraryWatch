@@ -150,6 +150,7 @@ pub(crate) fn read(of_month: u8, sailings: Vec<Sailing>) -> Check {
         day: day(of_month),
         read_at: ten_am(of_month),
         requests: 1,
+        elapsed_ms: None,
         outcome: Outcome::Read(sailings),
     }
 }
@@ -168,6 +169,7 @@ pub(crate) fn failed(of_month: u8) -> Check {
         day: day(of_month),
         read_at: ten_am(of_month),
         requests: 1,
+        elapsed_ms: None,
         outcome: Outcome::Failed(unreachable_failure()),
     }
 }

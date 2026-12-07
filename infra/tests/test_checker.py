@@ -31,6 +31,7 @@ from itinerarywatch_infra.app_stack import (
     DISPATCHER_BATCH_SIZE,
     DISPATCHER_HEADROOM_SECONDS,
     DISPATCHER_MANIFEST,
+    DISPATCHER_SETTINGS_CALLS,
     DISPATCHER_TIMEOUT_SECONDS,
     DISPATCHER_WATCHES_CALLS,
     DYNAMODB_CALL_TIMEOUT_SECONDS,
@@ -515,17 +516,18 @@ def test_the_dispatcher_crate_is_a_workspace_member_with_its_binary() -> None:
 
 
 def test_the_dispatchers_timeout_holds_terrys_calls_and_its_batch_is_sqss_most() -> None:
-    """900 s, Lambda's longest; Terry's two calls at 15 s each and 30 s fit many times over."""
+    """900 s, Lambda's longest; Terry's three calls at 15 s each and 30 s fit many times over."""
     batch = r"pub const BATCH_SIZE: usize = (\d+);"
     assert _crate_constant("dispatcher-lambda/src/lib.rs", batch) == DISPATCHER_BATCH_SIZE == 10  # noqa: PLR2004
-    terrys = (DISPATCHER_WATCHES_CALLS + 1) * DYNAMODB_CALL_TIMEOUT_SECONDS
-    assert terrys + DISPATCHER_HEADROOM_SECONDS == 60  # noqa: PLR2004
+    reads = DISPATCHER_SETTINGS_CALLS + DISPATCHER_WATCHES_CALLS
+    terrys = (reads + 1) * DYNAMODB_CALL_TIMEOUT_SECONDS
+    assert terrys + DISPATCHER_HEADROOM_SECONDS == 75  # noqa: PLR2004
     assert DISPATCHER_TIMEOUT_SECONDS == LAMBDA_MAX_TIMEOUT_SECONDS
     calls = (
         DISPATCHER_TIMEOUT_SECONDS - DISPATCHER_HEADROOM_SECONDS
     ) // DYNAMODB_CALL_TIMEOUT_SECONDS
-    assert calls == 58  # noqa: PLR2004 - One page of watches and 57 batches.
-    assert (calls - DISPATCHER_WATCHES_CALLS) * DISPATCHER_BATCH_SIZE == 570  # noqa: PLR2004
+    assert calls == 58  # noqa: PLR2004 - The settings, one page of watches and 56 batches.
+    assert (calls - reads) * DISPATCHER_BATCH_SIZE == 560  # noqa: PLR2004
 
 
 def test_the_dispatcher_is_a_rust_function_run_once_at_a_time_never_retried() -> None:
