@@ -35,8 +35,11 @@
 //!   search is failing when its latest check failed; it has failed since the first failed check
 //!   after its last read one, or since its first check if it was never read; a search with no
 //!   check is listed, not failing, with no latest check. **Failing searches come first, then each
-//!   group by search id** (D112). A search whose line is paused is still listed, with `paused`
-//!   true and its standing from its checks as they are.
+//!   group by search id** (D112). **A search whose line is paused MUST be shown paused, not
+//!   failing** (D147, 5, and the epic's "decided as paused, not failing"): `paused` true,
+//!   `failing` false and `failingSince` null whatever its checks, sorted with the searches that
+//!   are not failing, and still with its `latestCheck` and `lastReadDay`, so that the web app can
+//!   show what its last check was.
 //! - **`GET /admin/lines` counts today as the function's current UTC day** (D101, D152): per line,
 //!   in the `sailing` crate's order, every supported line even with no check, the searches whose
 //!   latest check is today's, the sum of their `requests`, and the sum of their `elapsedMs` when
@@ -169,10 +172,11 @@ fn refused(error: SettingsError) -> Failure {
     Failure::InvalidSettings { code, message }
 }
 
-/// A search's standing, from its checks: whether it is failing, since when, and its last read day.
+/// A search's standing, from its checks and whether its line is paused: whether it is failing,
+/// since when, and its last read day.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Standing {
-    /// Its latest check failed.
+    /// Its latest check failed, and its line is not paused.
     failing: bool,
     /// While failing, the day of the first failed check after its last read one, or of its first
     /// check if it was never read.
@@ -182,14 +186,16 @@ struct Standing {
 }
 
 /// The standing of a search whose checks are `checks`, oldest day first, as
-/// [`history::Store::checks`] gives them (D152).
-fn standing(checks: &[CheckRecord]) -> Standing {
+/// [`history::Store::checks`] gives them (D152). **A search whose line is `paused` is never
+/// failing** (D147, 5): it has no `failing_since`, and keeps its last read day.
+fn standing(checks: &[CheckRecord], paused: bool) -> Standing {
     let last_read = checks
         .iter()
         .rposition(|check| matches!(check.result, CheckResult::Read { .. }));
-    let failing = checks
-        .last()
-        .is_some_and(|check| matches!(check.result, CheckResult::Failed(_)));
+    let failing = !paused
+        && checks
+            .last()
+            .is_some_and(|check| matches!(check.result, CheckResult::Failed(_)));
     // Every check after the last read one failed, so the first of them is when it started.
     let failing_since = failing
         .then(|| checks.get(last_read.map_or(0, |at| at + 1)))
@@ -217,10 +223,11 @@ where
     let mut listed = Vec::with_capacity(held.searches.len());
     for search in held.searches {
         let checks = history.checks(&search.id).map_err(|_| Failure::Store)?;
-        let standing = standing(&checks);
+        let standing = standing(&checks, settings.is_paused(search.cruise_line));
         listed.push((search, standing, checks.last().map(check_json)));
     }
-    // `days_searches` gives them by id; a stable sort keeps that order within each group.
+    // `days_searches` gives them by id; a stable sort keeps that order within each group. A paused
+    // search is never failing, so it sorts with those that are not.
     listed.sort_by_key(|(_, standing, _)| Reverse(standing.failing));
     let searches: Vec<Value> = listed
         .into_iter()
@@ -362,7 +369,7 @@ mod tests {
     #[test]
     fn a_search_with_no_check_is_not_failing_and_was_never_read() {
         assert_eq!(
-            standing(&[]),
+            standing(&[], false),
             Standing {
                 failing: false,
                 failing_since: None,
@@ -380,7 +387,7 @@ mod tests {
             read("2026-12-04"),
         ];
         assert_eq!(
-            standing(&checks),
+            standing(&checks, false),
             Standing {
                 failing: false,
                 failing_since: None,
@@ -401,7 +408,7 @@ mod tests {
             failed("2026-12-07"),
         ];
         assert_eq!(
-            standing(&checks),
+            standing(&checks, false),
             Standing {
                 failing: true,
                 failing_since: Some(day("2026-12-05")),
@@ -414,14 +421,17 @@ mod tests {
             failed("2026-12-04"),
             failed("2026-12-07"),
         ];
-        assert_eq!(standing(&gappy).failing_since, Some(day("2026-12-04")));
+        assert_eq!(
+            standing(&gappy, false).failing_since,
+            Some(day("2026-12-04"))
+        );
     }
 
     #[test]
     fn a_search_never_read_has_failed_since_its_first_check() {
         let checks = [failed("2026-12-03"), failed("2026-12-05")];
         assert_eq!(
-            standing(&checks),
+            standing(&checks, false),
             Standing {
                 failing: true,
                 failing_since: Some(day("2026-12-03")),
@@ -429,9 +439,41 @@ mod tests {
             }
         );
         assert_eq!(
-            standing(&[failed("2026-12-07")]).failing_since,
+            standing(&[failed("2026-12-07")], false).failing_since,
             Some(day("2026-12-07"))
         );
+    }
+
+    #[test]
+    fn a_paused_lines_search_is_never_failing_and_keeps_its_last_read_day() {
+        let failing = [
+            read("2026-12-02"),
+            failed("2026-12-05"),
+            failed("2026-12-06"),
+        ];
+        // Proves the same checks are failing when the line is not paused.
+        assert!(standing(&failing, false).failing);
+        assert_eq!(
+            standing(&failing, true),
+            Standing {
+                failing: false,
+                failing_since: None,
+                last_read_day: Some(day("2026-12-02")),
+            }
+        );
+        // Never read, and with no check at all.
+        assert_eq!(
+            standing(&[failed("2026-12-07")], true),
+            Standing {
+                failing: false,
+                failing_since: None,
+                last_read_day: None,
+            }
+        );
+        assert_eq!(standing(&[], true), standing(&[], false));
+        // A read one is the same paused or not.
+        let read_last = [failed("2026-12-05"), read("2026-12-06")];
+        assert_eq!(standing(&read_last, true), standing(&read_last, false));
     }
 
     #[test]

@@ -554,9 +554,11 @@ cargo lambda build --release --arm64 --locked
     check after its last read one (or its first check's, if it was never read) while failing,
     `lastReadDay` its latest read check's day, and `latestCheck` the sailings' routes' shape, with
     no detail, or `null`; `paused` is its line in the settings' `pausedLines`. **It decides from
-    the checks, not the alert state** (D152). Its calls: the settings (one `Query`), the watches
-    (one `Query`, paged) and, for each search, its checks (`Store::checks`, one `Query`, paged),
-    so 2 plus the searches' count.
+    the checks, not the alert state** (D152), and **a paused line's search is shown paused, not
+    failing** (D147, 5): `failing` false and `failingSince` `null`, sorted with the searches that
+    are not failing, its `latestCheck` and `lastReadDay` still given. Its calls: the settings
+    (one `Query`), the watches (one `Query`, paged) and, for each search, its checks
+    (`Store::checks`, one `Query`, paged), so 2 plus the searches' count.
   - **`GET /admin/lines`** answers `{"day", "lines": [{"cruiseLine", "paused", "checks",
     "requests", "elapsedMs", "caps"}]}` for the function's current UTC day, every supported line
     in the `sailing` crate's order: the searches whose latest check is today's, the sum of their
