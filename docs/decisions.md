@@ -3386,3 +3386,29 @@ them.
 - **Done, 10:08am EST on 2026-12-07**: Terry saved the claim and the metadata and signed in, and a
   count-only `Query` he ran on `pk = ADMINS` printed `1`, so his admin is recorded and S02 MAY merge
   in its turn. The count printed no user id.
+
+## D155: What T02's S03 and S01 settled
+
+**The architect, 2026-12-07**, accepting the T02 dev lead's and its reviewers' calls in PR #101
+(E0.9-T02-S03, merged as 1c835e9) and PR #102 (E0.9-T02-S01, merged as e899316), within D152.
+Terry MAY overrule any of them.
+
+- **The API's queue-at-once reads `SETTINGS` before its 23:40 UTC hold-back check** (#101), so a
+  write with a new search in the day's last 20 minutes reads the settings though it queues
+  nothing, and an unreadable item logs `settings_unreadable` rather than `held_back`. Nothing is
+  lost either way, and D152 asks only that a write with no new search never reads them.
+- **A check's time comes from a monotonic clock** (`Clock::monotonic`), which defaults to none, so
+  that a clock made of a closure, as the tests and the rehearsal use, stores no `elapsedMs`. The
+  dispatcher's `searches` counts every distinct search and `paused` the skipped ones; it fails
+  when it queued fewer than `searches - paused`.
+- **A paused line's search is never failing in `GET /admin/searches`** (D147, 5): `paused` true,
+  `failing` false and no `failingSince`, sorted with those that are not failing, still with its
+  latest check and last read day.
+- **Unreadable settings are a 500 on every admin route**, before any other read; so is a UTC day
+  the clock cannot give. **An unreadable watch, or a URL its adapter refuses, is left out of
+  `GET /admin/searches` silently**, as the dispatcher leaves it out of a day's queue.
+- **Accepted: a caller with a token on an admin path costs one RS256 verification that an
+  unknown path skips**, tens of microseconds. The status, headers and body are identical (D152),
+  and the log names the admin route's pattern, which only the operator reads.
+- **`api-lambda` depends on `celebrity` and `norwegian` directly for `GET /admin/lines`' caps**,
+  pinned by a test; both, and their HTTP client, were already in its build.
