@@ -18,8 +18,8 @@ if TYPE_CHECKING:
     from types import ModuleType
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "api_cname.py"
-DOMAIN = "api.itinerarywatch.com"
-TARGET = "d-abc123xyz0.execute-api.us-east-2.amazonaws.com"
+DOMAIN = "api.example.com"
+TARGET = "d-abc123xyz0.execute-api.eu-west-1.amazonaws.com"
 ZONE = "0123456789abcdef0123456789abcdef"
 RECORD_ID = "fedcba9876543210fedcba9876543210"
 TOKEN = "not-a-real-token-0000"  # noqa: S105 - A placeholder, never a real token.
@@ -105,7 +105,9 @@ def _outputs(tmp_path: Path, outputs: dict[str, str] | None = None) -> Path:
     return path
 
 
-ENVIRONMENT = {"CLOUDFLARE_API_TOKEN": TOKEN, "CLOUDFLARE_ZONE_ID": ZONE}
+# The instance's values hold the zone's id (D147, 6); the script reads that one key.
+INSTANCE = json.dumps({"domain": "example.com", "cloudflareZoneId": ZONE})
+ENVIRONMENT = {"CLOUDFLARE_API_TOKEN": TOKEN, "ITINERARYWATCH_INSTANCE": INSTANCE}
 WANTED = {"type": "CNAME", "name": DOMAIN, "content": TARGET, "proxied": False, "ttl": 1}
 
 
@@ -140,7 +142,7 @@ def test_no_record_is_created(tmp_path: Path, capsys: pytest.CaptureFixture[str]
 @pytest.mark.parametrize(
     "fields",
     [
-        {"content": "d-old.execute-api.us-east-2.amazonaws.com"},
+        {"content": "d-old.execute-api.eu-west-1.amazonaws.com"},
         {"proxied": True},
         {"ttl": 300},
     ],
@@ -179,11 +181,11 @@ def test_a_right_record_is_left_alone(
     ("environment", "outputs", "notice"),
     [
         (ENVIRONMENT, {}, "no custom domain"),
-        ({"CLOUDFLARE_ZONE_ID": ZONE}, None, "CLOUDFLARE_API_TOKEN is not set"),
-        ({"CLOUDFLARE_API_TOKEN": TOKEN, "CLOUDFLARE_ZONE_ID": ""}, None, "CLOUDFLARE_ZONE_ID"),
+        ({"ITINERARYWATCH_INSTANCE": INSTANCE}, None, "CLOUDFLARE_API_TOKEN is not set"),
+        ({"CLOUDFLARE_API_TOKEN": "", "ITINERARYWATCH_INSTANCE": INSTANCE}, None, "TOKEN"),
     ],
 )
-def test_no_domain_no_token_or_no_zone_skips_with_a_notice(  # noqa: PLR0913, PLR0917 - Fixtures.
+def test_no_domain_or_no_token_skips_with_a_notice(  # noqa: PLR0913, PLR0917 - Fixtures.
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     api: str,
@@ -287,13 +289,33 @@ def test_a_bad_outputs_file_fails_the_job(
     assert said in capsys.readouterr().out
 
 
-def test_a_zone_id_not_of_its_shape_fails_before_any_call(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], api: str
+@pytest.mark.parametrize(
+    ("instance", "named"),
+    [
+        (json.dumps({"cloudflareZoneId": "../zones"}), "cloudflareZoneId"),
+        (json.dumps({"cloudflareZoneId": ZONE.upper()}), "cloudflareZoneId"),
+        (json.dumps({"cloudflareZoneId": 7}), "cloudflareZoneId"),
+        (json.dumps({"domain": "example.com"}), "cloudflareZoneId is missing"),
+        (json.dumps([ZONE]), "cloudflareZoneId is missing"),
+        ("{", "ITINERARYWATCH_INSTANCE is not JSON"),
+        ("", "ITINERARYWATCH_INSTANCE is not set"),
+        (None, "ITINERARYWATCH_INSTANCE is not set"),
+    ],
+)
+def test_a_zone_id_missing_or_not_of_its_shape_fails_before_any_call(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    api: str,
+    instance: str | None,
+    named: str,
 ) -> None:
-    """A zone id that is not 32 hexadecimal characters is refused."""
-    environment = {"CLOUDFLARE_API_TOKEN": TOKEN, "CLOUDFLARE_ZONE_ID": "../zones"}
+    """A zone id that is missing, or not 32 lowercase hexadecimal characters, is refused by name."""
+    environment = {"CLOUDFLARE_API_TOKEN": TOKEN}
+    if instance is not None:
+        environment["ITINERARYWATCH_INSTANCE"] = instance
     status, text = _run(tmp_path, capsys, api, environment)
-    assert (status, "CLOUDFLARE_ZONE_ID" in text, Stub.calls) == (1, True, [])
+    assert (status, text.startswith("::error::"), named in text, Stub.calls) == (1, True, True, [])
+    assert TOKEN not in text
 
 
 def test_the_token_is_never_an_argument() -> None:

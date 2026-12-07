@@ -8,7 +8,6 @@ import pytest
 from aws_cdk import Stack
 from aws_cdk.assertions import Template
 
-from app import build
 from itinerarywatch_infra.app_stack import (
     CELEBRITY_MAX_REQUESTS,
     LAMBDA_MAX_TIMEOUT_SECONDS,
@@ -22,6 +21,7 @@ from itinerarywatch_infra.app_stack import (
     READER_REQUEST_TIMEOUT_SECONDS,
     REQUEST_WINDOWS,
 )
+from tests.instance import build_with
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -31,7 +31,8 @@ WORKFLOW = CRATES.parent / ".github" / "workflows" / "probe-run.yml"
 ACCOUNT = "123456789012"
 APP = "itinerarywatch-app"
 OIDC_HOST = "token.actions.githubusercontent.com"
-SUBJECT = "repo:SixbucksSolutions@45902113/ItineraryWatch@1476226327:ref:refs/heads/main"
+# The example's repository, `example-owner/itinerarywatch`, by its immutable subject.
+SUBJECT = "repo:example-owner@1234567/itinerarywatch@7654321:ref:refs/heads/main"
 BOUNDARY_ARN = f"arn:aws:iam::{ACCOUNT}:policy/itinerarywatch-boundary"
 FUNCTION = "itinerarywatch-probe"
 EXECUTION_ROLE = "itinerarywatch-probe-execution"
@@ -57,7 +58,7 @@ def _placeholder_account(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _template(context: Mapping[str, object] | None = None) -> Template:
     # No asset is bundled, so that the tests build no Rust; `cdk synth` in CI builds it.
-    app = build({"aws:cdk:bundling-stacks": [], **(context or {})})
+    app = build_with(context)
     stack = app.node.find_child(APP)
     assert isinstance(stack, Stack)
     return Template.from_stack(stack)
@@ -124,7 +125,7 @@ def test_the_stack_holds_the_probe_the_checker_and_nothing_else() -> None:
     function, its asynchronous invocation's settings, its log group and its role (E0.8-T06-S01),
     which `test_sailing_ids.py` checks.
     """
-    resources = _template().to_json()["Resources"].values()
+    resources = _template({"apiCertificateId": None}).to_json()["Resources"].values()
     assert sorted(resource["Type"] for resource in resources) == [
         "AWS::ApiGatewayV2::Api",
         "AWS::ApiGatewayV2::Integration",
@@ -317,7 +318,7 @@ def test_the_invoker_trusts_only_main_by_the_immutable_subject() -> None:
     text = json.dumps(trust)
     assert "*" not in text
     assert "StringLike" not in text
-    assert "repo:SixbucksSolutions/ItineraryWatch:" not in text
+    assert "repo:example-owner/itinerarywatch:" not in text
     assert role["MaxSessionDuration"] == ONE_HOUR_IN_SECONDS
 
 
@@ -371,7 +372,7 @@ def test_without_an_account_the_provider_arn_uses_the_pseudo_parameter(
 
 
 def test_the_invoker_follows_the_configured_repository() -> None:
-    """A self-hoster's repository and branch reach the invoker's trust, as the deploy role's do."""
+    """Another instance's repository and branch reach the invoker's trust, as the deploy role's."""
     _, role = _role(
         _template(
             {

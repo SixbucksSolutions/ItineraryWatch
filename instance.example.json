@@ -1,0 +1,19 @@
+{
+  "domain": "example.com",
+  "apiDomainName": "api.example.com",
+  "webOrigin": "https://example.com",
+  "clerkIssuer": "https://clerk.example.com",
+  "clerkPublicKey": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxr3+jo9zU0JvghpEsJUL\nzCY3BQAeihVp6j0dKJw3eYiRigf4aKJqNbd9tWntSAkRkAjdDNYOUm+sX8+6bE7z\n5SNuF3c0KVa6LQAF3t3V8oJAyJTc4kYRS+kWXuJQnCmNXEyZLXzJgm3LXJsGD+FE\nHAOQAqoJQL2i/bOwSMWCzRYrnBvFCt8EGopW2Pr1Yzn5PAgNZdAT7fUt1ujZIE7e\nbroD9+Tm38tsn0IFl7xNqsx/jYNCtRAYBbXnLQ7o9/6cHACi6hoYLGgIHimKMfhj\nq0omygE3UBsZjN+pQ9KEwdCnPzVuis6Ossqd0OnfM7FQ3kXiz9mNzCWhE5KOQLCz\nZQIDAQAB\n-----END PUBLIC KEY-----\n",
+  "clerkPublishableKey": "pk_test_Y2xlcmsuZXhhbXBsZS5jb20k",
+  "clerkFrontendApiOrigin": "https://clerk.example.com",
+  "emailDomain": "example.com",
+  "emailSender": "summaries@example.com",
+  "awsRegion": "eu-west-1",
+  "checkerScheduleTime": "09:30",
+  "apiCertificateId": "1a4919b8-3d5d-4391-b04f-c178c46fc9f1",
+  "cloudflareZoneId": "6b7eafbd9b288406b0e1f5e1994f8e92",
+  "githubRepository": "example-owner/itinerarywatch",
+  "githubOwnerId": "1234567",
+  "githubRepositoryId": "7654321",
+  "bootstrapQualifier": "example"
+}
