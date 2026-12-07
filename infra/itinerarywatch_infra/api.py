@@ -74,9 +74,10 @@ API_BINARY = "api-lambda"
 # makes four DynamoDB calls and a first login as an admin seven, more after a lost race or a failed
 # condition (E0.9-T01-S03: the admin flag's read and write and the admins' item's put or delete),
 # and a watch's POST or PATCH about four (the caller's identity and user read, the whole `WATCHES`
-# query, every page, and the put) and one SQS `SendMessageBatch`. Each call is bounded by the
-# checker's constants (`DYNAMODB_CALL_TIMEOUT`: 3 s to connect, 5 s an attempt, at most 3 attempts,
-# 15 s a call), so five calls at their bound take 75 s, which no timeout under 29 s holds. **What
+# query, every page, and the put), with a new search one more, the settings' `Query` (E0.9-T02-S03,
+# D152), and one SQS `SendMessageBatch`. Each call is bounded by the checker's constants
+# (`DYNAMODB_CALL_TIMEOUT`: 3 s to connect, 5 s an attempt, at most 3 attempts, 15 s a call), so
+# six calls at their bound take 90 s, which no timeout under 29 s holds. **What
 # fits them is a deadline**: every store and queue call of a request MUST end by `REQUEST_DEADLINE`
 # in `crates/api-lambda`, 20 s after the invocation starts, and one still running then is cut off
 # (`DynamoStore::with_deadline`, `SqsQueue::with_deadline`):
