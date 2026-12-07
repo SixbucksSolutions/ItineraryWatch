@@ -141,8 +141,8 @@ fn pending_of(stored: Option<&Listing>, last_success: Option<Date>) -> Option<&C
 }
 
 /// The check as [`compare`] writes it, and so as [`record_check`](crate::record_check) stores
-/// it: its day, `read_at`, requests and `elapsed_ms`, and its result, a read counting its sailings by key, as
-/// the comparison does, or the failure.
+/// it: its day, `read_at`, requests and `elapsed_ms`, and its result, a read counting its
+/// sailings by key, as the comparison does, or the failure.
 #[must_use]
 pub fn check_record(check: &Check) -> CheckRecord {
     let result = match &check.outcome {
