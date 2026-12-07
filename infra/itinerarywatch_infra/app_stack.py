@@ -611,8 +611,9 @@ class AppStack(Stack):
             retention=DISPATCHER_LOG_RETENTION,
             removal_policy=RemovalPolicy.DESTROY,
         )
-        # Its own role, with no AWS managed policy: it MAY query the data table for the watches,
-        # send to the checks queue, write its own log group, and nothing else.
+        # Its own role, with no AWS managed policy: it MAY query the data table for the settings
+        # and the watches (E0.9-T02-S03), send to the checks queue, write its own log group, and
+        # nothing else. The role's description and its policy's name are left as deployed.
         role = iam.Role(
             self,
             "DispatcherExecutionRole",

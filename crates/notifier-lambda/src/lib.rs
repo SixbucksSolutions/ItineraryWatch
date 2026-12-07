@@ -467,9 +467,9 @@ fn hidden(error: &impl std::fmt::Display) -> String {
 /// in a rehearsal the data table is not `store`). **`settings` are the instance's settings as the
 /// caller read them, once, from the data table** (E0.9-T02-S03, D152): in a rehearsal the caller
 /// gives the defaults. **The error is a short description that holds none of the item's content**,
-/// and a run given one decides and sends the users' summaries as it always has. `history` and `store` are the history and the
-/// watch store of the run's table (the data table for `Mode::Day`, the rehearsal table in a
-/// rehearsal). `accounts` is the data table's users, read only for an owned watch (D104, D110).
+/// and a run given one decides and sends the users' summaries as it always has. `history` and
+/// `store` are the history and the watch store of the run's table (the data table for
+/// `Mode::Day`, the rehearsal table in a rehearsal). `accounts` is the data table's users, read only for an owned watch (D104, D110).
 /// `ids` is the data table's sailings' ids, **in a rehearsal too**, read only with a web origin,
 /// one for each sailing a summary names (E0.8-T06-S01, D141, D143). In `Mode::Day` the watches
 /// are `store.watches()`; in a rehearsal, the one fixed rehearsal watch ([`rehearsal_watch`]),
