@@ -5,7 +5,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 **This is the item layout of `itinerarywatch-data`**, the one DynamoDB table (D37) that holds each
 search's checks, listings and changes and each sailing's versions (D10, D11), as epic v0.4 sets it
 out in "The design calls in this epic" (D66), and, since epic v0.6 (D96), the watches, the owner,
-each watch's days, the owner's days and each search's alert state. It is for the stories that
+each watch's days, the owner's days and each search's alert state, and, since epic v0.9 (D147), the
+instance's settings. It is for the stories that
 read and write the table: E0.4-T02-S01's store and E0.4-T03's functions. The table itself is made
 by the application stack (E0.4-T01-S03); [infra/README.md](../infra/README.md), "The tables",
 says how.
@@ -20,8 +21,9 @@ says how.
   accounts (E0.7-T01-S02, D104), under prefixes of their own; **v0.7 changes a watch to an owned
   one** (D104). **No item MAY use a `pk` other than `SEARCH#<id>` and `SAILING#<sailing key>`
   (v0.4), `WATCHES`, `WATCH#<id>` and `OWNER` (v0.6), `USER#<uuid>` and
-  `IDENTITY#<provider>|<id>` (v0.7), and `SAILINGID#<uuid>` (v0.8, E0.8-T06-S01, D143)**; a later
-  epic adds its own prefix here before it writes one.
+  `IDENTITY#<provider>|<id>` (v0.7), `SAILINGID#<uuid>` (v0.8, E0.8-T06-S01, D143), and
+  `SETTINGS` (v0.9, E0.9-T01-S04, D147)**; a later epic adds its own prefix here before it writes
+  one.
 
 ## The items
 
@@ -42,6 +44,7 @@ says how.
 | An identity | `IDENTITY#<provider>\|<id>` | `META` | The provider, the caller's id there and the user it points at; **the only item that holds a provider's id**, and the commit point of making a user (D104) |
 | A watch's day | `WATCH#<watch id>` | `DAY#<YYYY-MM-DD>` | Who claimed the watch's UTC day and when, and what the notifier did, once it recorded it (D96) |
 | The owner's day | `OWNER` | `DAY#<YYYY-MM-DD>` | When the notifier claimed the owner's UTC day, and what it did with the day's alert email, once it recorded it (E0.6-T02-S01) |
+| The settings | `SETTINGS` | `META` | How often the admins are reminded while a search keeps failing, and which cruise lines are paused; one item for the instance, with defaults when it is absent (E0.9-T01-S04, D147) |
 
 - **`<id>` is the search's id: the SHA-256 of its canonical form's UTF-8 bytes, written as 64
   lowercase hexadecimal digits** (E0.4-T02-S02), which the `checker` crate's `search_id` computes.
@@ -503,6 +506,32 @@ the identity item points at the user, and the user does not point back.
 - **No item but the identity holds a provider's id, and no item but a user, a watch and the owner
   holds an address.**
 
+### The settings
+
+**One item for the instance** (E0.9-T01-S04, D147, 4 and 5): `SETTINGS`, `META`, in the `store`
+crate's `settings` module. **Nothing writes it until the admin API does (E0.9-T02-S01)**, and
+nothing reads it until the notifier and the dispatcher do (E0.9-T02-S02 and S03).
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `reminderDays` | `N` or `NULL` | While a search keeps failing, how often the admins are reminded: a whole number from 1 to 30, where 1 is every day and 2 to 30 is every N days, or `NULL` for never |
+| `pausedLines` | `L` of `S` | The names of the paused cruise lines, each as the API writes a line's name, in the `sailing` crate's JSON: `celebrity` or `norwegian`. An empty list when none is paused |
+
+- **No item means the defaults**: `reminderDays` 7 and no line paused, so a fresh instance needs no
+  setup step.
+- **It is read with one consistent `Query`** on `pk = SETTINGS` and `sk = META`, so that the
+  dispatcher's role needs no action it lacks, and **written whole by one `PutItem` with no
+  condition**: a write replaces the item, and the last write wins.
+- **Both attributes are always written.** A read **MUST refuse, and MUST NOT fall back to the
+  defaults for**, an item whose `reminderDays` is not a whole number from 1 to 30 or `NULL`,
+  whose `pausedLines` is not a list of strings, that holds an entry that is not a supported line
+  or one line twice, that lacks either attribute, or that has an attribute this table does not
+  list. A write refuses the same values before any call. Lines are written in the `sailing`
+  crate's order of lines.
+- **No error text holds the item's content** beyond an attribute's name from this table or a
+  supported line's name.
+- **The item holds no address**, and no other item is under `SETTINGS`.
+
 ## How a check is written
 
 - **At most one check per search per UTC day.** The check item MUST be written last, on the
@@ -538,6 +567,7 @@ the identity item points at the user, and the user does not point back.
 | A watch's day | `GetItem` of `WATCH#<watch id>`, `DAY#<YYYY-MM-DD>` |
 | The owner's day | `GetItem` of `OWNER`, `DAY#<YYYY-MM-DD>` |
 | A search's alert state | `GetItem` of `SEARCH#<id>`, `ALERT` |
+| The settings | `Query`, consistent, on `pk = SETTINGS` and `sk = META`; no item is the defaults |
 | A sailing's history, for `GET /sailings/{id}?user={user id}` (E0.8-T01-S02, D125; E0.8-T06-S01, D140) | The user the caller's identity points at, which the query's id MUST name; the sailing by its id, as above; every watch, kept to the caller's own; for each distinct search of theirs on the sailing's line, its listing of the sailing (`history::Store::listing`); and, only if one is found, the sailing's versions, oldest first |
 | A watch's sailings, for `GET /sailings?watch={id}` (E0.8-T01-S02, E0.8-T06-S01) | The user the caller's identity points at; the watch by its id; and for each of its searches, its latest check (`history::Store::latest_check`), its listings (`history::Store::listings`), each listed sailing's latest version, and each listed sailing's id, by its key (`history::SailingIds::sailing_id`), or none |
 

@@ -42,6 +42,11 @@
 //!   `watch::parse_uuid_v4`.** [`DynamoStore::sailing_keys`] is the store's other `Scan`, of every
 //!   sailing's first version, **for the backfill function only**, `itinerarywatch-sailing-ids`.
 //!
+//! - **The instance's settings** (E0.9-T01-S04; D147) are one item, `SETTINGS`, `META`, in
+//!   `settings.rs`: [`SettingsStore`] for [`DynamoStore`], one consistent `Query` and one
+//!   unconditional `PutItem`, the defaults when no item is stored, and an error, never the
+//!   defaults, for one that breaks the layout. [`MemorySettingsStore`] is the in-memory one.
+//!
 //! # The watches' items (E0.6-T01-S03)
 //!
 //! - **A watch** is at `WATCHES`, `WATCH#<id>`, so that one `Query` lists every watch, every page
@@ -80,7 +85,13 @@
 mod accounts;
 mod attempts;
 mod sailing_ids;
+mod settings;
 mod watch_writes;
+
+pub use settings::{
+    DEFAULT_REMINDER_DAYS, MAX_REMINDER_DAYS, MIN_REMINDER_DAYS, MemorySettingsStore, SETTINGS,
+    Settings, SettingsError, SettingsStore,
+};
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
