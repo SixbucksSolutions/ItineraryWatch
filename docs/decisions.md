@@ -3056,3 +3056,16 @@ The dev lead's other calls are accepted: the backfill stops at its first store e
 job, keeping the ids it made, and re-running the deploy finishes it; the web app refuses a sailing
 whose answer names another id; and a `?watch=` answer whose `id` is neither a UUIDv4 nor `null`
 fails.
+
+## D145: A sailing's id stays a UUIDv4, not a UUIDv7
+
+**Terry, 2026-12-06**, during T06's check, asked whether a UUIDv7 suits a sailing, since one is a
+line, ship and departure underneath. On the architect's advice he said "v4 is fine".
+
+- **A sailing's id MUST stay a random UUIDv4** (D140, D143). A UUIDv7's leading bits are when the
+  id was made, not anything of the sailing: for the 19 sailings the backfill gave ids, the same
+  second. Its use, keeping a B-tree's inserts together, does not apply to DynamoDB, which hashes
+  its partition keys, and nothing sorts or queries sailings by id. **It would also split D108's one
+  UUIDv4 parser** for no gain.
+- **An id derived from the sailing**, a UUIDv5 or a hashed UUIDv8, stays refused as D140, 1 has
+  it: anyone who knows a sailing could work out its URL.
