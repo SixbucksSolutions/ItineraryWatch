@@ -46,7 +46,10 @@ RFC 2119 keywords; the capitals are load-bearing.
    lease at the turn boundary, in D80's order**, once T05's dev lead is archived, on Terry's
    "Start T06" relayed to it. **Terry said "Start T06" on 2026-12-06 after T05's archive**, and
    the keeper was asked for the lease; its brief is at
-   `/home/ubuntu/.cache/itinerarywatch-briefs/t06-brief.md` on the host. **v0.8's cap is 38
+   `/home/ubuntu/.cache/itinerarywatch-briefs/t06-brief.md` on the host. The keeper's GO-AHEAD
+   came with its lease, and on Terry's "start t06 dev lead" **its dev lead, "ItineraryWatch v0.8
+   T06 dev lead (EC2)", has run since 7:20pm EST at Opus/high**, with `v0.8-T06` in
+   `scripts/milestones.json`. **v0.8's cap is 38
    hours**, on Terry's word (D141). After T06's deploy, Terry checks it with the architect as D141
    says, and the outcome is added to `docs/runs/v0.8-web-app.md`. Then Terry's acceptance of v0.8.
 8. **Check the first summary that carries sailing links** (D120, 2; D138), due from the notifier's
