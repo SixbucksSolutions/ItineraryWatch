@@ -447,6 +447,7 @@ impl Rig {
             &mut self.harness.watches,
             &self.history,
             &mut self.harness.queue,
+            &mut self.harness.settings,
             &request,
             now,
         );
@@ -1585,6 +1586,7 @@ fn the_user_query_is_checked_after_authentication_and_never_logged() {
         &mut rig.harness.watches,
         &rig.history,
         &mut rig.harness.queue,
+        &mut rig.harness.settings,
         &request,
         NOW,
     );

@@ -395,6 +395,18 @@ impl history::SailingIds for Untouchable {
     }
 }
 
+impl store::SettingsStore for Untouchable {
+    type Error = Touched;
+
+    fn settings(&self) -> Result<store::Settings, Touched> {
+        self.touched()
+    }
+
+    fn put_settings(&mut self, _settings: &store::Settings) -> Result<(), Touched> {
+        self.touched()
+    }
+}
+
 impl Queue for Untouchable {
     fn send_batch(&mut self, _batch: &[Message]) -> Result<Vec<Delivery>, String> {
         self.calls.set(self.calls.get() + 1);
@@ -409,6 +421,7 @@ fn options_touches_no_store_and_no_queue() {
     let mut watches = Untouchable::default();
     let history = Untouchable::default();
     let mut queue = Untouchable::default();
+    let mut settings = Untouchable::default();
     for (path, _) in routes() {
         for authorization in bad_authorizations()
             .into_iter()
@@ -422,6 +435,7 @@ fn options_touches_no_store_and_no_queue() {
                 &mut watches,
                 &history,
                 &mut queue,
+                &mut settings,
                 &request,
                 NOW,
             );
@@ -434,6 +448,7 @@ fn options_touches_no_store_and_no_queue() {
     assert_eq!(watches.calls.get(), 0, "The watches' store was called");
     assert_eq!(history.calls.get(), 0, "The history was called");
     assert_eq!(queue.calls.get(), 0, "The queue was called");
+    assert_eq!(settings.calls.get(), 0, "The settings were read");
 }
 
 #[test]
@@ -444,6 +459,7 @@ fn the_untouchable_store_counts_a_call() {
     let mut watches = Untouchable::default();
     let history = Untouchable::default();
     let mut queue = Untouchable::default();
+    let mut settings = Untouchable::default();
     let request = request("GET", "/watches", Some(&Token::alice()), None);
 
     let response = api.handle(
@@ -451,6 +467,7 @@ fn the_untouchable_store_counts_a_call() {
         &mut watches,
         &history,
         &mut queue,
+        &mut settings,
         &request,
         NOW,
     );
@@ -474,6 +491,7 @@ fn the_untouchable_store_counts_a_call() {
         &mut harness.watches,
         &history,
         &mut harness.queue,
+        &mut harness.settings,
         &request,
         NOW,
     );
