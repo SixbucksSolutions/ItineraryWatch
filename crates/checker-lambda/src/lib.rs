@@ -52,7 +52,9 @@
 //! ```
 //!
 //! - **`outcome` is `checked`** with `check`, the check as stored (`history::CheckRecord`, whose
-//!   `readAt` is whole seconds since the epoch, UTC, and whose `result` is a read with its count of
+//!   `readAt` is whole seconds since the epoch, UTC, whose `elapsedMs`, when the clock could time
+//!   the read, is the read's time in whole milliseconds (E0.9-T02-S03, D147, 5; the deployed
+//!   function's clock always can), and whose `result` is a read with its count of
 //!   sailings, or a failed read with its D9 `reason` and `detail`), and `changes`, the changes it
 //!   reported, none for a baseline or a failed read; **`already_checked`** when the search has a
 //!   check for the day; **`not_after_last_success`** with `lastSuccess`; or **`error`** with its
