@@ -1,9 +1,10 @@
 //! The API Lambda function's library (E0.7-T02-S01, E0.7-T03-S01, E0.8-T01-S01, E0.8-T01-S02,
-//! E0.8-T04-S01; D92, D104, D106, D108, D112, D113, D120, D127, D139): API Gateway's HTTP API
-//! payload format 2.0 in and out ([`ApiRequest`], [`ApiResponse`]), Clerk's session token verified
-//! with no network call ([`Verifier`]), and the routes ([`Api`]): `POST /login`; `GET` and
-//! `PATCH /users/{id}`; `GET` and `POST /watches`; `GET`, `PATCH` and `DELETE /watches/{id}`; read
-//! from the history alone, `GET /sailings/{line}/{ship}/{date}?user={id}`, a sailing's history,
+//! E0.8-T04-S01, E0.8-T06-S01; D92, D104, D106, D108, D112, D113, D120, D127, D139, D140, D143):
+//! API Gateway's HTTP API payload format 2.0 in and out ([`ApiRequest`], [`ApiResponse`]), Clerk's
+//! session token verified with no network call ([`Verifier`]), and the routes ([`Api`]): `POST
+//! /login`; `GET` and `PATCH /users/{id}`; `GET` and `POST /watches`; `GET`, `PATCH` and `DELETE
+//! /watches/{id}`; read from the history alone, `GET /sailings/{id}?user={userId}`, a sailing's
+//! history,
 //! and `GET /sailings?watch={id}`, the sailings a watch's searches have listed; and `OPTIONS` on
 //! every one of those paths, the CORS preflight.
 //!
@@ -29,8 +30,8 @@
 //!   is verified as [`Verifier`]'s rustdoc says: RS256 only, the issuer exactly, 5 seconds' leeway,
 //!   `azp` one of the configured origins exactly and `sts` exactly `active`.
 //! - **Authentication comes before the route's 404** for `/login`, `/users/{id}`, `/watches`,
-//!   `/watches/{id}`, `/sailings` and `/sailings/{line}/{ship}/{date}`, and every refusal is the
-//!   same 401, so an unauthenticated caller learns nothing.
+//!   `/watches/{id}`, `/sailings` and `/sailings/{id}`, and every refusal is the same 401, so an
+//!   unauthenticated caller learns nothing.
 //! - **A method a known path does not answer is a 405 with `Allow`, before authentication**
 //!   (D111), **with one exception: `OPTIONS`, the CORS preflight, MUST be a 204 with no body on
 //!   every path a route has, before authentication and before the 405** (D127). It MUST NOT read
@@ -47,21 +48,20 @@
 //!   one its caller chose. `crate::watches`' rustdoc gives the rules of a watch's body.
 //! - **A sailing's history is answered only to a caller one of whose own watches holds a search
 //!   that has listed it**, listed today or not (D120, 5), **and every other case is the one 404**:
-//!   a malformed path, a caller with no user, a sailing no search of the caller's has listed and a
-//!   sailing with no version alike (D113). **Its key MUST be built from the path's three
-//!   segments** (D75), never taken from the path whole. **The ship's name is percent-decoded
-//!   exactly once, end to end** (D124, D128): `summary::WebOrigin::sailing_url` encodes it, API
-//!   Gateway decodes the whole `rawPath` before the function sees it, as live requests from the
-//!   host found on 2026-12-05, and **the function MUST NOT decode it again**, so a ship whose name
-//!   holds `/` cannot be reached and gets the one 404. **Its query MUST be exactly
-//!   `user=<the caller's own user id>`** (D125), so that a browser's cache keys each user's answer
-//!   apart; it is checked after authentication against the user the caller's identity points at,
-//!   anything else is the one 404, and the id MUST NOT be logged.
-//!   **`GET /sailings?watch={id}` answers only the caller's own owned watch**, its query exactly
-//!   one `watch` parameter, and the one 404 for anything else. Both read only the table, through
-//!   the `history` crate's [`history::Store`], which [`Api::handle`] is given read-only:
-//!   **neither MAY write, queue or make a request to a cruise line** (D120, 5).
-//!   `crate::sailings`' rustdoc gives their bodies.
+//!   a malformed id, a free one, a leftover lookup, a caller with no user, a sailing no search of
+//!   the caller's has listed and a sailing with no version alike (D113). **A sailing is named by
+//!   its `UUIDv4` id alone** (E0.8-T06-S01, D140), checked by `watch::parse_uuid_v4` (D108), and
+//!   found through `history::sailing_by_id`, which answers only when the sailing's id item names
+//!   the same id. **`/sailings/{line}/{ship}/{date}` is no route since then** (D140, 3): it is the
+//!   one 404 a path no route has, with no redirect. **Its query MUST be exactly `user=<the caller's
+//!   own user id>`** (D125), so that a browser's cache keys each user's answer apart; it is checked
+//!   after authentication against the user the caller's identity points at, anything else is the
+//!   one 404, and the id MUST NOT be logged. **`GET /sailings?watch={id}` answers only the caller's
+//!   own owned watch**, its query exactly one `watch` parameter, and the one 404 for anything else,
+//!   and gives each sailing's `id`, or `null` for one with none (D143, 6). Both read only the
+//!   table, through the `history` crate's [`history::Store`] and [`history::SailingIds`], which
+//!   [`Api::handle`] is given read-only: **neither MAY write, queue, make a sailing's id or make a
+//!   request to a cruise line** (D120, 5). `crate::sailings`' rustdoc gives their bodies.
 //! - **A search no watch held before a write is queued for its check at once**, through the
 //!   dispatcher's [`dispatcher_lambda::Queue`] with its message (D112). **The write is the commit
 //!   point**: a send the queue refuses leaves the answer a success, and [`Handled::unqueued`]
@@ -70,11 +70,11 @@
 //!   the token or the `sub`** (D92, D104). A watch's answer holds its own title and URLs, to its
 //!   owner only. A store's error is a 500 with no detail.
 //! - **Every response carries `Cache-Control: private, no-store`** (D104), **except a sailing's
-//!   history, a 200 of `GET /sailings/{line}/{ship}/{date}`, which carries `private,
-//!   max-age=<n>`**, `n` the seconds until the next 12:00:00 UTC strictly after the request
-//!   ([`max_age`]), by which the day's checks are done (D83, D117, D120, 8). No shared cache MAY
-//!   store either. Every error is JSON, `{"error": "<code>", "message": "<a sentence>"}`. A
-//!   removal and a preflight are each a 204 with no body.
+//!   history, a 200 of `GET /sailings/{id}`, which carries `private, max-age=<n>`**, `n` the
+//!   seconds until the next 12:00:00 UTC strictly after the request ([`max_age`]), by which the
+//!   day's checks are done (D83, D117, D120, 8). No shared cache MAY store either. Every error is
+//!   JSON, `{"error": "<code>", "message": "<a sentence>"}`. A removal and a preflight are each a
+//!   204 with no body.
 //! - **The API serves no page**: v0.7's demo page at `/` was removed by E0.8-T04-S01 (D120 9,
 //!   D139), when the web app shipped. **`/` is no route**, so `GET`, `HEAD`, `OPTIONS`, `DELETE`
 //!   and every other method on it get the one 404 an unknown path gets (D113, D127).

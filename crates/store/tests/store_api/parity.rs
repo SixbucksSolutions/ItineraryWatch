@@ -4,7 +4,7 @@
 //! the `history` crate's own tests pin down. These tests run against `DynamoDB` Local, and skip
 //! without it.
 
-use history::{Check, MemoryStore, RecordError, SearchId, Store, record_check};
+use history::{Check, MemoryStore, RecordError, SailingIdStore, SearchId, record_check};
 use sailing::{Date, Sailing, SailingKey};
 
 use crate::common::{day, failed, later_in_oranjestad, read, sailing, search, snapshot};
@@ -95,7 +95,7 @@ fn days() -> Vec<Date> {
 }
 
 /// Runs the steps over both stores, comparing what each returns and holds after each step.
-fn run_in_parity<A: Store, B: Store>(dynamo: &mut A, memory: &mut B) {
+fn run_in_parity<A: SailingIdStore, B: SailingIdStore>(dynamo: &mut A, memory: &mut B) {
     let all = Sailings::new();
     let (one, two) = (search("parity-one"), search("parity-two"));
     let searches = [one, two];

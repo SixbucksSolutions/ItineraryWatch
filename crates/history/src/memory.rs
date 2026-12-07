@@ -5,18 +5,21 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use sailing::{Date, SailingKey};
+use uuid::Uuid;
 
 use crate::{
-    Attempt, AttemptClaim, AttemptStore, Change, CheckRecord, CheckResult, Listing, SearchId,
-    SearchState, Store, Version, Write,
+    Attempt, AttemptClaim, AttemptStore, Change, CheckRecord, CheckResult, Listing, SailingIdStore,
+    SailingIds, SearchId, SearchState, Store, Version, Write, ensure_sailing_id,
 };
 
 /// An in-memory store, laid out as the table is: a search's checks, listings, changes and attempts,
-/// and each sailing's versions.
+/// each sailing's versions, and each sailing's id and its lookup (E0.8-T06-S01).
 ///
 /// [`MemoryStore::cut_off_after`] makes it refuse every write after the given number, as if the
 /// check's process stopped there, so that a test can cut a check off halfway;
-/// [`MemoryStore::reconnect`] lets writes through again.
+/// [`MemoryStore::reconnect`] lets writes through again. [`MemoryStore::race_next_sailing_id`]
+/// makes the next put of a sailing's id item meet another writer, so that a test can interleave
+/// two first writers of one sailing.
 #[derive(Clone, Debug, Default)]
 pub struct MemoryStore {
     checks: BTreeMap<(SearchId, Date), CheckRecord>,
@@ -24,8 +27,25 @@ pub struct MemoryStore {
     changes: BTreeMap<(SearchId, Date, SailingKey), Change>,
     versions: BTreeMap<(SailingKey, u32), Version>,
     attempts: BTreeMap<(SearchId, Date), Attempt>,
+    sailing_ids: BTreeMap<SailingKey, Uuid>,
+    sailing_lookups: BTreeMap<Uuid, SailingKey>,
+    race: Option<IdRace>,
     writes: usize,
     allowed: Option<usize>,
+}
+
+/// What the next put of a sailing's id item meets ([`MemoryStore::race_next_sailing_id`]), for the
+/// tests of [`ensure_sailing_id`](crate::ensure_sailing_id).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IdRace {
+    /// Another first writer of the same sailing runs `ensure_sailing_id` whole just before the
+    /// put, and wins: its lookup and its id item are stored first.
+    Rival,
+    /// The put lands and is reported refused, as when the SDK sends again a put that landed.
+    Echo,
+    /// The put is refused, and no id item is stored when it is read again, as when one is deleted
+    /// by hand between the two.
+    Vanish,
 }
 
 impl MemoryStore {
@@ -46,9 +66,32 @@ impl MemoryStore {
         self.allowed = None;
     }
 
+    /// Makes the next [`SailingIdStore::put_sailing_id`] meet `race`, once.
+    pub fn race_next_sailing_id(&mut self, race: IdRace) {
+        self.race = Some(race);
+    }
+
+    /// Every sailing's lookup, by id, the leftovers of writers that lost or were cut off included.
+    #[must_use]
+    pub fn sailing_lookups(&self) -> BTreeMap<Uuid, SailingKey> {
+        self.sailing_lookups.clone()
+    }
+
+    /// Every sailing with a first version, in key order: what `store::DynamoStore`'s
+    /// `sailing_keys` Scan finds in the data table, for the backfill (D143, 4).
+    #[must_use]
+    pub fn sailing_keys(&self) -> Vec<SailingKey> {
+        self.versions
+            .keys()
+            .filter(|(_, number)| *number == 1)
+            .map(|(key, _)| key.clone())
+            .collect()
+    }
+
     /// How many writes the store has applied since it was made: each [`Store::put`] and each
-    /// [`Store::put_check_if_absent`] that stored its check, and each
-    /// [`AttemptStore::claim_attempt`] that claimed its attempt.
+    /// [`Store::put_check_if_absent`] that stored its check, each
+    /// [`AttemptStore::claim_attempt`] that claimed its attempt, and each put of a sailing's id
+    /// item or lookup that stored it and each delete of a lookup.
     #[must_use]
     pub const fn writes(&self) -> usize {
         self.writes
@@ -79,6 +122,8 @@ pub enum MemoryError {
     /// [`Store::put`] was given a [`Write::Check`], which goes through
     /// [`Store::put_check_if_absent`] only.
     CheckThroughPut,
+    /// A sailing's id could not be settled ([`SailingIdStore::unsettled_sailing_id`]).
+    SailingIdUnsettled,
 }
 
 impl fmt::Display for MemoryError {
@@ -86,6 +131,10 @@ impl fmt::Display for MemoryError {
         f.write_str(match self {
             Self::CutOff => "The store is cut off, and stored nothing",
             Self::CheckThroughPut => "A check is written only if absent, never through put",
+            Self::SailingIdUnsettled => {
+                "A sailing's id could not be settled, and nothing more was \
+                                         written"
+            }
         })
     }
 }
@@ -240,5 +289,57 @@ impl AttemptStore for MemoryStore {
 
     fn attempt(&self, search: &SearchId, day: Date) -> Result<Option<Attempt>, Self::Error> {
         Ok(self.attempts.get(&(search.clone(), day)).cloned())
+    }
+}
+
+impl SailingIds for MemoryStore {
+    fn sailing_id(&self, key: &SailingKey) -> Result<Option<Uuid>, Self::Error> {
+        Ok(self.sailing_ids.get(key).copied())
+    }
+
+    fn sailing_lookup(&self, id: Uuid) -> Result<Option<SailingKey>, Self::Error> {
+        Ok(self.sailing_lookups.get(&id).cloned())
+    }
+}
+
+impl SailingIdStore for MemoryStore {
+    fn put_sailing_lookup(&mut self, id: Uuid, key: &SailingKey) -> Result<bool, Self::Error> {
+        if self.sailing_lookups.contains_key(&id) {
+            return Ok(false);
+        }
+        self.admit()?;
+        self.sailing_lookups.insert(id, key.clone());
+        Ok(true)
+    }
+
+    fn put_sailing_id(&mut self, key: &SailingKey, id: Uuid) -> Result<bool, Self::Error> {
+        match self.race.take() {
+            Some(IdRace::Rival) => {
+                ensure_sailing_id(self, key)?;
+            }
+            Some(IdRace::Echo) => {
+                self.admit()?;
+                self.sailing_ids.insert(key.clone(), id);
+                return Ok(false);
+            }
+            Some(IdRace::Vanish) => return Ok(false),
+            None => {}
+        }
+        if self.sailing_ids.contains_key(key) {
+            return Ok(false);
+        }
+        self.admit()?;
+        self.sailing_ids.insert(key.clone(), id);
+        Ok(true)
+    }
+
+    fn delete_sailing_lookup(&mut self, id: Uuid) -> Result<(), Self::Error> {
+        self.admit()?;
+        self.sailing_lookups.remove(&id);
+        Ok(())
+    }
+
+    fn unsettled_sailing_id(_key: &SailingKey) -> Self::Error {
+        MemoryError::SailingIdUnsettled
     }
 }

@@ -10,8 +10,8 @@ use std::fmt;
 use account::{AccountStore, Identity, MadeUser, MemoryAccountStore, TimeZone, User, UserId};
 use checker_lambda::{Search as ConfiguredSearch, SearchStore};
 use history::{
-    Change, Check, CheckRecord, MemoryError, MemoryStore, Outcome as CheckOutcome, SearchId,
-    SearchState, Store, UtcSeconds, Version, Write, record_check,
+    Change, Check, CheckRecord, MemoryError, MemoryStore, Outcome as CheckOutcome, SailingIdStore,
+    SailingIds, SearchId, SearchState, Store, UtcSeconds, Uuid, Version, Write, record_check,
 };
 use rehearsal_lambda::{
     REHEARSAL_CELEBRITY_URL, REHEARSAL_NORWEGIAN_URL, RehearsalStore, run_step,
@@ -160,6 +160,34 @@ impl Store for Memory {
 
     fn versions(&self, key: &SailingKey) -> Result<Vec<Version>, MemoryError> {
         self.store.versions(key)
+    }
+}
+
+impl SailingIds for Memory {
+    fn sailing_id(&self, key: &SailingKey) -> Result<Option<Uuid>, MemoryError> {
+        self.store.sailing_id(key)
+    }
+
+    fn sailing_lookup(&self, id: Uuid) -> Result<Option<SailingKey>, MemoryError> {
+        self.store.sailing_lookup(id)
+    }
+}
+
+impl SailingIdStore for Memory {
+    fn put_sailing_lookup(&mut self, id: Uuid, key: &SailingKey) -> Result<bool, MemoryError> {
+        self.store.put_sailing_lookup(id, key)
+    }
+
+    fn put_sailing_id(&mut self, key: &SailingKey, id: Uuid) -> Result<bool, MemoryError> {
+        self.store.put_sailing_id(key, id)
+    }
+
+    fn delete_sailing_lookup(&mut self, id: Uuid) -> Result<(), MemoryError> {
+        self.store.delete_sailing_lookup(id)
+    }
+
+    fn unsettled_sailing_id(key: &SailingKey) -> MemoryError {
+        MemoryStore::unsettled_sailing_id(key)
     }
 }
 
@@ -404,6 +432,8 @@ struct World {
     mailer: FakeMailer,
     searches: Vec<ConfiguredSearch>,
     web_origin: Option<WebOrigin>,
+    /// The sailings' ids a run reads, when they are not `history`'s own.
+    live: Option<MemoryStore>,
 }
 
 impl World {
@@ -418,6 +448,7 @@ impl World {
             mailer: FakeMailer::default(),
             searches: rehearsal_searches().expect("The rehearsal's two searches"),
             web_origin: None,
+            live: None,
         }
     }
 
@@ -481,6 +512,7 @@ impl World {
             &self.history,
             &mut self.watches,
             &self.users,
+            self.live.as_ref().unwrap_or(&self.history),
             &mut self.mailer,
         )
     }
@@ -496,6 +528,7 @@ impl World {
             &self.history,
             &mut self.watches,
             &self.users,
+            &self.history,
             &mut self.mailer,
         )
     }
@@ -508,11 +541,10 @@ impl World {
     }
 }
 
-// Sailing links (E0.8-T01-S03).
+// Sailing links (E0.8-T01-S03), by the data table's id (E0.8-T06-S01).
 
 #[test]
-fn a_days_run_with_a_web_origin_links_each_sailing_and_without_one_does_not() {
-    let link = "https://example.com/sailings/celebrity/Celebrity%20Eclipse/2028-01-17";
+fn a_days_run_with_a_web_origin_links_each_sailing_by_its_id_and_without_one_does_not() {
     let mut world = World::new();
     world.baseline();
     world.read(3, "22:00", "20:00");
@@ -524,7 +556,13 @@ fn a_days_run_with_a_web_origin_links_each_sailing_and_without_one_does_not() {
     world.web_origin = Some(WebOrigin::parse("https://example.com/").expect("An origin"));
     world.baseline();
     world.read(3, "22:00", "20:00");
-    world.run(3);
+    let response = world.run(3);
+    let id = world
+        .history
+        .sailing_id(&eclipse("22:00").key())
+        .expect("Readable")
+        .expect("The check made the sailing's id");
+    let link = format!("https://example.com/sailings/{id}");
     let text = &world.mailer.given[0].text;
     assert!(
         text.contains(&format!(
@@ -534,22 +572,160 @@ fn a_days_run_with_a_web_origin_links_each_sailing_and_without_one_does_not() {
     );
     let stripped: Vec<&str> = text.lines().filter(|line| *line != link).collect();
     assert_eq!(stripped.join("\n") + "\n", without);
+    assert_eq!(response.watches[0].unlinked, 0);
 }
 
 #[test]
-fn a_rehearsal_step_with_a_web_origin_links_each_sailing() {
+fn a_sailing_with_no_id_in_the_data_table_is_sent_unlinked_with_a_warning() {
+    let mut world = World::new();
+    world.web_origin = Some(WebOrigin::parse("https://example.com").expect("An origin"));
+    world.baseline();
+    world.read(3, "22:00", "20:00");
+    // A data table that holds no id for the sailing, as before the backfill.
+    world.live = Some(MemoryStore::new());
+    let response = world.run(3);
+    let text = &world.mailer.given[0].text;
+    assert!(!text.contains("/sailings/"), "{text}");
+    assert!(text.contains("Changed: Celebrity Eclipse"), "{text}");
+    assert_eq!(response.watches[0].unlinked, 1);
+    // The count is not in the answer, whose shape is unchanged.
+    let report = watch_report(&answer(&response), 0).clone();
+    assert!(report.get("unlinked").is_none(), "{report}");
+}
+
+#[test]
+fn an_id_that_cannot_be_read_makes_the_watch_an_error_and_sends_nothing() {
+    let mut world = World::new();
+    world.web_origin = Some(WebOrigin::parse("https://example.com").expect("An origin"));
+    world.baseline();
+    world.read(3, "22:00", "20:00");
+    // A data table whose ids cannot be read: the memory store's reads never fail.
+    let run = Run {
+        day: day(3),
+        mode: Mode::Day,
+        searches: world.searches.clone(),
+        now: run_at(3),
+        web_origin: world.web_origin.clone(),
+    };
+    let response = notify(
+        &run,
+        Ok(Some(owner())),
+        &world.history,
+        &mut world.watches,
+        &world.users,
+        &IdsDown,
+        &mut world.mailer,
+    );
+    assert!(world.mailer.to_recipients().is_empty());
+    let report = watch_report(&answer(&response), 0).clone();
+    assert_eq!(report["outcome"], "error");
+    assert!(world.stored(3).is_none(), "The watch's day is not claimed");
+}
+
+/// A data table whose sailings' ids cannot be read.
+struct IdsDown;
+
+impl Store for IdsDown {
+    type Error = MemoryError;
+
+    fn search_state(&self, _: &SearchId) -> Result<SearchState, MemoryError> {
+        Err(MemoryError::CutOff)
+    }
+
+    fn latest_versions(
+        &self,
+        _: &[SailingKey],
+    ) -> Result<BTreeMap<SailingKey, Version>, MemoryError> {
+        Err(MemoryError::CutOff)
+    }
+
+    fn version(&self, _: &SailingKey, _: u32) -> Result<Option<Version>, MemoryError> {
+        Err(MemoryError::CutOff)
+    }
+
+    fn check(&self, _: &SearchId, _: Date) -> Result<Option<CheckRecord>, MemoryError> {
+        Err(MemoryError::CutOff)
+    }
+
+    fn put(&mut self, _: &SearchId, _: &Write) -> Result<(), MemoryError> {
+        Err(MemoryError::CutOff)
+    }
+
+    fn put_check_if_absent(&mut self, _: &SearchId, _: &CheckRecord) -> Result<bool, MemoryError> {
+        Err(MemoryError::CutOff)
+    }
+
+    fn checks(&self, _: &SearchId) -> Result<Vec<CheckRecord>, MemoryError> {
+        Err(MemoryError::CutOff)
+    }
+
+    fn changes(&self, _: &SearchId) -> Result<Vec<Change>, MemoryError> {
+        Err(MemoryError::CutOff)
+    }
+
+    fn versions(&self, _: &SailingKey) -> Result<Vec<Version>, MemoryError> {
+        Err(MemoryError::CutOff)
+    }
+}
+
+impl SailingIds for IdsDown {
+    fn sailing_id(&self, _: &SailingKey) -> Result<Option<Uuid>, MemoryError> {
+        Err(MemoryError::CutOff)
+    }
+
+    fn sailing_lookup(&self, _: Uuid) -> Result<Option<SailingKey>, MemoryError> {
+        Err(MemoryError::CutOff)
+    }
+}
+
+/// The links of an email: each line under the web origin's `/sailings/`.
+fn links_of(text: &str) -> Vec<&str> {
+    text.lines()
+        .filter(|line| line.starts_with("https://example.com/sailings/"))
+        .collect()
+}
+
+#[test]
+fn a_rehearsal_step_links_each_sailing_by_the_data_tables_id_never_its_own() {
+    let origin = WebOrigin::parse("https://example.com").expect("An origin");
+    // The rehearsal's own table, whose ids no link MAY name, and a data table holding an id of its
+    // own for each of the same sailings.
+    let mut rehearsal = Memory::default();
+    for number in 1..=2 {
+        let step = rehearsal_lambda::Step::new(number).expect("A step");
+        run_step(&mut rehearsal, step).expect("The step returns an answer");
+    }
+    let mut live = MemoryStore::new();
+    let mut expected = Vec::new();
+    for key in rehearsal.store.sailing_lookups().into_values() {
+        let id = history::ensure_sailing_id(&mut live, &key)
+            .expect("Made")
+            .id();
+        expected.push(format!("https://example.com/sailings/{id}"));
+    }
+    let (ran, _) = rehearse_with_ids(2, Some(&origin), &live);
+    let step = &ran[1];
+    let subject = rehearsal_subject(&format!("{REHEARSAL_TITLE}: 3 changes on 2026-12-02"));
+    let text = &the_email(step, &subject).text;
+    let links = links_of(text);
+    assert_eq!(links.len(), 3, "{text}");
+    for link in links {
+        assert!(expected.iter().any(|want| want == link), "{link}");
+    }
+    assert_eq!(step.unlinked, [0]);
+    let (plain, _) = rehearse(2);
+    assert!(!the_email(&plain[1], &subject).text.contains("/sailings/"));
+}
+
+#[test]
+fn a_rehearsal_sailing_the_data_table_lacks_is_unlinked_with_a_warning() {
     let origin = WebOrigin::parse("https://example.com").expect("An origin");
     let (ran, _) = rehearse_with_origin(2, Some(&origin));
     let step = &ran[1];
     let subject = rehearsal_subject(&format!("{REHEARSAL_TITLE}: 3 changes on 2026-12-02"));
     let text = &the_email(step, &subject).text;
-    let links = text
-        .lines()
-        .filter(|line| line.starts_with("https://example.com/sailings/celebrity/"))
-        .count();
-    assert_eq!(links, 3, "{text}");
-    let (plain, _) = rehearse(2);
-    assert!(!the_email(&plain[1], &subject).text.contains("/sailings/"));
+    assert!(links_of(text).is_empty(), "{text}");
+    assert_eq!(step.unlinked, [3]);
 }
 
 // Reading an answer.
@@ -1754,6 +1930,8 @@ fn any_other_payload_is_refused_and_its_text_is_not_repeated() {
 struct StepRan {
     answer: Value,
     emails: Vec<Given>,
+    /// Each watch's count of sailings sent without a link, which the answer does not hold.
+    unlinked: Vec<usize>,
 }
 
 /// Steps 1 to `last` of the rehearsal in order, each followed by the notifier on the step's day,
@@ -1763,10 +1941,20 @@ fn rehearse(last: u8) -> (Vec<StepRan>, MemoryWatchStore) {
     rehearse_with_origin(last, None)
 }
 
-/// [`rehearse`], with the web origin the function's environment gives.
+/// [`rehearse`], with the web origin the function's environment gives, and a data table that holds
+/// no sailing's id.
 fn rehearse_with_origin(
     last: u8,
     web_origin: Option<&WebOrigin>,
+) -> (Vec<StepRan>, MemoryWatchStore) {
+    rehearse_with_ids(last, web_origin, &MemoryStore::new())
+}
+
+/// [`rehearse_with_origin`], with `live` as the data table, whose ids each link names (D141, 3).
+fn rehearse_with_ids(
+    last: u8,
+    web_origin: Option<&WebOrigin>,
+    live: &MemoryStore,
 ) -> (Vec<StepRan>, MemoryWatchStore) {
     let searches = rehearsal_searches().expect("The rehearsal's two searches");
     let mut history = Memory::default();
@@ -1795,12 +1983,18 @@ fn rehearse_with_origin(
             &history,
             &mut watches,
             &users,
+            live,
             &mut mailer,
         );
         assert_eq!(users.reads(), 0, "A rehearsal reads no user");
         ran.push(StepRan {
             answer: answer(&response),
             emails: mailer.given,
+            unlinked: response
+                .watches
+                .iter()
+                .map(|watch| watch.unlinked)
+                .collect(),
         });
     }
     (ran, watches)

@@ -47,6 +47,8 @@ from itinerarywatch_infra.config import (
     REHEARSAL_EXECUTION_ROLE_NAME,
     REHEARSAL_FUNCTION_NAME,
     REHEARSAL_TABLE_NAME,
+    SAILING_IDS_EXECUTION_ROLE_NAME,
+    SAILING_IDS_FUNCTION_NAME,
     TABLE_PARTITION_KEY,
     TABLE_SORT_KEY,
     api_config,
@@ -114,9 +116,10 @@ CHECKER_BINARY = "checker-lambda"
 # which is inside the 900 s timeout, with 30 s to spare; `tests/test_checker.py` pins the sum.
 #
 # The store's 60 s: a check makes a few calls for the search (its META item, its check read
-# twice, its state) and about four for each sailing read (its latest version, at most one seen
-# version, its version and its listing written), plus a change for each one new, changed or
-# removed. Each call is bounded by the DynamoDB client's own configuration in
+# twice, its state) and about five for each sailing read (its id item, its latest version, at most
+# one seen version, its version and its listing written), plus a change for each one new, changed
+# or removed, and its lookup and id item put for each one listed for the first time (E0.8-T06-S01,
+# D143). Each call is bounded by the DynamoDB client's own configuration in
 # `crates/checker-lambda` (`DYNAMODB_CALL_TIMEOUT`): 5 s an attempt, at most 3 attempts, 15 s a call
 # in all, every wait included. A call within the region takes tens of milliseconds, so 60 s holds
 # about a thousand of them, and still holds four calls at their full 15 s. It is not sized for
@@ -201,7 +204,8 @@ REHEARSAL_BINARY = "rehearsal-lambda"
 # checks two searches, Celebrity's and Norwegian's. Its timeout is its DynamoDB calls, each bounded
 # as the checker's are (`DYNAMODB_CALL_TIMEOUT`, 15 s a call with its retries):
 #   Step 1 empties the table: one Scan page and a DeleteItem an item. After step 4 the table holds
-#   about 34 items (2 searches, 8 checks, 8 listings, 4 changes, 10 versions)                30 s
+#   about 50 items (2 searches, 8 checks, 8 listings, 4 changes, 10 versions, and since
+#   E0.8-T06-S01 8 sailings' ids and their 8 lookups)                                       30 s
 #   Each search's check, as the checker's store budget for one search             2 x 60 s = 120 s
 #   Each search's history: 3 queries and one a sailing listed                     2 x 30 s =  60 s
 #   The start, the client and the answer                                                    30 s
@@ -256,6 +260,40 @@ HISTORY_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
 # and the watches' read, is a Query, on the data table alone.
 HISTORY_TABLE_ACTIONS = ("dynamodb:Query",)
 
+# The sailing ids' backfill's crate (E0.8-T06-S01, D143, 4), built as the checker is, with
+# `--bin sailing-ids-lambda`.
+SAILING_IDS_MANIFEST = (
+    Path(__file__).resolve().parents[2] / "crates" / "sailing-ids-lambda" / "Cargo.toml"
+)
+SAILING_IDS_BINARY = "sailing-ids-lambda"
+# The backfill makes no request to a cruise line: its time is its DynamoDB calls, each bounded as
+# the checker's are (`DYNAMODB_CALL_TIMEOUT`, 15 s a call with its retries). A run makes:
+#   The sailings, found by their first versions: one Scan, a call for each page of it  1 call a page
+#   Each sailing: its id item read; for one with none, its lookup and its id item put; and
+#   for one a check made an id for meanwhile, its id item read again and its own lookup
+#   deleted                                                                     at most 5 calls
+# The sailings are not configuration, so no sum bounds every run, and the timeout is Lambda's
+# longest, 900 s, as the notifier's and the dispatcher's are. 900 s holds 58 calls at their full
+# 15 s, and a call within the region takes tens of milliseconds, so it holds thousands. After the
+# first run every sailing has its id, and a run is the Scan and one GetItem a sailing. A run cut off
+# by the timeout keeps the ids it made, and fails, and so does the deploy's `sailing-ids` job; the
+# job run again finishes the rest, since a sailing that has its id keeps it (D143, 2).
+SAILING_IDS_TIMEOUT_SECONDS = LAMBDA_MAX_TIMEOUT_SECONDS
+SAILING_IDS_MEMORY_MIB = 256
+# One run at a time. Two at once are safe, since each id is made by D104's identity pattern, but the
+# deploy makes one a push, and deploys never overlap.
+SAILING_IDS_RESERVED_CONCURRENCY = 1
+SAILING_IDS_LOG_RETENTION = logs.RetentionDays.ONE_MONTH
+# The DynamoDB actions the backfill calls through `store::DynamoStore`, and no other (D143, 4): the
+# Scan that finds every sailing, `GetItem` to read an id item, `PutItem` to put a lookup and an id
+# item, and `DeleteItem` for the lookup of a writer that lost, on the data table alone.
+SAILING_IDS_TABLE_ACTIONS = (
+    "dynamodb:DeleteItem",
+    "dynamodb:GetItem",
+    "dynamodb:PutItem",
+    "dynamodb:Scan",
+)
+
 # The notifier's crate (E0.6-T02-S01, E0.6-T03-S01), built as the checker is, with
 # `--bin notifier-lambda`.
 NOTIFIER_MANIFEST = (
@@ -275,18 +313,18 @@ NOTIFIER_BINARY = "notifier-lambda"
 #   Each watch: for each of its searches, at most one a line (D2), its check and its day's
 #   changes read; its claim and the read of a lost one; its result read, put and read
 #   again                                                                    2 x 2 + 2 + 3 = 9 calls
-#   and, beyond those, two version reads for each change of the day and one SendEmail for each
-#   recipient.
+#   and, beyond those, two version reads for each change of the day, one id read for each
+#   sailing a summary links (E0.8-T06-S01, D143), and one SendEmail for each recipient.
 # The watches, their recipients and the day's changes are not configuration, so no sum bounds every
 # run, and the timeout is Lambda's longest, 900 s, as the checker's and the history function's are.
 # Terry's instance, with its two searches and one watch, makes 1 + 2 + 2 x 3 + 6 + 9 = 24 calls
 # before its sends and version reads; at the full 15 s each that is 360 s, and with 30 s for the
 # start, the clients and the answer, 390 s, which leaves 510 s, 34 more calls at their full 15 s,
-# for the sends and version reads. A call within the region takes tens of milliseconds, so 900 s
-# holds thousands. Running out costs a watch's day, never a duplicate: a watch is claimed before its
-# sends, so one cut off after its claim is reported as a claim with no result and never sent again
-# by itself (D96), and one never reached stays unclaimed, for a later run that day, such as
-# `summary-run.yml`'s. `tests/test_notifier.py` pins the sum.
+# for the sends, version reads and id reads. A call within the region takes tens of milliseconds,
+# so 900 s holds thousands. Running out costs a watch's day, never a duplicate: a watch is claimed
+# before its sends, so one cut off after its claim is reported as a claim with no result and never
+# sent again by itself (D96), and one never reached stays unclaimed, for a later run that day, such
+# as `summary-run.yml`'s. `tests/test_notifier.py` pins the sum.
 NOTIFIER_OWNER_CALLS = 1
 NOTIFIER_WATCHES_CALLS = 2
 NOTIFIER_ALERT_CALLS_PER_SEARCH = 3
@@ -378,7 +416,10 @@ class AppStack(Stack):
     (E0.7-T04-S02, `api.py`): an HTTP API whose one route sends every request to a Rust Lambda
     function, with its log group and role, and, once the owner's certificate's id is configured,
     its custom domain; and the function's warming schedule, every 3 minutes, with a role of its
-    own (E0.8-T02-S03, D129). Later stories add the rest of the backend (D34).
+    own (E0.8-T02-S03, D129). And it holds the sailing ids' backfill (E0.8-T06-S01, D143): a Rust
+    Lambda function that gives every sailing in the data table its id, with its log group and
+    role, which the same GitHub role, assumed by `deploy.yml`'s `sailing-ids` job, MAY invoke.
+    Later stories add the rest of the backend (D34).
 
     `data_table` and `rehearsal_table` are the two tables, and `checks_queue` the checks queue, for
     the functions that later stories grant access to them: E0.7-T04-S02's API sends to the queue.
@@ -424,6 +465,7 @@ class AppStack(Stack):
         self.checks_queue = self._checks_queue()
         rehearsal = self._rehearsal()
         history = self._history()
+        sailing_ids = self._sailing_ids()
         email = email_config(self)
         # The API's settings, the web app's origin among them, which the notifier's sailing links
         # name too (E0.8-T03-S02, D124).
@@ -434,7 +476,9 @@ class AppStack(Stack):
         checker = self._checker(self.checks_queue, notifier)
         dispatcher = self._dispatcher(self.checks_queue)
         self._dispatcher_schedule(dispatcher, config)
-        self._history_invoker([checker, rehearsal, history, notifier], provider, github_subject)
+        self._history_invoker(
+            [checker, rehearsal, history, notifier, sailing_ids], provider, github_subject
+        )
         # The API (E0.7-T04-S02), in `api.py`, which queues a search no watch held before on the
         # checks queue (D113).
         add_api(
@@ -946,6 +990,68 @@ class AppStack(Stack):
             log_group=log_group,
         )
 
+    def _sailing_ids(self) -> lambda_.IFunction:
+        log_group = logs.LogGroup(
+            self,
+            "SailingIdsLogGroup",
+            log_group_name=f"/aws/lambda/{SAILING_IDS_FUNCTION_NAME}",
+            retention=SAILING_IDS_LOG_RETENTION,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        # Its own role, with no AWS managed policy (D143, 4): it MAY scan the data table and read,
+        # put and delete its items with the four calls the backfill makes, write its own log group,
+        # and nothing else. It cannot reach the rehearsal's table.
+        role = iam.Role(
+            self,
+            "SailingIdsExecutionRole",
+            role_name=SAILING_IDS_EXECUTION_ROLE_NAME,
+            description="The sailing ids' backfill's execution role: the data table and its logs.",
+            assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
+            inline_policies={
+                "BackfillSailingIds": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=list(SAILING_IDS_TABLE_ACTIONS),
+                            resources=[self.data_table.table_arn],
+                        ),
+                    ],
+                ),
+                "WriteOwnLogs": iam.PolicyDocument(
+                    statements=[
+                        iam.PolicyStatement(
+                            actions=["logs:CreateLogStream", "logs:PutLogEvents"],
+                            resources=[log_group.log_group_arn],
+                        ),
+                    ],
+                ),
+            },
+        )
+        return RustFunction(
+            self,
+            "SailingIds",
+            manifest_path=str(SAILING_IDS_MANIFEST),
+            binary_name=SAILING_IDS_BINARY,
+            function_name=SAILING_IDS_FUNCTION_NAME,
+            description="Gives every sailing in the data table its id (E0.8-T06-S01).",
+            runtime="provided.al2023",
+            architecture=lambda_.Architecture.ARM_64,
+            bundling=BundlingOptions(
+                architecture=lambda_.Architecture.ARM_64,
+                cargo_lambda_flags=["--locked"],
+            ),
+            memory_size=SAILING_IDS_MEMORY_MIB,
+            timeout=Duration.seconds(SAILING_IDS_TIMEOUT_SECONDS),
+            reserved_concurrent_executions=SAILING_IDS_RESERVED_CONCURRENCY,
+            # `deploy.yml` invokes it synchronously, so Lambda never retries it; were it ever
+            # invoked asynchronously, Lambda's own two retries are off, so that a run is made once
+            # a call.
+            retry_attempts=0,
+            # The table alone.
+            environment={CHECKER_TABLE_VARIABLE: DATA_TABLE_NAME},
+            role=role,
+            log_group=log_group,
+        )
+
     def _email_identity(self, email: EmailConfig) -> ses.CfnEmailIdentity:
         # SES's domain identity (D96), with Easy DKIM: SES makes the key pair, signs every email
         # from the domain, and gives three CNAME records, which verify the domain once they are in
@@ -1142,14 +1248,16 @@ class AppStack(Stack):
     ) -> None:
         # Trusted exactly as the probe's invoker is (D50, D51): GitHub's OIDC for main only, by its
         # immutable subject, with StringEquals, for one-hour sessions. It MAY invoke the checker,
-        # the rehearsal, the history function and the notifier, by their ARNs, and nothing else.
+        # the rehearsal, the history function, the notifier and the sailing ids' backfill (D143,
+        # 5), by their ARNs, and nothing else.
         iam.Role(
             self,
             "GitHubHistoryRole",
             role_name=HISTORY_INVOKER_ROLE_NAME,
             description=(
-                "Assumed by check-run.yml, rehearsal-run.yml, history-show.yml and summary-run.yml"
-                " on main through OIDC to invoke their functions (D51, D66, E0.6-T03-S01)."
+                "Assumed by check-run.yml, rehearsal-run.yml, history-show.yml, summary-run.yml and"
+                " deploy.yml's sailing-ids job on main through OIDC to invoke their functions"
+                " (D51, D66, E0.6-T03-S01, D143)."
             ),
             max_session_duration=Duration.hours(1),
             assumed_by=iam.OpenIdConnectPrincipal(

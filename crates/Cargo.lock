@@ -1078,6 +1078,7 @@ dependencies = [
  "sailing",
  "serde",
  "serde_json",
+ "uuid",
 ]
 
 [[package]]
@@ -2221,6 +2222,22 @@ dependencies = [
  "report",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "sailing-ids-lambda"
+version = "0.2.0"
+dependencies = [
+ "aws-sdk-dynamodb",
+ "checker-lambda",
+ "history",
+ "lambda_runtime",
+ "sailing",
+ "serde",
+ "serde_json",
+ "store",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

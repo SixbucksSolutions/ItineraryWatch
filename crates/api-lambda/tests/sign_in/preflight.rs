@@ -30,11 +30,7 @@ fn routes() -> Vec<(String, &'static str)> {
         ("/watches".to_owned(), "GET, POST"),
         (format!("/watches/{}", random_id()), "GET, PATCH, DELETE"),
         ("/sailings".to_owned(), "GET"),
-        // A literal space: API Gateway hands the function a path already decoded (D128).
-        (
-            "/sailings/celebrity/Celebrity Eclipse/2028-01-17".to_owned(),
-            "GET",
-        ),
+        (format!("/sailings/{}", random_id()), "GET"),
     ]
 }
 
@@ -92,7 +88,7 @@ fn options_with_a_good_token_or_a_body_is_the_same_204() {
         "/watches".to_owned(),
         format!("/watches/{}", random_id()),
         "/sailings".to_owned(),
-        "/sailings/celebrity/Celebrity Eclipse/2028-01-17".to_owned(),
+        format!("/sailings/{}", random_id()),
     ] {
         let reply = harness.call("OPTIONS", &path, Some(&Token::alice()), Some("{}"));
         assert_preflight(&reply.0, &format!("OPTIONS {path}"));
@@ -104,16 +100,14 @@ fn the_log_line_names_the_route_pattern_never_the_path() {
     let mut harness = Harness::new();
     let user = random_id();
     let watch = random_id();
+    let sailing = random_id();
     for (path, pattern) in [
         ("/login".to_owned(), "/login"),
         (format!("/users/{user}"), "/users/{id}"),
         ("/watches".to_owned(), "/watches"),
         (format!("/watches/{watch}"), "/watches/{id}"),
         ("/sailings".to_owned(), "/sailings"),
-        (
-            "/sailings/celebrity/Celebrity Eclipse/2028-01-17".to_owned(),
-            "/sailings/{line}/{ship}/{date}",
-        ),
+        (format!("/sailings/{sailing}"), "/sailings/{id}"),
     ] {
         let handled = harness.respond(&request("OPTIONS", &path, None, None));
         assert_eq!(handled.route, pattern, "OPTIONS {path}");
@@ -137,6 +131,8 @@ fn options_on_an_unknown_path_is_the_one_404() {
         "/Watches".to_owned(),
         "/sailings/".to_owned(),
         "/sailings/a/b".to_owned(),
+        // The old path by line, ship and date, no route since E0.8-T06-S01 (D143).
+        "/sailings/celebrity/Celebrity Eclipse/2028-01-17".to_owned(),
         "/sailings/a/b/c/d".to_owned(),
         String::new(),
     ] {
@@ -377,6 +373,16 @@ impl history::Store for Untouchable {
     }
 
     fn versions(&self, _key: &SailingKey) -> Result<Vec<Version>, Touched> {
+        self.touched()
+    }
+}
+
+impl history::SailingIds for Untouchable {
+    fn sailing_id(&self, _key: &SailingKey) -> Result<Option<Uuid>, Touched> {
+        self.touched()
+    }
+
+    fn sailing_lookup(&self, _id: Uuid) -> Result<Option<SailingKey>, Touched> {
         self.touched()
     }
 }

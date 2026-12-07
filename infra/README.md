@@ -10,7 +10,7 @@ deployed into the Sixbucks Solutions AWS account, which agentspace shares (D46).
 
 | Stack | Holds |
 | --- | --- |
-| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51); and the checker (E0.4-T03-S01), which is the function `itinerarywatch-checker`, its log group, its execution role `itinerarywatch-checker-execution`, the checks queue `itinerarywatch-checks.fifo` that triggers it, one search a message, and its dead-letter queue `itinerarywatch-checks-dlq.fifo`, and the dispatcher `itinerarywatch-dispatcher`, its log group, its execution role `itinerarywatch-dispatcher-execution`, the schedule `itinerarywatch-dispatcher-daily` that runs it once a day to queue the day's searches, and that schedule's role `itinerarywatch-dispatcher-schedule` (E0.7-T04-S01); and the rehearsal and the history function (E0.4-T03-S02), which are the functions `itinerarywatch-rehearsal` and `itinerarywatch-history`, their log groups, their execution roles `itinerarywatch-rehearsal-execution` and `itinerarywatch-history-execution`, and the role `itinerarywatch-github-history` that `rehearsal-run.yml`, `history-show.yml`, `check-run.yml` and `summary-run.yml` assume to invoke them, the checker and the notifier; and the notifier (E0.6-T03-S01), which is SES's domain identity `itinerarywatch.com` with Easy DKIM, whose three DKIM records are the stack's outputs, the function `itinerarywatch-notifier`, its log group, its execution role `itinerarywatch-notifier-execution`, the schedule `itinerarywatch-notifier-daily` that runs it once a day as the day's backstop, at 12:00 UTC, and that schedule's role `itinerarywatch-notifier-schedule`; and the API (E0.7-T04-S02), which is the HTTP API `itinerarywatch-api`, its `$default` stage and route, its custom domain `api.itinerarywatch.com` and that domain's API mapping when `apiCertificateId` is set, the function `itinerarywatch-api`, its log group and its execution role `itinerarywatch-api-execution`, and the schedule `itinerarywatch-api-warming` that pings that function every 3 minutes to keep it warm, and that schedule's role `itinerarywatch-api-warming-schedule` (E0.8-T02-S03, D129) |
+| `itinerarywatch-app` | The application: the tables `itinerarywatch-data` and `itinerarywatch-rehearsal` (E0.4-T01-S03, D37); and the probe (E0.2-T04-S01), which is the function `itinerarywatch-probe`, its log group, its execution role `itinerarywatch-probe-execution`, and the role `itinerarywatch-github-probe` that `probe-run.yml` assumes to invoke it (D51); and the checker (E0.4-T03-S01), which is the function `itinerarywatch-checker`, its log group, its execution role `itinerarywatch-checker-execution`, the checks queue `itinerarywatch-checks.fifo` that triggers it, one search a message, and its dead-letter queue `itinerarywatch-checks-dlq.fifo`, and the dispatcher `itinerarywatch-dispatcher`, its log group, its execution role `itinerarywatch-dispatcher-execution`, the schedule `itinerarywatch-dispatcher-daily` that runs it once a day to queue the day's searches, and that schedule's role `itinerarywatch-dispatcher-schedule` (E0.7-T04-S01); and the rehearsal and the history function (E0.4-T03-S02), which are the functions `itinerarywatch-rehearsal` and `itinerarywatch-history`, their log groups, their execution roles `itinerarywatch-rehearsal-execution` and `itinerarywatch-history-execution`, and the role `itinerarywatch-github-history` that `rehearsal-run.yml`, `history-show.yml`, `check-run.yml`, `summary-run.yml` and `deploy.yml`'s `sailing-ids` job assume to invoke them, the checker, the notifier and the sailing ids' backfill; and the notifier (E0.6-T03-S01), which is SES's domain identity `itinerarywatch.com` with Easy DKIM, whose three DKIM records are the stack's outputs, the function `itinerarywatch-notifier`, its log group, its execution role `itinerarywatch-notifier-execution`, the schedule `itinerarywatch-notifier-daily` that runs it once a day as the day's backstop, at 12:00 UTC, and that schedule's role `itinerarywatch-notifier-schedule`; and the API (E0.7-T04-S02), which is the HTTP API `itinerarywatch-api`, its `$default` stage and route, its custom domain `api.itinerarywatch.com` and that domain's API mapping when `apiCertificateId` is set, the function `itinerarywatch-api`, its log group and its execution role `itinerarywatch-api-execution`, and the schedule `itinerarywatch-api-warming` that pings that function every 3 minutes to keep it warm, and that schedule's role `itinerarywatch-api-warming-schedule` (E0.8-T02-S03, D129); and the sailing ids' backfill (E0.8-T06-S01, D143), which is the function `itinerarywatch-sailing-ids`, its log group and its execution role `itinerarywatch-sailing-ids-execution` |
 | `itinerarywatch-deploy-role` | GitHub's OIDC provider for `token.actions.githubusercontent.com`, and the role `itinerarywatch-github-deploy`, which only this repository's `main` branch MAY assume |
 
 - **The deploy role's trust policy** has one statement: it accepts
@@ -296,14 +296,16 @@ the adapter itself gives up (`app_stack.py` shows the sum):
 | Once for the invocation: the start, the clients and the answer | 30 |
 | In all, inside the 900-second timeout | 870 |
 
-- **The store's 60 seconds**: a check makes a few calls for its search and about four for each
-  sailing it reads, plus one for each change. **Every call is bounded by the client the function
-  builds**: it connects within 3 seconds, an attempt takes at most 5, and a call at most 15 with
-  at most 3 attempts, the SDK's standard retry, waits included. A call within the region takes
-  tens of milliseconds, so 60 seconds holds about a thousand calls, and still four at their full
-  15. **It is not sized for every call at its worst**: the check item is written last and is the
-  commit point (D66), so a check cut off in its writes is finished by the next one, and running
-  out costs that search its check for the day, never a duplicate or a lost version.
+- **The store's 60 seconds**: a check makes a few calls for its search and about five for each
+  sailing it reads, its id item's read among them, plus one for each change and two for each
+  sailing listed for the first time, its id's lookup and id item (E0.8-T06-S01, D143). **Every
+  call is bounded by the client the function builds**: it connects within 3 seconds, an attempt
+  takes at most 5, and a call at most 15 with at most 3 attempts, the SDK's standard retry, waits
+  included. A call within the region takes tens of milliseconds, so 60 seconds holds about a
+  thousand calls, and still four at their full 15. **It is not sized for every call at its
+  worst**: the check item is written last and is the commit point (D66), so a check cut off in its
+  writes is finished by the next one, and running out costs that search its check for the day,
+  never a duplicate or a lost version.
 - **`tests/test_checker.py` pins the arithmetic against the crates' own constants**: the
   transports' 15-second timeout in `celebrity` and `norwegian`, `MAX_PAGES` in `celebrity`,
   `DEADLINE` (780 seconds) and `REQUEST_ALLOWANCE` (30) in `norwegian`, and `DYNAMODB_CALL_TIMEOUT`
@@ -447,11 +449,13 @@ them and checks each.
 - **Each has its own log group, `/aws/lambda/<name>`, made by the stack** with a 30-day retention,
   and deleted with the stack.
 - **`itinerarywatch-github-history` is the role `rehearsal-run.yml`, `history-show.yml`,
-  `check-run.yml` and `summary-run.yml` assume.** Its trust policy is the probe invoker's exactly:
-  GitHub's OIDC provider, referenced and not created, main's immutable subject and
-  `sts.amazonaws.com`, both with `StringEquals`, no wildcard, and sessions of one hour at most.
+  `check-run.yml`, `summary-run.yml` and `deploy.yml`'s `sailing-ids` job assume.** Its trust
+  policy is the probe invoker's exactly: GitHub's OIDC provider, referenced and not created, main's
+  immutable subject and `sts.amazonaws.com`, both with `StringEquals`, no wildcard, and sessions of
+  one hour at most.
   **Its one permission is `lambda:InvokeFunction` on the checker's, the rehearsal's, the history
-  function's and, since E0.6-T03-S01, the notifier's ARNs, and nothing else.** The probe's role is
+  function's, since E0.6-T03-S01 the notifier's and since E0.8-T06-S01 the sailing ids'
+  backfill's ARNs, and nothing else.** The probe's role is
   unchanged.
 - **All three roles carry `itinerarywatch-boundary`**, which already allows what each uses
   (`TableData`, which holds `dynamodb:Scan`, `WriteLogs` and `InvokeFunctions`), and the tag
@@ -464,7 +468,7 @@ them and checks each.
 
 | Part | Rehearsal | History |
 | --- | --- | --- |
-| Step 1 empties the table: one `Scan` page and a `DeleteItem` for each of its about 34 items | 30 | Not done |
+| Step 1 empties the table: one `Scan` page and a `DeleteItem` for each of its about 50 items, 16 of them 8 sailings' ids and their lookups since E0.8-T06-S01 | 30 | Not done |
 | Each search's check, as the checker's store budget for one search | 60 for each of its 2 searches | Not done |
 | A search's history: 3 queries and one for each sailing it listed | 30 for each of its 2 searches | 30 for each of a page's at most 10 searches |
 | Once: the start, the client and the answer | 30 | 30 |
@@ -525,7 +529,8 @@ the boundary (`RolesWithBoundary`, `Roles`), all named `itinerarywatch-*`. At ru
   It reads the day's searches from the watches (E0.7-T02-S02).
 - **`ITINERARYWATCH_WEB_ORIGIN` is `webOrigin`, the origin the API's CORS allows**, set since
   E0.8-T03-S02, the story that made the sailing's history page: with it, each summary links every
-  sailing to `<webOrigin>/sailings/<line>/<ship>/<date>` (`crates/README.md`, D124). **A malformed
+  sailing to `<webOrigin>/sailings/<id>`, the id read from the data table's id item, and leaves a
+  sailing with none unlinked (`crates/README.md`, D124, D143). **A malformed
   value fails every run of the notifier** (D124, 2), so **synthesis MUST refuse any `webOrigin`
   that is not `https://` and a lowercase domain name of two or more labels**, ASCII only, the last
   label starting with a letter, with no port, path, query, fragment, trailing slash or whitespace.
@@ -953,6 +958,43 @@ against the statement meant to allow it:
 - **At run time** the boundary's `TableData`, `WriteLogs` and `QueueMessages` (E0.7-T04-S01)
   allow what the role uses.
 
+### The sailing ids' backfill (E0.8-T06-S01, D143)
+
+- **`itinerarywatch-sailing-ids` is a Rust Lambda function**, built from
+  `crates/sailing-ids-lambda` with `--bin sailing-ids-lambda`, on `provided.al2023` on arm64, with
+  256 MB and a 900-second timeout. **Its payload MUST be exactly `{"backfill":true}`**, and it
+  refuses any other. It finds every sailing in `itinerarywatch-data` by its first version, with one
+  `Scan` filtered on `begins_with(pk, :sailing) AND sk = :first` and `pk` alone projected, gives
+  each one with no id its id by D104's identity pattern, as a check does, and answers counts only,
+  `{"sailings", "made", "found"}`. `crates/README.md` says more.
+- **Its environment is the checker's table, `ITINERARYWATCH_TABLE`, and nothing else.** Its
+  reserved concurrency is 1, and its asynchronous retries are off
+  (`AWS::Lambda::EventInvokeConfig`, `MaximumRetryAttempts` 0): `deploy.yml` invokes it
+  synchronously, once a deploy.
+- **Its execution role, `itinerarywatch-sailing-ids-execution`, MAY call `dynamodb:Scan`,
+  `dynamodb:GetItem`, `dynamodb:PutItem` and `dynamodb:DeleteItem` on the data table and write its
+  own log group, and nothing else** (D143, 4). **It cannot reach the rehearsal's table.** Giving
+  the checker the backfill instead was refused, since it would add `Scan` to the checker's role.
+- **Its log group, `/aws/lambda/itinerarywatch-sailing-ids`, is made by the stack** with a 30-day
+  retention, and deleted with the stack.
+- **`itinerarywatch-github-history` MAY invoke it**, for `deploy.yml`'s `sailing-ids` job
+  ("Deploys").
+- **Its timeout is Lambda's longest, 900 seconds**: its time is one `Scan`, a call a page, and at
+  most five calls a sailing, each bounded at 15 seconds with its retries. 900 seconds holds 58
+  calls at their full 15, and thousands at the tens of milliseconds a call takes within the region.
+  After the first run a run is the `Scan` and one `GetItem` a sailing. **A run cut off keeps the
+  ids it made**, and the job run again finishes the rest. `tests/test_sailing_ids.py` pins the
+  function, its role, its log group and the figures.
+
+#### No policy change for the backfill
+
+**The execution policy and the boundary needed no widening** (D143). Its resources are of the kinds
+the other functions already have, under the project's prefix: a function with a reserved
+concurrency and an asynchronous invocation's settings (`Functions`), a log group (`LogGroups`), and
+a role with inline policies and the boundary (`RolesWithBoundary`, `Roles`, `PassRoles`). The
+boundary's `TableData` already holds `dynamodb:Scan` on `itinerarywatch-*` tables, and its
+`WriteLogs` and `InvokeFunctions` the rest. `tests/test_policies.py` passes unchanged.
+
 ## The execution policy and the boundary (D47)
 
 **Three customer-managed IAM policies, kept in `policies/`, hold ItineraryWatch to its own services
@@ -1202,10 +1244,21 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   **It MUST run on `infra/`'s pinned Python, through `uv`**, never the runner's `python3`, which
   MAY be older than the script's syntax allows.
 
-- **A second job, `web`, then builds the web app in `web/` and deploys it to Cloudflare Workers**
+- **A second job, `sailing-ids`, then gives every sailing in the data table its id** (E0.8-T06-S01,
+  D143 5): it `needs:` the AWS job, and invokes `itinerarywatch-sailing-ids` once, synchronously,
+  with exactly `{"backfill":true}`, through `itinerarywatch-github-history`, whose role ARN it
+  builds from the repository secret `AWS_ACCOUNT_ID`, masked. Its permissions are
+  `id-token: write` and `contents: read`; **it MUST NOT name an `environment:`**, which would
+  change its OIDC subject and so be refused. The AWS CLI makes one attempt, with a read timeout of
+  930 seconds, longer than the function's 900. **It fails when the invoke's status is not 200, when
+  the function errs, or when the answer is not the counts**, and prints only the counts, never the
+  answer. It runs on every deploy and finds nothing to do after the first, since a sailing that
+  has its id keeps it; a later story MAY remove it.
+- **A third job, `web`, then builds the web app in `web/` and deploys it to Cloudflare Workers**
   (E0.8-T01-S01, D40, D120 3): `npm ci --ignore-scripts`, `npm run build`,
   `npm run check:headers` and `npm run deploy`, which runs `wrangler deploy`. It `needs:` the AWS
-  job, so it runs only when that job succeeded, after the API's CORS is live. **It MUST hold no AWS
+  job and `sailing-ids`, so it runs only when both succeeded, after the API's CORS is live and
+  every sailing has the id the web app links it by (D143 5). **It MUST hold no AWS
   credential and no OIDC token**: its permissions are `contents: read` alone, and it has its own
   checkout and Node. `configure-aws-credentials` exports the role's keys to every later step of
   its own job, so the web build, which runs the code of hundreds of npm packages, MUST NOT run in
@@ -1213,9 +1266,9 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
 - **Only `itinerarywatch-app` is deployed.** The job MUST NOT use `--all` and MUST NOT name
   `itinerarywatch-deploy-role`: that stack holds the role the job assumes, and CI MUST NOT change
   its own access. A change to it is Terry's, as in step 6 above.
-- **The job MUST NOT name a GitHub environment**, because the role's trust policy accepts only the
-  `sub` of a job with none (see "What is here"). It holds `id-token: write` and `contents: read`
-  and nothing else.
+- **No job MAY name a GitHub environment**, because each role's trust policy accepts only the
+  `sub` of a job with none (see "What is here"); `tests/test_workflows.py` checks every job. The
+  AWS job and `sailing-ids` each hold `id-token: write` and `contents: read` and nothing else.
 - **A running deploy is never cancelled by a later push**: the workflow's concurrency group queues
   the next push behind it, and GitHub keeps at most one waiting, the newest. The job's 30-minute
   timeout does stop the CDK CLI, but not CloudFormation, which finishes or rolls back the stack on
@@ -1276,8 +1329,8 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
   CLI takes the account from the credentials. **Each workflow that invokes a function builds its
   role's ARN from it**, `arn:aws:iam::<account>:role/<role>`. GitHub masks a secret everywhere, so
   the logs show it only as `***`. The role is `itinerarywatch-github-probe` for `probe-run.yml`, and
-  `itinerarywatch-github-history` for `check-run.yml`, `rehearsal-run.yml`, `history-show.yml` and
-  `summary-run.yml`.
+  `itinerarywatch-github-history` for `check-run.yml`, `rehearsal-run.yml`, `history-show.yml`,
+  `summary-run.yml` and `deploy.yml`'s `sailing-ids` job.
   It MUST NOT be used to put an account into the CDK app's environment.
 - **The two AWS values are secrets, not variables** (step 8, D92). Neither is a credential, but
   the repository is public (D92), and a variable is printed in clear in every log that reads it,
@@ -1323,8 +1376,8 @@ bootstrap and the deploy-role stack himself (D43, D48); CI deploys only what is 
 **Run these from `infra/`.** CI runs the same on each pull request (`.github/workflows/infra.yml`),
 and a finding MUST fail it (D30).
 
-**`cdk synth` builds the probe, the checker, the rehearsal, the history function, the notifier
-and the API**, so it
+**`cdk synth` builds the probe, the checker, the dispatcher, the rehearsal, the history function,
+the notifier, the API and the sailing ids' backfill**, so it
 needs the Rust toolchain that `crates/rust-toolchain.toml` pins and `cargo-lambda` 1.9.2 on the
 `PATH` (`crates/README.md` says how to install them). **On the agentspace host it MUST run with
 the worktree's own `CARGO_TARGET_DIR`** (D73, AGENTS.md), such as

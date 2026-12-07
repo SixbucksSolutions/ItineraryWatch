@@ -72,7 +72,7 @@ use aws_sdk_dynamodb::config::timeout::TimeoutConfig;
 use aws_sdk_dynamodb::config::{BehaviorVersion, Credentials, Region};
 use celebrity::CelebrityAdapter;
 use checker::{CheckError, Clock, check_search};
-use history::{Change, CheckRecord, SearchId, Store, UtcSeconds};
+use history::{Change, CheckRecord, SailingIdStore, SearchId, UtcSeconds};
 use norwegian::{MonotonicClock, NorwegianAdapter};
 use sailing::{
     Adapter, CruiseLine, Date, Fetch, FetchError, HttpRequest, HttpResponse, ReadError, Sailing,
@@ -271,8 +271,9 @@ pub fn utc_day(now: UtcSeconds) -> Option<Date> {
     utc::iso8601(instant).get(..10)?.parse().ok()
 }
 
-/// A history store that also keeps each search's `META` item.
-pub trait SearchStore: Store {
+/// A history store that also keeps each search's `META` item, and makes each sailing's id
+/// (`history::SailingIdStore`, E0.8-T06-S01), which a check makes for each sailing it lists.
+pub trait SearchStore: SailingIdStore {
     /// Puts the search's `META` item, whole: its cruise line and URL. MUST be safe to repeat.
     ///
     /// # Errors

@@ -6,8 +6,8 @@ use std::fmt;
 use sailing::{Date, Sailing, SailingKey};
 
 use crate::{
-    Change, Check, CheckRecord, CompareError, Listing, Outcome, SearchId, SearchState, Version,
-    Write, compare, seen_versions_to_read,
+    Change, Check, CheckRecord, CompareError, Listing, Outcome, SailingIdStore, SearchId,
+    SearchState, Version, Write, compare, ensure_sailing_id, seen_versions_to_read,
 };
 
 /// Where the history is kept: the in-memory [`MemoryStore`](crate::MemoryStore) here, and T02's
@@ -186,9 +186,15 @@ impl<E: std::error::Error + 'static> std::error::Error for RecordError<E> {
 }
 
 /// Records one check of a search: reads its state, the latest versions of the sailings it read and
-/// the versions the search saw where they are not the latest, compares with [`compare`], and
-/// writes in order, the check last and only if none exists for its day. Returns the changes it
+/// the versions the search saw where they are not the latest, compares with [`compare`], **makes
+/// the id of each sailing a read lists that has none** ([`ensure_sailing_id`], E0.8-T06-S01, D143),
+/// and writes in order, the check last and only if none exists for its day. Returns the changes it
 /// reported, which are none for a baseline or a failed check.
+///
+/// **The ids come before every other write**, so that a listed sailing never lacks an id: an id
+/// that cannot be read or made is [`RecordError::Store`], and the check's versions, listings,
+/// changes and check are not written, as after any other store error, so that the next check
+/// makes it. Making an id is safe to repeat, as every write before the check MUST be.
 ///
 /// # Errors
 ///
@@ -197,8 +203,8 @@ impl<E: std::error::Error + 'static> std::error::Error for RecordError<E> {
 /// found before anything is written; [`RecordError::AlreadyChecked`] also when the conditional
 /// write of the check finds one, after the other writes; [`RecordError::Inconsistent`] when the
 /// store lacks a version the comparison needs, before anything is written; [`RecordError::Store`]
-/// when a read or a write fails.
-pub fn record_check<S: Store>(
+/// when a read or a write fails, a sailing's id among them.
+pub fn record_check<S: SailingIdStore>(
     store: &mut S,
     search: &SearchId,
     check: &Check,
@@ -237,6 +243,9 @@ pub fn record_check<S: Store>(
     let mut changes = Vec::new();
     let writes =
         compare(search, &state, &latest, &seen, check).map_err(RecordError::Inconsistent)?;
+    for key in &keys {
+        ensure_sailing_id(store, key).map_err(RecordError::Store)?;
+    }
     for write in writes {
         match &write {
             Write::Check(record) => {
@@ -266,8 +275,8 @@ mod tests {
 
     use super::{RecordError, Store, record_check};
     use crate::{
-        Change, ChangeKind, Check, CheckRecord, MemoryError, MemoryStore, Outcome, SearchId,
-        SearchState, UtcSeconds, Version,
+        Change, ChangeKind, Check, CheckRecord, MemoryError, MemoryStore, Outcome, SailingIds,
+        SearchId, SearchState, UtcSeconds, Version, sailing_by_id,
     };
 
     fn sailing(departure: u8, port: &str) -> Sailing {
@@ -345,6 +354,9 @@ mod tests {
         changes: Vec<Change>,
         state: SearchState,
         versions: Vec<Vec<Version>>,
+        /// For each sailing, whether it has an id that its lookup gives back. The ids are random,
+        /// so two runs compare by this, never by the ids themselves.
+        ids: Vec<bool>,
     }
 
     fn snapshot(store: &MemoryStore) -> Snapshot {
@@ -355,6 +367,17 @@ mod tests {
             versions: keys()
                 .iter()
                 .map(|key| store.versions(key).expect("Readable"))
+                .collect(),
+            ids: keys()
+                .iter()
+                .map(|key| {
+                    store
+                        .sailing_id(key)
+                        .expect("Readable")
+                        .is_some_and(|sailing| {
+                            sailing_by_id(store, sailing).expect("Readable").as_ref() == Some(key)
+                        })
+                })
                 .collect(),
         }
     }
@@ -492,6 +515,11 @@ mod tests {
                             (read(index, day_of(index, 2)), None),
                         ],
                     );
+                    // A retry finds the ids the first attempt made, so it takes fewer writes than a
+                    // whole check, and a cut after all of them cuts nothing: its check is stored.
+                    if got.checks.iter().any(|check| check.day == day_of(index, 1)) {
+                        continue;
+                    }
                     assert_eq!(
                         got, expected,
                         "Check {index} cut after {first}, then {second} writes"
@@ -577,6 +605,48 @@ mod tests {
             assert_eq!(listing.version_seen, 1, "Cut after {cut}");
             assert_eq!(listing.last_listed(), Some(day(1)));
         }
+    }
+
+    #[test]
+    fn every_sailing_a_check_lists_gets_one_id_that_never_changes() {
+        let mut store = MemoryStore::new();
+        record_check(&mut store, &id(), &read(0, day(1))).expect("Stored");
+        let first = snapshot(&store).ids;
+        assert_eq!(
+            first,
+            [true, true, false],
+            "A and B are listed, C is not yet"
+        );
+        let a = store.sailing_id(&keys()[0]).expect("Readable");
+        let b = store.sailing_id(&keys()[1]).expect("Readable");
+        assert_ne!(a, b);
+        // A changed, B removed and C new: A keeps its id, B keeps its own, and C gets one.
+        record_check(&mut store, &id(), &read(1, day(11))).expect("Stored");
+        assert_eq!(snapshot(&store).ids, [true, true, true]);
+        assert_eq!(store.sailing_id(&keys()[0]).expect("Readable"), a);
+        assert_eq!(store.sailing_id(&keys()[1]).expect("Readable"), b);
+        // A failed check makes no id and writes nothing else but its check.
+        let writes = store.writes();
+        record_check(&mut store, &id(), &failed(day(12))).expect("Stored");
+        assert_eq!(store.writes(), writes + 1);
+    }
+
+    #[test]
+    fn a_check_whose_id_cannot_be_made_writes_nothing_after_it() {
+        let mut store = MemoryStore::new();
+        // The first sailing's id item is refused and then not found: an id that cannot be settled.
+        store.race_next_sailing_id(crate::IdRace::Vanish);
+        assert!(matches!(
+            record_check(&mut store, &id(), &read(0, day(1))),
+            Err(RecordError::Store(MemoryError::SailingIdUnsettled))
+        ));
+        let after = snapshot(&store);
+        assert_eq!(after.checks, Vec::new());
+        assert_eq!(after.versions, vec![Vec::new(); 3]);
+        assert!(after.state.listings.is_empty());
+        // The next check makes the ids and the rest.
+        record_check(&mut store, &id(), &read(0, day(1))).expect("Stored");
+        assert_eq!(snapshot(&store).ids, [true, true, false]);
     }
 
     #[test]

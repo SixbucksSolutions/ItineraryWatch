@@ -120,7 +120,9 @@ def test_the_stack_holds_the_probe_the_checker_and_nothing_else() -> None:
     and the API's HTTP API, integration, route and stage, its function, its permission for API
     Gateway, its log group and its role, with no custom domain while no certificate id is given
     (E0.7-T04-S02), and its asynchronous invocation's settings, its warming schedule and that
-    schedule's role (E0.8-T02-S03), which `test_api.py` checks.
+    schedule's role (E0.8-T02-S03), which `test_api.py` checks; and the sailing ids' backfill's
+    function, its asynchronous invocation's settings, its log group and its role (E0.8-T06-S01),
+    which `test_sailing_ids.py` checks.
     """
     resources = _template().to_json()["Resources"].values()
     assert sorted(resource["Type"] for resource in resources) == [
@@ -130,12 +132,12 @@ def test_the_stack_holds_the_probe_the_checker_and_nothing_else() -> None:
         "AWS::ApiGatewayV2::Stage",
         "AWS::DynamoDB::Table",
         "AWS::DynamoDB::Table",
-        *["AWS::IAM::Role"] * 12,
-        *["AWS::Lambda::EventInvokeConfig"] * 5,
+        *["AWS::IAM::Role"] * 13,
+        *["AWS::Lambda::EventInvokeConfig"] * 6,
         "AWS::Lambda::EventSourceMapping",
-        *["AWS::Lambda::Function"] * 7,
+        *["AWS::Lambda::Function"] * 8,
         "AWS::Lambda::Permission",
-        *["AWS::Logs::LogGroup"] * 7,
+        *["AWS::Logs::LogGroup"] * 8,
         "AWS::SES::EmailIdentity",
         *["AWS::SQS::Queue"] * 2,
         *["AWS::Scheduler::Schedule"] * 3,
