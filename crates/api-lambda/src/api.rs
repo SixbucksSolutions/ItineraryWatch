@@ -10,6 +10,7 @@ use account::{AccountStore, MadeUser, TimeZone, User, UserId};
 use dispatcher_lambda::{Failed, Queue};
 use history::SailingIds;
 use serde_json::{Map, Value, json};
+use store::SettingsStore;
 use watch::{EmailAddress, OwnedWatchStore, Watch};
 
 use crate::config::{ConfigError, TokenSettings};
@@ -247,14 +248,19 @@ impl Api {
 
     /// Answers one request at `now`, in Unix seconds, over the users in `accounts`, the watches in
     /// `watches`, the searches' and sailings' history in `history`, which it only reads, and the
-    /// checks queue `queue`. **It never panics on any input; a store error is a 500 with no
-    /// detail.**
-    pub fn handle<A, W, H, Q>(
+    /// checks queue `queue`, and the instance's settings in `settings` (E0.9-T02-S03, D152). **It
+    /// never panics on any input; a store error is a 500 with no detail.**
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Each store and the queue is one argument, as D152's design gives the handler"
+    )]
+    pub fn handle<A, W, H, Q, S>(
         &self,
         accounts: &mut A,
         watches: &mut W,
         history: &H,
         queue: &mut Q,
+        settings: &mut S,
         request: &ApiRequest,
         now: u64,
     ) -> ApiResponse
@@ -263,18 +269,28 @@ impl Api {
         W: OwnedWatchStore,
         H: SailingIds,
         Q: Queue,
+        S: SettingsStore,
     {
-        self.respond(accounts, watches, history, queue, request, now)
+        self.respond(accounts, watches, history, queue, settings, request, now)
             .response
     }
 
     /// Answers one request as [`Api::handle`] does, with what the log line needs.
-    pub fn respond<A, W, H, Q>(
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Each store and the queue is one argument, as D152's design gives the handler"
+    )]
+    #[expect(
+        unused_variables,
+        reason = "The settings are read by the queue-at-once of a watch's write, which E0.9-T02-S03's next commit adds"
+    )]
+    pub fn respond<A, W, H, Q, S>(
         &self,
         accounts: &mut A,
         watches: &mut W,
         history: &H,
         queue: &mut Q,
+        settings: &mut S,
         request: &ApiRequest,
         now: u64,
     ) -> Handled
@@ -283,6 +299,7 @@ impl Api {
         W: OwnedWatchStore,
         H: SailingIds,
         Q: Queue,
+        S: SettingsStore,
     {
         let route = route(&request.path);
         // The preflight comes first, on every path, an unknown one included (D152).
@@ -766,11 +783,13 @@ mod tests {
         let mut watches = watch::MemoryWatchStore::new();
         let history = history::MemoryStore::new();
         let mut queue = NoQueue;
+        let mut settings = store::MemorySettingsStore::new();
         let elsewhere = api.handle(
             &mut accounts,
             &mut watches,
             &history,
             &mut queue,
+            &mut settings,
             &admin_request_with(None),
             NOW,
         );

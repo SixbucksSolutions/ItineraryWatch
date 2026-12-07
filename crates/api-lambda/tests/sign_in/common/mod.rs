@@ -20,6 +20,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use dispatcher_lambda::{Delivery, Message, Queue};
 use history::MemoryStore;
 use serde_json::{Map, Value, json};
+use store::MemorySettingsStore;
 use watch::MemoryWatchStore;
 
 /// The issuer every good token names.
@@ -469,6 +470,9 @@ pub(crate) struct Harness<A: AccountStore = MemoryAccountStore> {
     pub(crate) history: MemoryStore,
     /// The checks queue behind it.
     pub(crate) queue: FakeQueue,
+    /// The instance's settings behind it (E0.9-T02-S03): the item `SETTINGS`, `META`, or none,
+    /// which a test seeds, or makes unreadable with `MemorySettingsStore::with_item`.
+    pub(crate) settings: MemorySettingsStore,
 }
 
 impl Harness<MemoryAccountStore> {
@@ -488,6 +492,7 @@ impl<A: AccountStore> Harness<A> {
             watches: MemoryWatchStore::new(),
             history: MemoryStore::new(),
             queue: FakeQueue::default(),
+            settings: MemorySettingsStore::new(),
         }
     }
 
@@ -498,6 +503,7 @@ impl<A: AccountStore> Harness<A> {
             &mut self.watches,
             &self.history,
             &mut self.queue,
+            &mut self.settings,
             request,
             NOW,
         );
@@ -513,6 +519,7 @@ impl<A: AccountStore> Harness<A> {
             &mut self.watches,
             &self.history,
             &mut self.queue,
+            &mut self.settings,
             request,
             NOW,
         );

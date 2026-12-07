@@ -60,6 +60,7 @@ fn record(store: &mut MemoryStore, search: &str, on: u8, outcome: Outcome) -> Ve
         day: day(on),
         read_at: ten_am(on),
         requests: 1,
+        elapsed_ms: None,
         outcome,
     };
     record_check(store, &id(search), &check).expect("The check is recorded")

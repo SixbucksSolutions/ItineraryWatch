@@ -687,6 +687,7 @@ fn every_outcome() -> HandResponse {
                 day: day(1),
                 read_at: ten_am(1),
                 requests: 1,
+                elapsed_ms: None,
                 result: CheckResult::Read { sailings: 6 },
             },
             changes: vec![
@@ -700,6 +701,7 @@ fn every_outcome() -> HandResponse {
                 day: day(1),
                 read_at: ten_am(1),
                 requests: 1,
+                elapsed_ms: None,
                 result: CheckResult::Failed(sailing::Failure {
                     reason: FailureReason::OtherMarket,
                     detail: "The sailings read are priced in CAD, not only USD.".to_owned(),
@@ -720,6 +722,7 @@ fn every_outcome() -> HandResponse {
                 day: day(1),
                 read_at: ten_am(1),
                 requests: 2,
+                elapsed_ms: None,
                 result: CheckResult::Failed(sailing::Failure {
                     reason: FailureReason::Unreachable,
                     detail: "Joy's sailings call got no response.".to_owned(),
