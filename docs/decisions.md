@@ -3190,3 +3190,24 @@ merges, with the first real summary's links still to check.
     read both every day. **That leaves Terry's own watch as the only January 2028 search**; he
     moves it to a later month on the web before its sailings sail, and the architect's handoff
     MUST carry that reminder until he has. The rehearsal replays recordings, and its dates stay.
+
+## D148: Epic v0.9's stories, proposed
+
+**The architect, 2026-12-06**, after D147.
+
+- **v0.9's description is in [docs/epics/v0.9.md](epics/v0.9.md)**: eleven stories in five turns,
+  with its plan block, proposed and awaiting Terry's approval.
+- **The architect's design calls in it**, within the roadmap Terry approved (D42) and D147, each of
+  which Terry MAY overrule; the epic gives them in full:
+  - **The claim is `admin`, and only `true` makes an admin**; the API decides from the token alone,
+    and `POST /login` answers `admin` and keeps an `ADMINS`, `USER#<uuid>` item that the notifier
+    Queries.
+  - **The settings are one item, `SETTINGS`, `META`**, its absence the defaults, which the
+    dispatcher reads with a Query.
+  - **A paused line's search is neither queued nor alerted on**, and its alert state is untouched.
+  - **A check records `elapsedMs`**, for each line's time today.
+  - **Four admin routes** under `/admin/`, and the web app's `/admin`.
+  - **The admins' day keeps its `OWNER`, `DAY#` key**, and the `OWNER`, `META` item is read until
+    T02-S02 merges, then deleted by Terry.
+- **Its milestone cap would be 23 hours** (D107). **No turn starts until Terry approves it** (D18,
+  D42), and the `v0.9` milestone starts only then.
