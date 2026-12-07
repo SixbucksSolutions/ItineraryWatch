@@ -3179,3 +3179,8 @@ merges, with the first real summary's links still to check.
    its oldest version that is not the default** (D117), and **`acm:RequestCertificate` is dropped
    from `itinerarywatch-cfn-exec` in the same change** (D115, D117). Not chosen: CDK's default
    administrator role in a dedicated account.
+9. **v0.9 removes the sailing-id backfill**: the function `itinerarywatch-sailing-ids`, its role,
+   `deploy.yml`'s `sailing-ids` job and its function in `itinerarywatch-github-history`'s
+   `InvokeFunction` list (D143, 4 and 5). Terry: "recommendation approved". The checker gives every
+   new sailing its id, a fresh instance's table starts empty, and a sailing with no id is left
+   unlinked with a warning (D141, 4). Its run stays recorded in `docs/runs/v0.8-web-app.md`.
