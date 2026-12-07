@@ -3,7 +3,7 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 > **Written 2026-11-29 by ItineraryWatch's first architect on the host, and kept up to date by each
-> architect since; last at the close of v0.9's T01, on 2026-12-07 about 5:45am EST.** One
+> architect since; last during v0.9's T02, on 2026-12-07 about 10:10am EST.** One
 > architect session works a full day (D64), and Terry runs `/clear` on it between epics (D65), so
 > this file is how the architect starts each epic, in the same session or a new one. It assumes
 > you have read [AGENTS.md](../AGENTS.md). Where this file and AGENTS.md or `docs/decisions.md`
@@ -27,21 +27,21 @@ RFC 2119 keywords; the capitals are load-bearing.
    is done** (D150, D151): PRs #100, #98, #99 and #97 merged by 5:40am EST on 2026-12-07, each
    deploy green. [docs/epics/v0.9.md](epics/v0.9.md); epic card #31 In Progress; T01's cards #89
    to #92 in Ready For Review; T02's to T05's, #93 to #99, in Ready For Work. The `v0.9` milestone
-   runs (cap 28.25 hours, D151). **T01's dev lead is archived and `v0.9-T01` removed; no turn starts
-   until Terry says "Start T02".** Do not lay v0.9 out again.
+   runs (cap 28.25 hours, D151). T01's dev lead is archived and `v0.9-T01` removed. Do not lay
+   v0.9 out again.
 6. **Check the first summary that carries sailing links** (D144, 2; step g of
    [docs/handoff-v0.8-to-v0.9.md](handoff-v0.8-to-v0.9.md)), from the notifier's 10:30am UTC run
    on any day from 2026-12-07, when Terry has one: **each link is an id link, `/sailings/<uuid>`**,
    and opens its sailing's page. Its outcome is added to step g of `docs/runs/v0.8-web-app.md`.
-7. **On Terry's "Start T02"**: ask the keeper for T02's plan lease and its GO-AHEAD, start the dev
-   lead `ItineraryWatch v0.9 T02 dev lead (EC2)` with a full brief ("How the work is run"), check
-   its model and effort (D94), then add `v0.9-T02` (cap 3.75 hours, cards #93 to #95) to
-   `scripts/milestones.json` and tell the keeper. **T02's brief MUST carry D150's points for
-   T02-S01 and T02-S02**: admin paths answer an unserved method and `OPTIONS` as an unknown path
-   does; `PATCH /admin/settings` gives each `SettingsError` its own 400; the notifier skips an
-   `ADMINS` entry whose user is missing or not an admin; and T02-S02 moves
-   `crates/alert/src/zone.rs`'s tests off `America/Denver`. **The `OWNER`, `META` item MUST still
-   be read until T02-S02 merges**, and Terry deletes it after T02's deploy (the epic).
+7. **T02 is running** (Terry's "Start T02" at about 9:45am EST on 2026-12-07): its dev lead
+   `ItineraryWatch v0.9 T02 dev lead (EC2)`, session `local_4c746100-b3f7-4258-bc7b-7257f133afa2`,
+   checked at Opus/high; `v0.9-T02` in `scripts/milestones.json` (cap 3.75 hours, cards #93 to #95
+   In Progress); its brief in `.claude/briefs/v0.9-T02.md`, untracked. Its design calls are D152
+   and D153. **Merge order: S03, then S01, then S02**, each after the one before deploys green.
+   **Terry did D154's Clerk step by 10:06am EST**: the `admin` claim, `{"admin": true}` and one
+   sign-in, and his admin is recorded (a count-only `ADMINS` query printed `1`, D154), so S02 MAY
+   merge in its turn. The `OWNER`, `META` item is read until
+   S02 merges, and Terry deletes it after S02's deploy.
 
 ## How the work is run
 
