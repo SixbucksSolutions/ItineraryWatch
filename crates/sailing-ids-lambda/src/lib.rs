@@ -17,8 +17,9 @@
 //!   id.
 //! - **Its role MAY call `dynamodb:Scan`, `GetItem`, `PutItem` and `DeleteItem` on the data table,
 //!   and nothing else** (D143, 4).
-//! - **The answer is counts only** ([`Backfilled`]), and so is every log line, but a refusal's or
-//!   an error's sentence. It makes no request to a cruise line, and reads no clock.
+//! - **The answer is counts only** ([`Backfilled`]), and so is every log line, but a refusal's
+//!   sentence or a store error's fixed sentence for its kind, which names no sailing. It makes no
+//!   request to a cruise line, and reads no clock.
 //!
 //! ```json
 //! { "sailings": 41, "made": 3, "found": 38 }

@@ -516,8 +516,21 @@ mod tests {
                         ],
                     );
                     // A retry finds the ids the first attempt made, so it takes fewer writes than a
-                    // whole check, and a cut after all of them cuts nothing: its check is stored.
+                    // whole check, and a cut after all of them cuts nothing: its check is stored,
+                    // and the outcome MUST be that of a second attempt not cut at all.
                     if got.checks.iter().any(|check| check.day == day_of(index, 1)) {
+                        let uncut = outcome(
+                            index,
+                            &[
+                                (read(index, day_of(index, 0)), Some(first)),
+                                (read(index, day_of(index, 1)), None),
+                                (read(index, day_of(index, 2)), None),
+                            ],
+                        );
+                        assert_eq!(
+                            got, uncut,
+                            "Check {index} cut after {first}, then not cut by {second} writes"
+                        );
                         continue;
                     }
                     assert_eq!(

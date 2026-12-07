@@ -29,8 +29,9 @@
 # code, on its custom domain `itinerarywatch.com`, whose DNS record Cloudflare makes itself. It runs
 # only once the AWS job and the `sailing-ids` job have succeeded, so the API's CORS is live first,
 # and the web app, which links each sailing by its id, goes live only on a table where every
-# sailing has one (D143 5). It holds no AWS credential and no OIDC token: `configure-aws-credentials` exports the role's keys to every later
-# step of its own job, and the web build runs the code of hundreds of npm packages. It reads two
+# sailing has one (D143 5). It holds no AWS credential and no OIDC token:
+# `configure-aws-credentials` exports the role's keys to every later step of its own job, and the
+# web build runs the code of hundreds of npm packages. It reads two
 # repository secrets, `CLOUDFLARE_WORKERS_TOKEN`, given to wrangler as `CLOUDFLARE_API_TOKEN`, and
 # `CLOUDFLARE_ACCOUNT_ID` (D92), in its last step only. It skips with a notice when either is not
 # set, and succeeds; a failed Cloudflare call fails it. It MUST NOT print either, nor the account's
