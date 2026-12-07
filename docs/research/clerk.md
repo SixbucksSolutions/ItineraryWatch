@@ -598,18 +598,21 @@ interpolated inside a longer string, since "Interpolated shortcodes will always 
 values" (S8).
 
 **When the field is absent: not settled.** The page shows a shortcode whose value the user lacks
-becoming `null`, as `"phone": null` for `{{user.primary_phone_number}}` and `"surname": null` for a
-missing last name, and an unknown shortcode, `{{user.i_dont_exist}}`, left in the token as its own
-text (S8). **It does not say what a dot-notation path into the metadata gives when the metadata
-lacks that field**: `null`, the claim left out, or the shortcode's text are each consistent with
-what it does say. Clerk's role-based access guide puts the whole object in the token,
-`"metadata": "{{user.public_metadata}}"`, and does not say either (S42). **The API does not depend
-on it**: only the JSON value `true` makes an admin, and a missing claim, `null`, `false`, a string
-(the shortcode's own text included) or any other value makes a caller not an admin and refuses no
-token (the epic's design call). Conditional expressions are documented as an alternative,
-`"{{user.public_metadata.admin || false}}"`, which gives "the first operand that does not
-evaluate to `null` or `false`", or the last operand, `false`, when every one does (S8); it is not
-needed, and is Terry's to choose when he adds the claim (E0.9-T04-S01).
+becoming `null`, as `"phone": null` for `{{user.primary_phone_number}}` and `"surname": null` for
+`{{user.last_name}}` (its user evidently has none), and an unknown shortcode,
+`{{user.i_dont_exist}}`, left in the token as its own text (S8). **It does not say what a
+dot-notation path into the metadata gives when the metadata lacks that field**: `null`, the claim
+left out, or the shortcode's text are each consistent with what it does say. Clerk's role-based
+access guide puts the whole object in the token, `"metadata": "{{user.public_metadata}}"`, and does
+not say either (S42). **The API does not depend on it**: only the JSON value `true` makes an admin,
+and a missing claim, `null`, `false`, a string (the shortcode's own text included) or any other
+value makes a caller not an admin and refuses no token (the epic's design call). Conditional
+expressions are documented as an alternative: the page's own example is
+`"{{user.public_metadata.age || user.unsafe_metadata.age || 30 }}"`, and its result is "that of
+the first operand that does not evaluate to `null` or `false`", or the last operand when every one
+does (S8). Applied here, which the page does not show, `"{{user.public_metadata.admin || false}}"`
+would give `false` when the field is absent; it is not needed, and is Terry's to choose when he
+adds the claim (E0.9-T04-S01).
 
 **A claim follows a change of the metadata within about a minute**: "a claim can be up to a
 minute out of date after the underlying data changes" (documented, S7, quoted in section 3). So
