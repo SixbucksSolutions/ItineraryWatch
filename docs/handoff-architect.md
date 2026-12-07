@@ -23,34 +23,15 @@ RFC 2119 keywords; the capitals are load-bearing.
    left unpushed on the host on 2026-12-05.
 4. **Send the keeper one line with `SendMessage`** saying the architect has started, or, after a
    `/clear`, that it is back with fresh context.
-5. **v0.7 is accepted** (D130), its step f written on 2026-12-06.
-6. **Start v0.8's T05, the demo, on Terry's word** ([docs/epics/v0.8.md](epics/v0.8.md), card
-   #87): the architect walks Terry through the deployed web app one step at a time, signing in
-   himself, and its dev lead's runner, record writer and reviewer write
-   `docs/runs/v0.8-web-app.md`, with no address, token or Clerk id. The keeper makes its plan
-   lease, the architect starts its dev lead, checks it at Opus/high (D94), adds `v0.8-T05` to
-   `scripts/milestones.json` and tells the keeper (D82, D84). Then step f: Terry's acceptance.
-   **Terry said "Start T05" at about 5:33pm EST on 2026-12-06**; its brief is at
-   `/home/ubuntu/.cache/itinerarywatch-briefs/t05-brief.md` on the host. The keeper began D80's
-   order for its lease, and on Terry's word **its dev lead, "ItineraryWatch v0.8 T05 dev lead
-   (EC2)", has run since 5:48pm EST at Opus/high**, with `v0.8-T05` in
-   `scripts/milestones.json`. **T04 is live**: #93's code deployed with 1133f02's run at 5:44pm.
-   **The demo's steps a to f passed by 6:47pm EST**, and **T05 is done**: its record, PR #94, is
-   merged as 57ae8c9, #87 is moved to Ready For Review, its dev lead was archived on Terry's
-   "Yes, archive", and `v0.8-T05` is out of `scripts/milestones.json`, the keeper told to send
-   `stop`. **v0.8 is not accepted after T05**: T06 comes first (D141).
-7. **v0.8's T06, sailings by UUIDv4 id, is done** (D140 to D146; E0.8-T06-S01, card #88). PR #95
-   merged as fb9cc31 and deployed at 8:29pm EST on 2026-12-06, its backfill giving all 19 stored
-   sailings ids; Terry's check passed by about 8:52pm; its record, PR #96, merged as d9d976f. Its
-   dev lead was archived on Terry's "Yes, archive", and `v0.8-T06` is out of
-   `scripts/milestones.json`, the keeper told to send `stop`. **v0.8 is accepted** (D146): Terry
-   moved epic #76 and cards #77 to #88 to Completed at 9:06pm EST, and `v0.8` is out of
-   `scripts/milestones.json`, the keeper told to send its `stop`. **v0.9 is next, on Terry's word**
-   ([docs/roadmap.md](roadmap.md)): its epic is proposed before any turn starts (D18, D42).
-8. **Check the first summary that carries sailing links** (D120, 2; D138), due from the notifier's
-   run at 10:30am UTC on 2026-12-07, when Terry has one: **each link is an id link,
-   `/sailings/<uuid>`** (D144, 2), and opens its sailing's page. Its outcome is added to step g of
+5. **v0.7 and v0.8 are accepted** (D130, D146). **Start from
+   [docs/handoff-v0.8-to-v0.9.md](handoff-v0.8-to-v0.9.md)**, which has its own "Start here": v0.8's
+   end, its step g, and v0.9's open questions. No dev lead and no milestone is open.
+6. **Check the first summary that carries sailing links** (D120, 2; D138; D144, 2), due from the
+   notifier's run at 10:30am UTC on 2026-12-07, when Terry has one: **each link is an id link,
+   `/sailings/<uuid>`**, and opens its sailing's page. Its outcome is added to step g of
    `docs/runs/v0.8-web-app.md`.
+7. **Lay out v0.9 with Terry** before any turn starts (D18, D42), from the questions in the
+   handoff above.
 
 ## How the work is run
 
@@ -119,9 +100,11 @@ decision or in AGENTS.md; this list says where.**
 
 ## Where it stands
 
-**As of 2026-12-05, about 6:30pm EST, with v0.7's turns done and its step f due on 2026-12-06;
-v0.8 is not laid out.** The AWS row below is v0.6's: v0.7's changes to it are in
-[docs/handoff-v0.7-to-v0.8.md](handoff-v0.7-to-v0.8.md), "Where v0.7 ended".
+**As of 2026-12-06, about 9:10pm EST, with v0.8 accepted and v0.9 not laid out**; v0.8's end is
+in [docs/handoff-v0.8-to-v0.9.md](handoff-v0.8-to-v0.9.md), "Where v0.8 ended".
+**Earlier, as of 2026-12-05, about 6:30pm EST, with v0.7's turns done.** The AWS row below is
+v0.6's: v0.7's changes to it are in [docs/handoff-v0.7-to-v0.8.md](handoff-v0.7-to-v0.8.md),
+"Where v0.7 ended".
 If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 | What | State |
@@ -144,6 +127,9 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 ## Next
 
+- **Read [docs/handoff-v0.8-to-v0.9.md](handoff-v0.8-to-v0.9.md) first when starting v0.9**: it
+  is v0.8's end, its step g, and v0.9's open questions in one place. **v0.8 is accepted** (D146):
+  Terry completed epic #76 and cards #77 to #88 at 9:06pm EST on 2026-12-06.
 - **Read [docs/handoff-v0.7-to-v0.8.md](handoff-v0.7-to-v0.8.md) first when starting v0.8**: it
   is v0.7's end, its step f, and v0.8's open questions in one place, with its own "Start here".
   [docs/handoff-v0.6-to-v0.7.md](handoff-v0.6-to-v0.7.md) is v0.6's, kept as history.
