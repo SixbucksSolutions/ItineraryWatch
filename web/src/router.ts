@@ -10,7 +10,8 @@
 import { UUID_V4_SOURCE } from "./uuid.ts";
 
 /** The name of each page the app has. */
-export type PageName = "home" | "settings" | "privacy" | "sailing" | "notFound" | WatchPageName;
+export type PageName =
+  "home" | "settings" | "privacy" | "sailing" | "admin" | "notFound" | WatchPageName;
 
 /** The watch pages' names (E0.8-T03-S01): `/watches/new`, `/watches/{id}` and its change. */
 export type WatchPageName = "watchNew" | "watch" | "watchChange";
@@ -42,6 +43,9 @@ const PATTERNS: readonly Pattern[] = [
   // found", and so is D124's old path, `/sailings/{line}/{ship}/{date}`**, with no redirect (D140,
   // 3): the page calls nothing for either.
   { page: "sailing", path: new RegExp(`^/sailings/(?<id>${UUID_V4_SOURCE})$`, "u") },
+  // The admin page (E0.9-T03-S01): `/admin` alone. **To anyone but an admin it is the one "Not
+  // found" page** (D147, 1), which the page itself draws once the session is known.
+  { page: "admin", path: /^\/admin$/u },
 ];
 
 const NOT_FOUND: Route = { page: "notFound", params: {} };

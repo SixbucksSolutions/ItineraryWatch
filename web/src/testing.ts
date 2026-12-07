@@ -70,9 +70,12 @@ export class FakeFetch {
   };
 }
 
-/** A user's JSON as the API answers it, its address made up. */
-export function userJson(timeZone: string | null): Readonly<Record<string, unknown>> {
-  return { id: USER_ID, email: "someone@example.com", timeZone };
+/** A user's JSON as the API answers it, its address made up, an admin only when `admin` says so. */
+export function userJson(
+  timeZone: string | null,
+  admin: unknown = false,
+): Readonly<Record<string, unknown>> {
+  return { id: USER_ID, email: "someone@example.com", timeZone, admin };
 }
 
 /** The API's client over `send`, with tokens from `auth`. */

@@ -59,6 +59,40 @@ describe("Home", () => {
     ]);
   });
 
+  // The link to `/admin` (E0.9-T03-S01): only for a login whose `admin` is the JSON `true`.
+  it("shows the link to /admin to an admin, with no second call", async () => {
+    const fake = new FakeFetch(
+      { status: 200, body: userJson(null, true) },
+      { status: 200, body: { watches: [] } },
+    );
+    expect(await started(new FakeClerk(true), fake.fetch)).toEqual([
+      expect.objectContaining({ signedIn: true, admin: true }),
+    ]);
+    expect(fake.sent).toHaveLength(2);
+  });
+
+  it.each([false, null, "true", 1, undefined])(
+    "shows no link to /admin for a login whose admin is %j",
+    async (admin: unknown) => {
+      const fake = new FakeFetch(
+        { status: 200, body: userJson(null, admin) },
+        { status: 200, body: { watches: [] } },
+      );
+      expect(await started(new FakeClerk(true), fake.fetch)).toEqual([
+        expect.objectContaining({ signedIn: true, admin: false }),
+      ]);
+    },
+  );
+
+  it("shows no link to /admin once the sign-in has ended", async () => {
+    const clerk = new FakeClerk(true);
+    clerk.tokensLeft = 1;
+    const fake = new FakeFetch({ status: 200, body: userJson(null, true) });
+    expect(await started(clerk, fake.fetch)).toEqual([
+      expect.objectContaining({ signedIn: false, admin: false, canSignIn: true }),
+    ]);
+  });
+
   it("says a user has no watches yet", async () => {
     const fake = new FakeFetch(LOGIN, { status: 200, body: { watches: [] } });
     expect(await started(new FakeClerk(true), fake.fetch)).toEqual([
