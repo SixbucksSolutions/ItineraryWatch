@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 
 use checker::CheckError;
 use history::{
-    Change, CheckRecord, MemoryError, MemoryStore, SearchId, SearchState, Store, Version, Write,
+    Change, CheckRecord, MemoryError, MemoryStore, SailingIdStore, SailingIds, SearchId,
+    SearchState, Store, Uuid, Version, Write,
 };
 use sailing::{Date, SailingKey};
 
@@ -101,6 +102,34 @@ impl Store for Faulty {
 
     fn versions(&self, key: &SailingKey) -> Result<Vec<Version>, Self::Error> {
         self.inner.versions(key)
+    }
+}
+
+impl SailingIds for Faulty {
+    fn sailing_id(&self, key: &SailingKey) -> Result<Option<Uuid>, MemoryError> {
+        self.inner.sailing_id(key)
+    }
+
+    fn sailing_lookup(&self, id: Uuid) -> Result<Option<SailingKey>, MemoryError> {
+        self.inner.sailing_lookup(id)
+    }
+}
+
+impl SailingIdStore for Faulty {
+    fn put_sailing_lookup(&mut self, id: Uuid, key: &SailingKey) -> Result<bool, MemoryError> {
+        self.inner.put_sailing_lookup(id, key)
+    }
+
+    fn put_sailing_id(&mut self, key: &SailingKey, id: Uuid) -> Result<bool, MemoryError> {
+        self.inner.put_sailing_id(key, id)
+    }
+
+    fn delete_sailing_lookup(&mut self, id: Uuid) -> Result<(), MemoryError> {
+        self.inner.delete_sailing_lookup(id)
+    }
+
+    fn unsettled_sailing_id(key: &SailingKey) -> MemoryError {
+        MemoryStore::unsettled_sailing_id(key)
     }
 }
 

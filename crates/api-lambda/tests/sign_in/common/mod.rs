@@ -585,7 +585,7 @@ fn facts_of(request: &ApiRequest) -> TokenFacts {
 /// none holds the token, its parts, the subject or a store's error text.
 ///
 /// **The cache header is `private, no-store`, but for a sailing's history**: a 200 of
-/// `GET /sailings/{line}/{ship}/{date}` carries `private, max-age=<n>`, `n` the seconds until the
+/// `GET /sailings/{id}` carries `private, max-age=<n>`, `n` the seconds until the
 /// next 12:00:00 UTC (D83, D120, 8), which is from 1 to 86,400.
 pub(crate) fn check_every_response(request: &ApiRequest, response: &ApiResponse) {
     let context = format!(

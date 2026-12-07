@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { type Fetch, WORDS, wordsFor } from "./api.ts";
 import { authOf } from "./auth.ts";
 import { FakeClerk } from "./fake-clerk.ts";
-import { API_ORIGIN, FakeFetch, fakeApi } from "./testing.ts";
+import { API_ORIGIN, FakeFetch, fakeApi, SAILING_ID } from "./testing.ts";
 import {
   checkOf,
   lineName,
@@ -31,6 +31,7 @@ const WATCH: Watch = {
 };
 
 const SAILING = {
+  id: SAILING_ID,
   line: "celebrity",
   ship: "Celebrity Made Up",
   date: "2029-03-14",
@@ -211,6 +212,13 @@ describe("the readers", () => {
     expect(checkOf(value)).toBeUndefined();
   });
 
+  // A sailing with no id is read, to be shown with no link (D143 6).
+  it("reads a sailing whose id is null", () => {
+    expect(listedSailingOf({ ...SAILING, id: null })).toEqual(
+      expect.objectContaining({ id: null, ship: "Celebrity Made Up" }),
+    );
+  });
+
   it("reads a sailing never listed with no days", () => {
     expect(listedSailingOf({ ...SAILING, firstListed: null, lastListed: null })).toEqual(
       expect.objectContaining({ firstListed: null, lastListed: null }),
@@ -218,6 +226,13 @@ describe("the readers", () => {
   });
 
   it.each([
+    { ...SAILING, id: undefined },
+    { ...SAILING, id: "" },
+    { ...SAILING, id: SAILING_ID.toUpperCase() },
+    { ...SAILING, id: "7c9e6679-7425-10de-944b-e07fc1f90ae7" },
+    { ...SAILING, id: "7c9e6679-7425-40de-c44b-e07fc1f90ae7" },
+    { ...SAILING, id: `${SAILING_ID}/x` },
+    { ...SAILING, id: 1 },
     { ...SAILING, line: "carnival" },
     { ...SAILING, ship: "" },
     { ...SAILING, date: "2029-3-14" },

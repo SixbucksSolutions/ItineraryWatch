@@ -28,8 +28,8 @@ use std::fmt::Write as _;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use history::{
-    Change, Check, CheckRecord, CompareError, Outcome, RecordError, SearchId, Store, UtcSeconds,
-    check_record, record_check,
+    Change, Check, CheckRecord, CompareError, Outcome, RecordError, SailingIdStore, SearchId,
+    UtcSeconds, check_record, record_check,
 };
 use sailing::{Adapter, Date, Fetch, FetchError, HttpRequest, HttpResponse, ReadError};
 use sha2::{Digest, Sha256};
@@ -188,7 +188,8 @@ impl Fetch for Counting<'_> {
 /// One check of one search for the UTC day `day`: its canonical form and id; refused, before any
 /// request, when the day is already checked or is not after the last successful check; otherwise
 /// one read through `adapter` and `fetch`, its requests counted and `read_at` taken from `clock`
-/// as the read starts, then [`history::record_check`].
+/// as the read starts, then [`history::record_check`], which makes the id of each sailing the read
+/// lists that has none (E0.8-T06-S01).
 ///
 /// # Errors
 ///
@@ -199,7 +200,7 @@ impl Fetch for Counting<'_> {
 /// [`CheckError::AlreadyChecked`] when the conditional write of the check finds one,
 /// [`CheckError::Inconsistent`] and [`CheckError::Store`]. A failed read is not an error: it is
 /// recorded, and returned in [`Checked::record`].
-pub fn check_search<S: Store>(
+pub fn check_search<S: SailingIdStore>(
     store: &mut S,
     adapter: &dyn Adapter,
     search_url: &str,

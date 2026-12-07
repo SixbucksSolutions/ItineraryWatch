@@ -1,9 +1,11 @@
 //! A snapshot of everything a store holds about some searches and sailings, read through every
-//! read method of `history::Store`, so that two stores can be compared value for value.
+//! read method of `history::Store`, so that two stores can be compared value for value, and
+//! whether each sailing has an id its lookup gives back (`history::SailingIds`), since two stores'
+//! random ids can only be compared so.
 
 use std::collections::BTreeMap;
 
-use history::{Change, CheckRecord, SearchId, SearchState, Store, Version};
+use history::{Change, CheckRecord, SailingIds, SearchId, SearchState, Version, sailing_by_id};
 use sailing::{Date, SailingKey};
 
 /// What a store returns for each of its read methods.
@@ -19,6 +21,17 @@ pub(crate) struct Snapshot {
     latest: BTreeMap<SailingKey, Version>,
     /// For each sailing and each number from 1 to 5: the version, if stored.
     versions_by_number: Vec<Vec<Option<Version>>>,
+    /// For each sailing: whether it has an id, which its lookup gives back.
+    ids: Vec<bool>,
+}
+
+impl Snapshot {
+    /// Whether any search's checks hold one for `day`.
+    pub(crate) fn has_check(&self, day: Date) -> bool {
+        self.searches
+            .iter()
+            .any(|(checks, _, _)| checks.iter().any(|check| check.day == day))
+    }
 }
 
 /// The snapshot of `store`: each read method, for `searches`, `keys` and `days`.
@@ -26,7 +39,7 @@ pub(crate) struct Snapshot {
 /// # Panics
 ///
 /// When a read fails.
-pub(crate) fn snapshot<S: Store>(
+pub(crate) fn snapshot<S: SailingIds>(
     store: &S,
     searches: &[SearchId],
     keys: &[SailingKey],
@@ -64,6 +77,17 @@ pub(crate) fn snapshot<S: Store>(
                 (1..=5)
                     .map(|number| store.version(key, number).expect("The version reads"))
                     .collect()
+            })
+            .collect(),
+        ids: keys
+            .iter()
+            .map(|key| {
+                store
+                    .sailing_id(key)
+                    .expect("The id reads")
+                    .is_some_and(|id| {
+                        sailing_by_id(store, id).expect("The lookup reads").as_ref() == Some(key)
+                    })
             })
             .collect(),
     }

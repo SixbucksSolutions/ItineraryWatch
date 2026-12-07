@@ -11,14 +11,17 @@ by the application stack (E0.4-T01-S03); [infra/README.md](../infra/README.md), 
 says how.
 
 - **The table is keyed by two strings, `pk` (partition) and `sk` (sort), and has no index.** Every
-  read in this epic is a `GetItem` or a `Query` on one `pk`, so none is needed.
+  read in this epic is a `GetItem` or a `Query` on one `pk`, so none is needed. The one exception
+  since E0.8-T06-S01 is the sailing ids' backfill, which finds every sailing with one `Scan`
+  ("A sailing's id and its lookup"), and needs no index either.
 - **The rehearsal's table, `itinerarywatch-rehearsal`, MUST have the same layout**, so that the
   same store code reads and writes both. The rehearsal's step 1 empties it by deleting every item.
 - **v0.6's watches, owner and days go into the same table** (E0.6-T01-S03, D96), and so do v0.7's
   accounts (E0.7-T01-S02, D104), under prefixes of their own; **v0.7 changes a watch to an owned
   one** (D104). **No item MAY use a `pk` other than `SEARCH#<id>` and `SAILING#<sailing key>`
-  (v0.4), `WATCHES`, `WATCH#<id>` and `OWNER` (v0.6), and `USER#<uuid>` and
-  `IDENTITY#<provider>|<id>` (v0.7)**; a later epic adds its own prefix here before it writes one.
+  (v0.4), `WATCHES`, `WATCH#<id>` and `OWNER` (v0.6), `USER#<uuid>` and
+  `IDENTITY#<provider>|<id>` (v0.7), and `SAILINGID#<uuid>` (v0.8, E0.8-T06-S01, D143)**; a later
+  epic adds its own prefix here before it writes one.
 
 ## The items
 
@@ -30,6 +33,8 @@ says how.
 | A listing | `SEARCH#<id>` | `LISTED#<sailing key>` | When the search first and last listed the sailing, the version it last saw, and each span it was listed, so a sailing removed and listed again keeps both |
 | A change | `SEARCH#<id>` | `CHANGE#<YYYY-MM-DD>#<sailing key>` | `new`, `changed` or `removed`, with the versions before and after, for v0.6's summary |
 | A version | `SAILING#<sailing key>` | `V#<nnnnnn>` | One version of the sailing's record (D57, D59) in the `sailing` crate's JSON, when it was first and last read |
+| A sailing's id | `SAILING#<sailing key>` | `ID` | The sailing's UUIDv4 id and its key; the commit point of making the id (E0.8-T06-S01, D140, D143) |
+| A sailing's lookup | `SAILINGID#<uuid>` | `META` | The same id and key, so that a sailing is found by its id; read only through its id item (D143) |
 | A search's alert state | `SEARCH#<id>` | `ALERT` | Whether the search's last decided day was failing, and the facts the owner's alert needs the next day (E0.6-T01-S03) |
 | A watch | `WATCHES` | `WATCH#<watch id>` | Its title, its searches, and its recipients (v0.6, put by Terry, D96) or its owner (v0.7, put by the API, D104) |
 | The owner | `OWNER` | `META` | The owner's address and time zone, and from v0.7 the owner's `userId`; put by Terry (D96) |
@@ -67,9 +72,9 @@ says how.
   a watch whose `id` breaks it. **An owned watch's id is a UUIDv4 the API makes** (D104), written
   in lowercase with hyphens, 36 characters, which fits the rule; **a v0.6 watch's is a slug Terry
   picks, and MUST NOT be a UUIDv4**, so that the id says which form the item is.
-- **`<uuid>` is a user's id: a UUIDv4 (version 4, RFC 9562's variant) in lowercase with
-  hyphens**, as the `account` crate's `UserId` writes it, such as
-  `3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13`. It holds no `#`. **`<provider>`
+- **`<uuid>` is a user's id, or in `SAILINGID#<uuid>` a sailing's: a UUIDv4 (version 4, RFC
+  9562's variant) in lowercase with hyphens**, as the `account` crate's `UserId` writes it, such
+  as `3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13`. It holds no `#`. **`<provider>`
   is `clerk`, and `<id>` is the caller's id at that provider**, 1 to 128 of `A` to `Z`, `a` to `z`,
   `0` to `9`, `_`, `-` and `.`, so it holds no `#` and no `|`; another identity provider adds its
   own `<provider>` and its own rule for `<id>` in this document before it writes one.
@@ -216,6 +221,63 @@ so that a number is never reused for another record: a repeated write of the sam
 and moves its `lastRead`. A failed condition is an error. The condition compares the JSON text, so
 **a change to how the `sailing` crate writes a record MUST come with a plan for the versions
 already stored**, or the next write of their latest version fails its condition.
+
+### A sailing's id and its lookup
+
+**A sailing has exactly one id, a random UUIDv4 the service makes the first time a search lists
+it, which never changes after** (E0.8-T06-S01; D140, D141, D143). It MUST NOT be derived from the
+line, ship and date. It is two items, which hold the same attributes:
+
+| Item | `pk` | `sk` |
+| --- | --- | --- |
+| The id item | `SAILING#<sailing key>` | `ID` |
+| The lookup | `SAILINGID#<uuid>` | `META` |
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `id` | `S` | The sailing's id, a UUIDv4 in lowercase with hyphens, as `<uuid>` above |
+| `key` | `M` | The sailing, as a listing's `key`: `cruiseLine`, `ship` and `departure`, each an `S` |
+
+- **The id item sits beside the sailing's versions**, under the same `pk`. Its `sk`, `ID`, does
+  not begin with `V#`, so no read of the versions picks it up.
+- **A store MUST refuse to read either item** when its fields do not give back its own `pk` and
+  `sk`, when it has a field this table does not list, or when its `id` is not a UUIDv4 in lowercase
+  with hyphens, checked by the one parser D108 names (`watch::parse_uuid_v4`).
+- **The id is made by D104's identity pattern, the id item the commit point**, by the `history`
+  crate's `ensure_sailing_id`, over a store's calls, each one call:
+
+  | Step | Call | Condition |
+  | --- | --- | --- |
+  | 1. Read the id item | `GetItem`, consistent | None; **if it is there, its id is the sailing's, and nothing is written** |
+  | 2. Put the lookup, for a random UUIDv4 made now | `PutItem` | `attribute_not_exists(pk)` |
+  | 3. Put the id item, naming the same id | `PutItem` | `attribute_not_exists(pk)` |
+  | 4. Only when step 3's condition fails: read the id item again | `GetItem`, consistent | None |
+  | 5. Only when step 4 reads another id: delete this call's own lookup | `DeleteItem` | None; its failure is ignored |
+
+  - **When step 2's condition fails**, the lookup is read back: one naming the same id and key is
+    this call's own put, landed and refused when the SDK sent it again, and the call goes on;
+    any other is an error, and nothing more is written.
+  - **When step 4 reads this call's own id**, step 3 landed and the SDK's retry of it was refused:
+    the id is made, and nothing is deleted. **When it reads another id, this call lost the race**
+    to another first writer: it deletes its own lookup (step 5) and gives the winner's id. When it
+    reads no item, it is an error.
+  - **So exactly one id item exists for a sailing**, however many writers race on it, and the id
+    it names never changes. A lookup left by a call cut off between steps 2 and 3, or by a failed
+    step 5, names an id no id item names, and **is never read as the sailing's**: a read by id
+    checks the id item ("The reads", below).
+- **`history::record_check` makes the ids**: for every sailing a read check lists, before the
+  check's other writes, in the live table and the rehearsal's alike. **An id that cannot be read
+  or made fails that check's write like any other store error**, before its versions, listings,
+  changes and check are written, so that the next check makes it, and **a listed sailing never
+  lacks an id**. Each step above is safe to repeat, as "How a check is written" requires.
+- **No link MAY name a rehearsal table's id** (D141, 3): a summary's link reads the data table's
+  id item, for a day's run and a rehearsal step alike, and a sailing the data table does not hold
+  gets no link.
+- **The backfill, `itinerarywatch-sailing-ids`, makes the ids of every sailing already stored**
+  (D143, 4): it finds each sailing by its first version, a `Scan` of the table with the filter
+  `begins_with(pk, "SAILING#") AND sk = "V#000001"` and the projection `pk` alone, every page,
+  and makes each one's id by the steps above. It is safe to run again, and makes nothing when every
+  sailing has one. **It is the only reader of the data table that MAY `Scan` it.**
 
 ### A search's alert state
 
@@ -465,6 +527,9 @@ the identity item points at the user, and the user does not point back.
 | A search's changes on one day | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `CHANGE#<YYYY-MM-DD>#` |
 | A sailing's latest version | `Query` on `pk = SAILING#<sailing key>`, `sk` beginning with `V#`, newest first, limit 1 |
 | A sailing's versions, oldest first | `Query` on `pk = SAILING#<sailing key>`, `sk` beginning with `V#` |
+| A sailing's id, by its key | `GetItem`, consistent, of `SAILING#<sailing key>`, `ID` |
+| A sailing, by its id | `GetItem` of `SAILINGID#<uuid>`, `META`, for the key it names; then `GetItem` of that key's `SAILING#<sailing key>`, `ID`. **The sailing is found only when the id item names the same id**, so a leftover lookup never resolves (D143, 2) |
+| Every sailing, for the backfill | `Scan`, every page, filter `begins_with(pk, :sailing) AND sk = :first` (`SAILING#`, `V#000001`), projection `pk` |
 | Every watch | `Query` on `pk = WATCHES`, `sk` beginning with `WATCH#`, every page |
 | One watch by its id | `GetItem` of `WATCHES`, `WATCH#<watch id>` |
 | A user | `GetItem` of `USER#<uuid>`, `META` |
@@ -473,12 +538,14 @@ the identity item points at the user, and the user does not point back.
 | A watch's day | `GetItem` of `WATCH#<watch id>`, `DAY#<YYYY-MM-DD>` |
 | The owner's day | `GetItem` of `OWNER`, `DAY#<YYYY-MM-DD>` |
 | A search's alert state | `GetItem` of `SEARCH#<id>`, `ALERT` |
-| A sailing's history, for `GET /sailings/{line}/{ship}/{date}?user={id}` (E0.8-T01-S02, D125) | The user the caller's identity points at, which the query's id MUST name; every watch, kept to the caller's own; for each distinct search of theirs on the sailing's line, its listing of the sailing (`history::Store::listing`); and, only if one is found, the sailing's versions, oldest first |
-| A watch's sailings, for `GET /sailings?watch={id}` (E0.8-T01-S02) | The user the caller's identity points at; the watch by its id; and for each of its searches, its latest check (`history::Store::latest_check`), its listings (`history::Store::listings`), and each listed sailing's latest version |
+| A sailing's history, for `GET /sailings/{id}?user={user id}` (E0.8-T01-S02, D125; E0.8-T06-S01, D140) | The user the caller's identity points at, which the query's id MUST name; the sailing by its id, as above; every watch, kept to the caller's own; for each distinct search of theirs on the sailing's line, its listing of the sailing (`history::Store::listing`); and, only if one is found, the sailing's versions, oldest first |
+| A watch's sailings, for `GET /sailings?watch={id}` (E0.8-T01-S02, E0.8-T06-S01) | The user the caller's identity points at; the watch by its id; and for each of its searches, its latest check (`history::Store::latest_check`), its listings (`history::Store::listings`), each listed sailing's latest version, and each listed sailing's id, by its key (`history::SailingIds::sailing_id`), or none |
 
 **The API's sailings' routes only read** (E0.8-T01-S02, D120): each of their reads is one of the
 `GetItem`s and `Query`s above, which the API function's role already holds, and they MUST NOT
 write an item. **A sailing's versions MUST be read only once the caller's own listing of it is
-found**, so that no read is made for a sailing the caller may not see. The sailing key in their
-reads is built from the path's line, ship and date (D75), and **a key the table cannot hold, over
-900 bytes, MUST be answered 404 before any read of the history**.
+found**, so that no read is made for a sailing the caller may not see. **The sailing key in a
+sailing's reads is the one its id's lookup names**, once the id item names the same id; an id that
+is not a UUIDv4 in lowercase with hyphens is answered the one 404 (D113) before any read of the
+history. **`GET /sailings/{line}/{ship}/{date}` is no longer a route** (D140, 3): it is answered
+the one 404, with no redirect.

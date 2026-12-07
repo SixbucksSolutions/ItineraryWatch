@@ -16,6 +16,12 @@ export const APP_ORIGIN = "https://app.example.com";
 /** A made-up user id, a UUIDv4. */
 export const USER_ID = "3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b";
 
+/** A made-up sailing's id, a UUIDv4 (D140). */
+export const SAILING_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+/** A second made-up sailing's id, a UUIDv4. */
+export const OTHER_SAILING_ID = "c56a4180-65aa-42ec-a945-5fd21dec0538";
+
 /** One request the fake `fetch` was sent. */
 export interface Sent {
   readonly url: string;

@@ -1,4 +1,4 @@
-// A watch's page at `/watches/{id}` (E0.8-T03-S01, D67, D120 6, D124): its title, its searches with
+// A watch's page at `/watches/{id}` (E0.8-T03-S01, D67, D120 6, D140): its title, its searches with
 // each one's latest check, the sailings each has listed, each linked to its history, and "Change"
 // and "Remove". RFC 2119 keywords; the capitals are load-bearing.
 //
@@ -7,7 +7,8 @@
 //   watch read whose sailings could not be shows its searches, and the failure in words.
 // - **A time a person reads is `time.ts`' `instant`**, in the user's stored zone, or the browser's
 //   labelled, and a date stays `YYYY-MM-DD` (D67).
-// - **Every sailing's link MUST be `sailingPath`'s** (D124), never `encodeURIComponent`'s.
+// - **Every sailing's link MUST be by its id, `sailingPath`'s `/sailings/{id}`** (D140), and **a
+//   sailing whose id is `null` MUST be shown with no link** (D143 6), its words unchanged.
 // - **"Remove" removes only after a confirmation on the page**, and the browser goes to `/` on the
 //   204. Signed out, the page asks the user to sign in, comes back here after, and calls nothing.
 // - **No address and no raw id is shown**: an id is only in a link's path.
@@ -15,7 +16,7 @@ import type { Api } from "./api.ts";
 import { type Context, signIn } from "./context.ts";
 import { watchHref } from "./home.ts";
 import { resolve } from "./router.ts";
-import { sailingPath } from "./sailing-path.ts";
+import { sailingPath } from "./sailing-history.ts";
 import { instant, type Zones } from "./time.ts";
 import {
   type LatestCheck,
@@ -27,7 +28,8 @@ import {
 
 /** A listed sailing, as the page links it. */
 export interface SailingLink {
-  readonly href: string;
+  /** Its history page's path, or `null` for a sailing with no id, which is shown with no link. */
+  readonly href: string | null;
   /** The link's text: the ship and the date. */
   readonly text: string;
   /** Whether it is listed now, and the days it was first and last listed. */
@@ -137,10 +139,10 @@ export function listingSentence(sailing: ListedSailing): string {
   return `${now}${first}${last}`;
 }
 
-/** `sailing` as the page links it, to its history page (D124). */
+/** `sailing` as the page links it, to its history page by its id (D140); with no id, no link. */
 export function sailingLink(sailing: ListedSailing): SailingLink {
   return {
-    href: sailingPath(sailing.line, sailing.ship, sailing.date),
+    href: sailing.id === null ? null : sailingPath(sailing.id),
     text: `${sailing.ship}, ${sailing.date}`,
     listing: listingSentence(sailing),
   };

@@ -1,11 +1,16 @@
 //! A store that refuses every write after a given number, as `history::MemoryStore::cut_off_after`
-//! does, around any other store: so that a check can be cut off halfway over `DynamoDB` too.
+//! does, around any other store: so that a check can be cut off halfway over `DynamoDB` too, a
+//! sailing's id's writes among them (E0.8-T06-S01).
 
 use std::collections::BTreeMap;
 use std::fmt;
 
-use history::{Change, CheckRecord, Listing, SearchId, SearchState, Store, Version, Write};
+use history::{
+    Change, CheckRecord, Listing, SailingIdStore, SailingIds, SearchId, SearchState, Store,
+    Version, Write,
+};
 use sailing::{Date, SailingKey};
+use uuid::Uuid;
 
 /// A store around `S` that can be cut off.
 pub(crate) struct CutOff<S> {
@@ -62,8 +67,9 @@ impl<S: Store> CutOff<S> {
         self.allowed = None;
     }
 
-    /// How many writes the store has let through: each put that is not a check, and each check
-    /// that was stored.
+    /// How many writes the store has let through: each put that is not a check, each check that
+    /// was stored, each put of a sailing's id item or lookup that was stored, and each delete of a
+    /// lookup, as `history::MemoryStore` counts them.
     pub(crate) const fn writes(&self) -> usize {
         self.writes
     }
@@ -158,5 +164,54 @@ where
 
     fn versions(&self, key: &SailingKey) -> Result<Vec<Version>, Self::Error> {
         self.inner.versions(key).map_err(CutOffError::Inner)
+    }
+}
+
+impl<S: SailingIds> SailingIds for CutOff<S>
+where
+    S::Error: 'static,
+{
+    fn sailing_id(&self, key: &SailingKey) -> Result<Option<Uuid>, Self::Error> {
+        self.inner.sailing_id(key).map_err(CutOffError::Inner)
+    }
+
+    fn sailing_lookup(&self, id: Uuid) -> Result<Option<SailingKey>, Self::Error> {
+        self.inner.sailing_lookup(id).map_err(CutOffError::Inner)
+    }
+}
+
+impl<S: SailingIdStore> SailingIdStore for CutOff<S>
+where
+    S::Error: 'static,
+{
+    fn put_sailing_lookup(&mut self, id: Uuid, key: &SailingKey) -> Result<bool, Self::Error> {
+        if self.sailing_lookup(id)?.is_some() {
+            return Ok(false);
+        }
+        self.admit()?;
+        self.inner
+            .put_sailing_lookup(id, key)
+            .map_err(CutOffError::Inner)
+    }
+
+    fn put_sailing_id(&mut self, key: &SailingKey, id: Uuid) -> Result<bool, Self::Error> {
+        if self.sailing_id(key)?.is_some() {
+            return Ok(false);
+        }
+        self.admit()?;
+        self.inner
+            .put_sailing_id(key, id)
+            .map_err(CutOffError::Inner)
+    }
+
+    fn delete_sailing_lookup(&mut self, id: Uuid) -> Result<(), Self::Error> {
+        self.admit()?;
+        self.inner
+            .delete_sailing_lookup(id)
+            .map_err(CutOffError::Inner)
+    }
+
+    fn unsettled_sailing_id(key: &SailingKey) -> Self::Error {
+        CutOffError::Inner(S::unsettled_sailing_id(key))
     }
 }

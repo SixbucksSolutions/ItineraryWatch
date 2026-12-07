@@ -1,0 +1,31 @@
+[package]
+name = "sailing-ids-lambda"
+description = "The sailing ids' backfill Lambda function: every sailing the data table holds given its UUIDv4 id, the ids it already has kept, and counts answered (E0.8-T06-S01, D143)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+# The DynamoDB client, built with the checker's bounded configuration (`checker_lambda::dynamodb_config`).
+aws-sdk-dynamodb.workspace = true
+# The checker function's library: the table's name and the bounded client, read from the same variables.
+checker-lambda = { path = "../checker-lambda" }
+# The one id per sailing, by D104's identity pattern (`history::ensure_sailing_id`).
+history = { path = "../history" }
+lambda_runtime = "1.5.0"
+sailing = { path = "../sailing" }
+serde.workspace = true
+serde_json.workspace = true
+# The data table, and its one Scan for every sailing's first version (`DynamoStore::sailing_keys`).
+store = { path = "../store" }
+# The backfill runs on the runtime's blocking pool, and the store's calls on its handle.
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[dev-dependencies]
+uuid.workspace = true
+
+[lints]
+workspace = true

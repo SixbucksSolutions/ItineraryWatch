@@ -28,10 +28,11 @@
 //!   changed, then each day and each stop added or removed, each time changed with its old and new
 //!   value, and stops reordered, a day of several stops (D59) stop by stop.
 //! - **With a web origin, each sailing's line is followed by its history page's URL on a line of
-//!   its own** (E0.8-T01-S03, D120): [`summarize_with_links`],
-//!   `<origin>/sailings/<line>/<ship>/<date>`, for a new, a changed and a removed sailing alike,
-//!   since a removed sailing's history is kept (D10). **With no origin the text is exactly
-//!   [`summarize`]'s.**
+//!   its own** (E0.8-T01-S03, D120): [`summarize_with_links`], `<origin>/sailings/<id>`, the
+//!   sailing's id from [`SailingLinks`] (E0.8-T06-S01, D140), for a new, a changed and a removed
+//!   sailing alike, since a removed sailing's history is kept (D10). **A sailing whose id the
+//!   caller does not give gets no URL**, and the caller warns of it (D141, 4); **the crate never
+//!   makes an id up.** **With no origin the text is exactly [`summarize`]'s.**
 //! - **The email is plain text**, its links written out in full (D96).
 //! - **Dates and times follow D67**: a date `YYYY-MM-DD`, a time `h:mm` then `am` or `pm`, with
 //!   no leading zero and no space. A port's or a scenic cruising's time is the line's local time,
@@ -74,23 +75,24 @@
 //! ```
 //!
 //! (The URL and the sailings are examples, not data.) With a web origin, such as
-//! `https://example.com`, a line follows each sailing's own:
+//! `https://example.com`, and the sailing's id, a line follows each sailing's own:
 //!
 //! ```text
 //! Changed: Celebrity Eclipse, departs 2028-01-17: 12 Night Southern Caribbean (EC12D059)
-//! https://example.com/sailings/celebrity/Celebrity%20Eclipse/2028-01-17
+//! https://example.com/sailings/3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13
 //!   2028-01-21: Oranjestad, Aruba: departs 10:00pm, was 11:00pm
 //! ```
 
 mod origin;
 mod words;
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 pub use origin::{WebOrigin, WebOriginError};
 pub use words::differences;
 
-use history::{Change, ChangeKind};
+use history::{Change, ChangeKind, Uuid};
 use report::CruiseLine;
 use sailing::{Date, Failure, Sailing, SailingKey};
 
@@ -128,6 +130,26 @@ pub struct DayChange {
     pub before: Option<Sailing>,
     /// The record of `change.after`: `None` exactly when `change.after` is.
     pub after: Option<Sailing>,
+}
+
+/// Where a summary's sailings link to (E0.8-T06-S01; D140, D141, D143): the web app's origin, and
+/// each sailing's id, **as read from the data table's id item**, for a day's run and a rehearsal
+/// step alike. A sailing `ids` does not hold gets no link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SailingLinks<'a> {
+    /// The web app's origin.
+    pub origin: &'a WebOrigin,
+    /// Each sailing's id, by its key.
+    pub ids: &'a BTreeMap<SailingKey, Uuid>,
+}
+
+impl SailingLinks<'_> {
+    /// The URL of the sailing `key`'s page, `<origin>/sailings/<id>`, or `None` when `ids` holds
+    /// no id for it.
+    #[must_use]
+    pub fn url(&self, key: &SailingKey) -> Option<String> {
+        self.ids.get(key).map(|id| self.origin.sailing_url(*id))
+    }
 }
 
 /// A summary to send: its subject and its plain text.
@@ -323,14 +345,15 @@ pub fn summarize(
     summarize_with_links(title, day, searches, None)
 }
 
-/// [`summarize`], with each sailing's line followed by its history page's URL when `origin` is
-/// given (E0.8-T01-S03, D120).
+/// [`summarize`], with each sailing's line followed by its history page's URL when `page_links`
+/// is given (E0.8-T01-S03, D120; E0.8-T06-S01, D140).
 ///
-/// **The URL is on a line of its own, `<origin>/sailings/<line>/<ship>/<date>`**
-/// ([`WebOrigin::sailing_url`]), after the sailing's heading line and before a changed sailing's
-/// differences, for a new, a changed and a removed sailing alike: a removed sailing's history is
-/// kept (D10). Each section keeps its search URL (D96). **With `origin` `None` the text is exactly
-/// [`summarize`]'s**, and the summary stays plain text.
+/// **The URL is on a line of its own, `<origin>/sailings/<id>`** ([`SailingLinks::url`]), after
+/// the sailing's heading line and before a changed sailing's differences, for a new, a changed and
+/// a removed sailing alike: a removed sailing's history is kept (D10). **A sailing whose id
+/// `page_links` does not hold gets no URL** (D141, 4). Each section keeps its search URL (D96).
+/// **With `page_links` `None` the text is exactly [`summarize`]'s**, and the summary stays plain
+/// text.
 ///
 /// # Errors
 ///
@@ -339,7 +362,7 @@ pub fn summarize_with_links(
     title: &str,
     day: Date,
     searches: &[SearchDay],
-    origin: Option<&WebOrigin>,
+    page_links: Option<&SailingLinks<'_>>,
 ) -> Result<Option<Summary>, SummaryError> {
     let title = title.trim();
     if title.is_empty() {
@@ -389,11 +412,7 @@ pub fn summarize_with_links(
                 )
             });
             for change in ordered {
-                words::change_lines_with(
-                    change,
-                    origin.map(|origin| (origin, search.line)),
-                    &mut lines,
-                );
+                words::change_lines_with(change, page_links, &mut lines);
             }
         }
         lines.push(String::new());

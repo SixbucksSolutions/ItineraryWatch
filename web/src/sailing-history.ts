@@ -1,18 +1,26 @@
-// A sailing's history (E0.8-T03-S02): `GET /sailings/{line}/{ship}/{date}?user={id}`'s answer,
+// A sailing's history (E0.8-T03-S02, E0.8-T06-S01): `GET /sailings/{id}?user={userId}`'s answer,
 // read for `api.ts`' client. RFC 2119 keywords; the capitals are load-bearing.
 //
-// - **Its shape is `crates/README.md`'s (`api-lambda`)**: each record the `sailing` crate's JSON
-//   (D57, D59), its days `YYYY-MM-DD`, its times `HH:MM` or `null`, a version's reads RFC 3339 in
-//   UTC with `Z`, and a listing's spans UTC days (D76).
+// - **Its shape is `crates/README.md`'s (`api-lambda`)**: the sailing's id, a UUIDv4 (D140), its
+//   line, ship and date, then each record the `sailing` crate's JSON (D57, D59), its days
+//   `YYYY-MM-DD`, its times `HH:MM` or `null`, a version's reads RFC 3339 in UTC with `Z`, and a
+//   listing's spans UTC days (D76).
 // - **The reader MUST check it whole**: an answer any part of which is not of this shape is
-//   `WORDS.unexpected`, never shown in part.
-// - **The ship MUST be encoded by D124's rule** (`sailingPath`), never `encodeURIComponent`; the
-//   user's id, the one `POST /login` returned (D125), is one encoded query value.
-import { sailingPath } from "./sailing-path.ts";
+//   `WORDS.unexpected`, never shown in part. **Its `id` MUST be a UUIDv4** (`uuid.ts`), and the
+//   client also refuses an answer whose `id` is not the one it asked for.
+// - **A sailing's path is `/sailings/{id}`, on the web app and the API alike** (D140), its id one
+//   encoded path segment; the user's id, the one `POST /login` returned (D125), is one encoded query
+//   value.
+import { isUuidV4 } from "./uuid.ts";
 
-/** The API's path and query for `line`'s `ship` on `date`, for the caller's own user `user`. */
-export function sailingHistoryPath(line: string, ship: string, date: string, user: string): string {
-  return `${sailingPath(line, ship, date)}?user=${encodeURIComponent(user)}`;
+/** The path of the sailing `id`, a UUIDv4, on the web app or the API. */
+export function sailingPath(id: string): string {
+  return `/sailings/${encodeURIComponent(id)}`;
+}
+
+/** The API's path and query for the sailing `id`, for the caller's own user `user`. */
+export function sailingHistoryPath(id: string, user: string): string {
+  return `${sailingPath(id)}?user=${encodeURIComponent(user)}`;
 }
 
 /** A stop of a sailing's day (D59): a port, scenic cruising, or a day at sea. */
@@ -69,8 +77,10 @@ export interface SailingListing {
   readonly spans: readonly Span[];
 }
 
-/** A sailing's history: its versions, oldest first, and the caller's listings of it. */
+/** A sailing's history: its id, its versions, oldest first, and the caller's listings of it. */
 export interface SailingHistory {
+  /** The sailing's id, a UUIDv4 (D140). */
+  readonly id: string;
   readonly line: string;
   readonly ship: string;
   readonly date: string;
@@ -196,10 +206,10 @@ function listingOf(value: unknown): SailingListing | undefined {
 
 /** A sailing's history from `value`, its route's JSON, or `undefined` when it is not that. */
 export function sailingOf(value: unknown): SailingHistory | undefined {
-  const { line, ship, date, versions, listings } = fieldsOf(value);
+  const { id, line, ship, date, versions, listings } = fieldsOf(value);
   const readVersions = listOf(versions, versionOf);
   const readListings = listOf(listings, listingOf);
-  if (!isText(line) || !isText(ship) || !isDate(date)) {
+  if (!isUuidV4(id) || !isText(line) || !isText(ship) || !isDate(date)) {
     return undefined;
   }
   // The versions MUST be oldest first, each number greater than the one before: the page keys its
@@ -212,6 +222,17 @@ export function sailingOf(value: unknown): SailingHistory | undefined {
     readVersions.length > 0 &&
     ascending === true &&
     readListings !== undefined
-    ? { line, ship, date, versions: readVersions, listings: readListings }
+    ? { id, line, ship, date, versions: readVersions, listings: readListings }
     : undefined;
+}
+
+/**
+ * The reader of the sailing `id`'s history: `sailingOf`, refusing an answer whose `id` is another
+ * sailing's, which is an answer of the wrong shape.
+ */
+export function sailingOfId(id: string): (value: unknown) => SailingHistory | undefined {
+  return (value) => {
+    const history = sailingOf(value);
+    return history?.id === id ? history : undefined;
+  };
 }

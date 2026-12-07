@@ -55,8 +55,16 @@
 //!    records of the versions they name (`Store::version`).
 //! 4. **`summary::summarize_with_links` makes the summary**, or none: **with the web origin
 //!    (`ITINERARYWATCH_WEB_ORIGIN`, [`web_origin_from`]) each sailing's line is followed by its
-//!    history page's URL**, in a day's run and a rehearsal's step alike, and **with none, no link**
-//!    (E0.8-T01-S03).
+//!    page's URL, `<origin>/sailings/<id>`**, in a day's run and a rehearsal's step alike, and
+//!    **with none, no link** (E0.8-T01-S03). **Each id is read from the data table's id item**
+//!    (`history::SailingIds::sailing_id`, one `GetItem` a sailing of the day's changes;
+//!    E0.8-T06-S01, D141, D143), **for a rehearsal step too**, whose own table's ids no link MAY
+//!    name (D141, 3). **A sailing with no id there gets no link, and the run warns**
+//!    ([`WatchReport::unlinked`], which the binary logs as a count, with no sailing's details);
+//!    **no id is ever made up** (D141, 4). **An id that cannot be read leaves that sailing
+//!    unlinked too, and the summary MUST still be sent**: a link is optional, and a summary MUST
+//!    NOT wait on one. It is counted apart ([`WatchReport::unread_ids`]), so that the binary's
+//!    warning tells a read failure from a missing id.
 //! 5. **The watch's day is claimed** (`WatchStore::claim_day`), a conditional write, before
 //!    anything is sent. **A claim lost to an earlier run sends nothing**, and reports the stored
 //!    result, or `no_result` where that run recorded none: **a claim with no result is reported,
@@ -157,12 +165,14 @@ mod web_origin;
 use account::{AccountStore, UserId};
 use celebrity::CelebrityAdapter;
 use checker_lambda::Search as ConfiguredSearch;
-use history::{CheckResult, SearchId, UtcSeconds};
+use std::collections::BTreeMap;
+
+use history::{CheckResult, SailingIds, SearchId, UtcSeconds, Uuid};
 use norwegian::NorwegianAdapter;
 use rehearsal_lambda::{REHEARSAL_CELEBRITY_URL, REHEARSAL_NORWEGIAN_URL, Step};
-use sailing::{Adapter, CruiseLine, Date};
+use sailing::{Adapter, CruiseLine, Date, SailingKey};
 use serde::{Deserialize, Serialize};
-use summary::{DayChange, SearchDay, SearchStatus, WebOrigin};
+use summary::{DayChange, SailingLinks, SearchDay, SearchStatus, WebOrigin};
 use watch::{
     Audience, Claim, DayResult, EmailAddress, Outcome, Owner, OwnerClaim, Recipient, ResultWrite,
     SendResult, Watch, WatchId, WatchStore,
@@ -343,6 +353,16 @@ pub struct WatchReport {
     /// A sentence: why the watch is `error`, or why a result could not be recorded. **It never
     /// holds an address, a body or a failure's detail.**
     pub error: Option<String>,
+    /// How many of the summary's sailings had no id in the data table, and so no link (D141, 4),
+    /// when the run has a web origin. **It is not in the answer**, whose shape
+    /// `scripts/history_summary.py` checks; the binary logs it as a warning.
+    #[serde(skip)]
+    pub unlinked: usize,
+    /// How many of the summary's sailings had an id that could not be read from the data table,
+    /// and so no link either: counted apart from [`WatchReport::unlinked`], so that a read failure
+    /// is told from a missing id. **It is not in the answer**; the binary logs it as a warning.
+    #[serde(skip)]
+    pub unread_ids: usize,
 }
 
 /// What became of a watch's day.
@@ -440,25 +460,34 @@ fn hidden(error: &impl std::fmt::Display) -> String {
 /// Runs the notifier once. `owner` is the owner as read from the data table (the caller reads it:
 /// in a rehearsal the data table is not `store`). `history` and `store` are the history and the
 /// watch store of the run's table (the data table for `Mode::Day`, the rehearsal table in a
-/// rehearsal). `accounts` is the data table's users, read only for an owned watch (D104, D110). In
-/// `Mode::Day` the watches are `store.watches()`; in a rehearsal, the one fixed rehearsal watch
-/// ([`rehearsal_watch`]), whose one recipient is the owner, and which reads no user. It never
-/// panics on bad data and never returns an error: every failure is in the answer. The crate's
-/// rustdoc gives the order of its reads, claims, sends and writes.
-pub fn notify<H, W, A, M>(
+/// rehearsal). `accounts` is the data table's users, read only for an owned watch (D104, D110).
+/// `ids` is the data table's sailings' ids, **in a rehearsal too**, read only with a web origin,
+/// one for each sailing a summary names (E0.8-T06-S01, D141, D143). In `Mode::Day` the watches
+/// are `store.watches()`; in a rehearsal, the one fixed rehearsal watch ([`rehearsal_watch`]),
+/// whose one recipient is the owner, and which reads no user. It never panics on bad data and
+/// never returns an error: every failure is in the answer. The crate's rustdoc gives the order of
+/// its reads, claims, sends and writes.
+pub fn notify<H, W, A, I, M>(
     run: &Run,
     owner: Result<Option<Owner>, String>,
     history: &H,
     store: &mut W,
     accounts: &A,
+    ids: &I,
     mailer: &mut M,
 ) -> NotifierResponse
 where
     H: history::Store,
     W: WatchStore,
     A: AccountStore,
+    I: SailingIds,
     M: Mailer,
 {
+    let reads = Reads {
+        history,
+        accounts,
+        ids,
+    };
     let mut watches = Vec::new();
     match run.mode {
         Mode::Day => match store.watches() {
@@ -466,9 +495,7 @@ where
                 for (at, item) in items.into_iter().enumerate() {
                     let position = at + 1;
                     watches.push(match item {
-                        Ok(watch) => {
-                            decide_watch(run, position, &watch, history, store, accounts, mailer)
-                        }
+                        Ok(watch) => decide_watch(run, position, &watch, &reads, store, mailer),
                         Err(unreadable) => WatchReport::failed(
                             position,
                             Some(unreadable.id),
@@ -487,7 +514,7 @@ where
             let id = Some(REHEARSAL_WATCH_ID.to_owned());
             watches.push(match &owner {
                 Ok(Some(owner)) => match rehearsal_watch(owner) {
-                    Ok(watch) => decide_watch(run, 1, &watch, history, store, accounts, mailer),
+                    Ok(watch) => decide_watch(run, 1, &watch, &reads, store, mailer),
                     Err(sentence) => WatchReport::failed(1, id, sentence),
                 },
                 Ok(None) => WatchReport::failed(
@@ -522,10 +549,20 @@ where
     }
 }
 
+/// What a watch's decision reads, beside its own run's table: the run's history, the data table's
+/// users, and the data table's sailings' ids.
+struct Reads<'a, H, A, I> {
+    history: &'a H,
+    accounts: &'a A,
+    ids: &'a I,
+}
+
 impl WatchReport {
     /// A watch that could not be decided, with why.
     fn failed(position: usize, id: Option<String>, error: String) -> Self {
         Self {
+            unlinked: 0,
+            unread_ids: 0,
             position,
             id,
             already_claimed: false,
@@ -547,6 +584,8 @@ impl WatchReport {
             ),
         };
         Self {
+            unlinked: 0,
+            unread_ids: 0,
             position,
             id: Some(id),
             already_claimed: true,
@@ -608,42 +647,53 @@ fn recipients_of<A: AccountStore>(
 
 /// Decides one watch's day: recipients, reads, summary, claim, sends, result (the crate's
 /// rustdoc).
-fn decide_watch<H, W, A, M>(
+fn decide_watch<H, W, A, I, M>(
     run: &Run,
     position: usize,
     watch: &Watch,
-    history: &H,
+    reads: &Reads<'_, H, A, I>,
     store: &mut W,
-    accounts: &A,
     mailer: &mut M,
 ) -> WatchReport
 where
     H: history::Store,
     W: WatchStore,
     A: AccountStore,
+    I: SailingIds,
     M: Mailer,
 {
     let id = watch.id().as_str().to_owned();
-    let recipients = match recipients_of(watch, accounts) {
+    let recipients = match recipients_of(watch, reads.accounts) {
         Ok(recipients) => recipients,
         Err(sentence) => return WatchReport::failed(position, Some(id), sentence),
     };
-    let days = match search_days(run, watch, history) {
+    let days = match search_days(run, watch, reads.history) {
         Ok(days) => days,
         Err(sentence) => return WatchReport::failed(position, Some(id), sentence),
     };
-    let summary =
-        match summary::summarize_with_links(watch.title(), run.day, &days, run.web_origin.as_ref())
-        {
-            Ok(summary) => summary,
-            Err(error) => {
-                return WatchReport::failed(
-                    position,
-                    Some(id),
-                    format!("The summary could not be made: {}", hidden(&error)),
-                );
-            }
-        };
+    let ReadIds {
+        found: sailing_ids,
+        missing: unlinked,
+        unread: unread_ids,
+    } = match &run.web_origin {
+        Some(_) => sailing_ids(&days, reads.ids),
+        None => ReadIds::default(),
+    };
+    let links = run.web_origin.as_ref().map(|origin| SailingLinks {
+        origin,
+        ids: &sailing_ids,
+    });
+    let summary = match summary::summarize_with_links(watch.title(), run.day, &days, links.as_ref())
+    {
+        Ok(summary) => summary,
+        Err(error) => {
+            return WatchReport::failed(
+                position,
+                Some(id),
+                format!("The summary could not be made: {}", hidden(&error)),
+            );
+        }
+    };
     match store.claim_day(watch.id(), run.day, run.now) {
         Ok(Claim::Claimed) => {}
         Ok(Claim::AlreadyClaimed(record)) => {
@@ -691,6 +741,8 @@ where
         |result| store.record_result(watch.id(), run.day, result),
     );
     WatchReport {
+        unlinked,
+        unread_ids,
         position,
         id: Some(id),
         already_claimed: false,
@@ -731,6 +783,51 @@ fn subject_for(mode: Mode, subject: String) -> String {
         Mode::Day => subject,
         Mode::Rehearsal(_) => format!("{REHEARSAL_PREFIX}{subject}"),
     }
+}
+
+/// Each distinct sailing the day's changes of `days` name, in key order.
+fn changed_keys(days: &[SearchDay]) -> impl Iterator<Item = &SailingKey> {
+    let mut keys: Vec<&SailingKey> = days
+        .iter()
+        .filter_map(|day| match &day.status {
+            SearchStatus::Read(changes) => Some(changes.iter().map(|change| &change.change.key)),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    keys.sort();
+    keys.dedup();
+    keys.into_iter()
+}
+
+/// The ids [`sailing_ids`] read, and how many sailings got none.
+#[derive(Default)]
+struct ReadIds {
+    /// Each sailing's id that was read.
+    found: BTreeMap<SailingKey, Uuid>,
+    /// How many sailings have no id in the data table.
+    missing: usize,
+    /// How many sailings' ids could not be read.
+    unread: usize,
+}
+
+/// The id of each sailing the day's changes of `days` name that has one, read from the data
+/// table's id item (`ids`), one `GetItem` each. **No id is made**: a sailing with none is left out,
+/// and gets no link (D141, 4). **A read that fails leaves its sailing out too, counted apart**, and
+/// never fails the watch: a summary MUST NOT wait on a link. The store's error is not kept, since
+/// its text MAY name the sailing.
+fn sailing_ids<I: SailingIds>(days: &[SearchDay], ids: &I) -> ReadIds {
+    let mut read = ReadIds::default();
+    for key in changed_keys(days) {
+        match ids.sailing_id(key) {
+            Ok(Some(id)) => {
+                read.found.insert(key.clone(), id);
+            }
+            Ok(None) => read.missing += 1,
+            Err(_) => read.unread += 1,
+        }
+    }
+    read
 }
 
 /// The configured search a watch's search is, by id (D66), or `None`.

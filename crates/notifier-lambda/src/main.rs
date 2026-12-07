@@ -13,7 +13,10 @@
 //!   checker's constants (`checker_lambda::dynamodb_config`, [`notifier_lambda::ses_config`]).
 //! - **The users are the data table's** (`store::DynamoStore` as `account::AccountStore`), read
 //!   with `GetItem` only and only for an owned watch (E0.7-T03-S02, D104), whichever table the
-//!   run's claims are in.
+//!   run's claims are in. **So are the sailings' ids** each link names (E0.8-T06-S01, D141, D143),
+//!   read with `GetItem` only, and only with a web origin, in a rehearsal too.
+//! - **A summary sailing with no id is logged as a warning, by its watch and a count**, never by
+//!   its line, ship or date (D141, 4).
 //! - **A log line MUST NOT hold an email address, an email's body, a failure's detail, an error's
 //!   sentence, a subject, a secret or the payload**: it names a watch by its position and id and
 //!   gives its outcome and its counts of sends, and a search by its index and id with its decision,
@@ -103,11 +106,13 @@ async fn handle(event: LambdaEvent<Value>) -> Result<NotifierResponse, Error> {
         let owner = data.owner().map_err(|error| error.to_string());
         // The data table's users, as `api-lambda` reads them; an owned watch's one `GetItem` each,
         // and none for a v0.6 watch (D104, D110).
+        // The data table's sailings' ids, which every link names, in a rehearsal too (D141, 3).
         Ok(notify(
             &run,
             owner,
             &history,
             &mut store,
+            &data,
             &data,
             &mut mailer,
         ))
@@ -140,6 +145,24 @@ fn log(response: &NotifierResponse) {
             watch.already_claimed,
             watch.sends.len(),
         );
+        if watch.unlinked > 0 {
+            // A count only: no sailing's line, ship or date, and no address (D141, 4).
+            tracing::warn!(
+                "Day {day}, step {step}, watch {} {id}: {} of its summary's sailings have no id in \
+                 the data table, and were sent without a link",
+                watch.position,
+                watch.unlinked,
+            );
+        }
+        if watch.unread_ids > 0 {
+            // A read failure, told apart from a missing id; a count only, as above.
+            tracing::warn!(
+                "Day {day}, step {step}, watch {} {id}: {} of its summary's sailings' ids could \
+                 not be read from the data table, and were sent without a link",
+                watch.position,
+                watch.unread_ids,
+            );
+        }
         if watch.error.is_some() {
             tracing::warn!("{line}, error in the answer");
         } else if matches!(watch.outcome, WatchOutcome::SendFailed) {

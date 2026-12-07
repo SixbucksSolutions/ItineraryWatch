@@ -1,11 +1,18 @@
-// The sailing's history route's client and reader (E0.8-T03-S02).
+// The sailing's history route's client and reader (E0.8-T03-S02, E0.8-T06-S01).
 import { describe, expect, it } from "vitest";
 
 import { type Fetch, WORDS } from "./api.ts";
 import { authOf } from "./auth.ts";
 import { FakeClerk } from "./fake-clerk.ts";
 import { sailingOf } from "./sailing-history.ts";
-import { API_ORIGIN, FakeFetch, fakeApi, USER_ID } from "./testing.ts";
+import {
+  API_ORIGIN,
+  FakeFetch,
+  fakeApi,
+  OTHER_SAILING_ID,
+  SAILING_ID,
+  USER_ID,
+} from "./testing.ts";
 
 function signedIn(send: Fetch): ReturnType<typeof fakeApi> {
   return fakeApi(authOf(new FakeClerk(true)), send);
@@ -36,6 +43,7 @@ const VERSION = {
 };
 
 const HISTORY = {
+  id: SAILING_ID,
   line: "norwegian",
   ship: "Norwegian Joy",
   date: "2028-01-09",
@@ -68,17 +76,14 @@ function withStop(stop: unknown): unknown {
   return withRecord("days", [{ date: "2028-01-11", stops: [stop] }]);
 }
 
-describe("GET /sailings/{line}/{ship}/{date}", () => {
-  it("sends the ship encoded by D124 and the caller's user id, and reads the history", async () => {
+describe("GET /sailings/{id}", () => {
+  it("sends the sailing's id and the caller's user id, and reads the history", async () => {
     const fake = new FakeFetch({ status: 200, body: HISTORY });
     const api = signedIn(fake.fetch);
-    expect(await api.sailing("norwegian", "Joy (2)*'!% Ö", "2028-01-09", USER_ID)).toEqual({
-      ok: true,
-      value: HISTORY,
-    });
+    expect(await api.sailing(SAILING_ID, USER_ID)).toEqual({ ok: true, value: HISTORY });
     expect(fake.sent).toEqual([
       {
-        url: `${API_ORIGIN}/sailings/norwegian/Joy%20%282%29%2A%27%21%25%20%C3%96/2028-01-09?user=${USER_ID}`,
+        url: `${API_ORIGIN}/sailings/${SAILING_ID}?user=${USER_ID}`,
         method: "GET",
         authorization: "Bearer made-up-token-1",
         contentType: null,
@@ -90,15 +95,23 @@ describe("GET /sailings/{line}/{ship}/{date}", () => {
   it("encodes the user's id as one query value", async () => {
     const fake = new FakeFetch({ status: 404 });
     const api = signedIn(fake.fetch);
-    expect(await api.sailing("celebrity", "Ship", "2028-01-09", "a&b=c")).toEqual({
+    expect(await api.sailing(SAILING_ID, "a&b=c")).toEqual({
       ok: false,
       error: WORDS.notFound,
       signIn: false,
       notFound: true,
     });
-    expect(fake.sent[0]?.url).toBe(
-      `${API_ORIGIN}/sailings/celebrity/Ship/2028-01-09?user=a%26b%3Dc`,
-    );
+    expect(fake.sent[0]?.url).toBe(`${API_ORIGIN}/sailings/${SAILING_ID}?user=a%26b%3Dc`);
+  });
+
+  it("refuses, in words, an answer for another sailing than the one asked for", async () => {
+    const fake = new FakeFetch({ status: 200, body: { ...HISTORY, id: OTHER_SAILING_ID } });
+    expect(await signedIn(fake.fetch).sailing(SAILING_ID, USER_ID)).toEqual({
+      ok: false,
+      error: WORDS.unexpected,
+      signIn: false,
+      notFound: false,
+    });
   });
 });
 
@@ -109,6 +122,11 @@ describe("sailingOf", () => {
 
   it.each([
     ["no answer", undefined],
+    ["no id", { ...HISTORY, id: undefined }],
+    ["an id that is null", { ...HISTORY, id: null }],
+    ["an uppercase id", { ...HISTORY, id: SAILING_ID.toUpperCase() }],
+    ["a version 1 id", { ...HISTORY, id: "7c9e6679-7425-10de-944b-e07fc1f90ae7" }],
+    ["an id of another variant", { ...HISTORY, id: "7c9e6679-7425-40de-744b-e07fc1f90ae7" }],
     ["a list", [HISTORY]],
     ["no versions", { ...HISTORY, versions: [] }],
     ["versions that are not a list", { ...HISTORY, versions: VERSION }],

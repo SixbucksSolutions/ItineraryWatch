@@ -76,14 +76,20 @@ DISPATCHER_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-dispatcher-execution"
 DISPATCHER_SCHEDULE_NAME = f"{NAME_PREFIX}-dispatcher-daily"
 DISPATCHER_SCHEDULE_ROLE_NAME = f"{NAME_PREFIX}-dispatcher-schedule"
 # The rehearsal and the history function (E0.4-T03-S02), each with its own execution role, and the
-# role `rehearsal-run.yml`, `history-show.yml`, `check-run.yml` and `summary-run.yml` assume, which
-# MAY invoke the checker, the rehearsal, the history function and the notifier and nothing else
-# (D50, D51, D66, E0.6-T03-S01).
+# role `rehearsal-run.yml`, `history-show.yml`, `check-run.yml`, `summary-run.yml` and
+# `deploy.yml`'s `sailing-ids` job assume, which MAY invoke the checker, the rehearsal, the history
+# function, the notifier and the sailing ids' backfill and nothing else (D50, D51, D66,
+# E0.6-T03-S01, D143).
 REHEARSAL_FUNCTION_NAME = f"{NAME_PREFIX}-rehearsal"
 REHEARSAL_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-rehearsal-execution"
 HISTORY_FUNCTION_NAME = f"{NAME_PREFIX}-history"
 HISTORY_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-history-execution"
 HISTORY_INVOKER_ROLE_NAME = f"{NAME_PREFIX}-github-history"
+# The sailing ids' backfill (E0.8-T06-S01, D143, 4): its function, which gives every sailing in the
+# data table its id, and its own execution role. `deploy.yml`'s `sailing-ids` job invokes it after
+# each deploy through the history invoker's role.
+SAILING_IDS_FUNCTION_NAME = f"{NAME_PREFIX}-sailing-ids"
+SAILING_IDS_EXECUTION_ROLE_NAME = f"{NAME_PREFIX}-sailing-ids-execution"
 # The variable every function that reads the table is told its name by, which
 # `crates/checker-lambda` reads for the checker, the dispatcher, the notifier and the history
 # function alike.

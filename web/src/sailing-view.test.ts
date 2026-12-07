@@ -1,54 +1,31 @@
-// The sailing page's path and its stops' words (E0.8-T03-S02, D67, D124).
+// The sailing page's path and its stops' words (E0.8-T03-S02, E0.8-T06-S01, D67, D140).
 import { describe, expect, it } from "vitest";
 
-import { resolve } from "./router.ts";
-import { sailingParams, stopText } from "./sailing.ts";
-import type { Stop } from "./sailing-history.ts";
-import { sailingPath } from "./sailing-path.ts";
-import { LINES } from "./watch-api.ts";
-
-/** A made-up ship's name holding a space, `(`, `)`, `*`, `'`, `!`, `%` and non-ASCII letters. */
-const ODD_SHIP = "Ægir's (Mk*II)! 100% Ö";
-
-/** The path `path`'s page names, decoded by the router, encoded again as the API's path is. */
-function again(path: string): string | undefined {
-  const params = sailingParams(path);
-  return params === undefined ? undefined : sailingPath(params.line, params.ship, params.date);
-}
+import { sailingId, stopText } from "./sailing.ts";
+import { type Stop, sailingHistoryPath, sailingPath } from "./sailing-history.ts";
+import { SAILING_ID, USER_ID } from "./testing.ts";
 
 describe("the sailing's path", () => {
-  it("names each line the router accepts, and no other", () => {
-    for (const { cruiseLine } of LINES) {
-      expect(resolve(sailingPath(cruiseLine, "A Ship", "2028-01-17")).page).toBe("sailing");
-    }
-    expect(resolve(sailingPath("carnival", "A Ship", "2028-01-17")).page).toBe("notFound");
+  it("is /sailings/{id}, on the web app and the API alike, and the page reads its id back", () => {
+    expect(sailingPath(SAILING_ID)).toBe(`/sailings/${SAILING_ID}`);
+    expect(sailingId(sailingPath(SAILING_ID))).toBe(SAILING_ID);
   });
 
-  it("decodes the ship exactly as D124 encodes it, and the API's path is the page's", () => {
-    for (const ship of [ODD_SHIP, "Celebrity Eclipse", "Norwegian Joy", "100%", "%20", "a%2Fb"]) {
-      const path = sailingPath("norwegian", ship, "2028-01-17");
-      const params = sailingParams(path);
-      expect(params).toEqual({ line: "norwegian", ship, date: "2028-01-17" });
-      expect(again(path)).toBe(path);
-    }
-    expect(sailingPath("norwegian", ODD_SHIP, "2028-01-17")).toBe(
-      "/sailings/norwegian/%C3%86gir%27s%20%28Mk%2AII%29%21%20100%25%20%C3%96/2028-01-17",
-    );
+  it("asks the API for the sailing with the caller's user id as one query value", () => {
+    expect(sailingHistoryPath(SAILING_ID, USER_ID)).toBe(`/sailings/${SAILING_ID}?user=${USER_ID}`);
+    expect(sailingHistoryPath(SAILING_ID, "a&b=c")).toBe(`/sailings/${SAILING_ID}?user=a%26b%3Dc`);
   });
 
   it.each([
-    "/sailings/celebrity/Celebrity%20Eclipse",
-    "/sailings/carnival/Ship/2028-01-17",
-    "/sailings/Celebrity/Ship/2028-01-17",
-    "/sailings/celebrity/Ship/2028-1-17",
-    "/sailings/celebrity/Ship/20280117",
-    "/sailings/celebrity/Ship/2028-01-17/",
-    "/sailings/celebrity//2028-01-17",
-    "/sailings/celebrity/%E0%A4%A/2028-01-17",
-    "/sailings/celebrity/100%/2028-01-17",
-    "/sailings/celebrity/a/b/2028-01-17",
+    "/sailings/celebrity/Celebrity%20Eclipse/2028-01-17",
+    `/sailings/${SAILING_ID.toUpperCase()}`,
+    `/sailings/${SAILING_ID}/`,
+    `/sailings/${SAILING_ID}/x`,
+    "/sailings/7c9e6679-7425-10de-944b-e07fc1f90ae7",
+    "/sailings/7c9e6679-7425-40de-044b-e07fc1f90ae7",
+    `/watches/${SAILING_ID}`,
   ])("names no sailing at %j", (pathname) => {
-    expect(sailingParams(pathname)).toBeUndefined();
+    expect(sailingId(pathname)).toBeUndefined();
   });
 });
 

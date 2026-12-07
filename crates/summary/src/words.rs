@@ -7,7 +7,7 @@ use history::ChangeKind;
 use report::{CruiseLine, FailureReason};
 use sailing::{Date, Sailing, Stop, TimeOfDay};
 
-use crate::{DayChange, WebOrigin};
+use crate::{DayChange, SailingLinks};
 
 /// The cruise line's name, as a section and a line under "Not checked today:" name it.
 pub(crate) const fn line_name(line: CruiseLine) -> &'static str {
@@ -141,11 +141,12 @@ pub(crate) fn change_lines(change: &DayChange, lines: &mut Vec<String>) {
     change_lines_with(change, None, lines);
 }
 
-/// [`change_lines`], with, when `link` gives the web origin and the search's line, the sailing's
-/// history page's URL on a line of its own after the heading and before the differences.
+/// [`change_lines`], with, when `page_links` gives the web origin and the sailing's id, the
+/// sailing's history page's URL on a line of its own after the heading and before the
+/// differences. **A sailing `page_links` holds no id for gets no URL** (D141, 4).
 pub(crate) fn change_lines_with(
     change: &DayChange,
-    link: Option<(&WebOrigin, CruiseLine)>,
+    page_links: Option<&SailingLinks<'_>>,
     lines: &mut Vec<String>,
 ) {
     let key = &change.change.key;
@@ -176,8 +177,8 @@ pub(crate) fn change_lines_with(
         _ => return,
     };
     lines.push(heading);
-    if let Some((origin, line)) = link {
-        lines.push(origin.sailing_url(line, key));
+    if let Some(url) = page_links.and_then(|page_links| page_links.url(key)) {
+        lines.push(url);
     }
     lines.extend(differing.into_iter().map(|line| format!("  {line}")));
 }
@@ -187,8 +188,8 @@ pub(crate) fn change_lines_with(
 /// nothing else says how. Two equal records have none.
 ///
 /// These are the words a summary writes under a changed sailing's heading (D97), and the API's
-/// `GET /sailings/{line}/{ship}/{date}` gives them for each version after the first
-/// (E0.8-T01-S02), so that the web and the email say a change alike.
+/// `GET /sailings/{id}` gives them for each version after the first
+/// (E0.8-T01-S02, E0.8-T06-S01), so that the web and the email say a change alike.
 #[must_use]
 pub fn differences(before: &Sailing, after: &Sailing) -> Vec<String> {
     let mut lines = Vec::new();

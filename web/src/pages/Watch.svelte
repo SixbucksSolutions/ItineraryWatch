@@ -48,8 +48,11 @@
           <p>{search.empty}</p>
         {/if}
         <ul>
-          {#each search.sailings as sailing (sailing.href)}
-            <li><a href={sailing.href}>{sailing.text}</a>. {sailing.listing}</li>
+          {#each search.sailings as sailing, index (index)}
+            <li>
+              {#if sailing.href}<a href={sailing.href}>{sailing.text}</a>{:else}{sailing.text}{/if}.
+              {sailing.listing}
+            </li>
           {/each}
         </ul>
       </section>

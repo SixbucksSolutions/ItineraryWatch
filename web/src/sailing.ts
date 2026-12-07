@@ -1,17 +1,17 @@
-// A sailing's history page's state at `/sailings/{line}/{ship}/{date}` (E0.8-T03-S02, D120).
+// A sailing's history page's state at `/sailings/{id}` (E0.8-T03-S02, E0.8-T06-S01, D120, D140).
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// - **The page's line, ship and date are the router's** (`router.ts`), which decodes the ship's
-//   segment once, the inverse of D124's encoding, so a name goes path, page, API path and back
-//   unchanged. **The API is called with `sailingPath`**, never `encodeURIComponent` for a ship, and
-//   with `?user=` the id `POST /login` returned (D125), which is never logged or shown.
+// - **The page's id is the router's** (`router.ts`), a UUIDv4 resolved from `context.pathname`
+//   again (D137 3). **The API is called with `sailingHistoryPath`**, with `?user=` the id
+//   `POST /login` returned (D125), which is never logged or shown. **The page's heading is the
+//   answer's line, ship and date**, since the path no longer names them.
 // - **Its versions are shown newest first**, each with its days and stops in D67's form, a port's
 //   or a scenic cruising's time the line's local time with no zone (`localTime`), when it was first
 //   and last read in the zone D120, 6 sets (`instant`), and what changed from the version before,
 //   in the API's words (D97); then each of the caller's searches that has listed the sailing.
 // - **A 404 is the one "Not found" page** (D113), the same as for a path the router does not know,
-//   and so is a path whose line, ship or date the router refused, which calls nothing. **Every
-//   other failure is shown in words** (`api.ts`' `WORDS`), never as the API's JSON.
+//   and so is a path whose id the router refused, which calls nothing. **Every other failure is
+//   shown in words** (`api.ts`' `WORDS`), never as the API's JSON.
 // - **Signed out, the page asks the user to sign in**, comes back here after, and calls nothing.
 //   **"Sign in" MUST also be offered when a call finds no one signed in any more**, mid-page.
 import type {
@@ -203,15 +203,11 @@ export function historyView(history: SailingHistory, zones: Zones): SailingView 
   };
 }
 
-/** The line, ship and date the page's path names, or `undefined` when it names no sailing. */
-export function sailingParams(
-  pathname: string,
-): { readonly line: string; readonly ship: string; readonly date: string } | undefined {
+/** The sailing's id the page's path names, or `undefined` when it names no sailing. */
+export function sailingId(pathname: string): string | undefined {
   const route = resolve(pathname);
-  const { line, ship, date } = route.params;
-  return route.page === "sailing" && line !== undefined && ship !== undefined && date !== undefined
-    ? { line, ship, date }
-    : undefined;
+  const { id } = route.params;
+  return route.page === "sailing" ? id : undefined;
 }
 
 /** The sailing page. */
@@ -232,8 +228,8 @@ export class Sailing {
 
   /** Finds the session and, if a user is logged in, reads the sailing's history. */
   public async start(): Promise<void> {
-    const sailing = sailingParams(this.#context.pathname);
-    if (sailing === undefined) {
+    const id = sailingId(this.#context.pathname);
+    if (id === undefined) {
       this.#set(NOT_FOUND);
       return;
     }
@@ -251,8 +247,7 @@ export class Sailing {
       this.#set({ ...done, canSignIn: true, prompt: SIGN_IN_PROMPT });
       return;
     }
-    const { line, ship, date } = sailing;
-    const history = await session.api.sailing(line, ship, date, session.user.id);
+    const history = await session.api.sailing(id, session.user.id);
     if (!history.ok) {
       // The API's one 404 is the one page (D113), told by its flag, never its words (D137 2).
       this.#set(

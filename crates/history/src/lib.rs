@@ -30,6 +30,11 @@
 //!   check stays the one the next is compared with.
 //! - **At most one check per search per UTC day.** The check is written last, only if none exists
 //!   for its day, and is the commit point.
+//! - **Every sailing a read check lists has one id, a random `UUIDv4` made the first time a search
+//!   lists it** (E0.8-T06-S01; D140, D143): [`record_check`] makes each one that is missing,
+//!   through [`ensure_sailing_id`], before the check's other writes. [`SailingIds`] and
+//!   [`SailingIdStore`] are a store's reads and writes of it, and [`sailing_by_id`] the read of a
+//!   sailing by its id.
 //!
 //! # A check cut off halfway
 //!
@@ -56,6 +61,10 @@
 //! listing's `last_change` is dated after `last_success` is pending: some check wrote it and was
 //! cut off. Rule 1 already measures from before it, so the net change replaces it rather than
 //! adding to it.
+//!
+//! **The sailings' ids are made before any of the writes below**, each safe to repeat: an id item,
+//! once stored, is read and kept, and a lookup left by a writer cut off before its id item never
+//! resolves ([`sailing_by_id`]). A sailing listed by a cut-off check that made its id keeps it.
 //!
 //! **3. For each sailing, in key order, the writes are: its [`Write::Version`]; a
 //! [`Write::RetractChange`] of the pending change, if there is one and it is dated another day or
@@ -93,13 +102,18 @@
 mod attempt;
 mod compare;
 mod memory;
+mod sailing_ids;
 mod store;
 mod types;
 
 pub use attempt::{Attempt, AttemptClaim, AttemptStore};
 pub use compare::{CompareError, check_record, compare, seen_versions_to_read};
-pub use memory::{MemoryError, MemoryStore};
+pub use memory::{IdRace, MemoryError, MemoryStore};
+pub use sailing_ids::{EnsuredId, SailingIdStore, SailingIds, ensure_sailing_id, sailing_by_id};
 pub use store::{RecordError, Store, record_check};
+/// A sailing's id's type, so that every store and reader of the id names the one `uuid` crate's.
+pub use uuid::Uuid;
+
 pub use types::{
     Change, ChangeKind, Check, CheckRecord, CheckResult, Listing, Outcome, SearchId, SearchIdError,
     SearchState, Span, UtcSeconds, Version, Write,

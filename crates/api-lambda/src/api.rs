@@ -1,11 +1,12 @@
 //! The routes: `POST /login`, `GET` and `PATCH /users/{id}`, the watches' five (`GET`
 //! and `POST /watches`, `GET`, `PATCH` and `DELETE /watches/{id}`), which [`crate::watches`]
-//! answers, and the sailings' two (`GET /sailings/{line}/{ship}/{date}` and
-//! `GET /sailings?watch={id}`), which [`crate::sailings`] answers.
+//! answers, and the sailings' two (`GET /sailings/{id}` and `GET /sailings?watch={id}`), which
+//! [`crate::sailings`] answers. **`/sailings/{line}/{ship}/{date}` is no route** since
+//! E0.8-T06-S01 (D140, 3): it is the one 404, with no redirect.
 
 use account::{AccountStore, MadeUser, TimeZone, User, UserId};
 use dispatcher_lambda::{Failed, Queue};
-use history::Store;
+use history::SailingIds;
 use serde_json::{Map, Value, json};
 use watch::{EmailAddress, OwnedWatchStore, Watch};
 
@@ -71,8 +72,8 @@ enum Route<'a> {
     Watches,
     /// `/watches/{id}`, with the segment as sent.
     Watch(&'a str),
-    /// `/sailings/{line}/{ship}/{date}`, with the three segments as sent.
-    Sailing(&'a str, &'a str, &'a str),
+    /// `/sailings/{id}`, with the segment as sent.
+    Sailing(&'a str),
     /// `/sailings`, whose query names a watch.
     Sailings,
 }
@@ -85,7 +86,7 @@ impl Route<'_> {
             Self::User(_) => "/users/{id}",
             Self::Watches => "/watches",
             Self::Watch(_) => "/watches/{id}",
-            Self::Sailing(..) => "/sailings/{line}/{ship}/{date}",
+            Self::Sailing(_) => "/sailings/{id}",
             Self::Sailings => "/sailings",
         }
     }
@@ -93,7 +94,7 @@ impl Route<'_> {
     /// The methods the route answers, as an `Allow` header lists them.
     const fn allow(&self) -> &'static str {
         match self {
-            Self::Sailing(..) | Self::Sailings => "GET",
+            Self::Sailing(_) | Self::Sailings => "GET",
             Self::Login => "POST",
             Self::User(_) => "GET, PATCH",
             Self::Watches => "GET, POST",
@@ -102,9 +103,9 @@ impl Route<'_> {
     }
 }
 
-/// The route of `path`: exact, with no trailing slash; `/users/` or `/watches/` followed by one
-/// non-empty segment; and `/sailings/` followed by exactly three segments, which MAY be empty, so
-/// that the route's own 404 comes after authentication.
+/// The route of `path`: exact, with no trailing slash; and `/users/`, `/watches/` or `/sailings/`
+/// followed by one non-empty segment. **`/sailings/{line}/{ship}/{date}`, the path before
+/// E0.8-T06-S01, is three segments, and so no route** (D140, 3).
 fn route(path: &str) -> Option<Route<'_>> {
     match path {
         "/login" => Some(Route::Login),
@@ -113,16 +114,7 @@ fn route(path: &str) -> Option<Route<'_>> {
         _ => segment(path, "/users/")
             .map(Route::User)
             .or_else(|| segment(path, "/watches/").map(Route::Watch))
-            .or_else(|| sailing_segments(path)),
-    }
-}
-
-/// `/sailings/{line}/{ship}/{date}`: the three segments after `/sailings/`, each as sent.
-fn sailing_segments(path: &str) -> Option<Route<'_>> {
-    let mut parts = path.strip_prefix("/sailings/")?.split('/');
-    match (parts.next(), parts.next(), parts.next(), parts.next()) {
-        (Some(line), Some(ship), Some(date), None) => Some(Route::Sailing(line, ship, date)),
-        _ => None,
+            .or_else(|| segment(path, "/sailings/").map(Route::Sailing)),
     }
 }
 
@@ -239,7 +231,7 @@ impl Api {
     where
         A: AccountStore,
         W: OwnedWatchStore,
-        H: Store,
+        H: SailingIds,
         Q: Queue,
     {
         self.respond(accounts, watches, history, queue, request, now)
@@ -259,7 +251,7 @@ impl Api {
     where
         A: AccountStore,
         W: OwnedWatchStore,
-        H: Store,
+        H: SailingIds,
         Q: Queue,
     {
         let Some(route) = route(&request.path) else {
@@ -293,16 +285,8 @@ impl Api {
             (Route::Watch(id), "DELETE") => {
                 caller().and_then(|caller| watches::remove(accounts, watches, &caller, id))
             }
-            (Route::Sailing(line, ship, date), "GET") => caller().and_then(|caller| {
-                sailings::sailing(
-                    accounts,
-                    watches,
-                    history,
-                    &caller,
-                    (line, ship, date),
-                    &request.query,
-                    now,
-                )
+            (Route::Sailing(id), "GET") => caller().and_then(|caller| {
+                sailings::sailing(accounts, watches, history, &caller, id, &request.query, now)
             }),
             (Route::Sailings, "GET") => caller().and_then(|caller| {
                 sailings::of_watch(accounts, watches, history, &caller, &request.query)
@@ -560,26 +544,13 @@ mod tests {
         assert!(matches!(route("/watches/abc"), Some(Route::Watch("abc"))));
         assert!(matches!(route("/sailings"), Some(Route::Sailings)));
         assert!(matches!(
-            route("/sailings/celebrity/Celebrity Eclipse/2028-01-17"),
-            Some(Route::Sailing(
-                "celebrity",
-                "Celebrity Eclipse",
-                "2028-01-17"
-            ))
+            route("/sailings/3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13"),
+            Some(Route::Sailing("3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13"))
         ));
-        // A segment is given to its route as API Gateway hands it over, never decoded (D128).
+        // A malformed id is routed, so that its 404 comes from the route, after authentication.
         assert!(matches!(
-            route("/sailings/celebrity/Celebrity%20Eclipse/2028-01-17"),
-            Some(Route::Sailing(
-                "celebrity",
-                "Celebrity%20Eclipse",
-                "2028-01-17"
-            ))
-        ));
-        // Empty segments are routed, so that their 404 comes after authentication.
-        assert!(matches!(
-            route("/sailings/celebrity//2028-01-17"),
-            Some(Route::Sailing("celebrity", "", "2028-01-17"))
+            route("/sailings/abc"),
+            Some(Route::Sailing("abc"))
         ));
         for path in [
             "/watches/",
@@ -601,12 +572,13 @@ mod tests {
             "/",
             "/login?x=1",
             "/sailings/",
-            "/sailings/celebrity",
-            "/sailings/celebrity/Eclipse",
+            "/sailings/a/",
+            "/sailings/a/b",
+            // The path before E0.8-T06-S01 (D140, 3), and its forms with a segment empty.
+            "/sailings/celebrity/Celebrity Eclipse/2028-01-17",
+            "/sailings/celebrity/Celebrity%20Eclipse/2028-01-17",
+            "/sailings/celebrity//2028-01-17",
             "/sailings/celebrity/Eclipse/2028-01-17/",
-            "/sailings/celebrity/Eclipse/2028-01-17/x",
-            // A ship named `A/B`, whose `%2F` API Gateway has made a segment break (D128).
-            "/sailings/celebrity/A/B/2028-01-17",
             "/Sailings",
             "/sailings?watch=x",
         ] {
@@ -644,7 +616,7 @@ mod tests {
             "/watches",
             "/watches/abc",
             "/sailings",
-            "/sailings/celebrity/Celebrity Eclipse/2028-01-17",
+            "/sailings/3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13",
         ] {
             let route = route(path).expect("A known path");
             assert!(!route.allow().contains("OPTIONS"), "{path}");

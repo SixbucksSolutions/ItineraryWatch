@@ -33,8 +33,14 @@
 //!   function gives one, so that it answers before API Gateway gives up; a store with none runs
 //!   each call to the end its client's own timeouts allow.
 //! - **[`DynamoStore::delete_every_item`] empties the table, and MUST be called on the rehearsal's
-//!   table only** (E0.4-T03-S02): it is the one `Scan` the store makes, and the rehearsal's step 1
+//!   table only** (E0.4-T03-S02): it is one of the store's two `Scan`s, and the rehearsal's step 1
 //!   its one caller. The data table's history MUST NOT be discarded (D10).
+//! - **A sailing's id** (E0.8-T06-S01; D140, D143) is two items, the id item at `SAILING#<sailing
+//!   key>`, `ID`, and the lookup at `SAILINGID#<uuid>`, `META`: the `history` crate's
+//!   [`history::SailingIds`] and [`history::SailingIdStore`], in `sailing_ids.rs`, each read
+//!   consistent and each write one conditional put or one delete. **Every id read is checked by
+//!   `watch::parse_uuid_v4`.** [`DynamoStore::sailing_keys`] is the store's other `Scan`, of every
+//!   sailing's first version, **for the backfill function only**, `itinerarywatch-sailing-ids`.
 //!
 //! # The watches' items (E0.6-T01-S03)
 //!
@@ -73,6 +79,7 @@
 
 mod accounts;
 mod attempts;
+mod sailing_ids;
 mod watch_writes;
 
 use std::collections::{BTreeMap, HashMap};
@@ -1084,6 +1091,13 @@ pub enum StoreError {
     },
     /// `put` was given a [`Write::Check`], which goes through `put_check_if_absent` only.
     CheckThroughPut,
+    /// A sailing's id could not be settled (E0.8-T06-S01): a new id's lookup already held by
+    /// another sailing, or an id item refused as present and then not found. Nothing more was
+    /// written.
+    SailingIdUnsettled {
+        /// The sailing.
+        key: SailingKey,
+    },
     /// A stored item that cannot be read back as its type.
     Unreadable {
         /// The item's partition key.
@@ -1122,6 +1136,11 @@ impl fmt::Display for StoreError {
             Self::CheckThroughPut => {
                 f.write_str("A check is written only if absent, never through put")
             }
+            Self::SailingIdUnsettled { key } => write!(
+                f,
+                "The id of the sailing {} could not be settled, and nothing more was written",
+                encode_sailing_key(key)
+            ),
             Self::Unreadable { pk, sk, why } => {
                 write!(f, "The item {pk:?}, {sk:?} cannot be read: {why}")
             }

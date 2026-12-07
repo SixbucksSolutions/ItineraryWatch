@@ -12,7 +12,7 @@ import {
   Sailing,
   type SailingView,
 } from "./sailing.ts";
-import { sailingPath } from "./sailing-path.ts";
+import { sailingPath } from "./sailing-history.ts";
 import { UNAVAILABLE } from "./session.ts";
 import {
   type Answer,
@@ -20,6 +20,7 @@ import {
   APP_ORIGIN,
   FakeFetch,
   fakeContext,
+  SAILING_ID,
   USER_ID,
   userJson,
 } from "./testing.ts";
@@ -27,8 +28,8 @@ import {
 const LOGIN = { status: 200, body: userJson(null) } as const;
 /** A made-up ship's name holding a space, `(`, `)`, `*`, `'`, `!`, `%` and non-ASCII letters. */
 const ODD_SHIP = "Ægir's (Mk*II)! 100% Ö";
-const PATH = sailingPath("celebrity", "Celebrity Eclipse", "2028-01-17");
-const API_PATH = `${API_ORIGIN}/sailings/celebrity/Celebrity%20Eclipse/2028-01-17?user=${USER_ID}`;
+const PATH = sailingPath(SAILING_ID);
+const API_PATH = `${API_ORIGIN}/sailings/${SAILING_ID}?user=${USER_ID}`;
 
 function record(port: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
   return {
@@ -55,6 +56,7 @@ function record(port: Readonly<Record<string, unknown>>): Readonly<Record<string
 
 /** A made-up history: two versions, the second a port's time changed, and one listing. */
 const HISTORY = {
+  id: SAILING_ID,
   line: "celebrity",
   ship: "Celebrity Eclipse",
   date: "2028-01-17",
@@ -186,15 +188,15 @@ describe("Sailing", () => {
     ]);
   });
 
-  it("sends an odd ship's name encoded by D124, and the user's id the login gave", async () => {
+  // The path names the id alone, so the heading is the answer's line, ship and date (D140).
+  it("takes its heading from the answer's line, ship and date, and calls by the path's id", async () => {
     const fake = new FakeFetch(LOGIN, {
       status: 200,
-      body: { ...HISTORY, line: "norwegian", ship: ODD_SHIP },
+      body: { ...HISTORY, line: "norwegian", ship: ODD_SHIP, date: "2028-02-29" },
     });
-    const path = sailingPath("norwegian", ODD_SHIP, "2028-01-17");
-    const views = await started(new FakeClerk(true), fake.fetch, path);
-    expect(views[0]?.title).toBe(`${ODD_SHIP}, Norwegian Cruise Line, departs 2028-01-17`);
-    expect(fake.sent[1]?.url).toBe(`${API_ORIGIN}${path}?user=${USER_ID}`);
+    const views = await started(new FakeClerk(true), fake.fetch);
+    expect(views[0]?.title).toBe(`${ODD_SHIP}, Norwegian Cruise Line, departs 2028-02-29`);
+    expect(fake.sent[1]?.url).toBe(API_PATH);
   });
 
   it("is the one Not found page for a 404, with nothing else shown", async () => {
@@ -205,23 +207,25 @@ describe("Sailing", () => {
     expect(await started(new FakeClerk(true), fake.fetch)).toEqual([NOT_FOUND]);
   });
 
-  it.each(["/sailings/carnival/Ship/2028-01-17", "/sailings/celebrity/%E0/2028-01-17"])(
-    "is the one Not found page at %j, and asks the API for no sailing",
-    async (path) => {
-      // The page load's login is the session's, sent on every page, "Not found" included (main.ts).
-      const fake = new FakeFetch(LOGIN);
-      const context = fakeContext(new FakeClerk(true), fake.fetch, path);
-      const views: SailingView[] = [];
-      await new Sailing(context, (view) => {
-        views.push(view);
-      }).start();
-      await context.session();
-      expect(views).toEqual([NOT_FOUND]);
-      expect(fake.sent.map(({ method, url }) => `${method} ${url}`)).toEqual([
-        "POST https://api.example.com/login",
-      ]);
-    },
-  );
+  it.each([
+    "/sailings/celebrity/Celebrity%20Eclipse/2028-01-17",
+    `/sailings/${SAILING_ID.toUpperCase()}`,
+    "/sailings/7c9e6679-7425-10de-944b-e07fc1f90ae7",
+    `/sailings/${SAILING_ID}/`,
+  ])("is the one Not found page at %j, and asks the API for no sailing", async (path) => {
+    // The page load's login is the session's, sent on every page, "Not found" included (main.ts).
+    const fake = new FakeFetch(LOGIN);
+    const context = fakeContext(new FakeClerk(true), fake.fetch, path);
+    const views: SailingView[] = [];
+    await new Sailing(context, (view) => {
+      views.push(view);
+    }).start();
+    await context.session();
+    expect(views).toEqual([NOT_FOUND]);
+    expect(fake.sent.map(({ method, url }) => `${method} ${url}`)).toEqual([
+      "POST https://api.example.com/login",
+    ]);
+  });
 
   it.each<readonly [Answer, string]>([
     [{ status: 401 }, WORDS.unauthorized],

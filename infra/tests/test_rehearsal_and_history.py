@@ -1,8 +1,9 @@
 """Tests of the rehearsal, the history function and their GitHub role (E0.4-T03-S02).
 
-They also pin the four workflows that assume that role: `rehearsal-run.yml`, `history-show.yml`,
-`check-run.yml`, the checker's (E0.4-T04-S01), and `summary-run.yml`, the notifier's
-(E0.6-T03-S01), whose own rules `test_notifier.py` pins.
+They also pin the four workflows that assume that role by hand: `rehearsal-run.yml`,
+`history-show.yml`, `check-run.yml`, the checker's (E0.4-T04-S01), and `summary-run.yml`, the
+notifier's (E0.6-T03-S01), whose own rules `test_notifier.py` pins. `deploy.yml`'s `sailing-ids`
+job assumes it too (E0.8-T06-S01, D143), and `test_sailing_ids.py` pins it.
 """
 
 import hashlib
@@ -56,6 +57,7 @@ HISTORY = "itinerarywatch-history"
 HISTORY_ROLE = "itinerarywatch-history-execution"
 CHECKER = "itinerarywatch-checker"
 NOTIFIER = "itinerarywatch-notifier"
+SAILING_IDS = "itinerarywatch-sailing-ids"
 INVOKER_ROLE = "itinerarywatch-github-history"
 PROBE = "itinerarywatch-probe"
 DATA_TABLE = "itinerarywatch-data"
@@ -194,8 +196,14 @@ def test_the_norwegian_rehearsal_responses_are_the_hashes_their_readme_gives() -
 
 
 def test_the_rehearsal_role_holds_every_call_the_store_makes() -> None:
-    """The rehearsal calls the store's every method, its one Scan included."""
-    source = (CRATES / "store" / "src" / "lib.rs").read_text(encoding="utf-8")
+    """The rehearsal calls the store's every method, its Scans and a sailing's id's calls included.
+
+    A check makes each sailing's id (E0.8-T06-S01, D143), in the rehearsal's table too.
+    """
+    source = "".join(
+        (CRATES / "store" / "src" / name).read_text(encoding="utf-8")
+        for name in ("lib.rs", "sailing_ids.rs")
+    )
     calls = set(re.findall(r"\.client\s*\.\s*([a-z_]+)\(\)", source))
     assert "scan" in calls, "The pattern finds the call step 1 makes"
     actions = {"dynamodb:" + "".join(part.title() for part in call.split("_")) for call in calls}
@@ -488,12 +496,11 @@ def test_the_invoker_trusts_only_main_by_the_immutable_subject() -> None:
     template.resource_count_is("AWS::IAM::OIDCProvider", 0)
 
 
-def test_the_invoker_may_only_invoke_the_checker_the_rehearsal_the_history_and_the_notifier() -> (
-    None
-):
-    """Its one permission is `lambda:InvokeFunction` on the four functions' ARNs, no other.
+def test_the_invoker_may_only_invoke_its_five_functions() -> None:
+    """Its one permission is `lambda:InvokeFunction` on the five functions' ARNs, no other.
 
-    The notifier was added by E0.6-T03-S01, for `summary-run.yml`.
+    The notifier was added by E0.6-T03-S01, for `summary-run.yml`, and the sailing ids' backfill by
+    E0.8-T06-S01, for `deploy.yml`'s `sailing-ids` job (D143, 5).
     """
     template = _template()
     _, role = _role(template, INVOKER_ROLE)
@@ -508,7 +515,7 @@ def test_the_invoker_may_only_invoke_the_checker_the_rehearsal_the_history_and_t
     resources = sorted(json.dumps(resource) for resource in statement["Resource"])
     assert resources == sorted(
         json.dumps({"Fn::GetAtt": [_function(template, name)[0], "Arn"]})
-        for name in (CHECKER, REHEARSAL, HISTORY, NOTIFIER)
+        for name in (CHECKER, REHEARSAL, HISTORY, NOTIFIER, SAILING_IDS)
     )
     assert _function(template, PROBE)[0] not in json.dumps(role)
 

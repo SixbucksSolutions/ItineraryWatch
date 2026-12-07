@@ -11,6 +11,8 @@ repository.workspace = true
 [dependencies]
 sailing = { path = "../sailing" }
 serde.workspace = true
+# A sailing's id is a random UUIDv4 (E0.8-T06-S01, D140), made as a watch's and a user's are.
+uuid.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

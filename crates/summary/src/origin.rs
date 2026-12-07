@@ -1,4 +1,5 @@
-//! The web app's origin, and the URL of a sailing's history page under it (E0.8-T01-S03).
+//! The web app's origin, and the URL of a sailing's history page under it (E0.8-T01-S03,
+//! E0.8-T06-S01).
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -6,15 +7,14 @@
 //!   port, and nothing more. **The host MUST be a name: an IPv4 or IPv6 literal is refused.** It
 //!   MUST NOT hold userinfo, a path other than one trailing `/`, a query or a fragment. A trailing
 //!   `/` is dropped.
-//! - **A sailing's page is `<origin>/sailings/<line>/<ship>/<date>`**: `<line>` the snake-case line,
-//!   `<ship>` the ship's name as one path segment, and `<date>` `YYYY-MM-DD`. **Every byte of the
-//!   ship's UTF-8 name but RFC 3986's unreserved characters (`A-Z a-z 0-9 - . _ ~`) MUST be written
-//!   as `%` and two uppercase hexadecimal digits**, so a space is `%20`.
+//! - **A sailing's page is `<origin>/sailings/<id>`** (E0.8-T06-S01, D140), `<id>` the sailing's
+//!   `UUIDv4` in lowercase with hyphens, as the data table's id item names it. **The id MUST be one
+//!   read from the store, never made up** (D141, 4). D124's encoding of a ship's name in a path no
+//!   longer applies: no path holds a ship's name (D140, 6).
 
 use std::fmt;
 
-use report::CruiseLine;
-use sailing::SailingKey;
+use history::Uuid;
 
 /// Why a text is not an `https` origin. **It holds nothing of the text.**
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,16 +103,11 @@ impl WebOrigin {
         &self.0
     }
 
-    /// The URL of the history page of the sailing `key` of `line`.
+    /// The URL of the page of the sailing whose id is `id`: `<origin>/sailings/<id>`, the id a
+    /// `UUIDv4` in lowercase with hyphens (E0.8-T06-S01, D140).
     #[must_use]
-    pub fn sailing_url(&self, line: CruiseLine, key: &SailingKey) -> String {
-        format!(
-            "{}/sailings/{}/{}/{}",
-            self.0,
-            line_segment(line),
-            encode_segment(&key.ship),
-            key.departure
-        )
+    pub fn sailing_url(&self, id: Uuid) -> String {
+        format!("{}/sailings/{}", self.0, id.hyphenated())
     }
 }
 
@@ -133,52 +128,4 @@ fn is_host(host: &str) -> bool {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
         })
-}
-
-/// The line as a path segment: its snake-case name, as the API's routes write it.
-const fn line_segment(line: CruiseLine) -> &'static str {
-    match line {
-        CruiseLine::Celebrity => "celebrity",
-        CruiseLine::Norwegian => "norwegian",
-    }
-}
-
-/// The uppercase hexadecimal digits.
-const HEX: &[u8; 16] = b"0123456789ABCDEF";
-
-/// `text` as one path segment: every UTF-8 byte but RFC 3986's unreserved characters as `%` and
-/// two uppercase hexadecimal digits.
-fn encode_segment(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            out.push('%');
-            out.push(char::from(HEX[usize::from(byte >> 4)]));
-            out.push(char::from(HEX[usize::from(byte & 15)]));
-        }
-    }
-    out
-}
-
-#[cfg(test)]
-mod tests {
-    use report::CruiseLine;
-
-    use super::line_segment;
-
-    #[test]
-    fn a_lines_segment_is_its_serde_name() {
-        // A new line makes `line_segment` refuse to compile until it is here too.
-        for line in [CruiseLine::Celebrity, CruiseLine::Norwegian] {
-            match line {
-                CruiseLine::Celebrity | CruiseLine::Norwegian => {}
-            }
-            assert_eq!(
-                serde_json::to_value(line).expect("A line is JSON"),
-                serde_json::Value::String(line_segment(line).to_owned())
-            );
-        }
-    }
 }

@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use history::{
-    Attempt, AttemptClaim, AttemptStore, Change, CheckRecord, MemoryError, MemoryStore, SearchId,
-    SearchState, Store, UtcSeconds, Version, Write,
+    Attempt, AttemptClaim, AttemptStore, Change, CheckRecord, MemoryError, MemoryStore,
+    SailingIdStore, SailingIds, SearchId, SearchState, Store, UtcSeconds, Uuid, Version, Write,
 };
 use sailing::{CruiseLine, Date, Fetch, FetchError, HttpRequest, HttpResponse, SailingKey};
 use serde_json::{Value, json};
@@ -122,6 +122,34 @@ impl Store for Memory {
 
     fn versions(&self, key: &SailingKey) -> Result<Vec<Version>, MemoryError> {
         self.store.versions(key)
+    }
+}
+
+impl SailingIds for Memory {
+    fn sailing_id(&self, key: &SailingKey) -> Result<Option<Uuid>, MemoryError> {
+        self.store.sailing_id(key)
+    }
+
+    fn sailing_lookup(&self, id: Uuid) -> Result<Option<SailingKey>, MemoryError> {
+        self.store.sailing_lookup(id)
+    }
+}
+
+impl SailingIdStore for Memory {
+    fn put_sailing_lookup(&mut self, id: Uuid, key: &SailingKey) -> Result<bool, MemoryError> {
+        self.store.put_sailing_lookup(id, key)
+    }
+
+    fn put_sailing_id(&mut self, key: &SailingKey, id: Uuid) -> Result<bool, MemoryError> {
+        self.store.put_sailing_id(key, id)
+    }
+
+    fn delete_sailing_lookup(&mut self, id: Uuid) -> Result<(), MemoryError> {
+        self.store.delete_sailing_lookup(id)
+    }
+
+    fn unsettled_sailing_id(key: &SailingKey) -> MemoryError {
+        MemoryStore::unsettled_sailing_id(key)
     }
 }
 

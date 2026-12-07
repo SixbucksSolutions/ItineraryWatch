@@ -13,7 +13,7 @@
 //   a watch's id, title and searches; and what `watch-api.ts`' readers keep of its sailings.
 
 import { type Call, type WatchApi, watchCalls } from "./watch-api.ts";
-import { type SailingHistory, sailingHistoryPath, sailingOf } from "./sailing-history.ts";
+import { type SailingHistory, sailingHistoryPath, sailingOfId } from "./sailing-history.ts";
 
 /** The headers the client sends: the token and, with a body, its type. */
 export type SendHeaders = { readonly Authorization: string; readonly "Content-Type"?: string };
@@ -66,15 +66,10 @@ export interface Api extends WatchApi {
   /** `GET /watches`: the caller's watches. */
   readonly watches: () => Promise<Result<readonly WatchSummary[]>>;
   /**
-   * `GET /sailings/{line}/{ship}/{date}?user={id}` (E0.8-T03-S02): the sailing's history, for the
-   * caller's own user `user`, the id `POST /login` returned (D125).
+   * `GET /sailings/{id}?user={userId}` (E0.8-T03-S02, E0.8-T06-S01): the history of the sailing
+   * `id`, a UUIDv4 (D140), for the caller's own user `user`, the id `POST /login` returned (D125).
    */
-  readonly sailing: (
-    line: string,
-    ship: string,
-    date: string,
-    user: string,
-  ) => Promise<Result<SailingHistory>>;
+  readonly sailing: (id: string, user: string) => Promise<Result<SailingHistory>>;
 }
 
 /** The words for each failure the client can meet. */
@@ -254,8 +249,7 @@ export function apiClient(origin: string, tokens: () => Promise<string | null>, 
     user: (id) => call("GET", userPath(id), undefined, userOf),
     setTimeZone: (id, zone) => call("PATCH", userPath(id), { timeZone: zone }, userOf),
     watches: () => call("GET", "/watches", undefined, watchesOf),
-    sailing: (line, ship, date, user) =>
-      call("GET", sailingHistoryPath(line, ship, date, user), undefined, sailingOf),
+    sailing: (id, user) => call("GET", sailingHistoryPath(id, user), undefined, sailingOfId(id)),
     ...watchCalls(call),
   };
 }

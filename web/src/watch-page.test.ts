@@ -4,7 +4,15 @@ import { WORDS } from "./api.ts";
 import type { ClerkLike } from "./auth.ts";
 import { FakeClerk } from "./fake-clerk.ts";
 import { UNAVAILABLE } from "./session.ts";
-import { type Answer, APP_ORIGIN, FakeFetch, fakeContext, userJson } from "./testing.ts";
+import {
+  type Answer,
+  APP_ORIGIN,
+  FakeFetch,
+  fakeContext,
+  OTHER_SAILING_ID,
+  SAILING_ID,
+  userJson,
+} from "./testing.ts";
 import {
   checkSentence,
   LOADING,
@@ -29,6 +37,7 @@ const WATCH = {
   ],
 };
 const SAILING = {
+  id: SAILING_ID,
   line: "celebrity",
   ship: "Celebrity Made (Up) Ship's",
   date: "2029-03-14",
@@ -108,7 +117,7 @@ describe("WatchPage", () => {
             check: "Checked for 2028-12-01, read 2028-12-01 10:00am: 1 sailing found.",
             sailings: [
               {
-                href: "/sailings/celebrity/Celebrity%20Made%20%28Up%29%20Ship%27s/2029-03-14",
+                href: `/sailings/${SAILING_ID}`,
                 text: "Celebrity Made (Up) Ship's, 2029-03-14",
                 listing: "Listed now. First listed 2028-11-02. Last listed 2028-12-01.",
               },
@@ -159,6 +168,25 @@ describe("WatchPage", () => {
       { status: 404, body: { error: "not_found", message: "Not shown." } },
     );
     expect(views.at(-1)).toEqual({ ...LOADING, loading: false, notFound: true });
+  });
+
+  it("links each sailing by its id, and shows one with no id unlinked", async () => {
+    const unlinked = { ...SAILING, id: null, ship: "Celebrity Unlinked", date: "2029-03-21" };
+    const [norwegian, celebrity] = SAILINGS.searches;
+    const body = { searches: [norwegian, { ...celebrity, sailings: [SAILING, unlinked] }] };
+    const { views } = await started(
+      new FakeClerk(true),
+      { status: 200, body: userJson(null) },
+      { status: 200, body: WATCH },
+      { status: 200, body },
+    );
+    expect(views.at(-1)?.searches[0]?.sailings).toEqual([
+      expect.objectContaining({
+        href: `/sailings/${SAILING_ID}`,
+        text: "Celebrity Made (Up) Ship's, 2029-03-14",
+      }),
+      expect.objectContaining({ href: null, text: "Celebrity Unlinked, 2029-03-21" }),
+    ]);
   });
 
   it("shows the watch, and its sailings' failure in words, when only they could not be read", async () => {
@@ -318,9 +346,10 @@ describe("the page's words", () => {
     ).toBe("Checked for 2028-12-01, read 2028-12-01 10:00am: 0 sailings found.");
   });
 
-  it("links a sailing no longer listed, with D124's encoding of its ship", () => {
+  it("links a sailing no longer listed by its id, its ship's name only in the link's text", () => {
     expect(
       sailingLink({
+        id: OTHER_SAILING_ID,
         line: "norwegian",
         ship: "Norwegian Made*Up!",
         date: "2029-04-01",
@@ -329,9 +358,28 @@ describe("the page's words", () => {
         lastListed: "2028-11-30",
       }),
     ).toEqual({
-      href: "/sailings/norwegian/Norwegian%20Made%2AUp%21/2029-04-01",
+      href: `/sailings/${OTHER_SAILING_ID}`,
       text: "Norwegian Made*Up!, 2029-04-01",
       listing: "No longer listed. Last listed 2028-11-30.",
+    });
+  });
+
+  // A sailing with no id gets no link, its words unchanged (D143 6).
+  it("gives a sailing whose id is null no link, and the same words", () => {
+    expect(
+      sailingLink({
+        id: null,
+        line: "celebrity",
+        ship: "Celebrity Made Up",
+        date: "2029-05-02",
+        listed: true,
+        firstListed: "2028-11-02",
+        lastListed: "2028-12-01",
+      }),
+    ).toEqual({
+      href: null,
+      text: "Celebrity Made Up, 2029-05-02",
+      listing: "Listed now. First listed 2028-11-02. Last listed 2028-12-01.",
     });
   });
 });

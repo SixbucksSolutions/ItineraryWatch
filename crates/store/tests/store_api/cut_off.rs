@@ -10,7 +10,7 @@
 //! needs no `DynamoDB` Local and so checks the scenarios themselves on the host, and over `DynamoDB`
 //! Local, where each run makes a table of its own. The `DynamoDB` tests skip without it.
 
-use history::{Check, MemoryStore, RecordError, SearchId, Store, record_check};
+use history::{Check, MemoryStore, RecordError, SailingIdStore, SearchId, record_check};
 use sailing::{Date, Sailing, SailingKey};
 
 use crate::common::{
@@ -69,7 +69,7 @@ fn failed_on(on: Date) -> Check {
 type Step = (Check, Option<usize>);
 
 /// Records every read in order, each on its first day but `index`, made by `steps` instead.
-fn run<S: Store>(store: &mut CutOff<S>, index: usize, steps: &[Step])
+fn run<S: SailingIdStore>(store: &mut CutOff<S>, index: usize, steps: &[Step])
 where
     S::Error: 'static,
 {
@@ -94,7 +94,7 @@ where
 }
 
 /// The writes check `index` takes when nothing cuts it off.
-fn writes_of<S: Store>(make: &impl Fn() -> S, index: usize) -> usize
+fn writes_of<S: SailingIdStore>(make: &impl Fn() -> S, index: usize) -> usize
 where
     S::Error: 'static,
 {
@@ -108,7 +108,7 @@ where
 }
 
 /// What a store holds after every read, check `index` made by `steps`.
-fn outcome<S: Store>(make: &impl Fn() -> S, index: usize, steps: &[Step]) -> Snapshot
+fn outcome<S: SailingIdStore>(make: &impl Fn() -> S, index: usize, steps: &[Step]) -> Snapshot
 where
     S::Error: 'static,
 {
@@ -122,7 +122,7 @@ where
 
 /// The scenario's expected state, which the store and the memory store MUST agree on, and each
 /// state after a cut-off: the store's own uninterrupted run is the reference for every cut.
-fn check_scenario<S: Store>(
+fn check_scenario<S: SailingIdStore>(
     make: &impl Fn() -> S,
     name: &str,
     uninterrupted: &dyn Fn(usize) -> Vec<Step>,
@@ -154,7 +154,7 @@ fn check_scenario<S: Store>(
     }
 }
 
-fn same_day<S: Store>(make: &impl Fn() -> S)
+fn same_day<S: SailingIdStore>(make: &impl Fn() -> S)
 where
     S::Error: 'static,
 {
@@ -171,7 +171,7 @@ where
     );
 }
 
-fn later_day<S: Store>(make: &impl Fn() -> S)
+fn later_day<S: SailingIdStore>(make: &impl Fn() -> S)
 where
     S::Error: 'static,
 {
@@ -188,7 +188,7 @@ where
     );
 }
 
-fn after_a_failed_check<S: Store>(make: &impl Fn() -> S)
+fn after_a_failed_check<S: SailingIdStore>(make: &impl Fn() -> S)
 where
     S::Error: 'static,
 {
@@ -213,7 +213,7 @@ where
 
 /// A check cut off twice, at every pair of points, is finished by the third. Only the checks that
 /// report changes are cut, which are the ones with something to finish twice.
-fn cut_twice<S: Store>(make: &impl Fn() -> S)
+fn cut_twice<S: SailingIdStore>(make: &impl Fn() -> S)
 where
     S::Error: 'static,
 {
@@ -231,6 +231,25 @@ where
                         (read(index, day_of(index, 2)), None),
                     ],
                 );
+                // A retry finds the ids the first attempt made, so it takes fewer writes than a
+                // whole check, and a cut after all of them cuts nothing: its check is stored, and
+                // the outcome MUST be that of a second attempt not cut at all.
+                if got.has_check(day_of(index, 1)) {
+                    let uncut = outcome(
+                        make,
+                        index,
+                        &[
+                            (read(index, day_of(index, 0)), Some(first)),
+                            (read(index, day_of(index, 1)), None),
+                            (read(index, day_of(index, 2)), None),
+                        ],
+                    );
+                    assert_eq!(
+                        got, uncut,
+                        "Check {index} cut after {first}, then not cut by {second} writes"
+                    );
+                    continue;
+                }
                 assert_eq!(
                     got, expected,
                     "Check {index} cut after {first}, then {second} writes"
