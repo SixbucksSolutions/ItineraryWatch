@@ -3412,3 +3412,30 @@ Terry MAY overrule any of them.
   and the log names the admin route's pattern, which only the operator reads.
 - **`api-lambda` depends on `celebrity` and `norwegian` directly for `GET /admin/lines`' caps**,
   pinned by a test; both, and their HTTP client, were already in its build.
+
+## D156: What T02's S02 settled, and T02 is done
+
+**The architect, 2026-12-07**, accepting the T02 dev lead's calls in PR #103 (E0.9-T02-S02, merged
+as 914e2c9 at 10:55am EST, deployed green at 11:03am), within D150, D152 and D153. Terry MAY
+overrule any of them.
+
+- **An admin whose user item cannot be read keeps their place and counts as a failed send**, so no
+  alerting state is stored that day (D153). An `ADMINS` entry whose user is missing or not an admin
+  is skipped (D150). Admins are sent to in user-id order, each alone, in their own zone.
+- **The order of the held cases is unreadable settings, then admins that cannot be listed, then no
+  admin**; none claims the admins' day, sends or stores a search's state, and the searches are
+  still decided with the defaults for the run's answer only. The answer's `admins.ok` is true only
+  when every send was accepted, and null when none was tried. Unreadable settings and any failed
+  admin send fail `summary-run.yml`; no admin warns only, as D153 has it, so a lasting no-admin
+  state shows as a warning each day and not as a failure.
+- **A changed reminder setting counts from the stored `lastTold`.**
+- **The owner record, its reads and writes, its tests and `infra/owner.example.json` are removed**,
+  with its step in `infra/README.md`. The claim's names (`claim_owner_day`, `OwnerClaim`,
+  `OwnerDayRecord`) are kept, to limit churn, and the admins' day stays keyed `OWNER`,
+  `DAY#<YYYY-MM-DD>`.
+- **`summary-run.yml` SHOULD NOT be run by hand while a deploy that changes the notifier's answer
+  is in progress**: it reads the answer with the new names, and the old notifier's would be
+  refused.
+- **T02 is done**: PRs #101, #102 and #103 merged and deployed green, cards #93 to #95 in Ready For
+  Review, its dev lead archived and `v0.9-T02` removed from `scripts/milestones.json`. Terry
+  deletes the `OWNER`, `META` item now that no deployed code reads it (D154).
