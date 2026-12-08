@@ -3,11 +3,11 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 > **Written 2026-11-29 by ItineraryWatch's first architect on the host, and kept up to date by each
-> architect since; last at the close of v0.9's T03, on 2026-12-07 about 4:30pm EST.** One
-> architect session works a full day (D64), and Terry runs `/clear` on it between epics (D65), so
-> this file is how the architect starts each epic, in the same session or a new one. It assumes
-> you have read [AGENTS.md](../AGENTS.md). Where this file and AGENTS.md or `docs/decisions.md`
-> disagree, those win, and the disagreement is a bug to fix here.
+> architect since; last on 2026-12-07 at 8:40pm EST, when Terry shut down for the night with T04 not
+> started.** One architect session works a full day (D64), and Terry runs `/clear` on it between
+> epics (D65), so this file is how the architect starts each epic, in the same session or a new one.
+> It assumes you have read [AGENTS.md](../AGENTS.md). Where this file and AGENTS.md or
+> `docs/decisions.md` disagree, those win, and the disagreement is a bug to fix here.
 
 ## Start here
 
@@ -40,13 +40,18 @@ RFC 2119 keywords; the capitals are load-bearing.
    the admins and no longer reads `OWNER`, `META`, which Terry deleted (D156).
    **T03 is done** (D157, D158): PRs #104 (`/admin` on the web, f09dacd) and #105 (the setup
    guide, 17fe301) merged by 4:07pm EST on 2026-12-07, the last deploy green at 4:23pm. Cards #96
-   and #97 in Ready For Review; its dev lead archived and `v0.9-T03` removed. **No turn starts
-   until Terry says "Start T04"**: then ask the keeper for T04's lease and its GO-AHEAD, start the
-   T04 dev lead with a full brief (E0.9-T04-S01, part 1 of the demo, walked through with Terry one
-   step at a time on the deployed `/admin`, recorded in `docs/runs/v0.9-owner-and-self-hosting.md`;
-   its runner, record writer and reviewer as the plan block names them), check its model and
+   and #97 in Ready For Review; its dev lead archived and `v0.9-T03` removed. **T04 has not
+   started**: Terry said "Start T04" and the keeper sent GO-AHEAD, but he shut down for the night
+   at 8:36pm EST before starting its dev lead's card, which was withdrawn. No T04 milestone was
+   added and card #98 is in Ready For Work. Its brief is `.claude/briefs/v0.9-T04.md`, untracked;
+   its step 6 dates the alert check to the morning after the demo, so **correct that date to the
+   day after the demo is run**. **On Terry's next "Start T04"**: ask the keeper for T04's lease and
+   its GO-AHEAD, propose the T04 dev lead with that brief (E0.9-T04-S01, part 1 of the demo,
+   walked through with Terry one step at a time on the deployed `/admin`, recorded in
+   `docs/runs/v0.9-owner-and-self-hosting.md`; its runner, record writer and reviewer as the plan
+   block names them), check its model and
    effort (D94), add `v0.9-T04` (cap 2.25 hours, card #98) and tell the keeper. Terry's Clerk step,
-   once T04's, is done (D154). The leases run to 1:27am EST on 2026-12-08, on Terry's word.
+   once T04's, is done (D154).
 
 ## How the work is run
 
