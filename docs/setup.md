@@ -717,8 +717,27 @@ redeployed** ("Redeploying the deploy role").
 ### 4.1 The zone's id
 
 **In Cloudflare's dashboard, the domain's zone, then Overview: the API section's Zone ID**, 32
-lowercase hexadecimal characters. It is not secret. **Put it in the file as `cloudflareZoneId`, and
-set the variable again** (section 3.3's last line).
+lowercase hexadecimal characters. It is not secret. **The account named at the top MUST be the
+instance's own** (section 1.3) before it is copied: a domain that is also a zone in another account
+shows the same name and another id there, and an id copied from the other account made the first
+deploy of E0.9-T05-S01 fail at the CNAME with `Cloudflare refused the call to list the records: HTTP
+403`. **Put it in the file as `cloudflareZoneId`, and set the variable again** (section 3.3's last
+line). This writes it from a prompt, with no hand edit, in section 2.2's window, PowerShell:
+
+```powershell
+$Values = Get-Content -Raw "$HOME\itinerarywatch-instance.json" | ConvertFrom-Json
+$Values.cloudflareZoneId = (Read-Host "Zone ID").Trim()
+$Values.cloudflareZoneId -cmatch '^[0-9a-f]{32}$'
+$Values | ConvertTo-Json | Set-Content -Encoding ascii "$HOME\itinerarywatch-instance.json"
+```
+
+**Expect `True`.** Bash:
+
+```bash
+read -r -p "Zone ID: " ZONE_ID
+jq --arg id "$ZONE_ID" '.cloudflareZoneId = $id' "$HOME/itinerarywatch-instance.json" > "$HOME/itinerarywatch-instance.json.new"
+mv "$HOME/itinerarywatch-instance.json.new" "$HOME/itinerarywatch-instance.json"
+```
 
 **The apex MUST hold no A, AAAA or CNAME record before the first deploy**: the web app's Worker
 takes the domain itself as its custom domain, and in CI wrangler replaces such a record with no
