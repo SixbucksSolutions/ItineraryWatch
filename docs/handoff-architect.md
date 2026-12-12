@@ -50,8 +50,13 @@ RFC 2119 keywords; the capitals are load-bearing.
    2026-12-13`, "Celebrity: started failing." and the reason `empty_unconfirmed`; then Terry removes
    the throwaway watch `5f96c854` (a January 2031 Celebrity search), `/admin` lists only his two
    real searches, and the outcome is added to the record's step 6. **The host will have stopped
-   overnight** (one hour with no proof of life), so the keeper makes a new lease first. **T05 is
-   next**: a fresh instance with Terry, from `docs/setup.md`.
+   overnight** (one hour with no proof of life), so the keeper makes a new lease first. **T05 is running**
+   (Terry's "Start T05" at about 9:20am EST on 2026-12-12): its dev lead `ItineraryWatch v0.9 T05
+   dev lead (EC2)`, session `local_ac463b2e-f40e-4659-9a51-5d1e1101da09`, started 9:24am EST and
+   checked at Opus/high; `v0.9-T05` in `scripts/milestones.json` (cap 4.5 hours, card #99); its
+   brief in `.claude/briefs/v0.9-T05.md`, untracked. Its lease runs to 2:11am EST on 2026-12-13.
+   **If Terry stops for the night, tell the keeper, and again on resuming**: it remakes the
+   leases.
 
 ## How the work is run
 
