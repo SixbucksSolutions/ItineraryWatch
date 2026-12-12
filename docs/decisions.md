@@ -3514,3 +3514,21 @@ often and written rarely, the web app should be a static site rebuilt on every w
     the API.
 - **If reads ever cost too much, the first step SHOULD be caching an answer that is not
   personal**, such as at Cloudflare until the next day's check, rather than prebuilding pages.
+
+## D160: API Gateway's service-linked role is made by hand, not by the deploy
+
+**The architect, 2026-12-12**, on the T05 dev lead's recommendation, during part 2 of v0.9's demo.
+Terry MAY overrule it.
+
+- **A fresh account's first deploy failed** at 3:28pm EST: API Gateway makes the service-linked
+  role `AWSServiceRoleForAPIGateway` on an account's first custom domain, and
+  `itinerarywatch-cfn-exec` does not allow `iam:CreateServiceLinkedRole`. Terry's own account
+  already had the role, so it never showed.
+- **The setup guide MUST have the instance's owner make the role by hand**, with their own
+  administrator credentials, before the first deploy (`aws iam create-service-linked-role
+  --aws-service-name ops.apigateway.amazonaws.com`; "already exists" is fine). **The execution
+  policy MUST NOT be widened for it**: the scoped policies stay as narrow as D47 asks, the role is
+  AWS's own with a fixed policy, and the bootstrap is already a hand step.
+- **A table left by a failed first deploy MUST NOT be deleted until the caller's account is checked
+  to be the fresh one and the table is checked to hold no items**: `itinerarywatch-data` is also
+  the name of every other instance's table.
