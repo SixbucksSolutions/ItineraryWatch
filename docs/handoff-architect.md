@@ -137,7 +137,7 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 | v0.9 Owner and self-hosting | [docs/epics/v0.9.md](epics/v0.9.md), approved (D149), epic card #31, cards #89 to #99. **T01 is done** (D150, D151): PRs #100, #98, #99 and #97 merged by 5:40am EST on 2026-12-07. The instance's values come from the one variable `ITINERARYWATCH_INSTANCE`, and `CLOUDFLARE_ZONE_ID` is removed; the probe and the sailing-id backfill are gone; `itinerarywatch-cfn-exec` is at v2, without `acm:RequestCertificate`; the admin claim and the `SETTINGS` item are in. **T02 is done** (D152 to D156): PRs #101, #102 and #103 merged by 10:55am EST on 2026-12-07; the admin API, alerts to every admin with the reminder setting, a paused line, and a check's time are deployed, and `OWNER`, `META` is no longer read. **T03 is done** (D157, D158): PRs #104 and #105 merged by 4:07pm EST; `/admin` is live and `docs/setup.md` is the guide. Cards #89 to #97 in Ready For Review. T04 waits on Terry's "Start T04" |
 | AWS | The Sixbucks account (D46) bootstrapped by Terry (D48): the scoped policies (D47), `CDKToolkit-itinwatch`, the OIDC role `itinerarywatch-github-deploy`, and the repository variables `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN`. The application stack holds the two tables, the probe, the checker and its two schedules (D91), the rehearsal and history functions, the notifier with its schedule `itinerarywatch-notifier-daily` at 10:30am UTC (D101), SES's identity for `itinerarywatch.com` with Easy DKIM, verified on 2026-12-02, and the GitHub roles `itinerarywatch-github-probe` and `itinerarywatch-github-history`. SES is in its sandbox until v1.0; Terry's own address is its one verified recipient, and the watch `jan-2028-caribbean` and the owner item are in `itinerarywatch-data`. Policy versions: `itinerarywatch-cfn-exec` v2 (2026-12-07, D150), `itinerarywatch-cfn-exec-2` v5 (D117) and `itinerarywatch-boundary` v3 (D117). The account's Lambda limit is 1,000 |
 | The domain | `itinerarywatch.com` on Cloudflare Registrar and DNS, transfer-locked (D39) |
-| The host | The architect's lease at `s` between turns (D80), kept across turns and epics for a full day and released only on Terry's word (D63, D64), or by agentspace's backstop (D70); each turn's lease is sized from its plan and released once its work is merged. The disk is 50 GiB, at 23% on 2026-12-02, and survives a stop |
+| The host | The architect's lease at `s` (D80), kept across turns and epics for a full day and released only on Terry's word (D63, D64), or after an hour with no proof of life (AGENTS.md); each turn's plan lease is sized from its plan and released once its work is merged. The disk is 50 GiB, at 23% on 2026-12-02, and survives a stop |
 | Git identity | Settled in D54: commits on the host are authored and committed as Terry Ott, with his merges' address, from the checkout's `.git/config`. The three commits held for it were re-authored and pushed, with D54, as `a9d142d`; nothing is held unpushed. The 72 older pushed commits keep the host's hostname, and rewriting them is Terry's call |
 | SSH aliases | agentspace's stable alias for this project's host (its D118, card #0284) is live as of 2026-11-30, and Terry's desktop preset "AgentSpace: ItineraryWatch" points at it, so a lease change no longer needs a new environment. Earlier, each architect lease had its own alias |
 
@@ -226,13 +226,15 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
   `day`, which then sends nothing and shows the decision; **never a day run between 12:00am UTC
   and the day's last check** ([infra/README.md](../infra/README.md)). Both answers are only in
   their job summaries, read in Terry's Chrome or pasted by him.
-- **From 2026-12-01, D80 applies** (D81 set it aside for 2026-11-30 only): between turns the
-  architect's lease is `s`, the host is resized at each turn's boundary, and that ends the
-  architect's session, so bring this file up to date and push it before each turn's close, and
-  expect to start again from "Start here".
-- **agentspace's idle backstop** (D70) was raised from 2 hours to 5 at 8:55pm EST on 2026-11-30, on
-  Terry's word that a dev lead may use its turn's whole budget; agentspace tells the keeper when it
-  goes back to 2. It fired once on 2026-11-30, at 6:23pm EST, before the change.
+- **How leases work now is AGENTS.md's "Starting and ending work on agentspace"** (PR #106,
+  agentspace v1.05), which wins over this file. A turn's lease is a plan lease; **a host is
+  resized only when a turn needs more than the architect's lease holds**, and then the architect's
+  lease is released first, which ends this session, so bring this file up to date and push it
+  before each turn's close. On 2026-12-12 T04's lease (size `s`) was made beside the architect's
+  with no restart. **A host with no proof of life for an hour loses every lease and stops**, even
+  while the architect waits on Terry; a long quiet job runs under `agentspace-touch --`.
+- **agentspace's idle backstop** (D70) is now the one-hour proof of life above; its earlier 2- and
+  5-hour forms are history.
 - **The host's disk was grown to 34 GiB on 2026-11-30** after T03's two build directories took it
   to 87%; each story's target directory is about 5 GiB, so a dev lead MUST delete it as soon as its
   PR merges (D73), not at the turn's end.
