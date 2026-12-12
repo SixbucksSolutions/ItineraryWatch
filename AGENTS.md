@@ -99,8 +99,9 @@ and the guide disagree about compute, the guide wins**, and this section MUST be
 **From a cold start, in order:**
 
 1. **Terry says work starts.**
-2. **The keeper takes the architect's resident lease:**
-   `agentspace lease create --project itinerarywatch --resident --size s --wait` (size `s`, D80).
+2. **The keeper takes the architect's lease:**
+   `agentspace lease create --project itinerarywatch --size s --ttl 24h --wait` (size `s`, D80). It
+   is not a `--resident` lease, since that takes size `xs` or `m` only.
    It MUST read `state` and connect only when it is `ready`; a first lease is `pending` while its
    host starts, and an exit code of 0 does not mean `ready`. **The lease starts the host: nobody
    starts one by hand.**
