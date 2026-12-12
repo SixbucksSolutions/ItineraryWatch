@@ -3532,3 +3532,26 @@ Terry MAY overrule it.
 - **A table left by a failed first deploy MUST NOT be deleted until the caller's account is checked
   to be the fresh one and the table is checked to hold no items**: `itinerarywatch-data` is also
   the name of every other instance's table.
+
+## D161: Setting up an instance MUST be close to one values file and one command
+
+**Terry, 2026-12-12 at 3:30pm EST**, about 90 minutes into part 2 of v0.9's demo, in his words:
+"this deployment process is awful/unacceptable. We have CDK and Clerk has MCP and we need to make
+this as close to a 'fill out one JSON file with domain name and click go' as possible. This like 90
+minutes of my time is not okay. automation needs to do 99.9% of this".
+
+- **Setting up an instance MUST be automated, from one values file**, as close to "fill out one
+  JSON file and click go" as the accounts allow. **What stays by hand SHOULD be only what a person
+  must do**: making the accounts, buying the domain, and paying.
+- **The automation runs with the owner's own credentials, on the owner's computer or in the
+  owner's fork**: D43, D45 and D116 still hold, and no agent holds a credential of an instance's.
+- **Its inventory is part 2's walk**, recorded in `docs/runs/v0.9-owner-and-self-hosting.md`: the
+  scoped policies, the CDK bootstrap and the deploy role, API Gateway's service-linked role (D160),
+  the fork's variable and secrets, the certificate and every DNS record (Cloudflare's API), SES's
+  identity, and the Clerk application's settings and keys. **Every value typed by hand in the walk
+  caused a gap**, so no value the automation can read or derive SHOULD be typed.
+- **It is the next epic's subject**, proposed by the architect and approved by Terry as every epic
+  is (D20). How Clerk is set up (its Backend or Platform API, or its MCP server) is that epic's
+  question, settled from Clerk's documentation.
+- **v0.9's part 2 goes on** with the guide as it is, which is the evidence of what the automation
+  replaces; the guide stays until the automation is proved.
