@@ -122,8 +122,21 @@ instance's, MAY be used.
 2. **Register a domain with Cloudflare Registrar**: Domain Registration, then Register Domains,
    then search for a name and purchase it. **Expect** the domain to appear under Websites, as an
    active zone on Cloudflare's nameservers, which makes section 4's DNS work with no transfer.
-3. **A domain registered elsewhere MAY be used**: Add a domain, the Free plan, then change its
-   nameservers at its registrar to the two Cloudflare names. Wait until the zone shows Active.
+3. **A domain registered elsewhere MAY be used**, as E0.9-T05-S01's was: only its DNS moves to the
+   Cloudflare account, and its registration stays where it is (a new domain cannot be transferred
+   for 60 days anyway). Add a domain, with the domain's name; **when Cloudflare offers to scan for
+   existing records, an imported `A`, `AAAA` or `CNAME` at the apex MUST be deleted** (section
+   4.1); then the Free plan. At its registrar, **turn DNSSEC off if it is on**, and change its
+   nameservers to the two Cloudflare names shown. Wait until the zone shows Active, usually within
+   minutes and at most a day; the zone's Overview offers to check the nameservers again.
+4. **A zone already in another Cloudflare account MUST be moved to the instance's account**, as in
+   E0.9-T05-S01: the web app's Worker can take as its custom domain only a zone in its own
+   account (section 1.3's first paragraph). Add the domain in the instance's account as step 3
+   does, and change the nameservers at the registrar to the pair this account shows, which MAY
+   differ from the other account's. Once it is Active here, the other account's copy shows as
+   moved, and **SHOULD be deleted there at once**: while both exist, a record added in the wrong
+   account is silently not served, as happened in E0.9-T05-S01. **Check the account's name at the
+   top of the dashboard before adding any record.**
 
 ### 1.4 Clerk: an account
 
@@ -158,7 +171,15 @@ Hobby** (D147 7); section 1.6 says what it holds.
    guide still names the fork with `--repo`, which MUST NOT be left out.
 2. **Switch the fork's Actions on**: on the fork's page, Actions, then "I understand my workflows,
    go ahead and enable them". GitHub turns a fork's workflows off until this is clicked, and the
-   deploy is one of them.
+   deploy is one of them. **The Actions tab MAY then still list no workflow**, since nothing has
+   run yet. Check from the clone, PowerShell and bash:
+
+   ```bash
+   gh workflow list --all --repo example-owner/ItineraryWatch
+   ```
+
+   **Expect nine workflows, each `active`**: Check run, Deploy, History show, Infra, Markdown,
+   Rehearsal run, Rust, Summary run and Web.
 3. **Read the fork's two numeric ids**, which the deploy role's trust policy names (D50).
    PowerShell and bash, with the fork's `owner/name`:
 
@@ -205,7 +226,11 @@ earlier ones set, **from the clone of the fork, on an up-to-date `main`**. Run n
 ### 2.1 Start the instance's values file
 
 **Copy `instance.example.json` to a file outside the clone**, `itinerarywatch-instance.json` in your
-home folder, so that it can never be committed. PowerShell, from the clone's root:
+home folder, so that it can never be committed. **The copy replaces a file of that name without
+asking**: if another instance's values are kept there, choose another name, and use it wherever
+this guide names the file. Check first, PowerShell: `Test-Path "$HOME\itinerarywatch-instance.json"`,
+which MUST print `False`; bash: `ls "$HOME/itinerarywatch-instance.json"`, which MUST say there is
+no such file. Then, PowerShell, from the clone's root:
 
 ```powershell
 Copy-Item instance.example.json "$HOME\itinerarywatch-instance.json"
@@ -428,6 +453,13 @@ npx --yes aws-cdk@2.1149.0 bootstrap "aws://${ACCOUNT_ID}/${REGION}" --qualifier
 - **Expect** the CDK CLI to print `Execution policies:` and the two ARNs, then that the environment
   is bootstrapped. **If it warns that it is using `AdministratorAccess`, or prints only one ARN**,
   an ARN was empty, and the bootstrap MUST be run again with both.
+- **A notice that a newer version of the CDK CLI is available MAY be ignored**: the guide pins
+  the version that `deploy.yml` uses, and MUST NOT be run with another.
+- **If it stops at once with `Not enough arguments following: cloudformation-execution-policies`**,
+  both ARN variables are empty in this window, such as when step 2.6 ran in another one; nothing
+  was made. Run step 2.2 again, set the three variables by hand as step 2.6's last bullet says,
+  check each with `aws iam get-policy --policy-arn <its ARN> --query Policy.PolicyName --output
+  text`, which prints its name, then run the bootstrap again.
 
 ### 2.8 Deploy the deploy-role stack
 
@@ -540,10 +572,18 @@ gh api repos/example-owner/ItineraryWatch/actions/oidc/customization/sub
 
 - **Expect `use_immutable_subject` to be `true`**, and `sub_claim_prefix` to be
   `repo:<owner>@<githubOwnerId>/<name>@<githubRepositoryId>`, with section 1.5's ids.
-- **If it is `false`, it MUST be switched on before the first deploy**, as GitHub's documentation
-  on OpenID Connect's subject claims says; the repository does not yet record the command that does
-  it, and the first fresh instance set up from this guide (E0.9-T05-S01) records it here. Until it
-  is on, the deploy fails with `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
+- **A fork made on 2026-12-12 had it `true` already** (E0.9-T05-S01): GitHub gives the immutable
+  subject by default to a repository created after 2026-07-15, so a new fork needs nothing here.
+- **If it is `false`, it MUST be switched on before the first deploy.** The call, from GitHub's
+  documentation on OpenID Connect's subject claims, PowerShell and bash, which was not needed in
+  E0.9-T05-S01 and so has not been run from this guide:
+
+  ```bash
+  gh api --method PUT repos/example-owner/ItineraryWatch/actions/oidc/customization/sub -F use_default=true -F use_immutable_subject=true
+  ```
+
+  Then run the check again: it MUST show `true`. Until it is on, the deploy fails with `Not
+  authorized to perform sts:AssumeRoleWithWebIdentity`.
 - **No job MAY name a GitHub environment**: a job that does gets another subject, which the trust
   policy refuses. The fork's workflows name none.
 
@@ -630,15 +670,19 @@ a parking record. MX and TXT records at the apex, such as Email Routing's, are n
 **The Cloudflare account's name MUST NOT hold an email address**, and Cloudflare names a new account
 after its owner's address by default. Its name could reach the fork's public deploy log in a
 message from Cloudflare's API ([`web/README.md`](../web/README.md#how-it-deploys)). **Rename it in
-the account's settings before section 4.4 if it does.**
+the account's settings before section 4.4 if it does**: Manage Account, then General, then
+Account details, Account name.
 
 ### 4.3 The DNS token: `CLOUDFLARE_API_TOKEN`
 
 **This token lets `deploy.yml` write the API's one CNAME itself** (D116), and nothing else:
 
 1. **Make it**: My Profile, then API Tokens, then Create Token, then the **Edit zone DNS**
-   template. Under Zone Resources: Include, Specific zone, **the instance's zone only**. Nothing
-   else is added. Continue to summary, then Create Token. **Expect** the token's value, shown once.
+   template. **These are User API tokens**; the account's own page, Account API tokens, which
+   links to them, is not the one this guide uses. **Name it** `itinerarywatch-dns`: the name is
+   only a label, and section 9.9 deletes it by it. Under Zone Resources: Include, Specific zone,
+   **the instance's zone only**. Nothing else is added. Continue to summary, then Create Token.
+   **Expect** the token's value, shown once.
 2. **Store it only as the fork's repository secret `CLOUDFLARE_API_TOKEN`**: not in a file, a
    message, a note or a password manager an agent can read. `gh` prompts for it, so that it is in
    no command line or shell history. PowerShell and bash:
@@ -671,10 +715,14 @@ permissions:
 
 1. **Make it**: My Profile, then API Tokens, then Create Token, then Create Custom Token
    (<https://developers.cloudflare.com/fundamentals/api/get-started/create-token/>). Add the
-   two permissions above, with those resources. **The "Edit Cloudflare Workers" template MUST NOT
-   be used**, and **the token MUST NOT be given User Details Read or any DNS permission**
+   two permissions above, with those resources, and name it `itinerarywatch-workers`. **The
+   dashboard labels "Workers Scripts" Legacy**, beside a newer "Workers" group: **the Legacy one
+   MUST be chosen** until a later story proves a deploy with the newer one (board card #100);
+   the deploy is proved with the Legacy group only. **The
+   "Edit Cloudflare Workers" template MUST NOT be used**, and **the token MUST NOT be given User
+   Details Read or any DNS permission**
    ([`web/README.md`](../web/README.md#the-tokens-permissions-from-cloudflares-documentation)
-   says why). Continue to summary, then Create Token.
+   says why, of each of these). Continue to summary, then Create Token.
 2. **Store it only as the secret `CLOUDFLARE_WORKERS_TOKEN`**, as in section 4.3. PowerShell and
    bash:
 
@@ -715,9 +763,13 @@ names them.
 1. **Make the application**: in Clerk's dashboard, Create application, with a name, and Email as a
    sign-in option. **Expect** a new application, on its development instance.
 2. **Make its production instance**: switch the instance to Production, then create it, with the
-   instance's `domain`, `example.com`, as its domain. **Expect** Clerk to list DNS records to add,
-   on its Domains page: CNAMEs for `clerk` (the Frontend API), `accounts` (the Account Portal),
-   `clkmail`, `clk._domainkey` and `clk2._domainkey`.
+   instance's `domain`, `example.com`, as its domain. **Expect first a Setup checklist** offering
+   environment variables for a framework, with `CLERK_SECRET_KEY` among them, which Clerk says it
+   shows only once: **the secret key MUST NOT be copied anywhere**, since ItineraryWatch uses
+   none, and the publishable key is read in section 5.5. Under its Domains, Add DNS records,
+   choose Connect. **Expect** Clerk to list DNS records to add, on its Domains page: CNAMEs for
+   `clerk` (the Frontend API), `accounts` (the Account Portal), `clkmail`, `clk._domainkey` and
+   `clk2._domainkey`.
 3. **Add each record in Cloudflare's DNS**: the zone, then DNS, then Records, then Add record, of
    the type, name and target Clerk shows, **DNS only, the grey cloud, never proxied**, TTL Auto.
    If Clerk also lists a `_dmarc` record, add it too; section 6.2 then adds none.
@@ -728,9 +780,9 @@ names them.
 
 ### 5.2 Sign-in with a password
 
-**Password sign-in is the one an instance MUST offer** (D147 7). On the User & authentication
-pages: **Email address on, used to sign in and verified at sign-up with an email code; Password
-on.** Other sign-in methods MAY stay off.
+**Password sign-in is the one an instance MUST offer** (D147 7). In the sidebar, Users, then under
+Configure, User & authentication: **Email address on, used to sign in and verified at sign-up with
+an email code; Password on.** Other sign-in methods MAY stay off.
 
 ### 5.3 Google sign-in, if wanted
 
@@ -740,8 +792,8 @@ on.** Other sign-in methods MAY stay off.
    client of type Web application, whose one authorized redirect URI is the instance's Frontend API
    followed by `/v1/oauth_callback`, such as `https://clerk.example.com/v1/oauth_callback`, with the
    scopes `openid`, `email` and `profile` (D114).
-2. **In Clerk**, on the SSO connections page, add Google with custom credentials: the client's id
-   and secret. **The secret MUST be kept in Clerk only.**
+2. **In Clerk**, on the SSO connections page (Users, then Configure), add Google with custom
+   credentials: the client's id and secret. **The secret MUST be kept in Clerk only.**
 3. **While Google's app is in Testing status, only a Google account on its test-user list can sign
    in with Google**; publishing it needs a home page and a privacy policy, which MUST be the
    instance's own (section 8.2).
@@ -749,10 +801,11 @@ on.** Other sign-in methods MAY stay off.
 ### 5.4 Invite-only sign-up
 
 **An instance with no open registration (D3) MUST set its sign-up mode to Invite-only** (Clerk's
-`restricted` mode), on the Restrictions page, with no allowlist (D114): sign-up is then possible
-only through an invitation's link. **Clerk's pricing page does not say whether Hobby offers it**; if
-it does not, the instance's sign-up stays public, and the first fresh instance set up from this
-guide (E0.9-T05-S01) records which.
+`restricted` mode): in the sidebar, Users, then under Configure, Access mode (once named
+Restrictions), then Invite-only, with no allowlist (D114). Sign-up is then possible only through an
+invitation's link. **Hobby offers it**: the first fresh instance set up from this guide
+(E0.9-T05-S01, 2026-12-12) chose it on Hobby with no upgrade asked. **Expect** three choices,
+Waitlist, Invite-only and Open, with Invite-only shown selected once chosen.
 
 ### 5.5 The session token's claims, and the instance's four Clerk values
 
@@ -772,15 +825,26 @@ guide (E0.9-T05-S01) records which.
 2. **On the Account Portal page, Redirects tab, set the three fallbacks**, after sign-up, after
    sign-in and after a logo click, **to the web app's address, `https://example.com/`** (D120 9):
    an invitation opens the Account Portal with no redirect of its own, and lands here.
-3. **On the API keys page, read the four values** (`docs/research/clerk.md`, section 2):
+3. **On the API keys page, read the four values**: Developer, then API keys, then **View Clerk
+   API keys**. **Enable API keys MUST NOT be chosen**: that page of the same name is Clerk's
+   product for an application's own users' keys, which ItineraryWatch does not use
+   (`docs/research/clerk.md`, section 2):
    - **The publishable key**, `pk_live_` and the rest: `clerkPublishableKey`.
    - **Show API URLs, the Frontend API URL**, such as `https://clerk.example.com`: both
-     `clerkIssuer` and `clerkFrontendApiOrigin`, copied exactly, with no trailing slash.
+     `clerkIssuer` and `clerkFrontendApiOrigin`, copied exactly, with no trailing slash. It is
+     `https://clerk.` and the instance's `domain`, the `clerk` CNAME of section 5.1, and MAY be
+     typed so where the page does not show it.
    - **Show JWT public key, the PEM Public Key block**: save it, from `-----BEGIN PUBLIC KEY-----` to
      `-----END PUBLIC KEY-----`, as `clerk-public-key.pem` in your home folder. It is public, not a
-     secret (D106).
+     secret (D106). It is below the secret keys on the same page. **Check first that no file of
+     that name exists**, as for the values file in section 2.1; then, in PowerShell, copy the
+     block and save it from the clipboard with `Get-Clipboard -Raw | Set-Content -Encoding ascii
+     "$HOME\clerk-public-key.pem"`, and `(Get-Content "$HOME\clerk-public-key.pem")[0]` MUST print
+     `-----BEGIN PUBLIC KEY-----`.
    - **The secret key MUST NOT be copied anywhere**: ItineraryWatch uses none.
-4. **Put the three text values in the file** by hand, then the PEM key with the commands below,
+4. **Put the three text values in the file** by hand, opening it by its path, such as
+   `notepad "$HOME\itinerarywatch-instance.json"` (Notepad started on its own opens an empty
+   document), and closing the editor before the commands below; then the PEM key with them,
    which write its newlines as `\n` and end it with one, as the check requires.
 
    PowerShell:
