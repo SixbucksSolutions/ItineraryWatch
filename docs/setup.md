@@ -48,17 +48,35 @@ at most one instance.
    through IAM Identity Center or the `OrganizationAccountAccessRole` that Organizations makes in
    it, and **configure the AWS CLI for it**, such as a named profile set as `AWS_PROFILE`. For the
    role, with the new account's id from the console's list, your management account's existing
-   profile, and the region you will choose as `awsRegion` (section 3.2), PowerShell and bash:
+   profile, and the region you will choose as `awsRegion` (section 3.2).
+
+   **The profile's name MUST be one that no profile on your computer already has**, such as
+   `itinerarywatch-demo`: `aws configure set` changes a profile that exists without asking, so
+   reusing the name of another instance's profile would point that instance's commands at the new
+   account. **List the names already in use first**, PowerShell and bash:
 
    ```bash
-   aws configure set role_arn arn:aws:iam::<new account id>:role/OrganizationAccountAccessRole --profile itinerarywatch
-   aws configure set source_profile <management profile> --profile itinerarywatch
-   aws configure set region <region> --profile itinerarywatch
+   aws configure list-profiles
    ```
 
-   **Then set `AWS_PROFILE` to `itinerarywatch` in every window this guide uses**, before any AWS
-   command: `$env:AWS_PROFILE = "itinerarywatch"` in PowerShell, `export AWS_PROFILE=itinerarywatch`
-   in bash.
+   **`<management profile>` is a profile already on your computer whose credentials are in your
+   organization's management account**: the CLI uses them to assume the new account's
+   `OrganizationAccountAccessRole`. To find it, run `aws sts get-caller-identity --profile <name>
+   --query Account --output text` for a listed name, and compare the id with the account the
+   Organizations console marks "management account". If none matches, configure one first, such
+   as with `aws configure sso` or an access key of an administrator in that account.
+
+   Then, with the new name in place of `<profile>`, PowerShell and bash:
+
+   ```bash
+   aws configure set role_arn arn:aws:iam::<new account id>:role/OrganizationAccountAccessRole --profile <profile>
+   aws configure set source_profile <management profile> --profile <profile>
+   aws configure set region <region> --profile <profile>
+   ```
+
+   **Then set `AWS_PROFILE` to that name in every window this guide uses**, before any AWS
+   command: `$env:AWS_PROFILE = "<profile>"` in PowerShell, `export AWS_PROFILE=<profile>` in
+   bash.
 3. **Check it**, PowerShell and bash:
 
    ```bash
@@ -67,11 +85,38 @@ at most one instance.
 
    **Expect** the new account's 12-digit id. **Every AWS command in this guide MUST run as that
    account**; if it prints another, fix the CLI's configuration before going on.
+4. **Check the account's Lambda concurrency, and ask for more now if it is low.** The stack
+   reserves concurrency for four of its functions, 8 in all (`infra/itinerarywatch_infra/app_stack.py`'s
+   `*_RESERVED_CONCURRENCY`), and Lambda refuses a reservation that would leave less than 100
+   unreserved, so **an account whose limit is below 108 fails the first deploy**
+   ([`infra/README.md`](../infra/README.md)). A new account's limit MAY be as low as 10, and a
+   raise MAY take hours, so it is asked for here, long before section 8. PowerShell and bash, with
+   the region you will choose as `awsRegion`:
+
+   ```bash
+   aws lambda get-account-settings --region <region> --query AccountLimit.ConcurrentExecutions
+   ```
+
+   **Expect a number of at least 108**, such as `1000`, or `400` as the member account this guide
+   was proved with had (E0.9-T05-S01). If it prints less, ask for 1,000, PowerShell and bash:
+
+   ```bash
+   aws service-quotas request-service-quota-increase --service-code lambda --quota-code L-B99A9384 --desired-value 1000 --region <region>
+   ```
+
+   **Section 8 MUST NOT start until the first command prints at least 108.** Run it again from
+   time to time while you work through sections 2 to 7.
 
 **A standalone AWS account MAY be used instead of a member account**, set up the same way. A
 member account is what this guide was proved with (D147 7), and it is closed in the teardown.
 
 ### 1.3 Cloudflare: an account and the domain
+
+**The instance MUST have a Cloudflare account that holds no other instance.** The web app's Worker
+has a fixed name, `itinerarywatch-web` (`web/wrangler.jsonc`), so a second instance's deploy into
+an account that already serves one would replace that instance's web app, and section 9.9's
+teardown would delete it. An account that holds other zones and Workers, none of them an
+instance's, MAY be used.
 
 1. **Make a Cloudflare account** at <https://dash.cloudflare.com/sign-up>, on its Free plan.
 2. **Register a domain with Cloudflare Registrar**: Domain Registration, then Register Domains,
@@ -99,6 +144,18 @@ Hobby** (D147 7); section 1.6 says what it holds.
    `ItineraryWatch`. Add `--org <organization>` to fork into an organization. The upstream
    repository is public, so its fork is too. **The fork's `<owner>/<name>` is its
    `githubRepository`** (section 3).
+
+   **`gh` ends with a line saying that `SixbucksSolutions/ItineraryWatch`, the upstream, is set as
+   the clone's default repository**, so a `gh` command run in the clone without `--repo` acts on
+   the upstream. **Make the fork the default at once**, from the clone, PowerShell and bash:
+
+   ```bash
+   cd ItineraryWatch
+   gh repo set-default example-owner/ItineraryWatch
+   ```
+
+   **Expect** `gh` to say the fork is set as the default repository. Every `gh` command in this
+   guide still names the fork with `--repo`, which MUST NOT be left out.
 2. **Switch the fork's Actions on**: on the fork's page, Actions, then "I understand my workflows,
    go ahead and enable them". GitHub turns a fork's workflows off until this is clicked, and the
    deploy is one of them.
@@ -106,11 +163,13 @@ Hobby** (D147 7); section 1.6 says what it holds.
    PowerShell and bash, with the fork's `owner/name`:
 
    ```bash
-   gh api repos/example-owner/ItineraryWatch --jq '.owner.id, .id'
+   gh api repos/example-owner/ItineraryWatch --jq '.full_name, .owner.id, .id'
    ```
 
-   **Expect** two numbers, one a line: the first is `githubOwnerId`, the second
-   `githubRepositoryId`. They are public, not secrets.
+   **Expect** three lines: the fork's `owner/name`, which is `githubRepository` **exactly as
+   printed, in the same case**; then two numbers, `githubOwnerId` and `githubRepositoryId`. They
+   are public, not secrets. **The deploy role's trust compares the subject case for case**, so a
+   `githubRepository` whose case differs from GitHub's makes the role refuse every deploy.
 
 ### 1.6 What each account costs
 
@@ -382,15 +441,19 @@ is deployed.
 PowerShell:
 
 ```powershell
-npx --yes aws-cdk@2.1149.0 deploy itinerarywatch-deploy-role --toolkit-stack-name "CDKToolkit-$Qualifier"
+npx --yes aws-cdk@2.1149.0 deploy itinerarywatch-deploy-role --exclusively --toolkit-stack-name "CDKToolkit-$Qualifier"
 ```
 
 Bash:
 
 ```bash
-npx --yes aws-cdk@2.1149.0 deploy itinerarywatch-deploy-role --toolkit-stack-name "CDKToolkit-${QUALIFIER}"
+npx --yes aws-cdk@2.1149.0 deploy itinerarywatch-deploy-role --exclusively --toolkit-stack-name "CDKToolkit-${QUALIFIER}"
 ```
 
+- **`--exclusively` MUST be given**: without it, the CDK CLI builds every stack's assets, the
+  application stack's Rust functions among them, which needs `cargo-lambda` or Docker on your
+  computer and fails without them. The deploy-role stack has no assets and depends on no other
+  stack, so this deploys it alone and builds nothing.
 - **Add `-c githubOidcProviderExists=true` if step 2.3 found the provider.**
 - **Expect** the CDK CLI to show the IAM changes and ask for approval: read them, then answer `y`.
   It ends with the output `DeployRoleArn`.
@@ -418,7 +481,8 @@ echo "$ROLE_ARN"
 ### Redeploying the deploy role
 
 **When a change merged from upstream alters the deploy-role stack, such as its trust policy, you
-redeploy it from your computer**, as in step 2.8, from `infra/` on an up-to-date `main`, with step
+redeploy it from your computer**, as in step 2.8 and with its `--exclusively`, from `infra/` on an
+up-to-date `main`, with step
 2.2 run first in the same window and the same `-c githubOidcProviderExists=true` if step 2.3 needed
 it. **CI MUST NOT deploy it.** The role keeps its name and ARN, so the secrets do not change. Then
 run the newest failed deploy run again; only the newest run on `main` MAY be run again, since a
@@ -505,7 +569,7 @@ secret, and none MAY be one**: the web app's part is built into the page every v
 | `checkerScheduleTime` | The UTC time the day's checks start, `HH:MM`, from `00:00` to `11:45`, such as `09:30` | Your choice | Section 2.1 |
 | `apiCertificateId` | The id, the lowercase UUID after `certificate/`, of the API's ACM certificate; `null` for none, which leaves the API unreachable | Section 7 | `null` in section 2.1, the id in section 7 |
 | `cloudflareZoneId` | The Cloudflare zone's id, 32 lowercase hexadecimal characters; `null` when the DNS is not on Cloudflare | Section 4.1 | Section 4.1 |
-| `githubRepository` | The fork's `owner/name` | Section 1.5 | Section 2.1 |
+| `githubRepository` | The fork's `owner/name`, exactly as section 1.5 prints it, in the same case | Section 1.5 | Section 2.1 |
 | `githubOwnerId` | The fork's owner's numeric id, as a string or a number | Section 1.5 | Section 2.1 |
 | `githubRepositoryId` | The fork's numeric id, as a string or a number | Section 1.5 | Section 2.1 |
 | `bootstrapQualifier` | CDK's bootstrap qualifier, 1 to 10 lowercase letters and digits, such as `example`; it names the bootstrap's bucket, so it MUST be lowercase | Your choice | Section 2.1 |
@@ -770,7 +834,7 @@ address not verified fails (D104, D153). **Verify your own now**, the one you wi
 with the address in place of `<address>`. PowerShell and bash, in section 2.2's window:
 
 ```bash
-aws sesv2 create-email-identity --email-identity <address> --tags Key=project,Value=itinerarywatch --region "$AWS_REGION"
+aws sesv2 create-email-identity --email-identity <address> --tags "Key=project,Value=itinerarywatch" --region "$AWS_REGION"
 ```
 
 - **SES then emails the address a link**, which its owner MUST click within 24 hours, or the
@@ -831,7 +895,7 @@ PowerShell:
 
 ```powershell
 $ApiDomain = $Instance.apiDomainName
-$CertArn = aws acm request-certificate --domain-name $ApiDomain --validation-method DNS --region $Region --tags Key=project,Value=itinerarywatch --query CertificateArn --output text
+$CertArn = aws acm request-certificate --domain-name $ApiDomain --validation-method DNS --region $Region --tags "Key=project,Value=itinerarywatch" --query CertificateArn --output text
 ```
 
 Bash:
@@ -972,6 +1036,10 @@ git push
 - **The first deploy MAY fail creating the checks queue's trigger**, with `The provided execution
   role does not have permissions to call ReceiveMessage on SQS`: IAM had not yet propagated the
   role. **Run the newest deploy run again once**; a second such failure is not propagation.
+- **A failure naming `ReservedConcurrentExecutions` and the account's
+  `UnreservedConcurrentExecution` below its minimum** means the account's Lambda concurrency is
+  still below 108 (section 1.2, step 4): wait until it is raised, then run the newest deploy
+  run again.
 - **Any other failure**: [`infra/README.md`](../infra/README.md#what-a-failed-deploy-means) says
   what each one means. A fix to the values is made in the file and the variable together, then the
   newest run is run again; only the newest run on `main` MAY be run again.
