@@ -40,18 +40,13 @@ RFC 2119 keywords; the capitals are load-bearing.
    the admins and no longer reads `OWNER`, `META`, which Terry deleted (D156).
    **T03 is done** (D157, D158): PRs #104 (`/admin` on the web, f09dacd) and #105 (the setup
    guide, 17fe301) merged by 4:07pm EST on 2026-12-07, the last deploy green at 4:23pm. Cards #96
-   and #97 in Ready For Review; its dev lead archived and `v0.9-T03` removed. **T04 has not
-   started**: Terry said "Start T04" and the keeper sent GO-AHEAD, but he shut down for the night
-   at 8:36pm EST before starting its dev lead's card, which was withdrawn. No T04 milestone was
-   added and card #98 is in Ready For Work. Its brief is `.claude/briefs/v0.9-T04.md`, untracked;
-   its step 6 dates the alert check to the morning after the demo, so **correct that date to the
-   day after the demo is run**. **On Terry's next "Start T04"**: ask the keeper for T04's lease and
-   its GO-AHEAD, propose the T04 dev lead with that brief (E0.9-T04-S01, part 1 of the demo,
-   walked through with Terry one step at a time on the deployed `/admin`, recorded in
-   `docs/runs/v0.9-owner-and-self-hosting.md`; its runner, record writer and reviewer as the plan
-   block names them), check its model and
-   effort (D94), add `v0.9-T04` (cap 2.25 hours, card #98) and tell the keeper. Terry's Clerk step,
-   once T04's, is done (D154).
+   and #97 in Ready For Review; its dev lead archived and `v0.9-T03` removed. **T04 is running**
+   (Terry's "Start T04" at about 8:26am EST on 2026-12-12): its dev lead `ItineraryWatch v0.9 T04
+   dev lead (EC2)`, session `local_84db6277-0ed6-4ce7-9114-72167920c0ce`, started 8:27am EST and
+   checked at Opus/high; `v0.9-T04` in `scripts/milestones.json` (cap 2.25 hours, card #98); its
+   brief in `.claude/briefs/v0.9-T04.md`, untracked. Its lease runs to 4:26pm EST. **Demo step 6,
+   the alert email at about 5:30am EST on 2026-12-13 and the throwaway watch's removal after it, is
+   the architect's to finish with Terry** and add to the record.
 
 ## How the work is run
 
