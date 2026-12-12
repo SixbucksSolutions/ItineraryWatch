@@ -3494,3 +3494,23 @@ page stays his approved text (D132, D134).
   messages is a workflow change; whether Clerk's free plan allows invite-only sign-up; a `cdk
   deploy` of the deploy role's stack from a laptop without `cargo-lambda`; and the guide's
   PowerShell steps, checked by reading only.
+
+## D159: The web app's data is not prebuilt into static pages
+
+**Terry, 2026-12-12**, on the architect's recommendation. He asked whether, since the data is read
+often and written rarely, the web app should be a static site rebuilt on every write.
+
+- **The web app stays a static app over the API** (D13, D40): its HTML, CSS and JavaScript are
+  built once and served from Cloudflare's edge, and each page reads its data from the API after
+  sign-in. **No build MAY write a user's data into a static page.**
+- **Why**:
+  - **Every page that shows data is one user's or an admin's** (`/`, a watch, `/sailings/{id}`
+    with the caller's searches, `/admin`). A static file holding it would be public, or need code
+    at the edge that checks each Clerk token, which is a server again.
+  - **A user's own write MUST show on the next page at once**, such as a new watch or a paused
+    line; a rebuild per write adds a delay and a build pipeline. The daily checks write every
+    search, so pages would be rebuilt at least daily anyway.
+  - **At this instance's scale the reads cost little**: a few users reading small items through
+    the API.
+- **If reads ever cost too much, the first step SHOULD be caching an answer that is not
+  personal**, such as at Cloudflare until the next day's check, rather than prebuilding pages.
