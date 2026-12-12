@@ -249,6 +249,29 @@ later sections fill:
 - **`cloudflareZoneId`** keeps the example's value until section 4.
 - **`apiCertificateId` MUST be `null`** until section 7: the example's id names no certificate.
 
+**The three GitHub keys SHOULD be written by command, not typed**: the deploy role trusts the
+subject they make case for case, and a `githubRepository` typed in another case than GitHub's made
+the first deploy of E0.9-T05-S01 fail with `Not authorized to perform
+sts:AssumeRoleWithWebIdentity`. Once the file is saved, from the clone's root, with the fork's
+`owner/name` in place of `example-owner/ItineraryWatch`, PowerShell:
+
+```powershell
+$Fork = gh api repos/example-owner/ItineraryWatch | ConvertFrom-Json
+$Values = Get-Content -Raw "$HOME\itinerarywatch-instance.json" | ConvertFrom-Json
+$Values.githubRepository = $Fork.full_name
+$Values.githubOwnerId = "$($Fork.owner.id)"
+$Values.githubRepositoryId = "$($Fork.id)"
+$Values | ConvertTo-Json | Set-Content -Encoding ascii "$HOME\itinerarywatch-instance.json"
+```
+
+Bash:
+
+```bash
+FORK="$(gh api repos/example-owner/ItineraryWatch)"
+jq --arg name "$(jq -r .full_name <<<"$FORK")" --arg owner "$(jq -r .owner.id <<<"$FORK")" --arg id "$(jq -r .id <<<"$FORK")" '.githubRepository = $name | .githubOwnerId = $owner | .githubRepositoryId = $id' "$HOME/itinerarywatch-instance.json" > "$HOME/itinerarywatch-instance.json.new"
+mv "$HOME/itinerarywatch-instance.json.new" "$HOME/itinerarywatch-instance.json"
+```
+
 **The example's values pass every check**, so the bootstrap runs while those keys are not yet the
 instance's; the deploy-role stack reads only the region, the qualifier and the GitHub keys. **The
 first deploy, in section 8, MUST NOT start until every key holds the instance's own value.**
@@ -510,6 +533,23 @@ echo "$ROLE_ARN"
 
 **Expect** `arn:aws:iam::<account>:role/itinerarywatch-github-deploy`. Section 3.3 stores it.
 
+### 2.10 API Gateway's service-linked role
+
+**API Gateway needs its service-linked role, `AWSServiceRoleForAPIGateway`, before the stack can make
+the API's custom domain**, and AWS makes it only the first time a custom domain is made in the
+account. **The execution policy MUST NOT make it** (D47, D160): a service-linked role is IAM, which
+the policy keeps to the roles the stacks name, so a new account's first deploy otherwise fails on
+`ApiDomain` with `Caller does not have permissions to create a Service Linked Role`
+(E0.9-T05-S01). Make it yourself, once, PowerShell and bash:
+
+```bash
+aws iam create-service-linked-role --aws-service-name ops.apigateway.amazonaws.com --query Role.RoleName --output text
+```
+
+**Expect `AWSServiceRoleForAPIGateway`.** An error that the role name has been taken means the
+account already holds it, which is as good. It is AWS's own role, with a policy AWS sets, and it is
+not the instance's: the teardown leaves it.
+
 ### Redeploying the deploy role
 
 **When a change merged from upstream alters the deploy-role stack, such as its trust policy, you
@@ -584,6 +624,27 @@ gh api repos/example-owner/ItineraryWatch/actions/oidc/customization/sub
 
   Then run the check again: it MUST show `true`. Until it is on, the deploy fails with `Not
   authorized to perform sts:AssumeRoleWithWebIdentity`.
+- **Once step 2.8 has deployed the role, its subject MUST equal GitHub's, case for case**, or the
+  first deploy fails with `Not authorized to perform sts:AssumeRoleWithWebIdentity`. This compares
+  them and prints neither, in section 2.2's window, PowerShell:
+
+  ```powershell
+  $RoleSub = (aws iam get-role --role-name itinerarywatch-github-deploy --query "Role.AssumeRolePolicyDocument.Statement[0].Condition.StringEquals" --output json | ConvertFrom-Json).'token.actions.githubusercontent.com:sub'
+  $GitHubSub = (gh api repos/$Repository/actions/oidc/customization/sub | ConvertFrom-Json).sub_claim_prefix + ":ref:refs/heads/main"
+  "exact: $($RoleSub -ceq $GitHubSub)  ignoring case: $($RoleSub -ieq $GitHubSub)"
+  ```
+
+  Bash:
+
+  ```bash
+  ROLE_SUB=$(aws iam get-role --role-name itinerarywatch-github-deploy --query "Role.AssumeRolePolicyDocument.Statement[0].Condition.StringEquals.\"token.actions.githubusercontent.com:sub\"" --output text)
+  GITHUB_SUB="$(gh api "repos/${REPOSITORY}/actions/oidc/customization/sub" --jq .sub_claim_prefix):ref:refs/heads/main"
+  [ "$ROLE_SUB" = "$GITHUB_SUB" ] && echo "exact: True" || echo "exact: False"
+  ```
+
+  **Expect `exact: True`.** `False` with `ignoring case: True` means `githubRepository`'s case
+  differs from GitHub's: write it by command as section 2.1 does, set the variable again (section
+  3.3), and redeploy the deploy role ("Redeploying the deploy role").
 - **No job MAY name a GitHub environment**: a job that does gets another subject, which the trust
   policy refuses. The fork's workflows name none.
 
@@ -845,13 +906,14 @@ Waitlist, Invite-only and Open, with Invite-only shown selected once chosen.
 4. **Put the three text values in the file** by hand, opening it by its path, such as
    `notepad "$HOME\itinerarywatch-instance.json"` (Notepad started on its own opens an empty
    document), and closing the editor before the commands below; then the PEM key with them,
-   which write its newlines as `\n` and end it with one, as the check requires.
+   which write its newlines as `\n` and end it with exactly one, as the check requires: a key
+   saved with a blank line at its end, as a copy from Clerk's page can be, fails the check
+   otherwise (E0.9-T05-S01).
 
    PowerShell:
 
    ```powershell
-   $Key = (Get-Content -Raw "$HOME\clerk-public-key.pem") -replace "`r", ""
-   if (-not $Key.EndsWith("`n")) { $Key += "`n" }
+   $Key = ((Get-Content -Raw "$HOME\clerk-public-key.pem") -replace "`r", "").TrimEnd() + "`n"
    $Values = Get-Content -Raw "$HOME\itinerarywatch-instance.json" | ConvertFrom-Json
    $Values.clerkPublicKey = $Key
    $Values | ConvertTo-Json | Set-Content -Encoding ascii "$HOME\itinerarywatch-instance.json"
@@ -860,7 +922,7 @@ Waitlist, Invite-only and Open, with Invite-only shown selected once chosen.
    Bash:
 
    ```bash
-   jq --rawfile key "$HOME/clerk-public-key.pem" '.clerkPublicKey = ($key | gsub("\r"; "") | if endswith("\n") then . else . + "\n" end)' "$HOME/itinerarywatch-instance.json" > "$HOME/itinerarywatch-instance.json.new"
+   jq --rawfile key "$HOME/clerk-public-key.pem" '.clerkPublicKey = ($key | gsub("\r"; "") | sub("\\s+$"; "")) + "\n"' "$HOME/itinerarywatch-instance.json" > "$HOME/itinerarywatch-instance.json.new"
    mv "$HOME/itinerarywatch-instance.json.new" "$HOME/itinerarywatch-instance.json"
    ```
 
@@ -1007,7 +1069,21 @@ aws acm describe-certificate --certificate-arn "$CERT_ARN" --region "$REGION" --
 
 **The id is the UUID after `certificate/` in the ARN, never the ARN** (D115). PowerShell:
 `$CertArn.Split("/")[-1]`; bash: `echo "${CERT_ARN##*/}"`. **Put it in the file as
-`apiCertificateId`, and set the variable again** (section 3.3's last line).
+`apiCertificateId`, and set the variable again** (section 3.3's last line). These write it with no
+copying by hand, in section 2.2's window, PowerShell:
+
+```powershell
+$Values = Get-Content -Raw "$HOME\itinerarywatch-instance.json" | ConvertFrom-Json
+$Values.apiCertificateId = $CertArn.Split("/")[-1]
+$Values | ConvertTo-Json | Set-Content -Encoding ascii "$HOME\itinerarywatch-instance.json"
+```
+
+Bash:
+
+```bash
+jq --arg id "${CERT_ARN##*/}" '.apiCertificateId = $id' "$HOME/itinerarywatch-instance.json" > "$HOME/itinerarywatch-instance.json.new"
+mv "$HOME/itinerarywatch-instance.json.new" "$HOME/itinerarywatch-instance.json"
+```
 
 **With `apiCertificateId` `null`**, the stack makes the API with no custom domain and its default
 endpoint off, so it is deployed and unreachable, and the web app cannot call it. **`null` MUST NOT be
@@ -1071,7 +1147,13 @@ whose contact reaches that operator, not you.
 **`deploy.yml` runs on each push to `main`, and on nothing else.** Commit the instance's own privacy
 page to the fork's `main` and push it; or, if it is not written yet, push an empty commit, and the
 instance serves the upstream text that section 8.2 describes until it is. PowerShell and bash, from
-the clone's root:
+the clone's root, one folder up from `infra/`, where section 8.1 ends:
+
+```bash
+cd ..
+```
+
+Then:
 
 ```bash
 git switch main
@@ -1104,6 +1186,26 @@ git push
   `UnreservedConcurrentExecution` below its minimum** means the account's Lambda concurrency is
   still below 108 (section 1.2, step 4): wait until it is raised, then run the newest deploy
   run again.
+- **A first deploy that fails leaves the stack `ROLLBACK_COMPLETE`**, which the next run of the
+  deploy deletes and makes again by itself. **The data table, `itinerarywatch-data`, MAY survive
+  the rollback**, since it is kept on every deletion, and the next run then fails because it
+  exists. Check, in section 2.2's window, PowerShell and bash:
+
+  ```bash
+  aws dynamodb describe-table --table-name itinerarywatch-data --region "$AWS_REGION" --query Table.TableStatus --output text
+  ```
+
+  `ResourceNotFoundException` means there is none: run the newest run again. **`ACTIVE` means it
+  survived, and it MUST be deleted only after two checks, and not at all if either fails**, since
+  every instance's table has this name and a delete in the wrong account destroys that instance's
+  history: **`aws sts get-caller-identity` MUST show the new account's id**, compared by you; and
+  **the table MUST hold no item**, which this prints as `0`:
+
+  ```bash
+  aws dynamodb scan --table-name itinerarywatch-data --region "$AWS_REGION" --select COUNT --query Count --output text
+  ```
+
+  Then delete it with section 9.3's three commands, and run the newest run again.
 - **Any other failure**: [`infra/README.md`](../infra/README.md#what-a-failed-deploy-means) says
   what each one means. A fix to the values is made in the file and the variable together, then the
   newest run is run again; only the newest run on `main` MAY be run again.
