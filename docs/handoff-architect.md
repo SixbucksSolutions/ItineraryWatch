@@ -40,14 +40,18 @@ RFC 2119 keywords; the capitals are load-bearing.
    the admins and no longer reads `OWNER`, `META`, which Terry deleted (D156).
    **T03 is done** (D157, D158): PRs #104 (`/admin` on the web, f09dacd) and #105 (the setup
    guide, 17fe301) merged by 4:07pm EST on 2026-12-07, the last deploy green at 4:23pm. Cards #96
-   and #97 in Ready For Review; its dev lead archived and `v0.9-T03` removed. **T04 is running**
-   (Terry's "Start T04" at about 8:26am EST on 2026-12-12): its dev lead `ItineraryWatch v0.9 T04
-   dev lead (EC2)`, session `local_84db6277-0ed6-4ce7-9114-72167920c0ce`, started 8:27am EST and
-   checked at Opus/high; `v0.9-T04` in `scripts/milestones.json` (cap 2.25 hours, card #98); its
-   brief in `.claude/briefs/v0.9-T04.md`, untracked. Its lease runs to 4:26pm EST. **Demo step 6,
-   the alert email on 2026-12-13, about 5:00 to 5:15am EST and no later than 7:00am, and the
-   throwaway watch's removal after it, is
-   the architect's to finish with Terry** and add to the record.
+   and #97 in Ready For Review; its dev lead archived and `v0.9-T03` removed.
+   **T04 is done** (Terry's "Start T04" at about 8:26am EST on 2026-12-12): demo part 1, steps 1 to
+   5, walked with Terry from 8:36 to 8:44am EST, all matching the code, and recorded in
+   `docs/runs/v0.9-owner-and-self-hosting.md` (PR #107, cedf38e, merged 8:58am, deployed green
+   9:07am). Card #98 is in Ready For Review; its dev lead is archived and `v0.9-T04` removed. **Demo
+   step 6 is the architect's to finish with Terry**: the admins' alert on 2026-12-13, about 5:00 to
+   5:15am EST and no later than 7:00am, with the subject `ItineraryWatch: 1 search alert on
+   2026-12-13`, "Celebrity: started failing." and the reason `empty_unconfirmed`; then Terry removes
+   the throwaway watch `5f96c854` (a January 2031 Celebrity search), `/admin` lists only his two
+   real searches, and the outcome is added to the record's step 6. **The host will have stopped
+   overnight** (one hour with no proof of life), so the keeper makes a new lease first. **T05 is
+   next**: a fresh instance with Terry, from `docs/setup.md`.
 
 ## How the work is run
 
