@@ -3734,3 +3734,21 @@ architect's recommendation for Cloudflare. The rest is as the architect put it w
 - **Not chosen**: the owner making the two deploy tokens by hand, as today, which keeps any
   stronger token from existing but keeps the walk's token steps, whose pages and labels caused
   three of its gaps.
+
+## D169: Which Backlog cards join v0.10
+
+**Terry, 2026-12-13 at about 4:05pm EST**, on v0.10's fifth question: "Yes, as proposed".
+
+- **Card #101 joins** (D162): the one-command teardown needs `itinerarywatch-cfn-exec-2` to allow
+  `lambda:GetEventSourceMapping` on `*` in the instance's region.
+- **Card #103 joins** (D164), **built only once the 2026-12-14 alert proves its cause**: the
+  command's SES step verifies `admin_email` in lower case, by the rule #103 sets.
+- **Card #102 joins** (D158 (b), D163): the six workflow messages MUST point at the command, not at
+  `infra/README.md`'s bootstrap step.
+- **A new card joins: the web app's Worker name becomes an optional value**, whose default stays
+  `itinerarywatch-web`, so that Terry's instance does not change, and so that one Cloudflare
+  account MAY hold more than one instance. **The command MUST refuse to deploy over a Worker of
+  that name that is not its own instance's.** `setup.md` 1.3's rule of one instance a Cloudflare
+  account is relaxed only once this card is merged.
+- **Card #100 stays in Backlog**: the command mints the Workers token with the proved Legacy
+  permission (D168).
