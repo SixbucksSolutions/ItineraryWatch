@@ -3779,3 +3779,23 @@ the architect's recommendation.
 - **Not proved by it**: invite-only on Clerk's Hobby plan, since the workspace is on a paid plan
   (D163); and a stranger's path through making new accounts, which stays by hand (D161).
 - **Not chosen**: every account new, as in v0.9; and a `--dry-run` against Terry's own instance.
+
+## D171: Setup in one command is best effort, and MUST work for Terry's own accounts
+
+**Terry, 2026-12-13 at about 4:15pm EST**, while the architect drafted v0.10: "We are just going
+for best effort on install. It needs to work _for me_ with _my accounts_. If someone forks and
+default accounts don't have what they need, that's work they need to figure out".
+
+- **v0.10's command MUST work with Terry's accounts**: his AWS Organization and its member
+  accounts, his Cloudflare account, his Clerk workspace on its paid plan, and his GitHub account.
+  The walk (D170) proves exactly that.
+- **No story MAY add a fallback, a workaround or a branch for an account that lacks what Terry's
+  have**, such as Clerk's Hobby plan without invite-only, a workspace without the Platform API, or a
+  standalone AWS account. **Where a provider refuses for want of a plan, a quota or an access, the
+  command MUST stop with the provider's own words and the step it was on**, and that is all.
+- **The command still MUST NOT harm what it was not pointed at**: the account guard and the refusal
+  of an account or a Worker that holds another instance (D168, D169) stay, since they protect
+  Terry's own instance.
+- **`docs/setup.md` MUST say that the command is proved on Terry's accounts only**, and that a fork
+  whose accounts differ MAY need work of its own. **This narrows D147, 7's "a stranger can set up
+  an instance from `docs/setup.md` alone"** for v0.10's command.
