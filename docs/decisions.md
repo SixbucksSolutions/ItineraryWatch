@@ -3680,17 +3680,21 @@ CLI, and Terry answered "Yes, that shape".
   `values`, **and `--help` at every level**. `setup` runs its stages (`aws`, `github`,
   `cloudflare`, `clerk`, `ses`, `deploy`) in order, or one named stage alone, each with its own
   help. **Every stage MUST be idempotent**, so that a stopped run is simply run again.
-- **The owner's values are few**: `domain`, `adminEmail` and `awsRegion` are required; the check
+- **The owner's values are few**: `domain`, `admin_email` and `aws_region` are required; the check
   time, the sender's name, the API's subdomain and the bootstrap qualifier are optional, with
   defaults. **No default MAY be Terry's own value** (D147, 6), so the region has none. **The
   command derives every other key of `ITINERARYWATCH_INSTANCE`**, whose 17 keys and checks stay as
   they are, so `deploy.yml` and the CDK app do not change for it, **and sets the variable once**,
   after everything it derives is known.
 - **Values come from flags, from a file, or both**: `--values <file>` reads a JSON file whose keys
-  are the flags' names in camel case (`--admin-email` is `adminEmail`), as AWS's
+  are the flags' names in snake case (`--admin-email` is `admin_email`), as AWS's
   `--cli-input-json`; `values --skeleton` prints one with every key, the defaults filled in and the
   required ones marked, as `--generate-cli-skeleton`; **a flag overrides the same key in the
   file**.
+- **The owner's file's keys MUST be snake case** (Terry, a few minutes later: "go snake case in
+  the JSON though. admin-email becomes admin_email in JSON"), in place of the camel case first
+  proposed. **`ITINERARYWATCH_INSTANCE` keeps its camel-case keys**, since the deploy, the CDK app
+  and the web build read them and no owner edits that variable.
 - **A run given its values by flags MUST save the resolved values to a file**, outside the clone,
   which every later run and the teardown read, so that what an instance was set up with is
   recorded.
