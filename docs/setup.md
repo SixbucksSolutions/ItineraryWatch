@@ -401,7 +401,7 @@ echo "In the copies: us-east-2 $(cat "$POLICIES"/*.json | grep -o us-east-2 | wc
 - **The first line counts every occurrence in the repository's files, and MUST show more than 0 of
   each**: it proves the count can find them.
 - **The second counts every occurrence in the copies, in the whole of each file**, the ARNs and
-  the two `aws:RequestedRegion` conditions alike, **and MUST show 0 of each**, unless the instance
+  the `aws:RequestedRegion` conditions alike, **and MUST show 0 of each**, unless the instance
   chose `us-east-2` as its region or `itinwatch` as its qualifier, when that one's count is the
   first line's. Any other count means a copy was not made right: make them again, and MUST NOT go
   on.
@@ -1365,9 +1365,16 @@ aws cloudformation wait stack-delete-complete --stack-name itinerarywatch-app --
 
   Fix the cause and run both commands again; a resource that still cannot be deleted MAY be left
   out with `--retain-resources <its logical id>` on `delete-stack` and deleted by hand after.
+- **The fallback below is no longer needed once the account's `itinerarywatch-cfn-exec-2` holds
+  the version with the `EventSourceMappingRead` statement** (D162, card #101), which allows
+  `lambda:GetEventSourceMapping` on every resource in the instance's region. **That is so for any
+  account whose policy was created, or last updated, from a copy of the file made after card
+  #101's merge**, and the next bullet MAY then be skipped. **An account that does not yet hold it
+  SHOULD have it applied by "Changing a policy later" before the delete**, and otherwise MUST follow
+  the next bullet if the delete fails as it says.
 - **`CheckerQueueTrigger…`, an `AWS::Lambda::EventSourceMapping`, fails with `not authorized to
-  perform: lambda:GetEventSourceMapping on resource: *`** until the execution policy allows that
-  read on every resource (D162; E0.9-T05-S01). Run `delete-stack` again with `--retain-resources`
+  perform: lambda:GetEventSourceMapping on resource: *`** in an account whose execution policy
+  lacks that read (D162; E0.9-T05-S01). Run `delete-stack` again with `--retain-resources`
   and that logical id, then the wait. This then counts the mappings left, PowerShell and bash:
 
   ```bash

@@ -1216,6 +1216,10 @@ EVENT_SOURCE_MAPPING_HANDLERS = {
 # documents `lambda:FunctionArn` for them less clearly, and a refused read would fail every deploy
 # (a gap, recorded in infra/README.md: they change or show no function, and grant no invoke).
 OWN_FUNCTIONS = {"ArnLike": {"lambda:FunctionArn": PROJECT_FUNCTIONS}}
+# The one read allowed on resource `*` (D162, card #101): CloudFormation's wait for a mapping's
+# delete asks for the mapping after it is gone, and Lambda then checks the call against `*`. It
+# is held to the region, as the create is. `EventSourceMappingRead` is its statement.
+READ_ON_ANY_RESOURCE = {"StringEquals": {"aws:RequestedRegion": REGION}}
 EVENT_SOURCE_MAPPING_CONDITIONS: dict[str, object] = {
     "lambda:CreateEventSourceMapping": {
         "StringEquals": {"aws:RequestedRegion": REGION},
@@ -1269,9 +1273,19 @@ def test_the_execution_policy_reaches_no_other_queue_and_no_message(
     sorted({action for actions in EVENT_SOURCE_MAPPING_HANDLERS.values() for action in actions}),
 )
 def test_the_execution_policy_allows_the_mappings_handlers(action: str) -> None:
-    """Each action of each mapping handler is allowed once, on the condition the test names."""
+    """Each mapping handler's action is allowed on the condition the test names, and only so.
+
+    The read is also allowed by `EventSourceMappingRead` on `*` (D162), which covers a mapping's
+    ARN too.
+    """
     resource = "*" if action == "lambda:CreateEventSourceMapping" else EVENT_SOURCE_MAPPING
-    assert _conditions(EXECUTION, action, resource) == [EVENT_SOURCE_MAPPING_CONDITIONS[action]]
+    expected = [EVENT_SOURCE_MAPPING_CONDITIONS[action]]
+    if action == "lambda:GetEventSourceMapping":
+        # A mapping's ARN is also covered by the read on `*`, which `_allows` matches by pattern.
+        expected.append(READ_ON_ANY_RESOURCE)
+    found = _conditions(EXECUTION, action, resource)
+    assert len(found) == len(expected)
+    assert all(condition in found for condition in expected)
 
 
 def test_the_mapping_conditions_cover_exactly_the_handlers_actions() -> None:
@@ -1284,21 +1298,53 @@ def test_the_mapping_conditions_cover_exactly_the_handlers_actions() -> None:
     ("action", "resource"),
     [
         ("lambda:ListEventSourceMappings", "*"),
-        (
-            "lambda:GetEventSourceMapping",
-            f"arn:aws:lambda:us-west-2:{ACCOUNT}:event-source-mapping:a1b2",
-        ),
         ("kms:Decrypt", "*"),
         ("kms:GenerateDataKey", "*"),
     ],
 )
 def test_the_execution_policy_allows_no_other_mapping_action(action: str, resource: str) -> None:
-    """No listing, no other region and no KMS: the mapping uses no filter criteria's key.
+    """No listing and no KMS: the mapping uses no filter criteria's key.
 
-    A create in another region or for another function is refused by its condition, which
-    `test_the_execution_policy_allows_the_mappings_handlers` pins.
+    A create or a read in another region is refused by its region condition, which
+    `test_the_execution_policy_allows_the_mappings_handlers` and
+    `test_the_mapping_read_is_refused_in_no_other_region` pin.
     """
     assert not _allows(EXECUTION, action, resource)
+
+
+def test_the_mapping_read_on_any_resource_is_one_action_held_to_the_region() -> None:
+    """`EventSourceMappingRead` allows `lambda:GetEventSourceMapping` on `*` in us-east-2 (D162)."""
+    statements = [
+        s for s in _statements(EXECUTION, "Allow") if s["Sid"] == "EventSourceMappingRead"
+    ]
+    assert len(statements) == 1
+    assert statements[0]["Action"] == "lambda:GetEventSourceMapping"
+    assert statements[0]["Resource"] == "*"
+    assert statements[0]["Condition"] == READ_ON_ANY_RESOURCE
+
+
+def test_no_other_statement_allows_a_mapping_action_on_any_resource() -> None:
+    """The create is the only other mapping action on `*`, and it keeps its function condition."""
+    # Matched by pattern, so that a `lambda:*` or `lambda:Get*` on `*` would be found too.
+    actions = [*sorted(EVENT_SOURCE_MAPPING_CONDITIONS), "lambda:ListEventSourceMappings"]
+    on_any_resource = {
+        (statement["Sid"], action)
+        for action in actions
+        for statement in _allows(EXECUTION, action, "*")
+    }
+    assert on_any_resource == {
+        ("EventSourceMappingCreate", "lambda:CreateEventSourceMapping"),
+        ("EventSourceMappingRead", "lambda:GetEventSourceMapping"),
+    }
+
+
+def test_the_mapping_read_is_refused_in_no_other_region() -> None:
+    """A mapping in another region is covered only by the statement that holds the region."""
+    resource = f"arn:aws:lambda:us-west-2:{ACCOUNT}:event-source-mapping:a1b2"
+    statements = _allows(EXECUTION, "lambda:GetEventSourceMapping", resource)
+    assert [(s["Sid"], s.get("Condition")) for s in statements] == [
+        ("EventSourceMappingRead", READ_ON_ANY_RESOURCE),
+    ]
 
 
 # What CloudFormation calls for the dispatcher's function, log group, roles and schedule: the
