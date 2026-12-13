@@ -3555,3 +3555,24 @@ minutes of my time is not okay. automation needs to do 99.9% of this".
   question, settled from Clerk's documentation.
 - **v0.9's part 2 goes on** with the guide as it is, which is the evidence of what the automation
   replaces; the guide stays until the automation is proved.
+
+## D162: The execution policy reads any event source mapping in `us-east-2`
+
+**The architect, 2026-12-12**, on the T05 dev lead's recommendation, during part 2 of v0.9's demo.
+Terry MAY overrule it.
+
+- **Deleting the fresh instance's app stack failed** at 7:25pm EST on one resource, the checker's
+  queue trigger (`AWS::Lambda::EventSourceMapping`): `lambda:GetEventSourceMapping` was refused on
+  resource `*`. `itinerarywatch-cfn-exec-2` allows that action only on event source mapping ARNs,
+  and CloudFormation's wait for the delete evidently asks for the mapping after it is gone, when
+  Lambda checks the call against `*`. Terry's own stack has never deleted or replaced the trigger,
+  so it never showed; it would show there on a stack delete or on a change that replaces the
+  mapping.
+- **`itinerarywatch-cfn-exec-2` MUST allow `lambda:GetEventSourceMapping` on resource `*`, held to
+  `aws:RequestedRegion` `us-east-2`**, as `EventSourceMappingCreate` is. It reads and changes
+  nothing, so it is accepted as a fourth gap beside D47's three; `infra/README.md` MUST state it and
+  the policy tests MUST pin it. Every other event source mapping action stays as it is.
+- **The fix is a story of its own, not part of v0.9's demo**, and Terry applies the new policy
+  version to his account as D147 has it. Until then, an owner deleting an instance follows the
+  guide's fallback: retain the trigger, then check that no event source mapping is left, and
+  delete any that is.
