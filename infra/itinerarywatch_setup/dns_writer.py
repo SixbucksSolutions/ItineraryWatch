@@ -81,6 +81,11 @@ def same_content(record_type: str, have: str, want: str) -> bool:
 
     A CNAME's target is compared without case and without a trailing dot, a TXT record's
     without the quotes around it, and any other exactly.
+
+    A TXT over 255 characters is held by DNS as several quoted strings, which Cloudflare MAY give
+    back as `"..." "..."`. That is not the same content here, so such a record of the command's
+    would be patched on every run, and one that is not its own refused. No step writes one today:
+    `_dmarc`'s is short.
     """
     kind = record_type.upper()
     if kind == CNAME:
@@ -152,9 +157,13 @@ class CloudflareDnsWriter:
             content: Its content.
             step: The step, for a refusal's message.
 
+        Only a CNAME clashes across types (D179, 4): a CNAME wanted where a record of another
+        type is, or a record wanted where a CNAME is. Otherwise only records of the wanted type
+        are compared, so a TXT the command did not write beside a wanted MX is left as it is.
+
         Raises:
-            CheckRefused: A record of that name that the instance did not write is in the way: one
-                with other content or proxied, or a CNAME beside another type.
+            CheckRefused: A record of that name is in the way: a CNAME clash, or one of the wanted
+                type that the instance did not write, with other content or proxied.
             ProviderRefused: Cloudflare refused.
         """
         kind = record_type.upper()
@@ -169,15 +178,15 @@ class CloudflareDnsWriter:
         else:
             clash = [record for record in records if _field(record, "type").upper() == CNAME]
         if clash:
-            self._refuse(name, kind, clash[0], "a CNAME cannot share its name with another record")
+            self._refuse_clash(name, kind, clash[0], own=clash[0].get("comment") == own_mark)
         same_type = [record for record in records if _field(record, "type").upper() == kind]
         own = [record for record in same_type if record.get("comment") == own_mark]
         for record in own:
             if self._right(record, kind, content):
                 return self._id(record, step=step)
-        foreign = [record for record in records if record.get("comment") != own_mark]
+        foreign = [record for record in same_type if record.get("comment") != own_mark]
         for record in foreign:
-            if _field(record, "type").upper() == kind and self._right(record, kind, content):
+            if self._right(record, kind, content):
                 # Already what is wanted, and not the command's: left, never marked (D179, 4).
                 self._context.out.line(
                     f"Left the record {name} {kind}, which is already right and is not this"
@@ -195,6 +204,26 @@ class CloudflareDnsWriter:
         if own:
             return self._edit(own[0], name, kind, content, step=step)
         return self._create(name, kind, content, step=step)
+
+    def _refuse_clash(
+        self, name: str, kind: str, record: Mapping[str, object], *, own: bool
+    ) -> None:
+        if own:
+            message = (
+                f"The record {_describe(record)} is in the zone, and this command wrote it for this"
+                f" instance; a CNAME cannot share its name with another record, so the {kind}"
+                f" record {name} cannot be written, and the command will not replace one of its"
+                " own records with another type. Remove it in Cloudflare's dashboard, then run the"
+                " command again."
+            )
+        else:
+            message = (
+                f"The record {_describe(record)} is in the zone, and this command did not write it;"
+                f" a CNAME cannot share its name with another record, so the {kind} record {name}"
+                " cannot be written. Remove it in Cloudflare's dashboard, or choose another value,"
+                " then run the command again."
+            )
+        raise CheckRefused(message)
 
     def _refuse(self, name: str, kind: str, record: Mapping[str, object], why: str) -> None:
         message = (

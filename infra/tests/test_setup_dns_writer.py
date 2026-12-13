@@ -353,6 +353,51 @@ def test_a_record_wanted_where_a_cname_is_is_refused(tmp_path: Path) -> None:
     assert _dns_writes(account) == []
 
 
+def test_a_foreign_record_of_another_type_beside_a_wanted_one_is_left(tmp_path: Path) -> None:
+    """D179 (4) refuses only a CNAME clash across types: a TXT beside a wanted MX is left alone.
+
+    The MX is made with the mark, and the TXT is neither changed nor marked.
+    """
+    account = CloudflareAccount()
+    theirs = account.add_record(DOMAIN, "TXT", '"v=spf1 -all"', comment="Terry's own")
+    _, writer = _writer(tmp_path, account)
+    made = writer.ensure_record(DOMAIN, "MX", "inbound.example.net", step=STEP)
+    (sent,) = _dns_writes(account)
+    assert (sent.method, sent.path) == ("POST", DNS_RECORDS)
+    assert as_dict(sent.body)["type"] == "MX"
+    assert as_dict(sent.body)["comment"] == MARK
+    assert made != theirs["id"]
+    assert theirs["comment"] == "Terry's own"
+    assert theirs["content"] == '"v=spf1 -all"'
+
+
+def test_a_second_dmarc_txt_with_other_text_is_still_refused(tmp_path: Path) -> None:
+    """Of the wanted type, a record the command did not write with other content is refused."""
+    account = CloudflareAccount()
+    account.add_record(DMARC, "MX", "inbound.example.net")
+    account.add_record(DMARC, "TXT", '"v=DMARC1; p=quarantine"')
+    _, writer = _writer(tmp_path, account)
+    with pytest.raises(CheckRefused) as stop:
+        writer.ensure_record(DMARC, "TXT", "v=DMARC1; p=none", step=STEP)
+    assert "p=quarantine" in str(stop.value)
+    assert "inbound.example.net" not in str(stop.value)
+    assert _dns_writes(account) == []
+
+
+@pytest.mark.parametrize(("comment", "words"), [(None, "did not write"), (MARK, "wrote it")])
+def test_a_cname_clash_says_whether_the_command_wrote_the_record_in_the_way(
+    tmp_path: Path, comment: str | None, words: str
+) -> None:
+    """The clash's refusal is worded by whether the record in the way carries the mark."""
+    account = CloudflareAccount()
+    account.add_record(API, "TXT", '"hello"', comment=comment)
+    _, writer = _writer(tmp_path, account)
+    with pytest.raises(CheckRefused) as stop:
+        writer.ensure_record(API, "CNAME", TARGET, step=STEP)
+    assert words in str(stop.value)
+    assert _dns_writes(account) == []
+
+
 def test_a_record_of_another_name_is_no_clash(tmp_path: Path) -> None:
     """Only records of the same name count: the listing is by name."""
     account = CloudflareAccount()

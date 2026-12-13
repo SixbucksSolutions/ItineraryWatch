@@ -10,9 +10,10 @@ takes in place of the owner:
 - **The deploy's two tokens are minted once, by name** (D179, 2): `itinerarywatch-dns <domain>`
   into `CLOUDFLARE_API_TOKEN` and `itinerarywatch-workers <domain>` into
   `CLOUDFLARE_WORKERS_TOKEN`, each value straight onto `gh secret set`'s standard input and never
-  shown (D168). A token found whose secret the record does not mark as set has its value rolled,
-  then set. `CLOUDFLARE_ACCOUNT_ID` is set beside them (D92).
+  shown (D168). A token found whose secret the record does not mark as set, or whose status is
+  not active, has its value rolled, then set. `CLOUDFLARE_ACCOUNT_ID` is set beside them (D92).
 - **The record holds ids only**: the zone's, the account's, and each token's, never a value.
+  **Only `run` writes it**: `check` and `state` record nothing.
 - **The owner MUST delete the "Create additional tokens" token once the whole setup is done**
   (D168), and the stage says so.
 
@@ -20,6 +21,7 @@ Cloudflare's pages, read 2026-12-13:
 
 - Verify: https://developers.cloudflare.com/api/resources/user/subresources/tokens/methods/verify/
 - Workers: https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/list/
+  (the page marks the list deprecated, and still documents it)
 - Workers' custom domains:
   https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/list/
 """
@@ -28,13 +30,16 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from itinerarywatch_setup.cloudflare_tokens import (
+    ACCOUNT_ID_KEY,
     DNS_WRITE,
     STAGE_RECORD,
     WORKERS_ROUTES_WRITE,
     WORKERS_SCRIPTS_WRITE,
+    ZONE_ID_KEY,
     account_resource,
     dns_token_name,
     find_token,
+    list_of_objects,
     lookup_token_name,
     mint_token,
     policy,
@@ -49,14 +54,11 @@ from itinerarywatch_setup.providers import CLOUDFLARE
 from itinerarywatch_setup.stages import StageReport, StageState
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from itinerarywatch_setup.cloudflare_tokens import CloudflareSession, Zone
     from itinerarywatch_setup.providers import Cloudflare
     from itinerarywatch_setup.stages import Context
-
-# `session_for` is the dns_writer's and this stage's shared way to the run's session.
-__all__ = ["STAGE", "CloudflareStage", "session_for"]
 
 STAGE_NAME = STAGE_RECORD
 # The steps, as a refusal names them.
@@ -143,13 +145,6 @@ def deploy_tokens(domain: str) -> tuple[DeployToken, DeployToken]:
     )
 
 
-def _objects(value: object, what: str, *, step: str) -> list[dict[str, object]]:
-    if not isinstance(value, list) or not all(isinstance(entry, dict) for entry in value):
-        message = f"Its answer listing {what} is not a list of objects."
-        raise ProviderRefused(CLOUDFLARE, step, message)
-    return list(value)
-
-
 def _set_secret(context: Context, secret: str, value: str, repo: str) -> None:
     # The value goes on `gh secret set`'s standard input only (D168), and MUST NOT reach a
     # message even if `gh` were to echo it.
@@ -158,6 +153,16 @@ def _set_secret(context: Context, secret: str, value: str, repo: str) -> None:
     except ProviderRefused as error:
         words = error.words.replace(value, "<value>") if value else error.words
         raise ProviderRefused(error.provider, error.step, words) from None
+
+
+def _settled(record: Mapping[str, object], token: DeployToken, found: Mapping[str, object]) -> bool:
+    # A deploy token is left as it is only when it is active and the record marks its secret set
+    # for this very token.
+    return (
+        found.get("status") == ACTIVE
+        and record.get(set_key(token.secret)) is True
+        and record.get(token_id_key(token.secret)) == found.get("id")
+    )
 
 
 class CloudflareStage:
@@ -202,10 +207,11 @@ class CloudflareStage:
         answer = context.providers.cloudflare().get("/user/tokens/verify", step=VERIFY_STEP)
         status = answer.get("status") if isinstance(answer, dict) else None
         if status != ACTIVE:
+            said = f" (Cloudflare says {status})" if isinstance(status, str) and status else ""
             message = (
-                f"The Cloudflare token you gave is {status or 'not active'}, not active. Make a new"
-                " one in Cloudflare's dashboard from the Create additional tokens template (My"
-                " Profile, then API Tokens, then Create Token), and give it to the command."
+                f"The Cloudflare token you gave is not active{said}. Make a new one in"
+                " Cloudflare's dashboard from the Create additional tokens template (My Profile,"
+                " then API Tokens, then Create Token), and give it to the command."
             )
             raise CheckRefused(message)
 
@@ -214,8 +220,10 @@ class CloudflareStage:
         # deployed it, by the `deploy` stage's record.
         worker = context.values.web_worker_name
         domain = context.values.domain
+        # Cloudflare's page marks this list deprecated, and still documents it; it is the one
+        # list of an account's Workers by name that the lookup token's Workers Scripts Read reads.
         answer = lookup.get(f"/accounts/{zone.account_id}/workers/scripts", step=WORKER_STEP)
-        scripts = _objects(answer, "the Workers", step=WORKER_STEP)
+        scripts = list_of_objects(answer, "the Workers", step=WORKER_STEP)
         if not any(script.get("id") == worker for script in scripts):
             return
         if context.saved.stages.get(DEPLOY_STAGE, {}).get(WEB_WORKER_DEPLOYED) is True:
@@ -225,7 +233,7 @@ class CloudflareStage:
             step=WORKER_STEP,
             params={"hostname": domain},
         )
-        domains = _objects(answer, "the Workers' custom domains", step=WORKER_STEP)
+        domains = list_of_objects(answer, "the Workers' custom domains", step=WORKER_STEP)
         if any(
             entry.get("hostname") == domain and entry.get("service") == worker for entry in domains
         ):
@@ -238,7 +246,7 @@ class CloudflareStage:
         )
         served = sorted(
             str(entry["hostname"])
-            for entry in _objects(answer, "the Workers' custom domains", step=WORKER_STEP)
+            for entry in list_of_objects(answer, "the Workers' custom domains", step=WORKER_STEP)
             if entry.get("service") == worker and isinstance(entry.get("hostname"), str)
         )
         serves = (
@@ -291,11 +299,13 @@ class CloudflareStage:
         """
         session = session_for(context)
         zone = self._reads(context, session)
+        record = context.record(STAGE_NAME)
+        record[ZONE_ID_KEY] = zone.zone_id
+        record[ACCOUNT_ID_KEY] = zone.account_id
         context.out.line(f"Found the zone {context.values.domain}, once.")
         fork = read_fork(context)
         for token in deploy_tokens(context.values.domain):
             self._deploy_token(context, session, zone, token, fork.full_name)
-        record = context.record(STAGE_NAME)
         if record.get(set_key(ACCOUNT_SECRET)) != zone.account_id:
             _set_secret(context, ACCOUNT_SECRET, zone.account_id, fork.full_name)
             record[set_key(ACCOUNT_SECRET)] = zone.account_id
@@ -328,13 +338,12 @@ class CloudflareStage:
                 message = f"Its answer about the token {token.name!r} lacks its id."
                 raise ProviderRefused(CLOUDFLARE, TOKENS_STEP, message)
             token_id = found_id
-            if record.get(set_key(token.secret)) is True and (
-                record.get(token_id_key(token.secret)) == token_id
-            ):
+            if _settled(record, token, found):
                 context.out.line(
                     f"The token {token.name} is there, and the fork's secret {token.secret} is set."
                 )
                 return
+            # Its secret not marked set for it, or the token not active: a new value, set again.
             value = roll_token(owner, token_id, found_name, domain=domain, step=TOKENS_STEP)
             done = f"Rolled the token {token.name} and set the fork's secret {token.secret}."
         # The id first, so that a run stopped before the secret is set rolls it next time.
@@ -351,7 +360,7 @@ class CloudflareStage:
     def state(self, context: Context) -> StageReport:
         """Say whether the zone reads once, both tokens exist, and the three secrets are set.
 
-        It reads, minting only the command's read-only lookup token (D181).
+        It reads, minting only the command's read-only lookup token (D181), and records nothing.
 
         Raises:
             CheckRefused: The zone is not seen exactly once, or a token's name is held twice.
@@ -363,17 +372,17 @@ class CloudflareStage:
         except CheckRefused as error:
             return StageReport(self.name, StageState.NOT_DONE, str(error))
         owner = session.owner()
-        record = context.record(STAGE_NAME)
-        found: dict[str, str] = {}
+        record = context.saved.stages.get(STAGE_NAME, {})
+        found: dict[str, dict[str, object]] = {}
         for token in deploy_tokens(context.values.domain):
             entry = find_token(owner, token.name, step=TOKENS_STEP)
             if entry is None:
                 return self._not_done(f"The token {token.name} does not exist.")
-            found[token.secret] = str(entry.get("id", ""))
+            if entry.get("status") != ACTIVE:
+                return self._not_done(f"The token {token.name} is not active.")
+            found[token.secret] = entry
         for token in deploy_tokens(context.values.domain):
-            if record.get(set_key(token.secret)) is not True or (
-                record.get(token_id_key(token.secret)) != found[token.secret]
-            ):
+            if not _settled(record, token, found[token.secret]):
                 return self._not_done(f"The fork's secret {token.secret} is not marked set.")
         if record.get(set_key(ACCOUNT_SECRET)) != zone.account_id:
             return self._not_done(f"The fork's secret {ACCOUNT_SECRET} is not marked set.")

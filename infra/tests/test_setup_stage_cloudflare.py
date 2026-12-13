@@ -168,8 +168,27 @@ def test_check_refuses_an_owner_token_that_is_not_active(tmp_path: Path, status:
     with pytest.raises(CheckRefused) as stop:
         STAGE.check(make_context(tmp_path, account))
     assert "Create additional tokens" in str(stop.value)
+    assert f"Cloudflare says {status}" in str(stop.value)
+    assert str(stop.value).count("not active") == 1
     assert stop.value.code == 3  # noqa: PLR2004
     assert str(stop.value)[:1].isupper()
+
+
+def test_check_writes_no_record(tmp_path: Path) -> None:
+    """`check` MUST NOT write the saved record: the zone's ids are recorded by `run` only."""
+    context = make_context(tmp_path, CloudflareAccount())
+    STAGE.check(context)
+    assert "cloudflare" not in context.saved.stages
+    STAGE.state(context)
+    assert "cloudflare" not in context.saved.stages
+
+
+def test_run_records_the_zones_and_the_accounts_ids(tmp_path: Path) -> None:
+    """The ids `check` read are recorded once `run` reaches them; ids, never a value."""
+    _, _, context = _first_run(tmp_path)
+    record = context.saved.stages["cloudflare"]
+    assert record["zone_id"] == ZONE_ID
+    assert record["account_id"] == ACCOUNT_ID
 
 
 def test_check_says_cloudflares_words_when_it_refuses_the_owners_token(tmp_path: Path) -> None:
@@ -528,6 +547,29 @@ def test_a_token_found_that_the_record_does_not_mark_set_is_rolled_then_set(
     assert saved[f"{API_SECRET}_token_id"] == stopped.id
     assert saved[f"{API_SECRET}_set"] is True
     account.assert_who_asked()
+
+
+@pytest.mark.parametrize("status", ["disabled", "expired"])
+def test_a_deploy_token_that_is_not_active_is_rolled_and_set_again(
+    tmp_path: Path, status: str
+) -> None:
+    """A token found by name, and its secret marked set, is still rolled when it is not active."""
+    account, runner, context = _first_run(tmp_path)
+    (token,) = account.named(DNS_NAME)
+    token.status = status
+    old_value = token.value
+    report = STAGE.state(_again(context, runner, account, tmp_path))
+    assert report.state == StageState.NOT_DONE
+    assert DNS_NAME in report.detail
+    assert "not active" in report.detail
+    before = len(_secrets(runner))
+    STAGE.run(_again(context, runner, account, tmp_path))
+    assert [request.path for request in account.requests("PUT")] == [
+        f"/user/tokens/{token.id}/value"
+    ]
+    assert account.tokens[token.id].value != old_value
+    assert _secrets(runner)[before] == (API_SECRET, account.tokens[token.id].value)
+    assert len(account.minted(DNS_NAME)) == 1
 
 
 def test_a_workers_token_found_but_not_recorded_is_rolled_too(tmp_path: Path) -> None:

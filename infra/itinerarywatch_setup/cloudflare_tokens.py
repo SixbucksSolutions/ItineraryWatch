@@ -15,7 +15,8 @@ RFC 2119 keywords; the capitals are load-bearing. D168, D179 (2, 3) and D181 are
   minutes ahead, at the first call that needs a zone, an account or a Worker, in any stage,
   `check` included; and the setup token, DNS Write on the instance's zone only and expiring two
   hours ahead, at the DNS writer's first call. Each is minted after this domain's earlier ones of
-  its name are deleted. **`--dry-run` MUST NOT mint one** (D176).
+  its name are deleted, and minted again when less than a minute of its life is left.
+  **`--dry-run` MUST NOT mint one** (D176).
 - **No token's value MAY reach an output, a message, a log, a repr or the saved file** (D168).
   Only a token's id is recorded; a value goes from Cloudflare's answer straight into a client's
   `Authorization` header or onto `gh secret set`'s standard input.
@@ -65,6 +66,19 @@ ACCOUNT_SETTINGS_READ = "Account Settings Read"
 WORKERS_SCRIPTS_READ = "Workers Scripts Read"
 WORKERS_SCRIPTS_WRITE = "Workers Scripts Write"
 WORKERS_ROUTES_WRITE = "Workers Routes Write"
+# The scopes a permission group's `scopes` lists (the permission groups page): a zone's and an
+# account's. When Cloudflare lists two groups of one name, the one of the scope the command's
+# policy needs is taken.
+ZONE_SCOPE = "com.cloudflare.api.account.zone"
+ACCOUNT_SCOPE = "com.cloudflare.api.account"
+GROUP_SCOPES = {
+    DNS_WRITE: ZONE_SCOPE,
+    ZONE_READ: ZONE_SCOPE,
+    WORKERS_ROUTES_WRITE: ZONE_SCOPE,
+    ACCOUNT_SETTINGS_READ: ACCOUNT_SCOPE,
+    WORKERS_SCRIPTS_READ: ACCOUNT_SCOPE,
+    WORKERS_SCRIPTS_WRITE: ACCOUNT_SCOPE,
+}
 # The resource keys (the create-via-API page): every zone and every account of the owner's.
 EVERY_ZONE = "com.cloudflare.api.account.zone.*"
 EVERY_ACCOUNT = "com.cloudflare.api.account.*"
@@ -75,11 +89,15 @@ SETUP_TOKEN_LIFETIME = timedelta(hours=2)
 LOOKUP_STEP = "cloudflare-lookup-token"
 SETUP_STEP = "cloudflare-setup-token"
 ZONE_STEP = "cloudflare-zone"
-# A list's page size: the token list takes 5 to 50; DNS records take more.
+# A list's page size: the token list takes 5 to 50; DNS records take more. The permission groups'
+# page documents no page size, and its answer's `result_info` pages.
 TOKENS_PER_PAGE = 50
+GROUPS_PER_PAGE = 50
+# A token of the command's own is minted again when less than this is left of its life.
+EXPIRY_MARGIN = timedelta(seconds=60)
 # Pages read at most from one list, so that an answer that never ends cannot hold a run.
 _PAGES_MAX = 1000
-# Where the zone's and the account's ids are recorded (ids, never a secret).
+# Where the `cloudflare` stage's `run` records the zone's and the account's ids (never a secret).
 STAGE_RECORD = "cloudflare"
 ZONE_ID_KEY = "zone_id"
 ACCOUNT_ID_KEY = "account_id"
@@ -150,8 +168,12 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def _objects(value: object, what: str, *, step: str) -> list[dict[str, object]]:
-    # A list answer's entries, each an object; any other shape is not Cloudflare's documented one.
+def list_of_objects(value: object, what: str, *, step: str) -> list[dict[str, object]]:
+    """Return a list answer's entries, each an object.
+
+    Raises:
+        ProviderRefused: The answer is not a list of objects, Cloudflare's documented shape.
+    """
     if not isinstance(value, list) or not all(isinstance(entry, dict) for entry in value):
         message = f"Its answer listing {what} is not a list of objects."
         raise ProviderRefused(CLOUDFLARE, step, message)
@@ -180,13 +202,14 @@ def list_pages(
     no later page.
 
     Raises:
-        ProviderRefused: Cloudflare refused, or an answer is not a list of objects.
+        ProviderRefused: Cloudflare refused, an answer is not a list of objects, or the list did
+            not end within 1000 pages.
     """
     entries: list[dict[str, object]] = []
     for page in range(1, _PAGES_MAX + 1):
         query: dict[str, str | int] = {**(params or {}), "page": page, "per_page": per_page}
         envelope = cloudflare.envelope("GET", path, step=step, params=query)
-        found = _objects(envelope.get("result"), path, step=step)
+        found = list_of_objects(envelope.get("result"), path, step=step)
         entries.extend(found)
         info = envelope.get("result_info")
         info = info if isinstance(info, dict) else {}
@@ -195,8 +218,9 @@ def list_pages(
         size = answered_size if isinstance(answered_size, int) and answered_size > 0 else per_page
         more = isinstance(total_pages, int) and page < total_pages
         if not found or (len(found) < size and not more):
-            break
-    return entries
+            return entries
+    message = f"Its list {path} did not end within {_PAGES_MAX} pages."
+    raise ProviderRefused(CLOUDFLARE, step, message)
 
 
 def list_tokens(cloudflare: Cloudflare, *, step: str) -> list[dict[str, object]]:
@@ -226,22 +250,57 @@ def find_token(cloudflare: Cloudflare, name: str, *, step: str) -> dict[str, obj
     return found[0] if found else None
 
 
+def _scopes(group: Mapping[str, object]) -> list[str]:
+    scopes = group.get("scopes")
+    return [scope for scope in scopes if isinstance(scope, str)] if isinstance(scopes, list) else []
+
+
 def permission_group_ids(
-    cloudflare: Cloudflare, names: Sequence[str], *, step: str
+    cloudflare: Cloudflare,
+    names: Sequence[str],
+    *,
+    step: str,
+    scopes: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     """Return each permission group's id by its exact name, from Cloudflare's list of them.
 
+    Each name is asked for with the list's `name` filter, every page read, and matched whole
+    again on the answer. When more than one group holds the name, the one whose `scopes` hold the
+    scope its policy needs is taken.
+
+    Args:
+        cloudflare: The owner's client.
+        names: The groups' names.
+        step: The step, for a refusal's message.
+        scopes: The scope each name's policy needs; `GROUP_SCOPES` when none are given.
+
     Raises:
-        ProviderRefused: Cloudflare refused, or lists no group of one of the names.
+        ProviderRefused: Cloudflare refused, lists no group of one of the names, or lists more
+            than one of it and not exactly one of the scope needed.
     """
-    answer = cloudflare.get("/user/tokens/permission_groups", step=step)
-    groups = _objects(answer, "the permission groups", step=step)
+    needed = GROUP_SCOPES if scopes is None else scopes
     ids: dict[str, str] = {}
     for name in names:
-        match = next((group for group in groups if group.get("name") == name), None)
-        if match is None:
+        listed = list_pages(
+            cloudflare,
+            "/user/tokens/permission_groups",
+            step=step,
+            per_page=GROUPS_PER_PAGE,
+            params={"name": name},
+        )
+        matches = [group for group in listed if group.get("name") == name]
+        if not matches:
             raise ProviderRefused(CLOUDFLARE, step, f"It lists no permission group named {name}.")
-        ids[name] = _text(match, "id", f"the permission group {name}", step=step)
+        if len(matches) > 1:
+            scope = needed.get(name)
+            matches = [group for group in matches if scope is not None and scope in _scopes(group)]
+            if len(matches) != 1:
+                message = (
+                    f"It lists more than one permission group named {name}, and not exactly one"
+                    f" of the scope {scope or 'the command needs'}."
+                )
+                raise ProviderRefused(CLOUDFLARE, step, message)
+        ids[name] = _text(matches[0], "id", f"the permission group {name}", step=step)
     return ids
 
 
@@ -385,7 +444,9 @@ class CloudflareSession:
         self._context = context
         self._now = now or utc_now
         self._lookup: Cloudflare | None = None
+        self._lookup_expires: datetime | None = None
         self._dns: Cloudflare | None = None
+        self._dns_expires: datetime | None = None
         self._zone: Zone | None = None
         self._groups: dict[str, str] = {}
 
@@ -414,30 +475,55 @@ class CloudflareSession:
             message = f"A dry run MUST NOT mint a token, and was about to mint {name!r}."
             raise CommandError(message)
 
+    def _moment(self) -> datetime:
+        now = self._now()
+        return now if now.tzinfo is not None else now.replace(tzinfo=UTC)
+
+    def _usable(self, client: Cloudflare | None, expires: datetime | None) -> bool:
+        # A client is used again only while more than a minute of its token's life is left.
+        return (
+            client is not None and expires is not None and self._moment() < expires - EXPIRY_MARGIN
+        )
+
     def _mint_own(
         self, name: str, policies: Sequence[Mapping[str, object]], lifetime: timedelta, *, step: str
-    ) -> Cloudflare:
-        # The command's own token: earlier ones of its name deleted, then minted, held in a client.
+    ) -> tuple[Cloudflare, datetime]:
+        """Mint one of the command's own tokens, and return its client and when it expires.
+
+        Every token of its name is deleted first, this session's own earlier one included, so that
+        one of each is live at a time. **A second process for the same domain, such as `status`
+        during a `setup`, deletes the first process's live lookup or setup token when it mints its
+        own**; the first's next call with it is then refused by Cloudflare, and it stops with
+        exit 6. Run the command again: it mints its own anew. The tokens are not minted again
+        on such a refusal, which would have two processes take turns deleting each other's.
+
+        Raises:
+            CommandError: This is a dry run, which MUST NOT mint (D181).
+            ProviderRefused: Cloudflare refused.
+        """
         self._refuse_dry_run(name)
         owner = self.owner()
         delete_tokens_named(owner, name, domain=self.domain, step=step)
+        moment = self._moment()
         _, value = mint_token(
-            owner, name, policies, expires_on=expires_on(self._now(), lifetime), step=step
+            owner, name, policies, expires_on=expires_on(moment, lifetime), step=step
         )
-        return owner.with_token(value)
+        return owner.with_token(value), moment + lifetime
 
     def lookup(self) -> Cloudflare:
         """Return the lookup token's client, minting the token at first use (D181).
 
         It reads only: Zone Read on every zone, and Account Settings Read and Workers Scripts
-        Read on every account, of the owner's; it expires 15 minutes ahead.
+        Read on every account, of the owner's; it expires 15 minutes ahead, and is minted again
+        when less than a minute of it is left.
 
         Raises:
             CommandError: This is a dry run.
             ProviderRefused: Cloudflare refused.
         """
-        if self._lookup is None:
+        if not self._usable(self._lookup, self._lookup_expires) or self._lookup is None:
             name = lookup_token_name(self.domain)
+            self._refuse_dry_run(name)
             ids = self.permission_ids(
                 [ZONE_READ, ACCOUNT_SETTINGS_READ, WORKERS_SCRIPTS_READ], step=LOOKUP_STEP
             )
@@ -445,7 +531,9 @@ class CloudflareSession:
                 policy([ids[ZONE_READ]], [EVERY_ZONE]),
                 policy([ids[ACCOUNT_SETTINGS_READ], ids[WORKERS_SCRIPTS_READ]], [EVERY_ACCOUNT]),
             ]
-            self._lookup = self._mint_own(name, policies, LOOKUP_TOKEN_LIFETIME, step=LOOKUP_STEP)
+            self._lookup, self._lookup_expires = self._mint_own(
+                name, policies, LOOKUP_TOKEN_LIFETIME, step=LOOKUP_STEP
+            )
             self._context.out.line(
                 f"Made the read-only token {name}, which expires in 15 minutes, to find the zone"
                 " and the Workers."
@@ -455,7 +543,7 @@ class CloudflareSession:
     def zone(self, *, fresh: bool = False) -> Zone:
         """Return the zone named the domain, seen exactly once, and its account; read once.
 
-        The ids are recorded in the `cloudflare` stage's record, unless this is a dry run.
+        It records nothing, so that `check` writes no record; the stage's `run` records the ids.
 
         Args:
             fresh: Whether to read it again, as `state` does, rather than give the one read.
@@ -470,7 +558,7 @@ class CloudflareSession:
             answer = self.lookup().get("/zones", step=ZONE_STEP, params={"name": domain})
             zones = [
                 zone
-                for zone in _objects(answer, "the zones", step=ZONE_STEP)
+                for zone in list_of_objects(answer, "the zones", step=ZONE_STEP)
                 if isinstance(zone.get("name"), str) and str(zone["name"]).lower() == domain
             ]
             if not zones:
@@ -494,28 +582,28 @@ class CloudflareSession:
                 raise ProviderRefused(CLOUDFLARE, ZONE_STEP, message)
             zone_id = _text(zones[0], "id", f"the zone {domain}", step=ZONE_STEP)
             self._zone = Zone(zone_id=zone_id, account_id=account_id)
-            if not self._context.dry_run:
-                record = self._context.record(STAGE_RECORD)
-                record[ZONE_ID_KEY] = zone_id
-                record[ACCOUNT_ID_KEY] = account_id
         return self._zone
 
     def dns(self) -> Cloudflare:
         """Return the setup token's client, minting the token at first use (D179, 3; D181).
 
-        It holds DNS Write on the instance's zone only, and expires two hours ahead.
+        It holds DNS Write on the instance's zone only, and expires two hours ahead; it is
+        minted again when less than a minute of it is left.
 
         Raises:
             CommandError: This is a dry run.
             CheckRefused: The zone is not seen exactly once.
             ProviderRefused: Cloudflare refused.
         """
-        if self._dns is None:
-            zone = self.zone()
+        if not self._usable(self._dns, self._dns_expires) or self._dns is None:
             name = setup_token_name(self.domain)
+            self._refuse_dry_run(name)
+            zone = self.zone()
             ids = self.permission_ids([DNS_WRITE], step=SETUP_STEP)
             policies = [policy([ids[DNS_WRITE]], [zone_resource(zone.zone_id)])]
-            self._dns = self._mint_own(name, policies, SETUP_TOKEN_LIFETIME, step=SETUP_STEP)
+            self._dns, self._dns_expires = self._mint_own(
+                name, policies, SETUP_TOKEN_LIFETIME, step=SETUP_STEP
+            )
             self._context.out.line(
                 f"Made the token {name}, which writes the zone's DNS only and expires in two hours."
             )

@@ -23,12 +23,14 @@ import httpx
 import pytest
 
 from itinerarywatch_setup.cloudflare_tokens import (
+    CloudflareSession,
     delete_token,
     find_token,
     list_tokens,
     mint_token,
     permission_group_ids,
     roll_token,
+    session_for,
 )
 from itinerarywatch_setup.errors import CheckRefused, CommandError, ProviderRefused
 from itinerarywatch_setup.output import Reporter
@@ -46,6 +48,7 @@ from itinerarywatch_setup.stages import Context
 from tests.setup_fakes import (
     CloudflareRequest,
     FakeCloudflare,
+    FakeDnsWriter,
     FakeGh,
     FakeRunner,
     cloudflare_refusal,
@@ -89,6 +92,21 @@ GROUP_NAMES = (
     "User Details Read",
 )
 GROUP_IDS = {name: f"{index:032x}" for index, name in enumerate(GROUP_NAMES, start=1)}
+# Each group's scope, as the permission groups page's `scopes` names them.
+ZONE_SCOPE = "com.cloudflare.api.account.zone"
+ACCOUNT_SCOPE = "com.cloudflare.api.account"
+GROUP_SCOPE = {
+    "DNS Read": ZONE_SCOPE,
+    "DNS Write": ZONE_SCOPE,
+    "Zone Read": ZONE_SCOPE,
+    "Zone Settings Write": ZONE_SCOPE,
+    "Account Settings Read": ACCOUNT_SCOPE,
+    "Account Settings Write": ACCOUNT_SCOPE,
+    "Workers Scripts Read": ACCOUNT_SCOPE,
+    "Workers Scripts Write": ACCOUNT_SCOPE,
+    "Workers Routes Write": ZONE_SCOPE,
+    "User Details Read": "com.cloudflare.api.user",
+}
 LOOKUP_NAME = f"itinerarywatch-lookup {DOMAIN}"
 SETUP_NAME = f"itinerarywatch-setup {DOMAIN}"
 DNS_NAME = f"itinerarywatch-dns {DOMAIN}"
@@ -161,6 +179,7 @@ class TokenRecord:
     name: str
     value: str
     body: dict[str, object] | None = None
+    status: str = "active"
 
 
 @dataclass
@@ -294,7 +313,7 @@ class CloudflareAccount:
         page = int(params.get("page", "1"))
         per_page = int(params.get("per_page", "20"))
         listed = [
-            {"id": token.id, "name": token.name, "status": "active", "expires_on": None}
+            {"id": token.id, "name": token.name, "status": token.status, "expires_on": None}
             for token in self.tokens.values()
         ]
         chunk = listed[(page - 1) * per_page : page * per_page]
@@ -340,11 +359,15 @@ class CloudflareAccount:
     def _permission_groups(self, request: httpx.Request) -> httpx.Response:
         if not self._is_owner(request):
             return self._denied()
+        # The page's `name` filter; it documents no paging, and its `result_info` pages.
+        name = request.url.params.get("name")
         result = [
-            {"id": group_id, "name": name, "scopes": ["com.cloudflare.api.account.zone"]}
-            for name, group_id in GROUP_IDS.items()
+            {"id": group_id, "name": group, "scopes": [GROUP_SCOPE[group]]}
+            for group, group_id in GROUP_IDS.items()
+            if name is None or group == name
         ]
-        return cloudflare_success(result)
+        info = {"page": 1, "per_page": 50, "count": len(result), "total_count": len(result)}
+        return cloudflare_success(result, result_info=info)
 
     # The reads of the lookup token.
 
@@ -673,8 +696,93 @@ def test_permission_groups_are_looked_up_by_exact_name() -> None:
         "Workers Scripts Write": GROUP_IDS["Workers Scripts Write"],
     }
     asked = account.requests("GET", "/user/tokens/permission_groups")
-    assert len(asked) == 1
-    assert asked[0].authorization == f"Bearer {OWNER_TOKEN}"
+    assert [request.params["name"] for request in asked] == ["DNS Write", "Workers Scripts Write"]
+    assert all(request.authorization == f"Bearer {OWNER_TOKEN}" for request in asked)
+
+
+def _groups_page(
+    groups: list[dict[str, object]], per_page: int
+) -> Callable[[httpx.Request], httpx.Response]:
+    # A permission groups list that ignores the `name` filter and pages `per_page` at a time.
+    def handle(request: httpx.Request) -> httpx.Response:
+        page = int(request.url.params.get("page", "1"))
+        size = int(request.url.params.get("per_page", str(per_page)))
+        chunk = groups[(page - 1) * size : page * size]
+        info = {"page": page, "per_page": size, "count": len(chunk), "total_count": len(groups)}
+        return cloudflare_success(chunk, result_info=info)
+
+    return handle
+
+
+def test_a_permission_group_past_the_first_page_is_found() -> None:
+    """Every page is read, and the name is matched whole, even if the filter were not applied."""
+    account = CloudflareAccount()
+    crowd: list[dict[str, object]] = [
+        {"id": f"{0x3000 + number:032x}", "name": f"Made Up {number}", "scopes": [ZONE_SCOPE]}
+        for number in range(60)
+    ]
+    crowd.append({"id": GROUP_IDS["DNS Write"], "name": "DNS Write", "scopes": [ZONE_SCOPE]})
+    account.fake.route("GET", "/user/tokens/permission_groups", _groups_page(crowd, 50))
+    found = permission_group_ids(cloudflare_client(account), ["DNS Write"], step=STEP)
+    assert found == {"DNS Write": GROUP_IDS["DNS Write"]}
+    asked = account.requests("GET", "/user/tokens/permission_groups")
+    assert [request.params["page"] for request in asked] == ["1", "2"]
+
+
+def test_two_groups_of_one_name_are_told_apart_by_the_scope_the_policy_needs() -> None:
+    """A zone group's policy takes the zone-scoped one, an account group's the account one."""
+    account = CloudflareAccount()
+    groups: list[dict[str, object]] = [
+        {"id": "1" * 32, "name": "Workers Scripts Write", "scopes": [ZONE_SCOPE]},
+        {"id": "2" * 32, "name": "Workers Scripts Write", "scopes": [ACCOUNT_SCOPE]},
+        {"id": "3" * 32, "name": "DNS Write", "scopes": [ACCOUNT_SCOPE]},
+        {"id": "4" * 32, "name": "DNS Write", "scopes": [ZONE_SCOPE]},
+    ]
+    account.fake.route("GET", "/user/tokens/permission_groups", _groups_page(groups, 50))
+    found = permission_group_ids(
+        cloudflare_client(account), ["Workers Scripts Write", "DNS Write"], step=STEP
+    )
+    assert found == {"Workers Scripts Write": "2" * 32, "DNS Write": "4" * 32}
+
+
+def test_two_groups_of_one_name_and_neither_of_the_scope_are_refused() -> None:
+    """No guess: exit 6, naming the group."""
+    account = CloudflareAccount()
+    groups: list[dict[str, object]] = [
+        {"id": "1" * 32, "name": "DNS Write", "scopes": [ACCOUNT_SCOPE]},
+        {"id": "2" * 32, "name": "DNS Write", "scopes": ["com.cloudflare.api.user"]},
+    ]
+    account.fake.route("GET", "/user/tokens/permission_groups", _groups_page(groups, 50))
+    with pytest.raises(ProviderRefused) as stop:
+        permission_group_ids(cloudflare_client(account), ["DNS Write"], step=STEP)
+    assert "more than one permission group named DNS Write" in str(stop.value)
+
+
+def test_a_list_that_never_ends_is_refused_rather_than_cut_short() -> None:
+    """Past 1000 pages, `list_pages` stops with exit 6 instead of returning what it read."""
+    account = CloudflareAccount()
+
+    def endless(request: httpx.Request) -> httpx.Response:
+        size = int(request.url.params["per_page"])
+        page = int(request.url.params["page"])
+        tokens = [{"id": f"{page:016x}{n:016x}", "name": "x"} for n in range(size)]
+        return cloudflare_success(tokens, result_info={"page": page, "per_page": size})
+
+    account.fake.route("GET", "/user/tokens", endless)
+    with pytest.raises(ProviderRefused) as stop:
+        list_tokens(cloudflare_client(account), step=STEP)
+    assert "did not end within 1000 pages" in str(stop.value)
+
+
+def test_a_name_longer_than_120_characters_is_refused_before_any_request() -> None:
+    """The create page takes a name of 120 characters at most: exit 3, with nothing sent."""
+    account = CloudflareAccount()
+    name = f"itinerarywatch-workers {'a' * 95}.example.com"
+    assert len(name) > 120  # noqa: PLR2004
+    with pytest.raises(CheckRefused) as stop:
+        mint_token(cloudflare_client(account), name, [], expires_on=None, step=STEP)
+    assert "120 characters" in str(stop.value)
+    assert account.fake.requests == []
 
 
 def test_a_permission_group_that_is_not_listed_is_refused_by_name() -> None:
@@ -864,3 +972,86 @@ def test_the_grant_helpers_read_the_create_pages_policies() -> None:
         ]
     }
     assert grants(body) == wanted((ZONE_KEY, "DNS Write"))
+
+
+# The session: the dry run, the writer's session, and tokens that expire.
+
+
+class _Clock:
+    """A wall clock a test moves by hand, for `CloudflareSession`'s `now`."""
+
+    def __init__(self) -> None:
+        self.now = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+def test_a_dry_run_session_mints_nothing_and_sends_nothing(tmp_path: Path) -> None:
+    """D181: `--dry-run` MUST NOT mint; the session refuses before any request."""
+    account = CloudflareAccount()
+    session = CloudflareSession(make_context(tmp_path, account, dry_run=True))
+    with pytest.raises(CommandError) as stop:
+        session.lookup()
+    assert "dry run" in str(stop.value)
+    with pytest.raises(CommandError):
+        session.dns()
+    assert account.fake.requests == []
+
+
+def test_session_for_gives_the_writers_session_each_time(tmp_path: Path) -> None:
+    """With the command's own writer, every stage of a process shares its one session."""
+    context = make_context(tmp_path, CloudflareAccount())
+    first = session_for(context)
+    assert first is session_for(context)
+    assert first is getattr(context.dns(), "session", None)
+
+
+def test_session_for_falls_back_to_a_new_session_for_a_writer_with_none(tmp_path: Path) -> None:
+    """A test's fake writer holds no session: each call gives a new one, as the spec says."""
+    fake = FakeDnsWriter()
+    context = make_context(tmp_path, CloudflareAccount(), dns_writer_factory=fake.factory)
+    first = session_for(context)
+    second = session_for(context)
+    assert isinstance(first, CloudflareSession)
+    assert isinstance(second, CloudflareSession)
+    assert first is not second
+
+
+def test_the_lookup_token_is_minted_again_when_its_15_minutes_run_out(tmp_path: Path) -> None:
+    """Reused while more than a minute is left; then the old one is deleted and a new one made."""
+    account = CloudflareAccount()
+    clock = _Clock()
+    session = CloudflareSession(make_context(tmp_path, account), now=clock)
+    first = session.lookup()
+    (body,) = account.minted(LOOKUP_NAME)
+    assert body["expires_on"] == "2030-01-01T12:15:00Z"
+    clock.now += timedelta(minutes=13)
+    assert session.lookup() is first
+    clock.now += timedelta(minutes=1, seconds=30)
+    second = session.lookup()
+    assert second is not first
+    assert len(account.minted(LOOKUP_NAME)) == 2  # noqa: PLR2004
+    assert len(account.named(LOOKUP_NAME)) == 1
+    clock.now += timedelta(minutes=20)
+    assert session.lookup() is not second
+    assert len(account.named(LOOKUP_NAME)) == 1
+
+
+def test_the_setup_token_is_minted_again_when_its_two_hours_run_out(tmp_path: Path) -> None:
+    """The same for the setup token: its two hours end, and the next write gets a new one."""
+    account = CloudflareAccount()
+    clock = _Clock()
+    session = CloudflareSession(make_context(tmp_path, account), now=clock)
+    first = session.dns()
+    (body,) = account.minted(SETUP_NAME)
+    assert body["expires_on"] == "2030-01-01T14:00:00Z"
+    clock.now += timedelta(hours=1)
+    assert session.dns() is first
+    clock.now += timedelta(hours=1, seconds=1)
+    second = session.dns()
+    assert second is not first
+    assert len(account.minted(SETUP_NAME)) == 2  # noqa: PLR2004
+    assert len(account.named(SETUP_NAME)) == 1
+    (latest,) = account.named(SETUP_NAME)
+    assert grants(latest.body) == wanted((ZONE_KEY, "DNS Write"))
