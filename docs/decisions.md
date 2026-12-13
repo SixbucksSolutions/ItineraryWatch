@@ -3914,3 +3914,23 @@ overrule any of them.
 - **Left for later**: moving `config.py`'s import of `aws_cdk` into `environment()`, which would
   spare the command jsii's start-up; and **E0.10-T03-S02 MUST clear the stages' records on a
   teardown**, or a new setup with another region would be refused.
+
+## D177: What E0.10-T01-S03 settled
+
+**The architect, 2026-12-13**, accepting the T01 dev lead's calls in PR #110 (E0.10-T01-S03, a
+configurable Worker name, card #106, merged as 0066980), within D169. Terry MAY overrule any of
+them.
+
+- **`webWorkerName` is the one optional key of `ITINERARYWATCH_INSTANCE`**: absent, the Worker is
+  `itinerarywatch-web`, so that Terry's variable, which has no such key, builds a byte-identical
+  Wrangler configuration; **`null` is refused**, since absence is what means the default.
+- **A Worker's name is 1 to 63 lowercase letters, digits and hyphens, with no hyphen at either
+  end**, narrower than Cloudflare allows, so that it stays a DNS label whatever `workers_dev` is
+  set to; `infra/` and `web/` check it alike.
+- **`instance.example.json` holds no `webWorkerName`**, so that CI builds the path Terry's variable
+  takes; a test proves the example with the key passes on both sides. This departs from the
+  epic's row for E0.10-T01-S03, which listed that file.
+- **The command always writes `webWorkerName`**, from the owner's `web_worker_name`, so that an
+  instance it sets up names its Worker even when it is the default, and config's check is the only
+  one (D167).
+- **The name is kept out of the web bundle**; only the generated Wrangler configuration holds it.
