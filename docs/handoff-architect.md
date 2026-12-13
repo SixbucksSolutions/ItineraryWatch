@@ -3,10 +3,10 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 > **Written 2026-11-29 by ItineraryWatch's first architect on the host, and kept up to date by each
-> architect since; last on 2026-12-07 at 8:40pm EST, when Terry shut down for the night with T04 not
-> started.** One architect session works a full day (D64), and Terry runs `/clear` on it between
-> epics (D65), so this file is how the architect starts each epic, in the same session or a new one.
-> It assumes you have read [AGENTS.md](../AGENTS.md). Where this file and AGENTS.md or
+> architect since; last on 2026-12-13 at about 3:20pm EST, before Terry's `/clear` to lay out v0.10
+> with fresh context.** One architect session works a full day (D64), and Terry runs `/clear` on it
+> between epics (D65), so this file is how the architect starts each epic, in the same session or a
+> new one. It assumes you have read [AGENTS.md](../AGENTS.md). Where this file and AGENTS.md or
 > `docs/decisions.md` disagree, those win, and the disagreement is a bug to fix here.
 
 ## Start here
@@ -47,7 +47,7 @@ RFC 2119 keywords; the capitals are load-bearing.
    9:07am). Card #98 is in Ready For Review; its dev lead is archived and `v0.9-T04` removed. **Demo
    step 6 is the architect's to finish with Terry, now on 2026-12-14** (D164): the 2026-12-13 alert
    was decided and SES refused it, since Terry's sign-in address, lowercase, was not verified as
-   written; he verified it at about 3:30pm EST on 2026-12-13. Expect the admins' alert about 5:00 to
+   written; he verified it at about 3:00pm EST on 2026-12-13. Expect the admins' alert about 5:00 to
    5:15am EST on 2026-12-14, no later than 7:00am, with the subject `ItineraryWatch: 1 search alert
    on 2026-12-14`, "Celebrity: started failing." and the reason `empty_unconfirmed`; then Terry
    removes the throwaway watch `5f96c854` (a January 2031 Celebrity search), `/admin` lists only his
@@ -161,6 +161,11 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 ## Next
 
+- **Read [docs/handoff-v0.9-to-v0.10.md](handoff-v0.9-to-v0.10.md) first when starting v0.10**:
+  v0.9's end (demo step 6 on 2026-12-14, D164), the Backlog cards #100 to #103, and v0.10, setup in
+  one command (D161): what Terry asked for, what the architect told him it could promise, what the
+  walk says the command MUST do, and the questions to settle with Terry first, with its own "Start
+  here".
 - **v0.9's T01 is done** (2026-12-07, D150, D151). It started on Terry's word at about 9:30pm EST
   on 2026-12-06. Its four PRs were ready by about 1:00am EST and waited for Terry overnight; it
   resumed at about 4:55am. Terry set `ITINERARYWATCH_INSTANCE` (17 keys, checked from the host

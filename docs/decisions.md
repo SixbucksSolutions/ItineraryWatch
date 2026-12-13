@@ -3614,7 +3614,7 @@ the epic's part 2 was met; the record is part 2 of `docs/runs/v0.9-owner-and-sel
   not verified`, with the address hidden (D92). Terry's account held two verified addresses, each
   `SUCCESS`, but **the address his user item holds, the one his Google sign-in gives in lowercase,
   was not one of them as written**: his verified address has capitals. He verified the lowercase
-  form at about 3:30pm EST, and it printed `true`.
+  form at about 3:00pm EST, and it printed `true`.
 - **Every address ItineraryWatch emails MUST be verified exactly as it stores it**, which is as
   Clerk gives it at sign-in: the guide's 6.1, which 8.9 follows, MUST say so, and that a Google
   sign-in gives it in lowercase.
