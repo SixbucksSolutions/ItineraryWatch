@@ -3799,3 +3799,29 @@ default accounts don't have what they need, that's work they need to figure out"
 - **`docs/setup.md` MUST say that the command is proved on Terry's accounts only**, and that a fork
   whose accounts differ MAY need work of its own. **This narrows D147, 7's "a stranger can set up
   an instance from `docs/setup.md` alone"** for v0.10's command.
+
+## D172: Epic v0.10's stories, proposed
+
+**The architect, 2026-12-13**, after D165 to D171.
+
+- **v0.10's description is in [docs/epics/v0.10.md](epics/v0.10.md)**: twelve stories in four
+  turns, with its plan block, proposed and awaiting Terry's approval. **`docs/roadmap.md` gains
+  v0.10 between v0.9 and v1.0**, as D161 makes it the next epic.
+- **The architect's design calls in it**, within D165 to D171, each of which Terry MAY overrule; the
+  epic gives them in full:
+  - **The command is the package `itinerarywatch_setup` in `infra/`**, entry `itinerarywatch`, and
+    the owner's values are three required keys and five optional ones with generic defaults.
+  - **Seven stages in order**, `check`, `cloudflare`, `aws`, `github`, `clerk`, `ses` and
+    `deploy`, with exit codes of their own for waiting on the world and on the owner.
+  - **The resolved values are saved at `~/.itinerarywatch/<domain>.json`**, with the account's id
+    and what each stage made, never a secret.
+  - **`deploy.yml` gains `workflow_dispatch` on `main`**, so that the command deploys without a
+    commit.
+  - **Clerk's invitation carries `{"admin": true}`**, so that the first user is an admin from
+    sign-up.
+  - **The Worker's name is the optional key `webWorkerName`**, absent in Terry's variable.
+  - **`teardown` leaves the fork and the member account by hand**, and deletes the data table only
+    when it is empty or `--delete-data` is given.
+  - **The old guide moves to `docs/setup-by-hand.md`** until the walk proves the command.
+- **Its milestone cap would be 19.75 hours** (D107). **No turn starts until Terry approves it**
+  (D18, D42); its turns SHOULD wait for v0.9's acceptance unless Terry says otherwise.
