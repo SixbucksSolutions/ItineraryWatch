@@ -3652,3 +3652,19 @@ and both should be installed on this laptop".
   Clerk's DNS records can be read by API and written into Cloudflare. **The Platform API is in
   private beta**, and six points the documentation does not settle are for Terry to prove on his own
   computer before a story depends on them.
+
+## D166: The setup command is Python under `infra/`, run with `uv` on the owner's computer
+
+**Terry, 2026-12-13 at about 3:40pm EST**, on v0.10's second question: "Python with uv", the
+architect's recommendation.
+
+- **v0.10's setup command MUST be Python, in `infra/`, run with `uv run`**, so that it reuses the
+  CDK app and its checks of the instance's values (`instance_from_environment`) rather than copying
+  them, and runs the same in PowerShell 7 and bash.
+- **It runs on the owner's own computer**, since the AWS bootstrap needs the owner's administrator
+  credentials and `clerk auth login` needs their browser (D161, D165). **It calls `aws`, `gh`, the
+  pinned CDK CLI and `clerk` with the sign-ins the owner already holds.**
+- **Not chosen**: a Rust binary, which D38's order would favour, since it would copy the value
+  checks out of Python and need a build for each operating system while mostly calling other
+  commands; and splitting the work with GitHub Actions, which would widen the scoped policies (D47,
+  D150) and leave two places to watch.
