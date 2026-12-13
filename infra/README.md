@@ -1409,9 +1409,21 @@ is its design.
 - **The values come from flags, a JSON file, or both** (D167): `--values <file>`, whose keys are
   the flags' names in snake case, and `uv run itinerarywatch values --skeleton` prints one to fill
   in. A flag overrides the file. `domain`, `admin_email` and `aws_region` are required.
-- **Only the frame and the `check` stage's look for the tools are built so far** (E0.10-T01-S01).
-  Every other stage, and every step of `teardown`, stops with exit code 1 and names the story that
-  builds it.
+- **The frame, the `check` stage's look for the tools and the `aws` stage are built so far**
+  (E0.10-T01-S01, E0.10-T02-S01). Every other stage, and every step of `teardown`, stops with exit
+  code 1 and names the story that builds it.
+- **The `aws` stage** (`itinerarywatch_setup/stage_aws.py`) does docs/setup.md 1.2's Lambda check
+  and section 2 in the owner's place, and MUST be run from `infra/` of the fork's clone. Its check
+  signs in as the profile, refuses an account other than the one the saved file records or, before
+  one is recorded, an account holding another instance's policies, stacks or table (D168, D179),
+  and stops with exit code 5 and the exact quota request when the account's Lambda concurrency
+  limit is below 108. It then creates the three policies from `policies/`, rendered in code for the
+  region and qualifier (`itinerarywatch_setup/policies.py`, D157), or brings each to the file's
+  document; bootstraps with both execution policies; deploys the deploy-role stack with
+  `--exclusively` and the fork's keys (D179, 1); makes API Gateway's service-linked role (D160);
+  and finds or requests the API's certificate, writes its validation record through the DNS writer
+  and waits for it to be issued, stopping with exit code 4 past its limit. Run again, it finds
+  what an earlier run made, and a policy already right is left alone.
 - **A later story adds its part as a module of its own, found by its name**
   (`itinerarywatch_setup/lookup.py`), and MUST NOT need to edit `stages.py` or `cli.py`:
   - The stage `<name>` is `itinerarywatch_setup/stage_<name>.py`, exposing `STAGE`.
