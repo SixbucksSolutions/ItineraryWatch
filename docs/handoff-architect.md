@@ -11,6 +11,41 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ## Start here
 
+**First, if you are the architect session the keeper started after the host's restart on
+2026-12-13** (the keeper released the architect's `s` lease for T01's `m` plan lease, D80), **do
+this before the numbered steps, which are history from here to step 7**:
+
+1. **Read [AGENTS.md](../AGENTS.md), [docs/epics/v0.10.md](epics/v0.10.md), D161 to D174 in
+   [docs/decisions.md](decisions.md), and [docs/briefs/v0.10-T01.md](briefs/v0.10-T01.md).**
+   Pull `main` first.
+2. **Where it stands, at about 4:15pm EST on 2026-12-13**: v0.9 is accepted (D174), its cards
+   Completed and its milestone stopped. **v0.10 is approved** (D173): epic card #104 In Progress;
+   stories in Ready For Work, T01-S01 #105, T01-S02 #101, T01-S03 #106, T01-S04 #103, T02-S01 #107,
+   T02-S02 #108, T02-S03 #109, T02-S04 #110, T03-S01 #111, T03-S02 #112, T03-S03 #102, T04-S01
+   #113. The `v0.10` milestone is in `scripts/milestones.json` (cap 19.75 hours). **Terry said
+   "have an EC2 dev lead work"**, so T01 starts as soon as its lease is ready.
+3. **Ask the keeper, "ItineraryWatch Agentspace keeper (laptop)", with `SendMessage`, whether
+   T01's plan lease is `ready`**, and wait for its "GO-AHEAD".
+4. **Start T01's dev lead**: `start_session`, `fresh`, its own worktree, titled "ItineraryWatch
+   v0.10 T01 dev lead (EC2)" (D78), its `prompt` the brief's text below its line, and its
+   `background` the epic's first paragraph of "What it delivers". **If the app refuses because a
+   peer's message began the turn**, propose it as a card (`own_initiative`) with the same brief and
+   ask Terry to start it, or to say "start".
+5. **Check its model and effort with `get_session`** (D94): `claude-opus-*` and `high`; raise them
+   if not, and check again.
+6. **Add `v0.10-T01` to `scripts/milestones.json`**: tickets 105, 101 and 106 (and 103 once S04
+   starts), cap 3.75 hours, start the time it started; push it, **and tell the keeper**, which moves
+   those cards to In Progress (D82, D84).
+7. **E0.10-T01-S04 (#103) waits on v0.9's step 6**: the admins' alert of 2026-12-14, about 5:00 to
+   5:15am EST. When Terry says it arrived, record it in step 6 of
+   `docs/runs/v0.9-owner-and-self-hosting.md` (D164's cause proved), have him remove the throwaway
+   watch `5f96c854`, and tell the dev lead S04 may start.
+8. **S02 changes `itinerarywatch-cfn-exec-2`**: before its merge, walk Terry through deleting that
+   policy's oldest non-default version (it is at IAM's five, D117); after the merge, through applying
+   the new version, one command per turn.
+
+**The numbered steps as they stood before the restart:**
+
 1. **Read [AGENTS.md](../AGENTS.md), then this file, then [docs/decisions.md](decisions.md) from D1
    to the end**, and, between epics, the latest epic's handoff ([Next](#next)). The decisions are
    the design; this file is how the work is run, and where it stands.
