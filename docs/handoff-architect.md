@@ -51,13 +51,16 @@ RFC 2119 keywords; the capitals are load-bearing.
    the throwaway watch `5f96c854` (a January 2031 Celebrity search), `/admin` lists only his two
    real searches, and the outcome is added to the record's step 6. **The host will have stopped
    overnight** (one hour with no proof of life), so the keeper makes a new lease first. **T05 is
-   running** (Terry's "Start T05" at about 9:20am EST on 2026-12-12): its dev lead `ItineraryWatch
-   v0.9 T05 dev lead (EC2)`, session `local_ac463b2e-f40e-4659-9a51-5d1e1101da09`, started 9:24am
-   EST and checked at Opus/high; `v0.9-T05` in `scripts/milestones.json` (cap 4.5 hours, card #99);
-   its brief in `.claude/briefs/v0.9-T05.md`, untracked. Its lease runs to 12:36am EST on 2026-12-13
-   (`2026-12-13T05:36:18Z`), the architect's to 12:36pm EST (`2026-12-13T17:36:08Z`); the keeper
-   renews T05's if it runs on. **If Terry stops for the night, tell the keeper, and again on
-   resuming**: it remakes the leases.
+   done** (D160 to D163): Terry set up a fresh instance from `docs/setup.md` in new accounts on
+   2026-12-12, from 9:24am to 9:05pm EST, met all five pass criteria and tore it down; PR #108 (the
+   guide's fixes and the record's part 2, 714c8bd) merged at 9:32pm EST, deployed green. Card #99 is
+   in Ready For Review; its dev lead is archived and `v0.9-T05` removed. **Terry's verdict is
+   D161**: setup MUST be close to one values file and one command, **the next epic, for the
+   architect to propose** from the record's inventory of hand steps. **Cards from T05, in Backlog**:
+   #100 (the Workers token's Legacy permission), #101 (D162, the execution policy's
+   `lambda:GetEventSourceMapping` read) and #102 (the workflow messages, D158 gap (b)). **Still to
+   put to Terry**: a card for a configurable Worker name, since `itinerarywatch-web` is fixed and so
+   one Cloudflare account holds one instance.
 
 ## How the work is run
 
