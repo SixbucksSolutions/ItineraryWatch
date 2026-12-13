@@ -363,6 +363,9 @@ them and checks each.
   message action is allowed: CloudFormation never sends or receives.
 - **`EventSourceMappingCreate`**: `lambda:CreateEventSourceMapping`, which takes no resource ARN, on
   `*`, only in `us-east-2` and only when `lambda:FunctionArn` is an `itinerarywatch-*` function.
+- **`EventSourceMappingRead`** (D162, card #101): `lambda:GetEventSourceMapping` on `*`, only in
+  `us-east-2`, with no function condition, for CloudFormation's read after a mapping's delete (the
+  fourth known gap, in "What the execution policy allows").
 - **`EventSourceMappingsOwned`**: `lambda:UpdateEventSourceMapping` and
   `lambda:DeleteEventSourceMapping` on `event-source-mapping:*` in `us-east-2`, only when
   `lambda:FunctionArn` is an `itinerarywatch-*` function.
@@ -1000,6 +1003,7 @@ statements.
 | `Schedules` | EventBridge Scheduler's schedule and schedule-group actions and tags | Schedules named `itinerarywatch-*` in any group, every schedule in a group named `itinerarywatch-*`, and groups named `itinerarywatch-*` |
 | `Queues` | SQS's queue actions: creating, reading, changing, tagging and deleting a queue; not sending, receiving or purging | Queues `itinerarywatch-*` in `us-east-2` |
 | `EventSourceMappingCreate` | `lambda:CreateEventSourceMapping`, which takes no resource ARN | `*`, in `us-east-2` only, and only for a function `itinerarywatch-*` (`lambda:FunctionArn`) |
+| `EventSourceMappingRead` | `lambda:GetEventSourceMapping` and no other action | `*`, in `us-east-2` only, with no function condition (the fourth known gap, below) |
 | `EventSourceMappingsOwned` | Updating and deleting an event source mapping | Every mapping in `us-east-2`, only for a function `itinerarywatch-*` (`lambda:FunctionArn`) |
 | `EventSourceMappings` | Reading, tagging and untagging an event source mapping, and listing its tags | Every mapping in `us-east-2`, with no condition (a known gap, "The day's checks") |
 | `LogGroups` | Creating, deleting and tagging log groups, setting their retention, and reading their data protection policy | Log groups `itinerarywatch-*` and `/aws/lambda/itinerarywatch-*` |
@@ -1066,6 +1070,15 @@ statements.
   `apigateway:RemoveCertificateFromDomain` no condition key, and a domain has no tag before it is
   made. Neither makes or changes a domain without the `POST` or `PATCH` that `ApiCreate` and
   `ApiOwned` hold to the tag.
+- **Known gap, the fourth: `EventSourceMappingRead` allows `lambda:GetEventSourceMapping` on
+  resource `*`** (D162, card #101), held to `aws:RequestedRegion` `us-east-2` and to no function.
+  **It only reads, and changes nothing**: it shows a mapping's settings, and an invoke, an update, a
+  delete and a tag stay where they were. **It is needed because CloudFormation's delete of the
+  checker's queue trigger** (`AWS::Lambda::EventSourceMapping`) asks for the mapping, after it is
+  gone, on resource `*`, and a stack delete failed on it in v0.9's demo. Terry's own stack has never
+  deleted or replaced the trigger, so it never showed. **Every other event source mapping action
+  stays as it was**, and `tests/test_policies.py` pins this statement and that no other one grants
+  a mapping action on `*` beyond the create's.
 - **A tag condition stops a mistake, not a determined template.** A template that first tags
   another project's OIDC provider, API or SES identity `project: itinerarywatch` could
   then change or delete it. What stops that is that only this repository's `main` branch MAY deploy

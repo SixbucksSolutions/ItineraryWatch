@@ -191,6 +191,17 @@
       }
     },
     {
+      "Sid": "EventSourceMappingRead",
+      "Effect": "Allow",
+      "Action": "lambda:GetEventSourceMapping",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-east-2"
+        }
+      }
+    },
+    {
       "Sid": "EventSourceMappingsOwned",
       "Effect": "Allow",
       "Action": ["lambda:UpdateEventSourceMapping", "lambda:DeleteEventSourceMapping"],
