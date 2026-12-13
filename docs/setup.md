@@ -85,13 +85,12 @@ at most one instance.
 
    **Expect** the new account's 12-digit id. **Every AWS command in this guide MUST run as that
    account**; if it prints another, fix the CLI's configuration before going on.
-4. **Check the account's Lambda concurrency, and ask for more now if it is low.** The stack
-   reserves concurrency for four of its functions, 8 in all (`infra/itinerarywatch_infra/app_stack.py`'s
+4. **Check the account's Lambda concurrency, and ask for more now if it is low.** The stack reserves
+   concurrency for four of its functions, 8 in all (`infra/itinerarywatch_infra/app_stack.py`'s
    `*_RESERVED_CONCURRENCY`), and Lambda refuses a reservation that would leave less than 100
-   unreserved, so **an account whose limit is below 108 fails the first deploy**
-   ([`infra/README.md`](../infra/README.md)). A new account's limit MAY be as low as 10, and a
-   raise MAY take hours, so it is asked for here, long before section 8. PowerShell and bash, with
-   the region you will choose as `awsRegion`:
+   unreserved, so **an account whose limit is below 108 fails the first deploy**. A new account's
+   limit MAY be as low as 10, and a raise MAY take hours, so it is asked for here, long before
+   section 8. PowerShell and bash, with the region you will choose as `awsRegion`:
 
    ```bash
    aws lambda get-account-settings --region <region> --query AccountLimit.ConcurrentExecutions
@@ -640,6 +639,7 @@ gh api repos/example-owner/ItineraryWatch/actions/oidc/customization/sub
   ROLE_SUB=$(aws iam get-role --role-name itinerarywatch-github-deploy --query "Role.AssumeRolePolicyDocument.Statement[0].Condition.StringEquals.\"token.actions.githubusercontent.com:sub\"" --output text)
   GITHUB_SUB="$(gh api "repos/${REPOSITORY}/actions/oidc/customization/sub" --jq .sub_claim_prefix):ref:refs/heads/main"
   [ "$ROLE_SUB" = "$GITHUB_SUB" ] && echo "exact: True" || echo "exact: False"
+  [ "${ROLE_SUB,,}" = "${GITHUB_SUB,,}" ] && echo "ignoring case: True" || echo "ignoring case: False"
   ```
 
   **Expect `exact: True`.** `False` with `ignoring case: True` means `githubRepository`'s case
@@ -728,15 +728,15 @@ line). This writes it from a prompt, with no hand edit, in section 2.2's window,
 $Values = Get-Content -Raw "$HOME\itinerarywatch-instance.json" | ConvertFrom-Json
 $Values.cloudflareZoneId = (Read-Host "Zone ID").Trim()
 $Values.cloudflareZoneId -cmatch '^[0-9a-f]{32}$'
-$Values | ConvertTo-Json | Set-Content -Encoding ascii "$HOME\itinerarywatch-instance.json"
+if ($Values.cloudflareZoneId -cmatch '^[0-9a-f]{32}$') { $Values | ConvertTo-Json | Set-Content -Encoding ascii "$HOME\itinerarywatch-instance.json" }
 ```
 
-**Expect `True`.** Bash:
+**Expect `True`**: the file is written only then. Bash, which writes it only when the id has its
+shape:
 
 ```bash
 read -r -p "Zone ID: " ZONE_ID
-jq --arg id "$ZONE_ID" '.cloudflareZoneId = $id' "$HOME/itinerarywatch-instance.json" > "$HOME/itinerarywatch-instance.json.new"
-mv "$HOME/itinerarywatch-instance.json.new" "$HOME/itinerarywatch-instance.json"
+[[ $ZONE_ID =~ ^[0-9a-f]{32}$ ]] && jq --arg id "$ZONE_ID" '.cloudflareZoneId = $id' "$HOME/itinerarywatch-instance.json" > "$HOME/itinerarywatch-instance.json.new" && mv "$HOME/itinerarywatch-instance.json.new" "$HOME/itinerarywatch-instance.json"
 ```
 
 **The apex MUST hold no A, AAAA or CNAME record before the first deploy**: the web app's Worker
@@ -1144,6 +1144,9 @@ gh variable list --repo example-owner/ItineraryWatch
 
   **Expect `The values pass the checks.`**; an `InstanceError` names the key at fault. It makes no
   AWS call. The web build checks its four values again in the deploy.
+- **The account's three prerequisites hold**: a Lambda concurrency limit of at least 108 (section
+  1.2, step 4), API Gateway's service-linked role (section 2.10), and the deploy role's subject equal
+  to GitHub's, case for case (section 3.1).
 
 ### 8.2 The instance's privacy page
 
@@ -1327,11 +1330,16 @@ fork's `owner/name`, which MUST NOT be the upstream's, PowerShell and bash:
 
 ```bash
 gh api repos/example-owner/ItineraryWatch --jq .fork
+```
+
+**Expect `true`**, that it is a fork. **Only then**, PowerShell and bash:
+
+```bash
 gh api --method PUT repos/example-owner/ItineraryWatch/actions/permissions -F enabled=false
 gh api repos/example-owner/ItineraryWatch/actions/permissions --jq .enabled
 ```
 
-**Expect `true`**, that it is a fork, **then `false`**.
+**Expect `false`.**
 
 ### 9.2 Delete the application stack
 
@@ -1443,37 +1451,43 @@ aws ecr describe-repositories --region "$REGION" --query "repositories[?starts_w
 - **The last two lines list what the bootstrap left behind**, which CDK keeps when its stack is
   deleted. **A bucket listed**, `cdk-<qualifier>-assets-<account>-<region>`, is versioned: in S3's
   console, signed in to the new account, select it, then Empty, and confirm; then Delete, and
-  confirm. Or, from the command line, which needs no console sign-in to the member account; it
-  removes every version, then the bucket, and its last line MUST print `0`. PowerShell:
+  confirm. Or, from the command line, which needs no console sign-in to the member account: it
+  removes every version, then the bucket, **only when the bucket's name is exactly the one this
+  account's bootstrap made**, `cdk-<qualifier>-assets-<account>-<region>`, and its last line MUST
+  print `0`. PowerShell:
 
   ```powershell
   $Bucket = aws s3api list-buckets --query "Buckets[?starts_with(Name, 'cdk-$Qualifier-assets-')].Name | [0]" --output text
-  $Bucket.StartsWith("cdk-$Qualifier-assets-")
-  do {
-    $Page = aws s3api list-object-versions --bucket $Bucket --max-items 1000 --output json | ConvertFrom-Json
-    $Objects = @(@($Page.Versions) + @($Page.DeleteMarkers) | Where-Object { $_ } | ForEach-Object { @{ Key = $_.Key; VersionId = $_.VersionId } })
-    if ($Objects.Count -gt 0) {
-      @{ Objects = $Objects; Quiet = $true } | ConvertTo-Json -Depth 3 -Compress | Set-Content -Encoding ascii iw-delete.json
-      aws s3api delete-objects --bucket $Bucket --delete file://iw-delete.json
-    }
-  } while ($Objects.Count -gt 0)
-  Remove-Item iw-delete.json -ErrorAction SilentlyContinue
-  aws s3api delete-bucket --bucket $Bucket
-  (aws s3api list-buckets --query "Buckets[?starts_with(Name, 'cdk-$Qualifier-')].Name" --output json | ConvertFrom-Json).Count
+  if ($Bucket -ceq "cdk-$Qualifier-assets-$AccountId-$Region") {
+    do {
+      $Page = aws s3api list-object-versions --bucket $Bucket --max-items 500 --output json | ConvertFrom-Json
+      $Objects = @(@($Page.Versions) + @($Page.DeleteMarkers) | Where-Object { $_ } | ForEach-Object { @{ Key = $_.Key; VersionId = $_.VersionId } })
+      if ($Objects.Count -gt 0) {
+        @{ Objects = $Objects; Quiet = $true } | ConvertTo-Json -Depth 3 -Compress | Set-Content -Encoding ascii iw-delete.json
+        aws s3api delete-objects --bucket $Bucket --delete file://iw-delete.json
+      }
+    } while ($Objects.Count -gt 0)
+    Remove-Item iw-delete.json -ErrorAction SilentlyContinue
+    aws s3api delete-bucket --bucket $Bucket
+  }
+  aws s3api list-buckets --query "length(Buckets[?starts_with(Name, 'cdk-$Qualifier-')])"
   ```
 
-  **The bucket's name MUST be read with `--output text`, as here, and the second line MUST print
-  `True` before the loop runs**: PowerShell 7's `ConvertFrom-Json` returns a list of one as its one
-  string, which `[0]` cuts to one character. Bash:
+  **The bucket's name MUST be read with `--output text`, as here**: PowerShell 7's
+  `ConvertFrom-Json` returns a list of one as its one string, which `[0]` cuts to one character.
+  Bash:
 
   ```bash
   BUCKET=$(aws s3api list-buckets --query "Buckets[?starts_with(Name, 'cdk-${QUALIFIER}-assets-')].Name | [0]" --output text)
-  while :; do
-    OBJECTS=$(aws s3api list-object-versions --bucket "$BUCKET" --max-items 1000 --output json | jq -c '{Objects: [(.Versions // [])[], (.DeleteMarkers // [])[] | {Key, VersionId}], Quiet: true}')
-    [ "$(jq '.Objects | length' <<<"$OBJECTS")" -eq 0 ] && break
-    aws s3api delete-objects --bucket "$BUCKET" --delete "$OBJECTS"
-  done
-  aws s3api delete-bucket --bucket "$BUCKET"
+  if [ "$BUCKET" = "cdk-${QUALIFIER}-assets-${ACCOUNT_ID}-${REGION}" ]; then
+    while :; do
+      OBJECTS=$(aws s3api list-object-versions --bucket "$BUCKET" --max-items 500 --output json | jq -c '{Objects: [(.Versions // [])[], (.DeleteMarkers // [])[] | {Key, VersionId}], Quiet: true}')
+      [ "$(jq '.Objects | length' <<<"$OBJECTS")" -eq 0 ] && break
+      aws s3api delete-objects --bucket "$BUCKET" --delete "$OBJECTS"
+    done
+    aws s3api delete-bucket --bucket "$BUCKET"
+  fi
+  aws s3api list-buckets --query "length(Buckets[?starts_with(Name, 'cdk-${QUALIFIER}-')])"
   ```
 
   **A repository listed** is
@@ -1534,8 +1548,9 @@ deletion began, is deleted with `aws logs delete-log-group --log-group-name <its
    deleted even if the account is**: they are User API tokens, your sign-in's and not the
    account's, so deleting the account leaves them.
 5. **The domain**: Domain Registration, then Manage Domains, then the domain, with **auto-renew
-   turned off**, so that it lapses at the end of its term; a domain registered elsewhere, at its
-   registrar, or kept, with its name servers pointed where you want it served. The Cloudflare
+   turned off**, so that it lapses at the end of its term. For a domain registered elsewhere, do
+   the same at its registrar, or keep it and point its nameservers where you want it served. The
+   Cloudflare
    account MAY then be deleted, once nothing else of yours is in it.
 
 ### 9.10 Clerk and Google
@@ -1556,19 +1571,24 @@ confirm with its name. Its secrets, variable and logs go with it. **Expect** its
 **Close the member account**: in the management account's AWS Organizations console, AWS accounts,
 then the account, then Close, and confirm. **Expect** its status to read Suspended or Closed; AWS
 deletes what is left in it after its post-closure period. Or from the command line, as the
-management account, with the member account's id in `$AccountId` from section 2.2's commands. Its
-third line MUST name the new account, or nothing more is run. PowerShell:
+management account (section 1.2's `<management profile>`), with the member account's id in
+`$AccountId` from section 2.2's commands. PowerShell:
 
 ```powershell
-Remove-Item Env:AWS_PROFILE
+$env:AWS_PROFILE = "<management profile>"
 aws sts get-caller-identity --query Account --output text
-aws organizations describe-account --account-id $AccountId --query "Account.[Name,Status]" --output text
+aws organizations describe-account --account-id $AccountId --query "Account.[Name,State]" --output text
+```
+
+**Expect** the management account's id, then the new account's name and `ACTIVE`. **Only if both are
+right**, PowerShell:
+
+```powershell
 aws organizations close-account --account-id $AccountId
 aws organizations describe-account --account-id $AccountId --query Account.State --output text
 ```
 
-**Expect** the management account's id, then the new account's name and `ACTIVE`, then nothing, then
-`PENDING_CLOSURE`, `SUSPENDED` or `CLOSED`.
+**Expect** nothing, then `PENDING_CLOSURE`, `SUSPENDED` or `CLOSED`.
 
 ### 9.13 Your computer
 
