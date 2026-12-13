@@ -996,6 +996,10 @@ aws sesv2 create-email-identity --email-identity <address> --tags "Key=project,V
   ```
 
 - **No send depends on the tag** (D102), and every resource of the project carries it (D46).
+- **Verify the address exactly as ItineraryWatch will store it**, which is as Clerk gives it at
+  sign-in: SES matches it as written, so `Name@example.com` verified does not cover
+  `name@example.com`. **A Google sign-in gives it in lowercase**, so verify the lowercase form
+  (D164).
 
 ### 6.2 The domain's DKIM and DMARC records, after the first deploy
 

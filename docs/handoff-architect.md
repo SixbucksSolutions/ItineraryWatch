@@ -45,22 +45,26 @@ RFC 2119 keywords; the capitals are load-bearing.
    5, walked with Terry from 8:36 to 8:44am EST, all matching the code, and recorded in
    `docs/runs/v0.9-owner-and-self-hosting.md` (PR #107, cedf38e, merged 8:58am, deployed green
    9:07am). Card #98 is in Ready For Review; its dev lead is archived and `v0.9-T04` removed. **Demo
-   step 6 is the architect's to finish with Terry**: the admins' alert on 2026-12-13, about 5:00 to
-   5:15am EST and no later than 7:00am, with the subject `ItineraryWatch: 1 search alert on
-   2026-12-13`, "Celebrity: started failing." and the reason `empty_unconfirmed`; then Terry removes
-   the throwaway watch `5f96c854` (a January 2031 Celebrity search), `/admin` lists only his two
-   real searches, and the outcome is added to the record's step 6. **The host will have stopped
-   overnight** (one hour with no proof of life), so the keeper makes a new lease first. **T05 is
-   done** (D160 to D163): Terry set up a fresh instance from `docs/setup.md` in new accounts on
-   2026-12-12, from 9:24am to 9:05pm EST, met all five pass criteria and tore it down; PR #108 (the
-   guide's fixes and the record's part 2, 714c8bd) merged at 9:32pm EST, deployed green. Card #99 is
-   in Ready For Review; its dev lead is archived and `v0.9-T05` removed. **Terry's verdict is
-   D161**: setup MUST be close to one values file and one command, **the next epic, for the
-   architect to propose** from the record's inventory of hand steps. **Cards from T05, in Backlog**:
-   #100 (the Workers token's Legacy permission), #101 (D162, the execution policy's
-   `lambda:GetEventSourceMapping` read) and #102 (the workflow messages, D158 gap (b)). **Still to
-   put to Terry**: a card for a configurable Worker name, since `itinerarywatch-web` is fixed and so
-   one Cloudflare account holds one instance.
+   step 6 is the architect's to finish with Terry, now on 2026-12-14** (D164): the 2026-12-13 alert
+   was decided and SES refused it, since Terry's sign-in address, lowercase, was not verified as
+   written; he verified it at about 3:30pm EST on 2026-12-13. Expect the admins' alert about 5:00 to
+   5:15am EST on 2026-12-14, no later than 7:00am, with the subject `ItineraryWatch: 1 search alert
+   on 2026-12-14`, "Celebrity: started failing." and the reason `empty_unconfirmed`; then Terry
+   removes the throwaway watch `5f96c854` (a January 2031 Celebrity search), `/admin` lists only his
+   two real searches, and the outcome, with D164's cause, is added to the record's step 6. Card #98
+   stays in Ready For Review until then. **The host will have stopped overnight**, so the keeper
+   makes a new lease first. If it fails again, the notifier's log and the admins' day item (`OWNER`,
+   `DAY#<day>`, `result.sends[].error`) say why, as they did on 2026-12-13. **T05 is done** (D160 to
+   D163): Terry set up a fresh instance from `docs/setup.md` in new accounts on 2026-12-12, from
+   9:24am to 9:05pm EST, met all five pass criteria and tore it down; PR #108 (the guide's fixes and
+   the record's part 2, 714c8bd) merged at 9:32pm EST, deployed green. Card #99 is in Ready For
+   Review; its dev lead is archived and `v0.9-T05` removed. **Terry's verdict is D161**: setup MUST
+   be close to one values file and one command, **the next epic, for the architect to propose** from
+   the record's inventory of hand steps. **Cards from T05, in Backlog**: #100 (the Workers token's
+   Legacy permission), #101 (D162, the execution policy's `lambda:GetEventSourceMapping` read) and
+   #102 (the workflow messages, D158 gap (b)). **Still to put to Terry**: a card for a configurable
+   Worker name, since `itinerarywatch-web` is fixed and so one Cloudflare account holds one
+   instance.
 
 ## How the work is run
 

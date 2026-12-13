@@ -3603,3 +3603,23 @@ the epic's part 2 was met; the record is part 2 of `docs/runs/v0.9-owner-and-sel
 - **The guide's section 1.6 is left as it is** (its "2 to 3 hours" and its Clerk price), since
   D161's epic replaces the hand steps it estimates. The walk took about 4 hours 25 minutes of
   Terry's active time.
+
+## D164: An address is verified in SES exactly as ItineraryWatch stores it
+
+**The architect, 2026-12-13**, from the cause of v0.9's demo step 6 failing. Terry MAY overrule it.
+
+- **The admins' alert of 2026-12-13 was decided and never delivered.** The notifier's log showed
+  the 10:00 UTC run deciding the throwaway search `started_failing`, claiming the admins' day and
+  failing its one send; the admins' day item held SES's error, `MessageRejected: Email address is
+  not verified`, with the address hidden (D92). Terry's account held two verified addresses, each
+  `SUCCESS`, but **the address his user item holds, the one his Google sign-in gives in lowercase,
+  was not one of them as written**: his verified address has capitals. He verified the lowercase
+  form at about 3:30pm EST, and it printed `true`.
+- **Every address ItineraryWatch emails MUST be verified exactly as it stores it**, which is as
+  Clerk gives it at sign-in: the guide's 6.1, which 8.9 follows, MUST say so, and that a Google
+  sign-in gives it in lowercase.
+- **No alert was lost** (D153): a failed send stores no state for its searches, so the next day's
+  run decides the throwaway `started_failing` again and sends. **Demo step 6 moves to 2026-12-14**,
+  about 5:00 to 5:15am EST and no later than 7:00am, with the subject `ItineraryWatch: 1 search
+  alert on 2026-12-14`.
+- **Until then the cause is likely, not proved**: the 2026-12-14 alert arriving proves it.
