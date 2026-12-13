@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from itinerarywatch_infra.config import INSTANCE_KEYS, parse_instance
+from itinerarywatch_infra.config import INSTANCE_KEYS, OPTIONAL_INSTANCE_KEYS, parse_instance
 from itinerarywatch_setup.clerk_keys import publishable_key
 from itinerarywatch_setup.derive import PLACEHOLDER_DERIVED, DerivedValues, derive_instance
 from itinerarywatch_setup.errors import CheckRefused
@@ -40,12 +40,20 @@ def _derive(
     return derive_instance(values or owner_values(), derived)
 
 
-def test_the_result_is_exactly_the_instances_17_keys_in_order() -> None:
-    """D167: "whose 17 keys and checks stay as they are"; no `webWorkerName` yet (E0.10-T01-S03)."""
+def test_the_result_is_the_instances_17_keys_in_order_then_the_worker_name() -> None:
+    """D167's 17 keys, then the one optional key, `webWorkerName`, always (E0.10-T01-S03)."""
     result = _derive()
     assert len(INSTANCE_KEYS) == 17  # noqa: PLR2004 - D167's own count.
-    assert list(result) == list(INSTANCE_KEYS)
-    assert "webWorkerName" not in result
+    assert OPTIONAL_INSTANCE_KEYS == ("webWorkerName",)
+    assert list(result) == [*INSTANCE_KEYS, "webWorkerName"]
+    assert result["webWorkerName"] == "itinerarywatch-web"
+
+
+def test_the_worker_name_is_the_owners_and_passes_the_instances_check() -> None:
+    """The owner's `web_worker_name` becomes `webWorkerName`, which `parse_instance` reads."""
+    result = _derive(owner_values(web_worker_name="example-web"))
+    assert result["webWorkerName"] == "example-web"
+    assert parse_instance(json.dumps(result)).web_worker_name == "example-web"
 
 
 def test_each_value_is_derived_as_the_epic_has_it() -> None:
@@ -57,6 +65,7 @@ def test_each_value_is_derived_as_the_epic_has_it() -> None:
             check_time="08:15",
             bootstrap_qualifier="exq",
             aws_region="eu-west-3",
+            web_worker_name="example-web",
         )
     )
     assert result == {
@@ -77,6 +86,7 @@ def test_each_value_is_derived_as_the_epic_has_it() -> None:
         "githubOwnerId": EXAMPLE["githubOwnerId"],
         "githubRepositoryId": EXAMPLE["githubRepositoryId"],
         "bootstrapQualifier": "exq",
+        "webWorkerName": "example-web",
     }
 
 
@@ -110,7 +120,7 @@ def test_the_result_passes_the_instances_own_check() -> None:
 def test_the_placeholder_derived_values_pass_the_check_too() -> None:
     """`check_values` derives with the placeholders, which MUST therefore be valid."""
     result = derive_instance(owner_values(), PLACEHOLDER_DERIVED)
-    assert list(result) == list(INSTANCE_KEYS)
+    assert list(result) == [*INSTANCE_KEYS, *OPTIONAL_INSTANCE_KEYS]
     parse_instance(json.dumps(result))
 
 

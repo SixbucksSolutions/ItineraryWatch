@@ -475,12 +475,15 @@ class _Reader:
             raise _invalid(key, why)
         return value
 
-    def optional_matching(self, key: str, pattern: re.Pattern[str], default: str) -> str:
-        # An optional key: absent, `default`; present, checked as `matching` checks it, and `null`
-        # is refused, since absence is what means the default.
+    def optional_matching(self, key: str, pattern: re.Pattern[str], default: str, rule: str) -> str:
+        # An optional key: absent, `default`; present, a string matching `pattern`, which `rule`
+        # describes in the refusal, and `null` is refused, since absence is what means the default.
         if key not in self._values:
             return default
-        return self.matching(key, pattern)
+        value = self.text(key)
+        if pattern.fullmatch(value) is None:
+            raise _invalid(key, f"{value!r} is not {rule}.")
+        return value
 
     def zone_id(self) -> str | None:
         # `null` when the instance's DNS is not on Cloudflare: the deploy's CNAME step then skips
@@ -623,7 +626,10 @@ def parse_instance(text: str | None) -> Instance:
     github_repository_id = reader.github_id(KEY_GITHUB_REPOSITORY_ID)
     bootstrap_qualifier = reader.matching(KEY_BOOTSTRAP_QUALIFIER, _QUALIFIER_PATTERN)
     web_worker_name = reader.optional_matching(
-        KEY_WEB_WORKER_NAME, _WORKER_NAME_PATTERN, DEFAULT_WEB_WORKER_NAME
+        KEY_WEB_WORKER_NAME,
+        _WORKER_NAME_PATTERN,
+        DEFAULT_WEB_WORKER_NAME,
+        "1 to 63 lowercase letters, digits and hyphens, not starting or ending with a hyphen",
     )
     return Instance(
         domain=domain,
