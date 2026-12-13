@@ -2,7 +2,7 @@
 
 RFC 2119 keywords; the capitals are load-bearing. The command runs on the owner's computer with
 the owner's own sign-ins (D116, D166): `aws` through boto3 and the owner's profile, `gh`, the
-pinned CDK CLI, `clerk`, and Cloudflare's API with the token the owner gives.
+pinned CDK CLI, the pinned Clerk CLI, and Cloudflare's API with the token the owner gives.
 
 - **No credential MAY pass through an argument list** (D168): a secret goes on a subprocess's
   standard input, and Cloudflare's token only into its request's `Authorization` header.
@@ -45,6 +45,14 @@ if TYPE_CHECKING:
 # The CDK CLI's version, pinned. It MUST equal `CDK_CLI_VERSION` in `.github/workflows/deploy.yml`
 # and `infra.yml`, and infra/README.md's "Pinned versions"; a test pins it.
 CDK_CLI_VERSION = "2.1149.0"
+# Clerk's CLI's version, pinned (D182), run through `npx` as the CDK CLI is: the version Terry's
+# `clerk config schema` came from (D180). A change of it MUST come with `clerk config schema` run
+# again and the `clerk` stage's patch checked against it, since the stage patches only keys that
+# schema holds (D180, D183).
+CLERK_CLI_VERSION = "4.7.1"
+# How the owner signs Clerk's CLI in, at the same pin (D182); every message that asks for it
+# names exactly this.
+CLERK_SIGN_IN = f"npx --yes clerk@{CLERK_CLI_VERSION} auth login"
 # The environment variable the owner MAY give the Cloudflare token in; else a hidden prompt (D168).
 CLOUDFLARE_TOKEN_VARIABLE = "ITINERARYWATCH_CLOUDFLARE_TOKEN"  # noqa: S105 - A name, no token.
 # Cloudflare's API's base (https://developers.cloudflare.com/fundamentals/api/how-to/make-api-calls/).
@@ -189,6 +197,80 @@ def _words(result: CommandResult) -> str:
     return result.stderr.strip() or result.stdout.strip() or f"It exited with {result.returncode}."
 
 
+# The start of the lines `npx` writes about itself, which echo the whole command line, `--app`
+# included (D180), and so MUST NOT reach the command's output.
+_NPM_NOTICE = "npm notice"
+
+
+@dataclass(frozen=True)
+class ClerkFailure:
+    """What Clerk's CLI said when it failed: its error's code, if it gave one, and its words.
+
+    Attributes:
+        code: The CLI's or Clerk's error code, such as `auth_required`, or `None`.
+        words: Clerk's message, which holds no line of `npx`'s own.
+    """
+
+    code: str | None
+    words: str
+
+
+def _clerk_error_line(line: str) -> ClerkFailure | None:
+    # The CLI's own error in agent mode, one JSON line on standard error:
+    # `{"error": {"code", "message", ...}}` (clerk/cli at 6bb1add, `cli-program.ts`,
+    # `outputJsonError`).
+    try:
+        document = json.loads(line)
+    except json.JSONDecodeError:
+        return None
+    error = document.get("error") if isinstance(document, dict) else None
+    if not isinstance(error, dict) or not isinstance(error.get("message"), str):
+        return None
+    code = error.get("code")
+    return ClerkFailure(code if isinstance(code, str) else None, error["message"])
+
+
+def _clerk_api_errors(text: str) -> ClerkFailure | None:
+    # A Clerk API's own error body, which `clerk api` prints on standard output when the API
+    # refuses: `{"errors": [{"message", "long_message", "code"}]}` (Clerk's Platform API
+    # specification, `ClerkErrors`; clerk/cli at 6bb1add, `commands/api/index.ts`).
+    try:
+        document = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    errors = document.get("errors") if isinstance(document, dict) else None
+    if not isinstance(errors, list) or not errors or not isinstance(errors[0], dict):
+        return None
+    first = errors[0]
+    words = first.get("long_message") or first.get("message")
+    if not isinstance(words, str) or not words:
+        return None
+    code = first.get("code")
+    return ClerkFailure(code if isinstance(code, str) else None, words)
+
+
+def clerk_failure(result: CommandResult) -> ClerkFailure:
+    """Return Clerk's words for a failed call, never repeating a line of `npx`'s own (D180).
+
+    In order: the CLI's JSON error on standard error; else the API's error body on standard
+    output; else the last line of standard error that is not an `npm notice` line; else the exit
+    status. `npx` echoes the whole command line in its `npm notice` lines, so standard error is
+    never repeated whole.
+    """
+    lines = [line.strip() for line in result.stderr.splitlines() if line.strip()]
+    for line in reversed(lines):
+        found = _clerk_error_line(line)
+        if found is not None:
+            return found
+    found = _clerk_api_errors(result.stdout.strip())
+    if found is not None:
+        return found
+    own = [line for line in lines if not line.lower().startswith(_NPM_NOTICE)]
+    if own:
+        return ClerkFailure(None, own[-1])
+    return ClerkFailure(None, f"It exited with {result.returncode}.")
+
+
 class Gh:
     """GitHub's CLI, `gh`, with the owner's `gh auth login` (D168)."""
 
@@ -262,29 +344,35 @@ class Gh:
 
 
 class Clerk:
-    """Clerk's CLI, `clerk`, with the owner's `clerk auth login` (D165, D168).
+    """Clerk's CLI at the pinned version, run through `npx`, with the owner's sign-in (D182).
 
     Every call has `CLERK_TELEMETRY_DISABLED=1` in its environment. The command never reads
     Clerk's secret key. **JSON and any other text with quotes MUST go on standard input or in a
-    file, never as an argument**: on Windows `clerk` is a `.cmd` file, whose arguments cmd.exe
-    reads, and `SubprocessRunner` refuses such an argument.
+    file, never as an argument**: on Windows `npx` is a `.cmd` file, whose arguments cmd.exe
+    reads, and `SubprocessRunner` refuses such an argument. **A refusal's words are
+    `clerk_failure`'s**, never `npx`'s standard error whole, which echoes the command line (D180).
     """
 
     def __init__(self, runner: CommandRunner) -> None:
         """Hold the runner every call goes through."""
         self.runner = runner
 
+    def command(self, args: Sequence[str]) -> list[str]:
+        """Return the whole command line for Clerk's CLI's `args`, at the pinned version."""
+        return ["npx", "--yes", f"clerk@{CLERK_CLI_VERSION}", *args]
+
     def clerk(
         self, args: Sequence[str], *, step: str = "clerk", stdin: str | None = None
     ) -> CommandResult:
-        """Run `clerk` with `args`.
+        """Run Clerk's CLI with `args`.
 
         Raises:
-            ProviderRefused: `clerk` exited with a non-zero status; its words are the message.
+            ProviderRefused: It exited with a non-zero status; `clerk_failure`'s words are the
+                message.
         """
-        result = self.runner.run(["clerk", *args], stdin=stdin, env=CLERK_ENVIRONMENT)
+        result = self.runner.run(self.command(args), stdin=stdin, env=CLERK_ENVIRONMENT)
         if result.returncode != 0:
-            raise ProviderRefused(CLERK, step, _words(result))
+            raise ProviderRefused(CLERK, step, clerk_failure(result).words)
         return result
 
     def json(self, args: Sequence[str], *, step: str = "clerk", stdin: str | None = None) -> object:

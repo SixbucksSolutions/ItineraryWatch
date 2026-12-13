@@ -30,7 +30,7 @@ import httpx
 from boto3.session import Session
 from botocore.stub import Stubber
 
-from itinerarywatch_setup.providers import CLOUDFLARE_API_BASE, CommandResult
+from itinerarywatch_setup.providers import CLOUDFLARE_API_BASE, Clerk, CommandResult
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -172,21 +172,21 @@ class FakeGh:
 
 @dataclass
 class FakeClerk:
-    """Answers for `clerk`, in the shape `itinerarywatch_setup.providers.Clerk` calls it."""
+    """Answers for Clerk's CLI, at its pinned command line, `npx --yes clerk@<version>` (D182)."""
 
     runner: FakeRunner
 
     def json(self, args: Sequence[str], payload: object) -> None:
-        """Answer `clerk <args>` with `payload` as its JSON output."""
-        self.runner.answer(["clerk", *args], stdout=json.dumps(payload))
+        """Answer `npx --yes clerk@<version> <args>` with `payload` as its JSON output."""
+        self.runner.answer(Clerk(self.runner).command(args), stdout=json.dumps(payload))
 
     def refuse(self, args: Sequence[str], words: str, *, returncode: int = 1) -> None:
-        """Make `clerk <args>` fail with `words` on standard error."""
-        self.runner.answer(["clerk", *args], stderr=words, returncode=returncode)
+        """Make `npx --yes clerk@<version> <args>` fail with `words` on standard error."""
+        self.runner.answer(Clerk(self.runner).command(args), stderr=words, returncode=returncode)
 
     def calls(self) -> list[RecordedCall]:
-        """Return each `clerk` call."""
-        return self.runner.calls_to("clerk")
+        """Return each call of Clerk's CLI."""
+        return self.runner.calls_to(*Clerk(self.runner).command([]))
 
 
 @dataclass(frozen=True)

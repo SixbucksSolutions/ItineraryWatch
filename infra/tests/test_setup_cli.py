@@ -328,7 +328,7 @@ def test_setup_in_json_mode_reports_the_failure_as_one_object(tmp_path: Path) ->
 
 
 def test_setup_check_alone_passes_when_every_tool_is_there(tmp_path: Path) -> None:
-    """`check` changes nothing and, with the four tools found, is done."""
+    """`check` changes nothing and, with the three tools found, is done."""
     rig = make_rig(tmp_path, fake_stages=False)
     assert invoke(rig, ["setup", "check", *REQUIRED_FLAGS]) == 0
     assert_lines_capitalized(rig.output())
@@ -352,9 +352,9 @@ def test_setup_check_with_a_tool_missing_is_refused_naming_it(tmp_path: Path, to
 
 def test_setup_with_a_tool_missing_stops_before_any_stage(tmp_path: Path) -> None:
     """The whole run stops at `check`, with exit 3; no provider's stage is reached."""
-    rig = make_rig(tmp_path, fake_stages=False, tools=["aws", "gh", "node"])
+    rig = make_rig(tmp_path, fake_stages=False, tools=["aws", "gh"])
     assert invoke(rig, SETUP) == 3  # noqa: PLR2004
-    assert "clerk" in rig.output()
+    assert "node" in rig.output()
     assert "not built" not in rig.output().lower()
 
 

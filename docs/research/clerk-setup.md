@@ -160,13 +160,18 @@ it.** `clerk config schema --instance prod` needs no change and prints no secret
 MAY be pasted to the architect.
 
 1. **Whether the Platform API, through `clerk auth login`'s token, works without the private beta's
-   access.**
+   access.** **Settled in part** by Terry's schema ([What Terry's schema settled](#what-terrys-schema-settled),
+   D180): the CLI's config commands read the production instance with the sign-in's token alone.
+   Whether `config patch` and `clerk api --platform` do too stays for the walk.
 2. **The fields under `auth_email` and `auth_password`, and the sign-up mode's key** (`sign_up_mode`
-   or `sign_up.mode`).
-3. **Whether the redirect fallbacks are in the config document.**
-4. **Whether Invite-only is on Hobby.**
-5. **How a Platform API key is made and scoped**, if the sign-in's token is not used.
-6. **The Platform API's rate limits**, and an API for "Deploy certificates".
+   or `sign_up.mode`). **Settled** by Terry's schema (D180): `auth_access_control.sign_up_mode`,
+   and the fields [What Terry's schema settled](#what-terrys-schema-settled) lists.
+3. **Whether the redirect fallbacks are in the config document.** **Settled** by Terry's schema
+   (D180): they are not, so they stay the owner's step in the dashboard.
+4. **Whether Invite-only is on Hobby.** Open, for the walk.
+5. **How a Platform API key is made and scoped**, if the sign-in's token is not used. Open, for
+   the walk.
+6. **The Platform API's rate limits**, and an API for "Deploy certificates". Open, for the walk.
 
 ## What Terry's schema settled
 

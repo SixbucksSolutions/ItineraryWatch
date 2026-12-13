@@ -1138,6 +1138,7 @@ so its version is written here, in `.github/workflows/infra.yml` and in
 | Tool | Version | Where it is pinned |
 | --- | --- | --- |
 | CDK CLI (`aws-cdk` on npm) | 2.1149.0 | This file, `.github/workflows/infra.yml` and `.github/workflows/deploy.yml` (`CDK_CLI_VERSION` in both) |
+| Clerk's CLI (`clerk` on npm) | 4.7.1 | `CLERK_CLI_VERSION` in `itinerarywatch_setup/providers.py`, run as `npx --yes clerk@4.7.1` (D182); a change MUST come with `clerk config schema` checked again (D180) |
 | `aws-cdk-lib` | 2.278.0 | `pyproject.toml`, `uv.lock` |
 | `constructs` | 10.8.1 | `pyproject.toml`, `uv.lock` |
 | `cargo-lambda-cdk` | 0.0.36 | `pyproject.toml`, `uv.lock` |
@@ -1409,9 +1410,8 @@ is its design.
 - **The values come from flags, a JSON file, or both** (D167): `--values <file>`, whose keys are
   the flags' names in snake case, and `uv run itinerarywatch values --skeleton` prints one to fill
   in. A flag overrides the file. `domain`, `admin_email` and `aws_region` are required.
-- **Only the frame and the `check` stage's look for the tools are built so far** (E0.10-T01-S01).
-  Every other stage, and every step of `teardown`, stops with exit code 1 and names the story that
-  builds it.
+- **A stage or a step of `teardown` whose module is not there yet** stops with exit code 1 and
+  names the story that builds it (E0.10-T01-S01).
 - **A later story adds its part as a module of its own, found by its name**
   (`itinerarywatch_setup/lookup.py`), and MUST NOT need to edit `stages.py` or `cli.py`:
   - The stage `<name>` is `itinerarywatch_setup/stage_<name>.py`, exposing `STAGE`.
@@ -1421,6 +1421,17 @@ is its design.
     which returns a `dns.DnsWriter`.
 
   Until the module is there, the frame's placeholder stands in.
+- **The tools `check` looks for are `aws`, `gh` and `node`.** `node`'s `npx` runs the pinned CDK
+  CLI and Clerk's pinned CLI, so `clerk` itself need not be installed (D182).
+- **The `clerk` stage** (`stage_clerk.py`, E0.10-T02-S04) runs Clerk's CLI only, as
+  `npx --yes clerk@4.7.1 --mode agent`, with `--app` on every call but the applications' list and
+  creation, and never `clerk link`. It finds or makes the application `ItineraryWatch <domain>`
+  and its production instance on the domain, writes Clerk's DNS records through the DNS writer by
+  their `automation_disposition`, waits up to 20 minutes for Clerk's DNS and certificates, patches
+  exactly D183's configuration leaves where they differ and reads them back, records the Frontend
+  API's origin, the publishable key and the public key, and prints the Account Portal's redirect
+  fallbacks as the owner's step. **The owner signs in first with `npx --yes clerk@4.7.1 auth
+  login`**; a CLI not signed in stops the stage with exit 5.
 - **It MUST run on the owner's own computer only, with the owner's own sign-ins** (D116, D167).
   **No agent MAY run it against anything real**, and its tests use fakes only
   (`tests/setup_fakes.py`). CI runs its help and its skeleton, which need no value and no
