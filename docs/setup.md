@@ -48,17 +48,35 @@ at most one instance.
    through IAM Identity Center or the `OrganizationAccountAccessRole` that Organizations makes in
    it, and **configure the AWS CLI for it**, such as a named profile set as `AWS_PROFILE`. For the
    role, with the new account's id from the console's list, your management account's existing
-   profile, and the region you will choose as `awsRegion` (section 3.2), PowerShell and bash:
+   profile, and the region you will choose as `awsRegion` (section 3.2).
+
+   **The profile's name MUST be one that no profile on your computer already has**, such as
+   `itinerarywatch-demo`: `aws configure set` changes a profile that exists without asking, so
+   reusing the name of another instance's profile would point that instance's commands at the new
+   account. **List the names already in use first**, PowerShell and bash:
 
    ```bash
-   aws configure set role_arn arn:aws:iam::<new account id>:role/OrganizationAccountAccessRole --profile itinerarywatch
-   aws configure set source_profile <management profile> --profile itinerarywatch
-   aws configure set region <region> --profile itinerarywatch
+   aws configure list-profiles
    ```
 
-   **Then set `AWS_PROFILE` to `itinerarywatch` in every window this guide uses**, before any AWS
-   command: `$env:AWS_PROFILE = "itinerarywatch"` in PowerShell, `export AWS_PROFILE=itinerarywatch`
-   in bash.
+   **`<management profile>` is a profile already on your computer whose credentials are in your
+   organization's management account**: the CLI uses them to assume the new account's
+   `OrganizationAccountAccessRole`. To find it, run `aws sts get-caller-identity --profile <name>
+   --query Account --output text` for a listed name, and compare the id with the account the
+   Organizations console marks "management account". If none matches, configure one first, such
+   as with `aws configure sso` or an access key of an administrator in that account.
+
+   Then, with the new name in place of `<profile>`, PowerShell and bash:
+
+   ```bash
+   aws configure set role_arn arn:aws:iam::<new account id>:role/OrganizationAccountAccessRole --profile <profile>
+   aws configure set source_profile <management profile> --profile <profile>
+   aws configure set region <region> --profile <profile>
+   ```
+
+   **Then set `AWS_PROFILE` to that name in every window this guide uses**, before any AWS
+   command: `$env:AWS_PROFILE = "<profile>"` in PowerShell, `export AWS_PROFILE=<profile>` in
+   bash.
 3. **Check it**, PowerShell and bash:
 
    ```bash
@@ -67,18 +85,57 @@ at most one instance.
 
    **Expect** the new account's 12-digit id. **Every AWS command in this guide MUST run as that
    account**; if it prints another, fix the CLI's configuration before going on.
+4. **Check the account's Lambda concurrency, and ask for more now if it is low.** The stack reserves
+   concurrency for four of its functions, 8 in all (`infra/itinerarywatch_infra/app_stack.py`'s
+   `*_RESERVED_CONCURRENCY`), and Lambda refuses a reservation that would leave less than 100
+   unreserved, so **an account whose limit is below 108 fails the first deploy**. A new account's
+   limit MAY be as low as 10, and a raise MAY take hours, so it is asked for here, long before
+   section 8. PowerShell and bash, with the region you will choose as `awsRegion`:
+
+   ```bash
+   aws lambda get-account-settings --region <region> --query AccountLimit.ConcurrentExecutions
+   ```
+
+   **Expect a number of at least 108**, such as `1000`, or `400` as the member account this guide
+   was proved with had (E0.9-T05-S01). If it prints less, ask for 1,000, PowerShell and bash:
+
+   ```bash
+   aws service-quotas request-service-quota-increase --service-code lambda --quota-code L-B99A9384 --desired-value 1000 --region <region>
+   ```
+
+   **Section 8 MUST NOT start until the first command prints at least 108.** Run it again from
+   time to time while you work through sections 2 to 7.
 
 **A standalone AWS account MAY be used instead of a member account**, set up the same way. A
 member account is what this guide was proved with (D147 7), and it is closed in the teardown.
 
 ### 1.3 Cloudflare: an account and the domain
 
+**The instance MUST have a Cloudflare account that holds no other instance.** The web app's Worker
+has a fixed name, `itinerarywatch-web` (`web/wrangler.jsonc`), so a second instance's deploy into
+an account that already serves one would replace that instance's web app, and section 9.9's
+teardown would delete it. An account that holds other zones and Workers, none of them an
+instance's, MAY be used.
+
 1. **Make a Cloudflare account** at <https://dash.cloudflare.com/sign-up>, on its Free plan.
 2. **Register a domain with Cloudflare Registrar**: Domain Registration, then Register Domains,
    then search for a name and purchase it. **Expect** the domain to appear under Websites, as an
    active zone on Cloudflare's nameservers, which makes section 4's DNS work with no transfer.
-3. **A domain registered elsewhere MAY be used**: Add a domain, the Free plan, then change its
-   nameservers at its registrar to the two Cloudflare names. Wait until the zone shows Active.
+3. **A domain registered elsewhere MAY be used**, as E0.9-T05-S01's was: only its DNS moves to the
+   Cloudflare account, and its registration stays where it is (a new domain cannot be transferred
+   for 60 days anyway). Add a domain, with the domain's name; **when Cloudflare offers to scan for
+   existing records, an imported `A`, `AAAA` or `CNAME` at the apex MUST be deleted** (section
+   4.1); then the Free plan. At its registrar, **turn DNSSEC off if it is on**, and change its
+   nameservers to the two Cloudflare names shown. Wait until the zone shows Active, usually within
+   minutes and at most a day; the zone's Overview offers to check the nameservers again.
+4. **A zone already in another Cloudflare account MUST be moved to the instance's account**, as in
+   E0.9-T05-S01: the web app's Worker can take as its custom domain only a zone in its own
+   account (section 1.3's first paragraph). Add the domain in the instance's account as step 3
+   does, and change the nameservers at the registrar to the pair this account shows, which MAY
+   differ from the other account's. Once it is Active here, the other account's copy shows as
+   moved, and **SHOULD be deleted there at once**: while both exist, a record added in the wrong
+   account is silently not served, as happened in E0.9-T05-S01. **Check the account's name at the
+   top of the dashboard before adding any record.**
 
 ### 1.4 Clerk: an account
 
@@ -99,18 +156,40 @@ Hobby** (D147 7); section 1.6 says what it holds.
    `ItineraryWatch`. Add `--org <organization>` to fork into an organization. The upstream
    repository is public, so its fork is too. **The fork's `<owner>/<name>` is its
    `githubRepository`** (section 3).
+
+   **`gh` ends with a line saying that `SixbucksSolutions/ItineraryWatch`, the upstream, is set as
+   the clone's default repository**, so a `gh` command run in the clone without `--repo` acts on
+   the upstream. **Make the fork the default at once**, from the clone, PowerShell and bash:
+
+   ```bash
+   cd ItineraryWatch
+   gh repo set-default example-owner/ItineraryWatch
+   ```
+
+   **Expect** `gh` to say the fork is set as the default repository. Every `gh` command in this
+   guide still names the fork with `--repo`, which MUST NOT be left out.
 2. **Switch the fork's Actions on**: on the fork's page, Actions, then "I understand my workflows,
    go ahead and enable them". GitHub turns a fork's workflows off until this is clicked, and the
-   deploy is one of them.
+   deploy is one of them. **The Actions tab MAY then still list no workflow**, since nothing has
+   run yet. Check from the clone, PowerShell and bash:
+
+   ```bash
+   gh workflow list --all --repo example-owner/ItineraryWatch
+   ```
+
+   **Expect nine workflows, each `active`**: Check run, Deploy, History show, Infra, Markdown,
+   Rehearsal run, Rust, Summary run and Web.
 3. **Read the fork's two numeric ids**, which the deploy role's trust policy names (D50).
    PowerShell and bash, with the fork's `owner/name`:
 
    ```bash
-   gh api repos/example-owner/ItineraryWatch --jq '.owner.id, .id'
+   gh api repos/example-owner/ItineraryWatch --jq '.full_name, .owner.id, .id'
    ```
 
-   **Expect** two numbers, one a line: the first is `githubOwnerId`, the second
-   `githubRepositoryId`. They are public, not secrets.
+   **Expect** three lines: the fork's `owner/name`, which is `githubRepository` **exactly as
+   printed, in the same case**; then two numbers, `githubOwnerId` and `githubRepositoryId`. They
+   are public, not secrets. **The deploy role's trust compares the subject case for case**, so a
+   `githubRepository` whose case differs from GitHub's makes the role refuse every deploy.
 
 ### 1.6 What each account costs
 
@@ -146,7 +225,11 @@ earlier ones set, **from the clone of the fork, on an up-to-date `main`**. Run n
 ### 2.1 Start the instance's values file
 
 **Copy `instance.example.json` to a file outside the clone**, `itinerarywatch-instance.json` in your
-home folder, so that it can never be committed. PowerShell, from the clone's root:
+home folder, so that it can never be committed. **The copy replaces a file of that name without
+asking**: if another instance's values are kept there, choose another name, and use it wherever
+this guide names the file. Check first, PowerShell: `Test-Path "$HOME\itinerarywatch-instance.json"`,
+which MUST print `False`; bash: `ls "$HOME/itinerarywatch-instance.json"`, which MUST say there is
+no such file. Then, PowerShell, from the clone's root:
 
 ```powershell
 Copy-Item instance.example.json "$HOME\itinerarywatch-instance.json"
@@ -164,6 +247,29 @@ later sections fill:
 - **The four Clerk keys** keep the example's values until section 5.
 - **`cloudflareZoneId`** keeps the example's value until section 4.
 - **`apiCertificateId` MUST be `null`** until section 7: the example's id names no certificate.
+
+**The three GitHub keys SHOULD be written by command, not typed**: the deploy role trusts the
+subject they make case for case, and a `githubRepository` typed in another case than GitHub's made
+the first deploy of E0.9-T05-S01 fail with `Not authorized to perform
+sts:AssumeRoleWithWebIdentity`. Once the file is saved, from the clone's root, with the fork's
+`owner/name` in place of `example-owner/ItineraryWatch`, PowerShell:
+
+```powershell
+$Fork = gh api repos/example-owner/ItineraryWatch | ConvertFrom-Json
+$Values = Get-Content -Raw "$HOME\itinerarywatch-instance.json" | ConvertFrom-Json
+$Values.githubRepository = $Fork.full_name
+$Values.githubOwnerId = "$($Fork.owner.id)"
+$Values.githubRepositoryId = "$($Fork.id)"
+$Values | ConvertTo-Json | Set-Content -Encoding ascii "$HOME\itinerarywatch-instance.json"
+```
+
+Bash:
+
+```bash
+FORK="$(gh api repos/example-owner/ItineraryWatch)"
+jq --arg name "$(jq -r .full_name <<<"$FORK")" --arg owner "$(jq -r .owner.id <<<"$FORK")" --arg id "$(jq -r .id <<<"$FORK")" '.githubRepository = $name | .githubOwnerId = $owner | .githubRepositoryId = $id' "$HOME/itinerarywatch-instance.json" > "$HOME/itinerarywatch-instance.json.new"
+mv "$HOME/itinerarywatch-instance.json.new" "$HOME/itinerarywatch-instance.json"
+```
 
 **The example's values pass every check**, so the bootstrap runs while those keys are not yet the
 instance's; the deploy-role stack reads only the region, the qualifier and the GitHub keys. **The
@@ -369,6 +475,13 @@ npx --yes aws-cdk@2.1149.0 bootstrap "aws://${ACCOUNT_ID}/${REGION}" --qualifier
 - **Expect** the CDK CLI to print `Execution policies:` and the two ARNs, then that the environment
   is bootstrapped. **If it warns that it is using `AdministratorAccess`, or prints only one ARN**,
   an ARN was empty, and the bootstrap MUST be run again with both.
+- **A notice that a newer version of the CDK CLI is available MAY be ignored**: the guide pins
+  the version that `deploy.yml` uses, and MUST NOT be run with another.
+- **If it stops at once with `Not enough arguments following: cloudformation-execution-policies`**,
+  both ARN variables are empty in this window, such as when step 2.6 ran in another one; nothing
+  was made. Run step 2.2 again, set the three variables by hand as step 2.6's last bullet says,
+  check each with `aws iam get-policy --policy-arn <its ARN> --query Policy.PolicyName --output
+  text`, which prints its name, then run the bootstrap again.
 
 ### 2.8 Deploy the deploy-role stack
 
@@ -382,15 +495,19 @@ is deployed.
 PowerShell:
 
 ```powershell
-npx --yes aws-cdk@2.1149.0 deploy itinerarywatch-deploy-role --toolkit-stack-name "CDKToolkit-$Qualifier"
+npx --yes aws-cdk@2.1149.0 deploy itinerarywatch-deploy-role --exclusively --toolkit-stack-name "CDKToolkit-$Qualifier"
 ```
 
 Bash:
 
 ```bash
-npx --yes aws-cdk@2.1149.0 deploy itinerarywatch-deploy-role --toolkit-stack-name "CDKToolkit-${QUALIFIER}"
+npx --yes aws-cdk@2.1149.0 deploy itinerarywatch-deploy-role --exclusively --toolkit-stack-name "CDKToolkit-${QUALIFIER}"
 ```
 
+- **`--exclusively` MUST be given**: without it, the CDK CLI builds every stack's assets, the
+  application stack's Rust functions among them, which needs `cargo-lambda` or Docker on your
+  computer and fails without them. The deploy-role stack has no assets and depends on no other
+  stack, so this deploys it alone and builds nothing.
 - **Add `-c githubOidcProviderExists=true` if step 2.3 found the provider.**
 - **Expect** the CDK CLI to show the IAM changes and ask for approval: read them, then answer `y`.
   It ends with the output `DeployRoleArn`.
@@ -415,10 +532,28 @@ echo "$ROLE_ARN"
 
 **Expect** `arn:aws:iam::<account>:role/itinerarywatch-github-deploy`. Section 3.3 stores it.
 
+### 2.10 API Gateway's service-linked role
+
+**API Gateway needs its service-linked role, `AWSServiceRoleForAPIGateway`, before the stack can make
+the API's custom domain**, and AWS makes it only the first time a custom domain is made in the
+account. **The execution policy MUST NOT make it** (D47, D160): a service-linked role is IAM, which
+the policy keeps to the roles the stacks name, so a new account's first deploy otherwise fails on
+`ApiDomain` with `Caller does not have permissions to create a Service Linked Role`
+(E0.9-T05-S01). Make it yourself, once, PowerShell and bash:
+
+```bash
+aws iam create-service-linked-role --aws-service-name ops.apigateway.amazonaws.com --query Role.RoleName --output text
+```
+
+**Expect `AWSServiceRoleForAPIGateway`.** An error that the role name has been taken means the
+account already holds it, which is as good. It is AWS's own role, with a policy AWS sets, and it is
+not the instance's: the teardown leaves it.
+
 ### Redeploying the deploy role
 
 **When a change merged from upstream alters the deploy-role stack, such as its trust policy, you
-redeploy it from your computer**, as in step 2.8, from `infra/` on an up-to-date `main`, with step
+redeploy it from your computer**, as in step 2.8 and with its `--exclusively`, from `infra/` on an
+up-to-date `main`, with step
 2.2 run first in the same window and the same `-c githubOidcProviderExists=true` if step 2.3 needed
 it. **CI MUST NOT deploy it.** The role keeps its name and ARN, so the secrets do not change. Then
 run the newest failed deploy run again; only the newest run on `main` MAY be run again, since a
@@ -476,10 +611,40 @@ gh api repos/example-owner/ItineraryWatch/actions/oidc/customization/sub
 
 - **Expect `use_immutable_subject` to be `true`**, and `sub_claim_prefix` to be
   `repo:<owner>@<githubOwnerId>/<name>@<githubRepositoryId>`, with section 1.5's ids.
-- **If it is `false`, it MUST be switched on before the first deploy**, as GitHub's documentation
-  on OpenID Connect's subject claims says; the repository does not yet record the command that does
-  it, and the first fresh instance set up from this guide (E0.9-T05-S01) records it here. Until it
-  is on, the deploy fails with `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
+- **A fork made on 2026-12-12 had it `true` already** (E0.9-T05-S01): GitHub gives the immutable
+  subject by default to a repository created after 2026-07-15, so a new fork needs nothing here.
+- **If it is `false`, it MUST be switched on before the first deploy.** The call, from GitHub's
+  documentation on OpenID Connect's subject claims, PowerShell and bash, which was not needed in
+  E0.9-T05-S01 and so has not been run from this guide:
+
+  ```bash
+  gh api --method PUT repos/example-owner/ItineraryWatch/actions/oidc/customization/sub -F use_default=true -F use_immutable_subject=true
+  ```
+
+  Then run the check again: it MUST show `true`. Until it is on, the deploy fails with `Not
+  authorized to perform sts:AssumeRoleWithWebIdentity`.
+- **Once step 2.8 has deployed the role, its subject MUST equal GitHub's, case for case**, or the
+  first deploy fails with `Not authorized to perform sts:AssumeRoleWithWebIdentity`. This compares
+  them and prints neither, in section 2.2's window, PowerShell:
+
+  ```powershell
+  $RoleSub = (aws iam get-role --role-name itinerarywatch-github-deploy --query "Role.AssumeRolePolicyDocument.Statement[0].Condition.StringEquals" --output json | ConvertFrom-Json).'token.actions.githubusercontent.com:sub'
+  $GitHubSub = (gh api repos/$Repository/actions/oidc/customization/sub | ConvertFrom-Json).sub_claim_prefix + ":ref:refs/heads/main"
+  "exact: $($RoleSub -ceq $GitHubSub)  ignoring case: $($RoleSub -ieq $GitHubSub)"
+  ```
+
+  Bash:
+
+  ```bash
+  ROLE_SUB=$(aws iam get-role --role-name itinerarywatch-github-deploy --query "Role.AssumeRolePolicyDocument.Statement[0].Condition.StringEquals.\"token.actions.githubusercontent.com:sub\"" --output text)
+  GITHUB_SUB="$(gh api "repos/${REPOSITORY}/actions/oidc/customization/sub" --jq .sub_claim_prefix):ref:refs/heads/main"
+  [ "$ROLE_SUB" = "$GITHUB_SUB" ] && echo "exact: True" || echo "exact: False"
+  [ "${ROLE_SUB,,}" = "${GITHUB_SUB,,}" ] && echo "ignoring case: True" || echo "ignoring case: False"
+  ```
+
+  **Expect `exact: True`.** `False` with `ignoring case: True` means `githubRepository`'s case
+  differs from GitHub's: write it by command as section 2.1 does, set the variable again (section
+  3.3), and redeploy the deploy role ("Redeploying the deploy role").
 - **No job MAY name a GitHub environment**: a job that does gets another subject, which the trust
   policy refuses. The fork's workflows name none.
 
@@ -505,7 +670,7 @@ secret, and none MAY be one**: the web app's part is built into the page every v
 | `checkerScheduleTime` | The UTC time the day's checks start, `HH:MM`, from `00:00` to `11:45`, such as `09:30` | Your choice | Section 2.1 |
 | `apiCertificateId` | The id, the lowercase UUID after `certificate/`, of the API's ACM certificate; `null` for none, which leaves the API unreachable | Section 7 | `null` in section 2.1, the id in section 7 |
 | `cloudflareZoneId` | The Cloudflare zone's id, 32 lowercase hexadecimal characters; `null` when the DNS is not on Cloudflare | Section 4.1 | Section 4.1 |
-| `githubRepository` | The fork's `owner/name` | Section 1.5 | Section 2.1 |
+| `githubRepository` | The fork's `owner/name`, exactly as section 1.5 prints it, in the same case | Section 1.5 | Section 2.1 |
 | `githubOwnerId` | The fork's owner's numeric id, as a string or a number | Section 1.5 | Section 2.1 |
 | `githubRepositoryId` | The fork's numeric id, as a string or a number | Section 1.5 | Section 2.1 |
 | `bootstrapQualifier` | CDK's bootstrap qualifier, 1 to 10 lowercase letters and digits, such as `example`; it names the bootstrap's bucket, so it MUST be lowercase | Your choice | Section 2.1 |
@@ -552,8 +717,27 @@ redeployed** ("Redeploying the deploy role").
 ### 4.1 The zone's id
 
 **In Cloudflare's dashboard, the domain's zone, then Overview: the API section's Zone ID**, 32
-lowercase hexadecimal characters. It is not secret. **Put it in the file as `cloudflareZoneId`, and
-set the variable again** (section 3.3's last line).
+lowercase hexadecimal characters. It is not secret. **The account named at the top MUST be the
+instance's own** (section 1.3) before it is copied: a domain that is also a zone in another account
+shows the same name and another id there, and an id copied from the other account made the first
+deploy of E0.9-T05-S01 fail at the CNAME with `Cloudflare refused the call to list the records: HTTP
+403`. **Put it in the file as `cloudflareZoneId`, and set the variable again** (section 3.3's last
+line). This writes it from a prompt, with no hand edit, in section 2.2's window, PowerShell:
+
+```powershell
+$Values = Get-Content -Raw "$HOME\itinerarywatch-instance.json" | ConvertFrom-Json
+$Values.cloudflareZoneId = (Read-Host "Zone ID").Trim()
+$Values.cloudflareZoneId -cmatch '^[0-9a-f]{32}$'
+if ($Values.cloudflareZoneId -cmatch '^[0-9a-f]{32}$') { $Values | ConvertTo-Json | Set-Content -Encoding ascii "$HOME\itinerarywatch-instance.json" }
+```
+
+**Expect `True`**: the file is written only then. Bash, which writes it only when the id has its
+shape:
+
+```bash
+read -r -p "Zone ID: " ZONE_ID
+[[ $ZONE_ID =~ ^[0-9a-f]{32}$ ]] && jq --arg id "$ZONE_ID" '.cloudflareZoneId = $id' "$HOME/itinerarywatch-instance.json" > "$HOME/itinerarywatch-instance.json.new" && mv "$HOME/itinerarywatch-instance.json.new" "$HOME/itinerarywatch-instance.json"
+```
 
 **The apex MUST hold no A, AAAA or CNAME record before the first deploy**: the web app's Worker
 takes the domain itself as its custom domain, and in CI wrangler replaces such a record with no
@@ -566,15 +750,20 @@ a parking record. MX and TXT records at the apex, such as Email Routing's, are n
 **The Cloudflare account's name MUST NOT hold an email address**, and Cloudflare names a new account
 after its owner's address by default. Its name could reach the fork's public deploy log in a
 message from Cloudflare's API ([`web/README.md`](../web/README.md#how-it-deploys)). **Rename it in
-the account's settings before section 4.4 if it does.**
+the account's settings before section 4.4 if it does**: Manage Account, then General, then
+Account details, Account name.
 
 ### 4.3 The DNS token: `CLOUDFLARE_API_TOKEN`
 
 **This token lets `deploy.yml` write the API's one CNAME itself** (D116), and nothing else:
 
 1. **Make it**: My Profile, then API Tokens, then Create Token, then the **Edit zone DNS**
-   template. Under Zone Resources: Include, Specific zone, **the instance's zone only**. Nothing
-   else is added. Continue to summary, then Create Token. **Expect** the token's value, shown once.
+   template. **These are User API tokens**; the account's own page, Account API tokens, which
+   links to them, is not the one this guide uses. **Name it** `itinerarywatch-dns`: the name is
+   only a label, and section 9.9 deletes it by it. Under Zone Resources: Include, Specific zone,
+   **the instance's zone only**. Nothing else is added. Continue to summary, then Create Token.
+   **Expect** the token's value, shown once. A token opened later to edit shows its rights as
+   Policies, a Zone policy and an Account policy, not as Zone Resources.
 2. **Store it only as the fork's repository secret `CLOUDFLARE_API_TOKEN`**: not in a file, a
    message, a note or a password manager an agent can read. `gh` prompts for it, so that it is in
    no command line or shell history. PowerShell and bash:
@@ -607,10 +796,14 @@ permissions:
 
 1. **Make it**: My Profile, then API Tokens, then Create Token, then Create Custom Token
    (<https://developers.cloudflare.com/fundamentals/api/get-started/create-token/>). Add the
-   two permissions above, with those resources. **The "Edit Cloudflare Workers" template MUST NOT
-   be used**, and **the token MUST NOT be given User Details Read or any DNS permission**
+   two permissions above, with those resources, and name it `itinerarywatch-workers`. **The
+   dashboard labels "Workers Scripts" Legacy**, beside a newer "Workers" group: **the Legacy one
+   MUST be chosen** until a later story proves a deploy with the newer one (board card #100);
+   the deploy is proved with the Legacy group only. **The
+   "Edit Cloudflare Workers" template MUST NOT be used**, and **the token MUST NOT be given User
+   Details Read or any DNS permission**
    ([`web/README.md`](../web/README.md#the-tokens-permissions-from-cloudflares-documentation)
-   says why). Continue to summary, then Create Token.
+   says why, of each of these). Continue to summary, then Create Token.
 2. **Store it only as the secret `CLOUDFLARE_WORKERS_TOKEN`**, as in section 4.3. PowerShell and
    bash:
 
@@ -651,9 +844,13 @@ names them.
 1. **Make the application**: in Clerk's dashboard, Create application, with a name, and Email as a
    sign-in option. **Expect** a new application, on its development instance.
 2. **Make its production instance**: switch the instance to Production, then create it, with the
-   instance's `domain`, `example.com`, as its domain. **Expect** Clerk to list DNS records to add,
-   on its Domains page: CNAMEs for `clerk` (the Frontend API), `accounts` (the Account Portal),
-   `clkmail`, `clk._domainkey` and `clk2._domainkey`.
+   instance's `domain`, `example.com`, as its domain. **Expect first a Setup checklist** offering
+   environment variables for a framework, with `CLERK_SECRET_KEY` among them, which Clerk says it
+   shows only once: **the secret key MUST NOT be copied anywhere**, since ItineraryWatch uses
+   none, and the publishable key is read in section 5.5. Under its Domains, Add DNS records,
+   choose Connect. **Expect** Clerk to list DNS records to add, on its Domains page: CNAMEs for
+   `clerk` (the Frontend API), `accounts` (the Account Portal), `clkmail`, `clk._domainkey` and
+   `clk2._domainkey`.
 3. **Add each record in Cloudflare's DNS**: the zone, then DNS, then Records, then Add record, of
    the type, name and target Clerk shows, **DNS only, the grey cloud, never proxied**, TTL Auto.
    If Clerk also lists a `_dmarc` record, add it too; section 6.2 then adds none.
@@ -664,9 +861,9 @@ names them.
 
 ### 5.2 Sign-in with a password
 
-**Password sign-in is the one an instance MUST offer** (D147 7). On the User & authentication
-pages: **Email address on, used to sign in and verified at sign-up with an email code; Password
-on.** Other sign-in methods MAY stay off.
+**Password sign-in is the one an instance MUST offer** (D147 7). In the sidebar, Users, then under
+Configure, User & authentication: **Email address on, used to sign in and verified at sign-up with
+an email code; Password on.** Other sign-in methods MAY stay off.
 
 ### 5.3 Google sign-in, if wanted
 
@@ -676,8 +873,8 @@ on.** Other sign-in methods MAY stay off.
    client of type Web application, whose one authorized redirect URI is the instance's Frontend API
    followed by `/v1/oauth_callback`, such as `https://clerk.example.com/v1/oauth_callback`, with the
    scopes `openid`, `email` and `profile` (D114).
-2. **In Clerk**, on the SSO connections page, add Google with custom credentials: the client's id
-   and secret. **The secret MUST be kept in Clerk only.**
+2. **In Clerk**, on the SSO connections page (Users, then Configure), add Google with custom
+   credentials: the client's id and secret. **The secret MUST be kept in Clerk only.**
 3. **While Google's app is in Testing status, only a Google account on its test-user list can sign
    in with Google**; publishing it needs a home page and a privacy policy, which MUST be the
    instance's own (section 8.2).
@@ -685,10 +882,14 @@ on.** Other sign-in methods MAY stay off.
 ### 5.4 Invite-only sign-up
 
 **An instance with no open registration (D3) MUST set its sign-up mode to Invite-only** (Clerk's
-`restricted` mode), on the Restrictions page, with no allowlist (D114): sign-up is then possible
-only through an invitation's link. **Clerk's pricing page does not say whether Hobby offers it**; if
-it does not, the instance's sign-up stays public, and the first fresh instance set up from this
-guide (E0.9-T05-S01) records which.
+`restricted` mode): in the sidebar, Users, then under Configure, Access mode (once named
+Restrictions), then Invite-only, with no allowlist (D114). Sign-up is then possible only through an
+invitation's link. **Whether Hobby offers it is not proved**: the first fresh instance set up
+from this guide (E0.9-T05-S01, 2026-12-12) chose it with no upgrade asked, but its application was
+made in a Clerk workspace already on a paid plan. **If Access mode offers Invite-only only after an
+upgrade, Pro is the fallback** (section 1.6's table gives its price): an instance MUST NOT run with
+open sign-up instead. **Expect** three choices,
+Waitlist, Invite-only and Open, with Invite-only shown selected once chosen.
 
 ### 5.5 The session token's claims, and the instance's four Clerk values
 
@@ -708,22 +909,34 @@ guide (E0.9-T05-S01) records which.
 2. **On the Account Portal page, Redirects tab, set the three fallbacks**, after sign-up, after
    sign-in and after a logo click, **to the web app's address, `https://example.com/`** (D120 9):
    an invitation opens the Account Portal with no redirect of its own, and lands here.
-3. **On the API keys page, read the four values** (`docs/research/clerk.md`, section 2):
+3. **On the API keys page, read the four values**: Developer, then API keys, then **View Clerk
+   API keys**. **Enable API keys MUST NOT be chosen**: that page of the same name is Clerk's
+   product for an application's own users' keys, which ItineraryWatch does not use
+   (`docs/research/clerk.md`, section 2):
    - **The publishable key**, `pk_live_` and the rest: `clerkPublishableKey`.
    - **Show API URLs, the Frontend API URL**, such as `https://clerk.example.com`: both
-     `clerkIssuer` and `clerkFrontendApiOrigin`, copied exactly, with no trailing slash.
+     `clerkIssuer` and `clerkFrontendApiOrigin`, copied exactly, with no trailing slash. It is
+     `https://clerk.` and the instance's `domain`, the `clerk` CNAME of section 5.1, and MAY be
+     typed so where the page does not show it.
    - **Show JWT public key, the PEM Public Key block**: save it, from `-----BEGIN PUBLIC KEY-----` to
      `-----END PUBLIC KEY-----`, as `clerk-public-key.pem` in your home folder. It is public, not a
-     secret (D106).
+     secret (D106). It is below the secret keys on the same page. **Check first that no file of
+     that name exists**, as for the values file in section 2.1; then, in PowerShell, copy the
+     block and save it from the clipboard with `Get-Clipboard -Raw | Set-Content -Encoding ascii
+     "$HOME\clerk-public-key.pem"`, and `(Get-Content "$HOME\clerk-public-key.pem")[0]` MUST print
+     `-----BEGIN PUBLIC KEY-----`.
    - **The secret key MUST NOT be copied anywhere**: ItineraryWatch uses none.
-4. **Put the three text values in the file** by hand, then the PEM key with the commands below,
-   which write its newlines as `\n` and end it with one, as the check requires.
+4. **Put the three text values in the file** by hand, opening it by its path, such as
+   `notepad "$HOME\itinerarywatch-instance.json"` (Notepad started on its own opens an empty
+   document), and closing the editor before the commands below; then the PEM key with them,
+   which write its newlines as `\n` and end it with exactly one, as the check requires: a key
+   saved with a blank line at its end, as a copy from Clerk's page can be, fails the check
+   otherwise (E0.9-T05-S01).
 
    PowerShell:
 
    ```powershell
-   $Key = (Get-Content -Raw "$HOME\clerk-public-key.pem") -replace "`r", ""
-   if (-not $Key.EndsWith("`n")) { $Key += "`n" }
+   $Key = ((Get-Content -Raw "$HOME\clerk-public-key.pem") -replace "`r", "").TrimEnd() + "`n"
    $Values = Get-Content -Raw "$HOME\itinerarywatch-instance.json" | ConvertFrom-Json
    $Values.clerkPublicKey = $Key
    $Values | ConvertTo-Json | Set-Content -Encoding ascii "$HOME\itinerarywatch-instance.json"
@@ -732,7 +945,7 @@ guide (E0.9-T05-S01) records which.
    Bash:
 
    ```bash
-   jq --rawfile key "$HOME/clerk-public-key.pem" '.clerkPublicKey = ($key | gsub("\r"; "") | if endswith("\n") then . else . + "\n" end)' "$HOME/itinerarywatch-instance.json" > "$HOME/itinerarywatch-instance.json.new"
+   jq --rawfile key "$HOME/clerk-public-key.pem" '.clerkPublicKey = ($key | gsub("\r"; "") | sub("\\s+$"; "")) + "\n"' "$HOME/itinerarywatch-instance.json" > "$HOME/itinerarywatch-instance.json.new"
    mv "$HOME/itinerarywatch-instance.json.new" "$HOME/itinerarywatch-instance.json"
    ```
 
@@ -770,7 +983,7 @@ address not verified fails (D104, D153). **Verify your own now**, the one you wi
 with the address in place of `<address>`. PowerShell and bash, in section 2.2's window:
 
 ```bash
-aws sesv2 create-email-identity --email-identity <address> --tags Key=project,Value=itinerarywatch --region "$AWS_REGION"
+aws sesv2 create-email-identity --email-identity <address> --tags "Key=project,Value=itinerarywatch" --region "$AWS_REGION"
 ```
 
 - **SES then emails the address a link**, which its owner MUST click within 24 hours, or the
@@ -831,7 +1044,7 @@ PowerShell:
 
 ```powershell
 $ApiDomain = $Instance.apiDomainName
-$CertArn = aws acm request-certificate --domain-name $ApiDomain --validation-method DNS --region $Region --tags Key=project,Value=itinerarywatch --query CertificateArn --output text
+$CertArn = aws acm request-certificate --domain-name $ApiDomain --validation-method DNS --region $Region --tags "Key=project,Value=itinerarywatch" --query CertificateArn --output text
 ```
 
 Bash:
@@ -879,7 +1092,21 @@ aws acm describe-certificate --certificate-arn "$CERT_ARN" --region "$REGION" --
 
 **The id is the UUID after `certificate/` in the ARN, never the ARN** (D115). PowerShell:
 `$CertArn.Split("/")[-1]`; bash: `echo "${CERT_ARN##*/}"`. **Put it in the file as
-`apiCertificateId`, and set the variable again** (section 3.3's last line).
+`apiCertificateId`, and set the variable again** (section 3.3's last line). These write it with no
+copying by hand, in section 2.2's window, PowerShell:
+
+```powershell
+$Values = Get-Content -Raw "$HOME\itinerarywatch-instance.json" | ConvertFrom-Json
+$Values.apiCertificateId = $CertArn.Split("/")[-1]
+$Values | ConvertTo-Json | Set-Content -Encoding ascii "$HOME\itinerarywatch-instance.json"
+```
+
+Bash:
+
+```bash
+jq --arg id "${CERT_ARN##*/}" '.apiCertificateId = $id' "$HOME/itinerarywatch-instance.json" > "$HOME/itinerarywatch-instance.json.new"
+mv "$HOME/itinerarywatch-instance.json.new" "$HOME/itinerarywatch-instance.json"
+```
 
 **With `apiCertificateId` `null`**, the stack makes the API with no custom domain and its default
 endpoint off, so it is deployed and unreachable, and the web app cannot call it. **`null` MUST NOT be
@@ -917,6 +1144,9 @@ gh variable list --repo example-owner/ItineraryWatch
 
   **Expect `The values pass the checks.`**; an `InstanceError` names the key at fault. It makes no
   AWS call. The web build checks its four values again in the deploy.
+- **The account's three prerequisites hold**: a Lambda concurrency limit of at least 108 (section
+  1.2, step 4), API Gateway's service-linked role (section 2.10), and the deploy role's subject equal
+  to GitHub's, case for case (section 3.1).
 
 ### 8.2 The instance's privacy page
 
@@ -943,7 +1173,13 @@ whose contact reaches that operator, not you.
 **`deploy.yml` runs on each push to `main`, and on nothing else.** Commit the instance's own privacy
 page to the fork's `main` and push it; or, if it is not written yet, push an empty commit, and the
 instance serves the upstream text that section 8.2 describes until it is. PowerShell and bash, from
-the clone's root:
+the clone's root, one folder up from `infra/`, where section 8.1 ends:
+
+```bash
+cd ..
+```
+
+Then:
 
 ```bash
 git switch main
@@ -972,6 +1208,30 @@ git push
 - **The first deploy MAY fail creating the checks queue's trigger**, with `The provided execution
   role does not have permissions to call ReceiveMessage on SQS`: IAM had not yet propagated the
   role. **Run the newest deploy run again once**; a second such failure is not propagation.
+- **A failure naming `ReservedConcurrentExecutions` and the account's
+  `UnreservedConcurrentExecution` below its minimum** means the account's Lambda concurrency is
+  still below 108 (section 1.2, step 4): wait until it is raised, then run the newest deploy
+  run again.
+- **A first deploy that fails leaves the stack `ROLLBACK_COMPLETE`**, which the next run of the
+  deploy deletes and makes again by itself. **The data table, `itinerarywatch-data`, MAY survive
+  the rollback**, since it is kept on every deletion, and the next run then fails because it
+  exists. Check, in section 2.2's window, PowerShell and bash:
+
+  ```bash
+  aws dynamodb describe-table --table-name itinerarywatch-data --region "$AWS_REGION" --query Table.TableStatus --output text
+  ```
+
+  `ResourceNotFoundException` means there is none: run the newest run again. **`ACTIVE` means it
+  survived, and it MUST be deleted only after two checks, and not at all if either fails**, since
+  every instance's table has this name and a delete in the wrong account destroys that instance's
+  history: **`aws sts get-caller-identity` MUST show the new account's id**, compared by you; and
+  **the table MUST hold no item**, which this prints as `0`:
+
+  ```bash
+  aws dynamodb scan --table-name itinerarywatch-data --region "$AWS_REGION" --select COUNT --query Count --output text
+  ```
+
+  Then delete it with section 9.3's three commands, and run the newest run again.
 - **Any other failure**: [`infra/README.md`](../infra/README.md#what-a-failed-deploy-means) says
   what each one means. A fix to the values is made in the file and the variable together, then the
   newest run is run again; only the newest run on `main` MAY be run again.
@@ -1056,12 +1316,30 @@ day the last check did not.
 **This removes everything sections 1 to 8 made, in an order that leaves nothing able to deploy or
 send while it runs.** It MUST be run in order. **The data table's history is deleted with it, and
 cannot be brought back.** Run the AWS steps in one window, from the clone's root, after section
-2.2's commands, as the new account's administrator.
+2.2's commands, as the new account's administrator. **A window opened since MUST first set
+`AWS_PROFILE` to the new account's profile and run section 2.2's commands again**, whose first line
+MUST show the new account's id: **every instance's resources have the same names**, so a command
+run as another instance's account deletes that instance's. **Before each AWS step, `aws sts
+get-caller-identity` SHOULD be run again** and its id compared (E0.9-T05-S01).
 
 ### 9.1 Stop the deploys
 
 **On the fork: Settings, then Actions, then General, then Disable actions**, and Save. **Expect** the
-Actions tab to say that Actions are disabled, so no push deploys while the rest runs.
+Actions tab to say that Actions are disabled, so no push deploys while the rest runs. Or, with the
+fork's `owner/name`, which MUST NOT be the upstream's, PowerShell and bash:
+
+```bash
+gh api repos/example-owner/ItineraryWatch --jq .fork
+```
+
+**Expect `true`**, that it is a fork. **Only then**, PowerShell and bash:
+
+```bash
+gh api --method PUT repos/example-owner/ItineraryWatch/actions/permissions -F enabled=false
+gh api repos/example-owner/ItineraryWatch/actions/permissions --jq .enabled
+```
+
+**Expect `false`.**
 
 ### 9.2 Delete the application stack
 
@@ -1083,6 +1361,18 @@ aws cloudformation wait stack-delete-complete --stack-name itinerarywatch-app --
 
   Fix the cause and run both commands again; a resource that still cannot be deleted MAY be left
   out with `--retain-resources <its logical id>` on `delete-stack` and deleted by hand after.
+- **`CheckerQueueTrigger…`, an `AWS::Lambda::EventSourceMapping`, fails with `not authorized to
+  perform: lambda:GetEventSourceMapping on resource: *`** until the execution policy allows that
+  read on every resource (D162; E0.9-T05-S01). Run `delete-stack` again with `--retain-resources`
+  and that logical id, then the wait. This then counts the mappings left, PowerShell and bash:
+
+  ```bash
+  aws lambda list-event-source-mappings --region "$AWS_REGION" --query "length(EventSourceMappings)"
+  ```
+
+  **Expect `0`**: the mapping was deleted, and only CloudFormation's read after it was refused. Any
+  other count is a mapping left: once `aws sts get-caller-identity` shows the new account's id,
+  delete it with `aws lambda delete-event-source-mapping --uuid <its UUID> --region <region>`.
 
 ### 9.3 Delete the data table
 
@@ -1160,7 +1450,47 @@ aws ecr describe-repositories --region "$REGION" --query "repositories[?starts_w
 - **Expect the wait to return with no output.**
 - **The last two lines list what the bootstrap left behind**, which CDK keeps when its stack is
   deleted. **A bucket listed**, `cdk-<qualifier>-assets-<account>-<region>`, is versioned: in S3's
-  console, select it, then Empty, and confirm; then Delete, and confirm. **A repository listed** is
+  console, signed in to the new account, select it, then Empty, and confirm; then Delete, and
+  confirm. Or, from the command line, which needs no console sign-in to the member account: it
+  removes every version, then the bucket, **only when the bucket's name is exactly the one this
+  account's bootstrap made**, `cdk-<qualifier>-assets-<account>-<region>`, and its last line MUST
+  print `0`. PowerShell:
+
+  ```powershell
+  $Bucket = aws s3api list-buckets --query "Buckets[?starts_with(Name, 'cdk-$Qualifier-assets-')].Name | [0]" --output text
+  if ($Bucket -ceq "cdk-$Qualifier-assets-$AccountId-$Region") {
+    do {
+      $Page = aws s3api list-object-versions --bucket $Bucket --max-items 500 --output json | ConvertFrom-Json
+      $Objects = @(@($Page.Versions) + @($Page.DeleteMarkers) | Where-Object { $_ } | ForEach-Object { @{ Key = $_.Key; VersionId = $_.VersionId } })
+      if ($Objects.Count -gt 0) {
+        @{ Objects = $Objects; Quiet = $true } | ConvertTo-Json -Depth 3 -Compress | Set-Content -Encoding ascii iw-delete.json
+        aws s3api delete-objects --bucket $Bucket --delete file://iw-delete.json
+      }
+    } while ($Objects.Count -gt 0)
+    Remove-Item iw-delete.json -ErrorAction SilentlyContinue
+    aws s3api delete-bucket --bucket $Bucket
+  }
+  aws s3api list-buckets --query "length(Buckets[?starts_with(Name, 'cdk-$Qualifier-')])"
+  ```
+
+  **The bucket's name MUST be read with `--output text`, as here**: PowerShell 7's
+  `ConvertFrom-Json` returns a list of one as its one string, which `[0]` cuts to one character.
+  Bash:
+
+  ```bash
+  BUCKET=$(aws s3api list-buckets --query "Buckets[?starts_with(Name, 'cdk-${QUALIFIER}-assets-')].Name | [0]" --output text)
+  if [ "$BUCKET" = "cdk-${QUALIFIER}-assets-${ACCOUNT_ID}-${REGION}" ]; then
+    while :; do
+      OBJECTS=$(aws s3api list-object-versions --bucket "$BUCKET" --max-items 500 --output json | jq -c '{Objects: [(.Versions // [])[], (.DeleteMarkers // [])[] | {Key, VersionId}], Quiet: true}')
+      [ "$(jq '.Objects | length' <<<"$OBJECTS")" -eq 0 ] && break
+      aws s3api delete-objects --bucket "$BUCKET" --delete "$OBJECTS"
+    done
+    aws s3api delete-bucket --bucket "$BUCKET"
+  fi
+  aws s3api list-buckets --query "length(Buckets[?starts_with(Name, 'cdk-${QUALIFIER}-')])"
+  ```
+
+  **A repository listed** is
   deleted with `aws ecr delete-repository --repository-name <its name> --force --region <region>`.
   Run the two lines again: **expect both to print nothing.**
 
@@ -1207,18 +1537,28 @@ deletion began, is deleted with `aws logs delete-log-group --log-group-name <its
    it gone from the list, with its custom domain.
 2. **The DNS records** this guide added, in the zone's DNS, Records: the `api` CNAME, the
    certificate's validation CNAME, the three SES DKIM CNAMEs, `_dmarc`, Clerk's five CNAMEs, and any
-   A, AAAA or CNAME still at the apex. Delete each.
+   A, AAAA or CNAME still at the apex. Delete each. **A domain that serves nothing else MAY instead
+   lose its whole zone**: the zone's Overview, then Advanced Actions, then Remove from Cloudflare,
+   with the account named at the top checked first. **A copy of the zone left in another account**
+   (section 1.3, step 4) SHOULD be removed the same way, once its name is checked letter by letter,
+   since that account MAY hold another instance's zone.
 3. **Email Routing**, if section 4.5 set it up: its rules, then disable it, which removes its
    records.
-4. **The two API tokens**: My Profile, then API Tokens, then delete each.
+4. **The two API tokens**: My Profile, then API Tokens, then delete each, by name. **They MUST be
+   deleted even if the account is**: they are User API tokens, your sign-in's and not the
+   account's, so deleting the account leaves them.
 5. **The domain**: Domain Registration, then Manage Domains, then the domain, with **auto-renew
-   turned off**, so that it lapses at the end of its term. The Cloudflare account MAY then be
-   deleted, once nothing else of yours is in it.
+   turned off**, so that it lapses at the end of its term. For a domain registered elsewhere, do
+   the same at its registrar, or keep it and point its nameservers where you want it served. The
+   Cloudflare
+   account MAY then be deleted, once nothing else of yours is in it.
 
 ### 9.10 Clerk and Google
 
-1. **Clerk**: the application's settings, then Delete application, and confirm. **Expect** it gone
-   from the dashboard's list, with its users.
+1. **Clerk**: in the sidebar, Configure, then Settings, then under Application (not Instance),
+   Settings; at the page's foot, Danger zone, then Delete application, and confirm. **Check its
+   "Created on" date or name first** when the dashboard holds another instance's application.
+   **Expect** it gone from the dashboard's list, with its users.
 2. **Google**, if section 5.3 was done: delete the OAuth client, or the whole Google Cloud project.
 
 ### 9.11 GitHub
@@ -1229,11 +1569,38 @@ confirm with its name. Its secrets, variable and logs go with it. **Expect** its
 ### 9.12 The AWS account
 
 **Close the member account**: in the management account's AWS Organizations console, AWS accounts,
-then the account, then Close, and confirm. **Expect** its status to read Suspended; AWS deletes what
-is left in it after its post-closure period.
+then the account, then Close, and confirm. **Expect** its status to read Suspended or Closed; AWS
+deletes what is left in it after its post-closure period. Or from the command line, as the
+management account (section 1.2's `<management profile>`), with the member account's id in
+`$AccountId` from section 2.2's commands. PowerShell:
+
+```powershell
+$env:AWS_PROFILE = "<management profile>"
+aws sts get-caller-identity --query Account --output text
+aws organizations describe-account --account-id $AccountId --query "Account.[Name,State]" --output text
+```
+
+**Expect** the management account's id, then the new account's name and `ACTIVE`. **Only if both are
+right**, PowerShell:
+
+```powershell
+aws organizations close-account --account-id $AccountId
+aws organizations describe-account --account-id $AccountId --query Account.State --output text
+```
+
+**Expect** nothing, then `PENDING_CLOSURE`, `SUSPENDED` or `CLOSED`.
 
 ### 9.13 Your computer
 
 **Delete what this guide left on your computer**: `itinerarywatch-instance.json` and
 `clerk-public-key.pem` in your home folder, step 2.5's scratch folder, the clone, and the AWS CLI's
-profile for the closed account.
+profile for the closed account. A PowerShell window that no longer holds `$Policies` finds step
+2.5's folder by its contents:
+
+```powershell
+Get-ChildItem ([System.IO.Path]::GetTempPath()) -Directory | Where-Object { Test-Path (Join-Path $_.FullName "itinerarywatch-boundary.json") } | Remove-Item -Recurse -Force
+```
+
+**The CLI has no command to delete a profile**: its `[profile <name>]` block, the header and the
+lines under it to the next `[`, is deleted from `~/.aws/config` in an editor, and a `[<name>]` block
+from `~/.aws/credentials` if one is there. **Expect** `aws configure list-profiles` not to list it.
