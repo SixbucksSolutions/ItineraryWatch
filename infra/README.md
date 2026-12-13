@@ -1133,6 +1133,9 @@ so its version is written here, in `.github/workflows/infra.yml` and in
 | Node.js | The version in the repository's `.nvmrc` | `.nvmrc` |
 | `uv` | 0.13.10 | `.github/workflows/infra.yml` and `.github/workflows/deploy.yml` |
 | `ruff`, `mypy`, `pytest` | 0.17.6, 2.4.1, 9.2.0 | `pyproject.toml`, `uv.lock` |
+| `boto3`, `botocore`, `boto3-stubs` | 1.44.23 | `pyproject.toml`, `uv.lock`; the setup command's (E0.10) |
+| `httpx`, `cryptography` | 0.29.0, 51.0.1 | `pyproject.toml`, `uv.lock`; the setup command's (E0.10) |
+| `uv_build` | `>=0.13.10,<0.14`, which holds the `uv` above | `pyproject.toml` (`[build-system]`), which installs the project for the `itinerarywatch` script; it has no dependencies |
 
 ## Python version
 
@@ -1377,6 +1380,43 @@ Remove-Item Env:AWS_EC2_METADATA_DISABLED, Env:ITINERARYWATCH_INSTANCE
   credential MAY be used on the agent host: not Terry's, and not the host's own role (D43, D45).
 - **`ruff` runs with its full rule set**, and each rule turned off is listed in `pyproject.toml` with
   its reason (D30).
+
+## The setup command (E0.10)
+
+**`itinerarywatch_setup` is the setup command's package** (D161, D166, D167): from a few values
+and the owner's own sign-ins, `uv run itinerarywatch setup` sets an instance up, `status` says
+which of its stages are done, and `teardown` undoes it. [docs/epics/v0.10.md](../docs/epics/v0.10.md)
+is its design.
+
+- **It is run from `infra/`**, as `uv run itinerarywatch`, which installs the project with its
+  script and both packages, `itinerarywatch_setup` and `itinerarywatch_infra`. It checks the
+  values it derives with `itinerarywatch_infra.config`'s own checks.
+- **Every level has its help**: `uv run itinerarywatch --help`, `uv run itinerarywatch setup
+  --help`, and each stage's, such as `uv run itinerarywatch setup clerk --help`.
+- **The values come from flags, a JSON file, or both** (D167): `--values <file>`, whose keys are
+  the flags' names in snake case, and `uv run itinerarywatch values --skeleton` prints one to fill
+  in. A flag overrides the file. `domain`, `admin_email` and `aws_region` are required.
+- **Only the frame and the `check` stage's look for the tools are built so far** (E0.10-T01-S01).
+  Every other stage, and every step of `teardown`, stops with exit code 1 and names the story that
+  builds it.
+- **A later story adds its part as a module of its own, found by its name**
+  (`itinerarywatch_setup/lookup.py`), and MUST NOT need to edit `stages.py` or `cli.py`:
+  - The stage `<name>` is `itinerarywatch_setup/stage_<name>.py`, exposing `STAGE`.
+  - The teardown step `<name>` is `itinerarywatch_setup/teardown_<name>.py`, its hyphens written
+    `_`, exposing `STEP`.
+  - The DNS writer is `itinerarywatch_setup/dns_writer.py`, exposing `make_dns_writer(context)`,
+    which returns a `dns.DnsWriter`.
+
+  Until the module is there, the frame's placeholder stands in.
+- **It MUST run on the owner's own computer only, with the owner's own sign-ins** (D116, D167).
+  **No agent MAY run it against anything real**, and its tests use fakes only
+  (`tests/setup_fakes.py`). CI runs its help and its skeleton, which need no value and no
+  credential.
+- **No credential MAY be given as a flag or in the values file** (D168): the Cloudflare token is
+  read from `ITINERARYWATCH_CLOUDFLARE_TOKEN` or a hidden prompt, and held in memory only.
+- **What it records is in `~/.itinerarywatch/<domain>.json`**, outside the clone: the values, the
+  AWS account's id and what each stage made, never a secret. **That file MUST NOT be committed**
+  (D92).
 
 ## The one-time bootstrap
 
