@@ -3951,3 +3951,40 @@ to end T01 and start T02; and "archive T01 dev lead when ready".
 - **E0.10-T02-S04, the `clerk` stage (card #110), MUST NOT start until the architect has given
   T02's dev lead Terry's `clerk --version` and `clerk config schema --instance prod` output** (the
   epic's "What Terry provides"). The other three T02 stories start at once.
+
+## D179: T02's five calls on the stages
+
+**The architect, 2026-12-13**, answering the T02 dev lead's five calls that the epic does not
+settle. Terry MAY overrule any of them.
+
+1. **The fork is read before the `aws` stage needs it.** The deploy-role stack's trust is made of
+   the three GitHub keys, and `aws` runs before `github`, so **E0.10-T02-S01 adds
+   `infra/itinerarywatch_setup/fork.py`**, `read_fork(context) -> Fork(full_name, owner_id,
+   repository_id)`: `origin` through the runner, then `gh api repos/<owner>/<name>`, **refusing with
+   exit 3 a repository that is not a fork or is `SixbucksSolutions/ItineraryWatch`**, so that no role
+   the command makes trusts the upstream. The `aws` stage gives the CDK CLI the fork's real keys
+   and placeholders for the rest, as `docs/setup.md` 2.1 does. **E0.10-T02-S03 reuses `fork.py`**:
+   it MAY be built at once against that signature, and merges after S01.
+2. **Every Cloudflare token the command mints is named for its domain**: `itinerarywatch-dns
+   <domain>`, `itinerarywatch-workers <domain>` and `itinerarywatch-setup <domain>`, never the bare
+   names `docs/setup.md` 4.3 and 4.4 give, which Terry's own instance's tokens hold in the account
+   the walk reuses (D170). **A token found by its name is never minted again**; one whose secret
+   the saved record does not mark as set has its value rolled and is then set. **The command MUST
+   NOT change or delete a token whose name is not one of its own domain's.**
+3. **The command's own DNS token is minted by the DNS writer at its first use**, in any stage and
+   any process, with `expires_on` two hours ahead, scoped to the zone with DNS Write, after
+   deleting this domain's earlier `itinerarywatch-setup <domain>` tokens. It is held in memory only.
+4. **A record the command did not write whose content is already exactly what is wanted is left as
+   it is**, its id returned and never recorded as the command's, so that teardown never deletes it.
+   A record of that name with other content, or a CNAME clash with another type, is refused with
+   exit 3, naming it.
+5. **A Worker of `web_worker_name` is this instance's** when it does not exist yet, or when the
+   account's Workers custom domains hold the instance's `domain` with that Worker as its service,
+   or when the saved record says this instance deployed it (E0.10-T03-S01 writes that record), so
+   that a run stopped half-way can run again. Any other is refused with exit 3, naming the Worker and
+   the domain it serves.
+
+**And the dev lead's calls within the epic stand, with one rule added: "the account holds another
+instance" MUST NOT be true of the instance's own resources on a run again.** A policy, a stack or
+the table that exists is another instance's only when the saved record does not hold this
+account's id; the guard reads the record first.
