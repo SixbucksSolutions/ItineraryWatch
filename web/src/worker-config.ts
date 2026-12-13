@@ -2,10 +2,12 @@
 // (E0.9-T01-S01). RFC 2119 keywords; the capitals are load-bearing.
 //
 // `wrangler.jsonc` is committed and holds everything but the Worker's one route, the custom
-// domain, which is the instance's `domain` (D147, 6). `vite.config.ts` writes `WORKER_CONFIG`, the
-// committed configuration with that route added, beside it in `web/`; `npm run check:worker` and
-// `npm run deploy` each give it to wrangler with `--config`, so a pull request's dry run checks the
-// route built from `instance.example.json`, and the deploy the one built from the variable.
+// domain, which is the instance's `domain` (D147, 6), and the Worker's name, which is the
+// instance's `webWorkerName` when it gives one (E0.10-T01-S03, D169). `vite.config.ts` writes
+// `WORKER_CONFIG`, the committed configuration with that route added and its `name` set, beside it
+// in `web/`; `npm run check:worker` and `npm run deploy` each give it to wrangler with `--config`,
+// so a pull request's dry run checks the route built from `instance.example.json`, and the deploy
+// the one built from the variable.
 //
 // - It MUST NOT be written into `dist/`, the Worker's assets directory, which is uploaded whole.
 // - It MUST NOT be named `wrangler.json`, `wrangler.jsonc` or `wrangler.toml`: wrangler looks for
@@ -99,11 +101,14 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 
 /**
  * The Worker's configuration for an instance: `base`, the committed configuration's text, with
- * the one route for `domain` added after `assets`, as JSON text.
+ * the one route for `domain` added after `assets` and `name` as the Worker's name, as JSON text.
  *
- * `base` MUST be an object and MUST NOT hold `routes`: the route is the instance's alone.
+ * `base` MUST be an object and MUST NOT hold `routes`: the route is the instance's alone. `name`
+ * replaces the base's `name` where it stands, so that the default, the name the base holds, writes
+ * the configuration the base alone gave before the name was a value; a base with no `name` gets it
+ * first.
  */
-export function workerConfig(base: string, domain: string): string {
+export function workerConfig(base: string, domain: string, name: string): string {
   const parsed = parseJsonc(base);
   if (!isRecord(parsed)) {
     throw new Error(`${BASE_CONFIG} is not a JSON object.`);
@@ -113,9 +118,9 @@ export function workerConfig(base: string, domain: string): string {
       `${BASE_CONFIG} MUST NOT hold routes: the custom domain is the instance's domain.`,
     );
   }
-  const entries: [string, unknown][] = [];
+  const entries: [string, unknown][] = "name" in parsed ? [] : [["name", name]];
   for (const [key, value] of Object.entries(parsed)) {
-    entries.push([key, value]);
+    entries.push([key, key === "name" ? name : value]);
     if (key === "assets") {
       entries.push(["routes", routesFor(domain)]);
     }

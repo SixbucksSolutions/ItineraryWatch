@@ -46,6 +46,15 @@ KEY_GITHUB_REPOSITORY = "githubRepository"
 KEY_GITHUB_OWNER_ID = "githubOwnerId"
 KEY_GITHUB_REPOSITORY_ID = "githubRepositoryId"
 KEY_BOOTSTRAP_QUALIFIER = "bootstrapQualifier"
+# The Worker's name, the one optional key (E0.10-T01-S03, D169): absent, it is
+# `DEFAULT_WEB_WORKER_NAME`, so that an instance's variable written before the key existed, Terry's
+# among them, needs no change. A present value MUST be a valid name, and `null` is refused: absence,
+# not `null`, means the default. The CDK app does not use it; `web/` writes it into the Worker's
+# configuration (`web/src/worker-config.ts`).
+KEY_WEB_WORKER_NAME = "webWorkerName"
+# The Worker's name when `webWorkerName` is absent: the name `web/wrangler.jsonc` holds.
+DEFAULT_WEB_WORKER_NAME = "itinerarywatch-web"
+# The 17 keys every instance MUST give (D150).
 INSTANCE_KEYS = (
     KEY_DOMAIN,
     KEY_API_DOMAIN,
@@ -65,6 +74,9 @@ INSTANCE_KEYS = (
     KEY_GITHUB_REPOSITORY_ID,
     KEY_BOOTSTRAP_QUALIFIER,
 )
+# The keys an instance MAY leave out: `KEY_WEB_WORKER_NAME` alone, which `web/src/instance.ts`
+# lists the same way.
+OPTIONAL_INSTANCE_KEYS = (KEY_WEB_WORKER_NAME,)
 
 # The tag every resource carries, and the prefix of every name that is set (D46).
 PROJECT_TAG_KEY = "project"
@@ -207,6 +219,17 @@ _SCHEDULE_TIME_PATTERN = re.compile(r"(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5
 _DOMAIN_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 _DOMAIN_PATTERN = re.compile(rf"(?:{_DOMAIN_LABEL}\.)+[a-z](?:[a-z0-9-]{{0,61}}[a-z0-9])?")
 _DOMAIN_MAX_LENGTH = 253
+# A Worker's name, as this project accepts one: 1 to 63 lowercase ASCII letters, digits and
+# hyphens, not starting or ending with a hyphen (D169). Cloudflare's Wrangler configuration page,
+# on `name`, allows alphanumeric characters and dashes, no underscores, up to 255 characters, and,
+# for a Worker with a `workers.dev` subdomain, 63 characters or less, not starting or ending with a
+# dash; its `workers.dev` page lists `a-z`, `A-Z` and `0-9`
+# (https://developers.cloudflare.com/workers/wrangler/configuration/,
+# https://developers.cloudflare.com/workers/configuration/routing/workers-dev/). This Worker has
+# `workers_dev` off, so the rule here is narrower on purpose: the `workers.dev` limits, so that the
+# name stays a DNS label whatever `workers_dev` is set to, and lowercase only, as the instance's
+# other names are.
+_WORKER_NAME_PATTERN = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 # A sender's local part: the plain characters a mailbox name is made of, with dots only between
 # them. It is narrower than RFC 5322 allows, which a sender the owner picks never needs.
 _LOCAL_PART_PATTERN = re.compile(r"[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*")
@@ -269,6 +292,8 @@ class Instance:
     github_owner_id: str
     github_repository_id: str
     bootstrap_qualifier: str
+    # Optional in the JSON (`webWorkerName`): absent, the default, as `parse_instance` gives it.
+    web_worker_name: str = DEFAULT_WEB_WORKER_NAME
 
 
 @dataclass(frozen=True)
@@ -450,6 +475,13 @@ class _Reader:
             raise _invalid(key, why)
         return value
 
+    def optional_matching(self, key: str, pattern: re.Pattern[str], default: str) -> str:
+        # An optional key: absent, `default`; present, checked as `matching` checks it, and `null`
+        # is refused, since absence is what means the default.
+        if key not in self._values:
+            return default
+        return self.matching(key, pattern)
+
     def zone_id(self) -> str | None:
         # `null` when the instance's DNS is not on Cloudflare: the deploy's CNAME step then skips
         # with a notice (D116). A missing key is still refused, as the certificate's id is.
@@ -568,7 +600,8 @@ def parse_instance(text: str | None) -> Instance:
     if not isinstance(values, dict):
         message = f"{INSTANCE_VARIABLE} is not a JSON object."
         raise InstanceError(message)
-    unknown = sorted(key for key in values if key not in INSTANCE_KEYS)
+    known = (*INSTANCE_KEYS, *OPTIONAL_INSTANCE_KEYS)
+    unknown = sorted(key for key in values if key not in known)
     if unknown:
         message = f"{INSTANCE_VARIABLE} holds keys that are not known: {', '.join(unknown)}."
         raise InstanceError(message)
@@ -589,6 +622,9 @@ def parse_instance(text: str | None) -> Instance:
     github_owner_id = reader.github_id(KEY_GITHUB_OWNER_ID)
     github_repository_id = reader.github_id(KEY_GITHUB_REPOSITORY_ID)
     bootstrap_qualifier = reader.matching(KEY_BOOTSTRAP_QUALIFIER, _QUALIFIER_PATTERN)
+    web_worker_name = reader.optional_matching(
+        KEY_WEB_WORKER_NAME, _WORKER_NAME_PATTERN, DEFAULT_WEB_WORKER_NAME
+    )
     return Instance(
         domain=domain,
         api_domain=api_domain,
@@ -607,6 +643,7 @@ def parse_instance(text: str | None) -> Instance:
         github_owner_id=github_owner_id,
         github_repository_id=github_repository_id,
         bootstrap_qualifier=bootstrap_qualifier,
+        web_worker_name=web_worker_name,
     )
 
 

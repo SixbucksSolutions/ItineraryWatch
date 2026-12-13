@@ -1513,11 +1513,16 @@ from a copy of it.
 | `githubOwnerId` | GitHub's numeric id of the repository's owner, from the `gh api` call in "What is here", as a string or a number | `"999999990001"` |
 | `githubRepositoryId` | GitHub's numeric id of the repository, from the same call | `"999999990002"` |
 | `bootstrapQualifier` | The qualifier given to `cdk bootstrap --qualifier`; the toolkit stack is `CDKToolkit-<qualifier>` | `example` |
+| `webWorkerName` | **Optional.** The web app's Worker's name, 1 to 63 lowercase letters, digits and hyphens, not starting or ending with a hyphen; absent, it is `itinerarywatch-web`. One Cloudflare account MAY hold more than one instance only if each has a name of its own (D169). The CDK app does not use it: `web/`'s build writes it into the Worker's configuration (`web/README.md`) | Absent, so that the example proves the default; `example-web` is accepted |
 
-- **Every key MUST be present, and no other key MAY be**: a missing or unknown key stops synthesis
-  and the web build, naming it, so that a misspelt key or a secret put in by mistake is never
-  deployed. **A missing or empty variable stops them, naming `ITINERARYWATCH_INSTANCE`**, and so
-  does one that is not a JSON object.
+- **Every key but `webWorkerName` MUST be present, and no key but those 18 MAY be**: a missing or
+  unknown key stops synthesis and the web build, naming it, so that a misspelt key or a secret put
+  in by mistake is never deployed. **`webWorkerName` is the one optional key** (D169): absent, it
+  is `itinerarywatch-web`, so that an instance's variable written before the key existed needs no
+  change; present, it MUST be a valid Worker name, and `null` is refused, since absence is what
+  means the default. The 17 other keys and their checks are D150's, unchanged. **A missing or
+  empty variable stops them, naming `ITINERARYWATCH_INSTANCE`**, and so does one that is not a JSON
+  object.
 - **Every value is checked at synthesis**, against the rules the functions apply at start, and a
   malformed one stops it, naming the key: a repository or qualifier that is not a plain name, such
   as one holding `*`; an id that is not a number; a region that is not a region's name; a domain
@@ -1528,7 +1533,7 @@ from a copy of it.
   host of at most 253 characters, and a little more, since a label of the host is at most 63); a
   key that is not a PEM public key; a publishable key that does not name `clerkFrontendApiOrigin`;
   and the API's variables together over Lambda's 4 KB. The web build checks the values it reads
-  the same way (`web/README.md`).
+  the same way (`web/README.md`); a `webWorkerName` that is not a Worker's name stops it too.
 - **The values hold no secret and no account id**, which is why a variable, printed in clear in a
   public repository's logs, MAY hold them. **No secret MAY be put in them**: the web app's part is
   built into the page every visitor loads.
