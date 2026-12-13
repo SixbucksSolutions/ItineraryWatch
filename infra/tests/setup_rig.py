@@ -12,15 +12,29 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+import httpx
+
+from itinerarywatch_setup import dns, stages
 from itinerarywatch_setup.cli import World, main
+from itinerarywatch_setup.lookup import PACKAGE, optional_module
 from itinerarywatch_setup.saved import SavedState, saved_path
 from itinerarywatch_setup.stages import STAGE_NAMES, TOOLS, StageReport, StageState
 from itinerarywatch_setup.values import OwnerValues
-from tests.setup_fakes import FakeClock, FakeCloudflare, FakeDnsWriter, FakeRunner, with_tools
+from tests.setup_fakes import (
+    FakeAws,
+    FakeClock,
+    FakeCloudflare,
+    FakeDnsWriter,
+    FakeRunner,
+    with_tools,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
     from pathlib import Path
+    from types import ModuleType
+
+    import pytest
 
     from itinerarywatch_setup.stages import Context
 
@@ -39,6 +53,32 @@ REQUIRED_FLAGS = [
 ]
 STEP_NAMES = ("fake-one", "fake-two")
 Event = tuple[str, str]
+
+
+def hide_built_parts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the frame see only its own placeholders: no stage, teardown step or DNS writer module.
+
+    The frame's own tests use it, so that a story that adds `stage_<name>`, `teardown_<name>` or
+    `dns_writer` (`lookup.py`) never changes what they test, and never makes them run that part's
+    real check against a provider.
+    """
+    built_prefixes = tuple(
+        f"{PACKAGE}.{prefix}"
+        for prefix in (stages.STAGE_MODULE_PREFIX, stages.TEARDOWN_MODULE_PREFIX)
+    )
+
+    def frame_only(full_name: str) -> ModuleType | None:
+        if full_name.startswith(built_prefixes) or full_name == dns.DNS_WRITER_MODULE:
+            return None
+        return optional_module(full_name)
+
+    monkeypatch.setattr(stages, "optional_module", frame_only)
+    monkeypatch.setattr(dns, "optional_module", frame_only)
+
+
+def _no_http(request: httpx.Request) -> httpx.Response:
+    message = f"A test MUST NOT reach the network: {request.method} {request.url}"
+    raise AssertionError(message)
 
 
 def owner_values(**changes: str | None) -> OwnerValues:
@@ -205,6 +245,10 @@ def make_rig(  # noqa: PLR0913 - Each is one thing a test varies.
         stages=stages,
         teardown_steps=steps,
         prompt_secret=no_prompt,
+        # No test MAY reach AWS or the network: a stubbed session answers nothing it was not
+        # given, and the plain HTTP client's transport fails the test.
+        aws_session_factory=FakeAws().session_factory,
+        http_transport=httpx.MockTransport(_no_http),
         cloudflare_transport=cloudflare.transport,
         sleep=clock.sleep,
         monotonic=clock.monotonic,
