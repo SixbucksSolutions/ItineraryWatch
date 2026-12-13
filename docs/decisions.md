@@ -3934,3 +3934,20 @@ them.
   instance it sets up names its Worker even when it is the default, and config's check is the only
   one (D167).
 - **The name is kept out of the web bundle**; only the generated Wrangler configuration holds it.
+
+## D178: T01 ends; S04 moves to T02, which starts tonight
+
+**Terry, 2026-12-13 at 6:20pm EST: "Yes, start T02 tonight"**, to the architect's question whether
+to end T01 and start T02; and "archive T01 dev lead when ready".
+
+- **T01 ends with S01, S02 and S03 merged** (PRs #111, #109 and #110; D176, D177), their cards
+  #105, #101 and #106 in Ready For Review. Terry deleted `itinerarywatch-cfn-exec-2`'s v1 before
+  #109 merged and applied v6 after it. T01's dev lead is archived and `v0.10-T01` is removed from
+  `scripts/milestones.json`.
+- **E0.10-T01-S04 (card #103) moves to T02**, as the epic says it does when v0.9's step 6 has not
+  proved D164's cause by T01's end. It keeps its name and its plan entry (a Sonnet implementer and
+  an Opus reviewer), and **MUST NOT start until the architect tells T02's dev lead that the
+  2026-12-14 alert has proved that cause**.
+- **E0.10-T02-S04, the `clerk` stage (card #110), MUST NOT start until the architect has given
+  T02's dev lead Terry's `clerk --version` and `clerk config schema --instance prod` output** (the
+  epic's "What Terry provides"). The other three T02 stories start at once.
