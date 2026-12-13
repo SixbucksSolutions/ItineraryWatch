@@ -3705,3 +3705,32 @@ CLI, and Terry answered "Yes, that shape".
 - **"Agent-friendly" means an agent MAY write the values, read the help and read the output.
   Running it against an instance stays the owner's**, with the owner's own sign-ins (D116); letting
   an agent run it would be a change to D116, for Terry alone.
+
+## D168: Where the command's credentials come from
+
+**Terry, 2026-12-13 at about 4:00pm EST**, on v0.10's fourth question: "Create-tokens token", the
+architect's recommendation for Cloudflare. The rest is as the architect put it with the question.
+
+- **No credential MAY be passed as a flag, written into the values file, or reach an agent** (D43,
+  D45, D116): a flag lands in the shell's history, and the file is saved for later runs.
+- **AWS: the owner's own profile**, from `--aws-profile` or `AWS_PROFILE`. **The first run records
+  the account's id in the saved values file**, which is never committed (D92), **and every later
+  run, the teardown included, MUST refuse to act as any other account.** The first run MUST refuse
+  an account that already holds another instance's resources, since every instance's are named
+  alike (D160).
+- **GitHub: the owner's `gh auth login`**, its scopes checked before anything is made.
+- **Clerk: the owner's `clerk auth login`**, kept in the operating system's keyring by Clerk's CLI
+  (D165); the command never reads Clerk's secret key.
+- **Cloudflare: one token the owner makes by hand from the dashboard's "Create additional tokens"
+  template**, given to the command at a hidden prompt or in an environment variable, and held in
+  memory only. **The command mints with it the narrow tokens it needs**, each limited to the
+  instance's zone or account and to named permissions: its own token for the DNS records, and the
+  deploy's DNS and Workers tokens (`setup.md` 4.3 and 4.4), **which go straight into the fork's
+  secrets, so that no token's value is ever shown or pasted.** The Workers token keeps the Legacy
+  "Workers Scripts" permission until card #100 proves the newer one.
+- **The owner MUST delete the "Create additional tokens" token once the run is done, and the command
+  MUST say so**: Cloudflare warns that it "can create tokens with access to any of a user's
+  resources" (its "Create tokens via the API" page, read 2026-12-13).
+- **Not chosen**: the owner making the two deploy tokens by hand, as today, which keeps any
+  stronger token from existing but keeps the walk's token steps, whose pages and labels caused
+  three of its gaps.
