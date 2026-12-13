@@ -3845,3 +3845,16 @@ every design call in it.
 - **T01's dev lead starts once the keeper has made T01's plan lease** and given its "GO-AHEAD"; its
   milestone is added, and its cards move to In Progress, only once it is running and its model and
   effort are checked (D82, D94).
+
+## D174: v0.9 is accepted
+
+**Terry, 2026-12-13 at about 4:10pm EST**: "0.9 is all approved and moved to completed". He moved
+v0.9's epic card #31 and its story cards #89 to #99 to Completed himself.
+
+- **v0.9 is accepted before its demo step 6**, on Terry's word, as v0.7 was before its step f
+  (D123). **The `v0.9` milestone is removed from `scripts/milestones.json`** in this change, and the
+  keeper then stops it (D84, rule 3).
+- **Step 6 still runs on 2026-12-14**, as D164 has it: the admins' alert is expected about 5:00 to
+  5:15am EST, the throwaway watch `5f96c854` is then removed, and the outcome is added to step 6 of
+  `docs/runs/v0.9-owner-and-self-hosting.md`. **Its arrival is also what E0.10-T01-S04 (#103) waits
+  on** (D173).
