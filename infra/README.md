@@ -1430,6 +1430,17 @@ is its design.
 - **What it records is in `~/.itinerarywatch/<domain>.json`**, outside the clone: the values, the
   AWS account's id and what each stage made, never a secret. **That file MUST NOT be committed**
   (D92).
+- **The `cloudflare` stage and the DNS writer** (E0.10-T02-S02; D168, D179, D181) are
+  `stage_cloudflare.py`, `dns_writer.py` and `cloudflare_tokens.py`. The owner's "Create
+  additional tokens" token only makes tokens. With it the command mints its own two, held in
+  memory only: `itinerarywatch-lookup <domain>`, which only reads and expires in 15 minutes, at
+  its first Cloudflare call, `check` included; and `itinerarywatch-setup <domain>`, DNS Write on
+  the zone for two hours, at the DNS writer's first call. The stage mints the deploy's
+  `itinerarywatch-dns <domain>` and `itinerarywatch-workers <domain>` once each, by name, straight
+  into the fork's secrets with `CLOUDFLARE_ACCOUNT_ID`. **It MUST NOT roll or delete a token
+  whose name is not one of these four for its own domain.** Every record the writer makes carries
+  the comment `itinerarywatch <domain>` and is DNS only; **it MUST NOT change or delete a record
+  without that comment**, and leaves one that is already exactly what is wanted, unmarked.
 
 ## The one-time bootstrap
 
