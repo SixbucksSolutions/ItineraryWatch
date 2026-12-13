@@ -1336,6 +1336,18 @@ aws cloudformation wait stack-delete-complete --stack-name itinerarywatch-app --
 
   Fix the cause and run both commands again; a resource that still cannot be deleted MAY be left
   out with `--retain-resources <its logical id>` on `delete-stack` and deleted by hand after.
+- **`CheckerQueueTrigger…`, an `AWS::Lambda::EventSourceMapping`, fails with `not authorized to
+  perform: lambda:GetEventSourceMapping on resource: *`** until the execution policy allows that
+  read on every resource (D162; E0.9-T05-S01). Run `delete-stack` again with `--retain-resources`
+  and that logical id, then the wait. This then counts the mappings left, PowerShell and bash:
+
+  ```bash
+  aws lambda list-event-source-mappings --region "$AWS_REGION" --query "length(EventSourceMappings)"
+  ```
+
+  **Expect `0`**: the mapping was deleted, and only CloudFormation's read after it was refused. Any
+  other count is a mapping left: once `aws sts get-caller-identity` shows the new account's id,
+  delete it with `aws lambda delete-event-source-mapping --uuid <its UUID> --region <region>`.
 
 ### 9.3 Delete the data table
 
