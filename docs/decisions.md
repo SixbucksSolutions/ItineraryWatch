@@ -3585,16 +3585,16 @@ fresh instance from `docs/setup.md` in new accounts and tore it down, and every 
 the epic's part 2 was met; the record is part 2 of `docs/runs/v0.9-owner-and-self-hosting.md`.
 
 - **D158's five gaps, as T05 left them:**
-  - **(a) A fork's OIDC subject**: a new fork's is already immutable. The guide's 3.1 checks it, and
-    gives the call that switches it, which was not run.
-  - **(b) The workflow messages** that point at `infra/README.md`: card #102, one small workflows
-    PR.
-  - **(c) Invite-only sign-up on Clerk's free plan: not proved**, because Terry's Clerk workspace
-    is on a paid plan. **It is left unproved**, and the guide's 5.4 names Clerk's Pro plan as the
-    fallback. D161's epic reopens how Clerk is set up.
-  - **(d) The deploy role's stack from a laptop without `cargo-lambda`: proved**, with `cdk deploy
-    --exclusively`, which the guide's 2.8 now requires.
-  - **(e) The guide's PowerShell steps**: walked in PowerShell 7, and fixed where they failed.
+  - **Gap (a): A fork's OIDC subject**: a new fork's is already immutable. The guide's 3.1 checks
+    it, and gives the call that switches it, which was not run.
+  - **Gap (b): The workflow messages** that point at `infra/README.md`: card #102, one small
+    workflows PR.
+  - **Gap (c): Invite-only sign-up on Clerk's free plan: not proved**, because Terry's Clerk
+    workspace is on a paid plan. **It is left unproved**, and the guide's 5.4 names Clerk's Pro plan
+    as the fallback. D161's epic reopens how Clerk is set up.
+  - **Gap (d): The deploy role's stack from a laptop without `cargo-lambda`: proved**, with `cdk
+    deploy --exclusively`, which the guide's 2.8 now requires.
+  - **Gap (e): The guide's PowerShell steps**: walked in PowerShell 7, and fixed where they failed.
 - **The code fixes stay out of the guide's PR**: D160 is a hand step; D162 is card #101; the
   Workers token's Legacy permission is card #100.
 - **A teardown step's delete MUST NOT share a paste with the check that guards it** (the reviewer's
