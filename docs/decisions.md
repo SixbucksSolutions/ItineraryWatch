@@ -3988,3 +3988,41 @@ settle. Terry MAY overrule any of them.
 instance" MUST NOT be true of the instance's own resources on a run again.** A policy, a stack or
 the table that exists is another instance's only when the saved record does not hold this
 account's id; the guard reads the record first.
+
+## D180: Terry's Clerk schema; the `clerk` stage starts
+
+**Terry, 2026-12-13 at about 6:45pm EST**, ran the Clerk CLI 4.7.1 on his computer, signed in, and
+gave the architect `clerk config schema --instance prod`'s output for his application, as the
+epic's "What Terry provides" asks for E0.10-T02-S04 (D178). It holds no value of his.
+`docs/research/clerk-setup.md`'s "What Terry's schema settled" records what it shows.
+
+- **The configuration the `clerk` stage patches holds exactly these keys**:
+  `auth_access_control.sign_up_mode` set to `restricted`, and the `auth_email` and `auth_password`
+  fields the research note lists. **It MUST NOT patch a key the schema does not hold.**
+- **The redirect fallbacks are not in the configuration**, so they stay the owner's step, which the
+  command prints with the values to set (the epic's "else the owner's step").
+- **Every `clerk` call passes `--app`** and runs with `CLERK_TELEMETRY_DISABLED=1`; the command
+  never runs `clerk link`.
+- **E0.10-T02-S04 (card #110) starts now.** The schema is on the host at
+  `/home/ubuntu/.cache/itinerarywatch-clerk-config-schema-2025-01-01.json`, for its fakes; it is
+  Clerk's, and MUST NOT be committed whole.
+
+## D181: Two short-lived Cloudflare tokens, one to look up and one to write DNS
+
+**The architect, 2026-12-13**, answering the T02 dev lead: Cloudflare's "Create additional tokens"
+template grants only "API Tokens Write" (User), so the owner's token cannot read a zone, an account
+or a Worker, and D179 (3)'s zone-scoped token cannot be minted before the zone's id is known.
+Terry MAY overrule it.
+
+- **The command's first Cloudflare call, in any stage, `check` included, mints a lookup token,
+  `itinerarywatch-lookup <domain>`**: Zone Read on every zone, and Account Settings Read and
+  Workers Scripts Read on every account, of the owner's; it expires 15 minutes ahead, only reads,
+  is held in memory only, and is minted after this domain's earlier lookup tokens are deleted. It
+  finds the zone by name, its account, and the Workers and their custom domains.
+- **Then, once the zone is known, the DNS writer mints `itinerarywatch-setup <domain>` as D179 (3)
+  says**: DNS Write on that zone only, two hours ahead. **No token the command mints MAY write
+  anything but the instance's own zone**, and the deploy's two tokens stay as D179 (2) names them.
+- **Minting the lookup token is the one change `check` makes**, to tokens only and never to the
+  instance's resources. **`--dry-run` MUST NOT mint one**: it calls no provider (D176).
+- **`teardown` deletes this domain's lookup and setup tokens** with the instance's other tokens,
+  and the owner deletes the create-tokens token after the run, as D168 says.
