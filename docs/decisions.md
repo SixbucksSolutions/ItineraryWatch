@@ -3752,3 +3752,30 @@ architect's recommendation for Cloudflare. The rest is as the architect put it w
   account is relaxed only once this card is merged.
 - **Card #100 stays in Backlog**: the command mints the Workers token with the proved Legacy
   permission (D168).
+
+## D170: v0.10 is proved by a throwaway walk that reuses Terry's Cloudflare account and Clerk workspace
+
+**Terry, 2026-12-13 at about 4:10pm EST**, on v0.10's sixth question: "Throwaway, reuse accounts",
+the architect's recommendation.
+
+- **Before any Clerk story is built, Terry runs `clerk config schema --instance prod` on his own
+  computer** against an application of his, which changes nothing and prints no secret, and gives
+  the architect its output. It settles three of the six points `docs/research/clerk-setup.md`
+  leaves open: the sign-in methods' fields, the sign-up mode's key, and whether the Account
+  Portal's redirect fallbacks are in the config.
+- **The walk sets up a throwaway instance with the command, then tears it down with it**, Terry
+  running every step on his own computer with his own sign-ins (D116):
+  - **New**: an AWS member account in his Organization, since one account holds one instance
+    (D147, 6); a fork; and a Clerk application in his existing workspace.
+  - **Reused**: his throwaway domain, added back as a zone in his existing Cloudflare account,
+    under a Worker name of its own (D169).
+- **It passes when** the deploy is green, Terry signs in with a password and is an admin from his
+  first sign-in, a watch is checked at once, and the first scheduled check runs, as v0.9's part 2;
+  **and `teardown` removes everything the setup made, as one command.**
+- **The targets: under 30 minutes of Terry's active time for the setup, and under 10 for the
+  teardown**, with the command, not Terry, waiting on DNS, the certificates and Clerk. Time he
+  spends waiting on the outside world with nothing to do is not counted as active, and the record
+  says how much there was.
+- **Not proved by it**: invite-only on Clerk's Hobby plan, since the workspace is on a paid plan
+  (D163); and a stranger's path through making new accounts, which stays by hand (D161).
+- **Not chosen**: every account new, as in v0.9; and a `--dry-run` against Terry's own instance.
