@@ -3858,3 +3858,30 @@ v0.9's epic card #31 and its story cards #89 to #99 to Completed himself.
   5:15am EST, the throwaway watch `5f96c854` is then removed, and the outcome is added to step 6 of
   `docs/runs/v0.9-owner-and-self-hosting.md`. **Its arrival is also what E0.10-T01-S04 (#103) waits
   on** (D173).
+
+## D175: E0.10-T01-S01's four calls on the command's frame
+
+**The architect, 2026-12-13 at about 4:35pm EST**, accepting the T01 dev lead's four
+recommendations for E0.10-T01-S01, with two additions to the fourth. Terry MAY overrule any of
+them.
+
+1. **The Cloudflare token (D168) is read from `ITINERARYWATCH_CLOUDFLARE_TOKEN`, else from a hidden
+   prompt**, never `CLOUDFLARE_API_TOKEN`, which names the deploy's narrow DNS secret.
+2. **AWS is called through boto3**, not the `aws` CLI, in place of D166's "calls `aws`": boto3 reads
+   the same profile and is tested with botocore's Stubber. **S01 adds, pinned, boto3 with its type
+   stubs, httpx for Cloudflare's API (its `MockTransport` the fake) and cryptography for the
+   JWK-to-PEM conversion.** `gh`, `clerk` and the pinned CDK CLI stay subprocesses.
+3. **`check` runs the frame's tool checks, then each stage's own read-only check**, so that each T02
+   story adds its stage's checks without a shared list. **A stage not yet built stops with exit 1**,
+   naming its story, since codes 2 to 6 (D172) do not fit it.
+4. **A value comes from a flag, else the `--values` file, else the saved file, else its default**;
+   `admin_email` is lower-cased (D164). The owner's values are checked by deriving the 17 keys, with
+   placeholders for the derived ones, and running `parse_instance`, the function
+   `instance_from_environment` wraps, with an error reported under the owner's snake-case key; no
+   check is copied (D167). **The architect's additions:**
+   - **The domain MUST come from a flag or `--values`**, since it names the saved file; with
+     neither, the command exits 2 and lists the saved files.
+   - **A run whose value differs from the saved file's, for a key a finished stage already used,
+     MUST stop with exit 3 and name the key**, and never change it quietly: at least `domain`,
+     `aws_region`, `bootstrap_qualifier`, `api_subdomain` and `web_worker_name`. Changing one is a
+     teardown and a new setup.
