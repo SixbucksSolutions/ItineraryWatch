@@ -48,7 +48,7 @@ from tests.setup_fakes import (
     cloudflare_refusal,
     cloudflare_success,
 )
-from tests.setup_rig import REQUIRED_FLAGS, TOKEN, invoke, make_rig
+from tests.setup_rig import REQUIRED_FLAGS, TOKEN, hide_built_parts, invoke, make_rig
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -242,7 +242,9 @@ def test_the_dns_writer_is_a_placeholder_until_e0_10_t02_s02() -> None:
 
 def test_a_stage_is_found_by_its_modules_name(monkeypatch: pytest.MonkeyPatch) -> None:
     """S4: `stage_<name>`'s `STAGE` takes the placeholder's place, with no edit to the frame."""
-    assert isinstance(load_stage("aws", "Summary.", "E0.10-T02-S01"), NotBuiltStage)
+    with pytest.MonkeyPatch.context() as frame_only:
+        hide_built_parts(frame_only)
+        assert isinstance(load_stage("aws", "Summary.", "E0.10-T02-S01"), NotBuiltStage)
     module = types.ModuleType("itinerarywatch_setup.stage_aws")
     built = NotBuiltStage("aws", "Built by a later story.", "E0.10-T02-S01")
     module.STAGE = built  # type: ignore[attr-defined]  # A module made in the test.
