@@ -885,7 +885,9 @@ an email code; Password on.** Other sign-in methods MAY stay off.
 Restrictions), then Invite-only, with no allowlist (D114). Sign-up is then possible only through an
 invitation's link. **Whether Hobby offers it is not proved**: the first fresh instance set up
 from this guide (E0.9-T05-S01, 2026-12-12) chose it with no upgrade asked, but its application was
-made in a Clerk workspace already on a paid plan. **Expect** three choices,
+made in a Clerk workspace already on a paid plan. **If Access mode offers Invite-only only after an
+upgrade, Pro is the fallback** (section 1.6's table gives its price): an instance MUST NOT run with
+open sign-up instead. **Expect** three choices,
 Waitlist, Invite-only and Open, with Invite-only shown selected once chosen.
 
 ### 5.5 The session token's claims, and the instance's four Clerk values
