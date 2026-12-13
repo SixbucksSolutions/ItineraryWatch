@@ -26,6 +26,7 @@ from tests.setup_rig import (
     REQUIRED_FLAGS,
     Rig,
     assert_lines_capitalized,
+    hide_built_parts,
     invoke,
     make_rig,
     owner_values,
@@ -33,6 +34,13 @@ from tests.setup_rig import (
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+@pytest.fixture(autouse=True)
+def _frame_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These are the frame's own tests: a story's stage, step or DNS writer never changes them."""
+    hide_built_parts(monkeypatch)
+
 
 SETUP = ["setup", *REQUIRED_FLAGS]
 # The stages `setup` runs after `check`, in order.
