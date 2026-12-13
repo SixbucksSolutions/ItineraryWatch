@@ -3668,3 +3668,36 @@ architect's recommendation.
   checks out of Python and need a build for each operating system while mostly calling other
   commands; and splitting the work with GitHub Actions, which would widen the scoped policies (D47,
   D150) and leave two places to watch.
+
+## D167: The command takes its values as flags, a JSON file or both, with help at every level
+
+**Terry, 2026-12-13 at about 3:50pm EST**, on v0.10's third question, the values file's shape:
+"Kind of thinking either use awscli style cmdline args with multi depth help OR a specified JSON
+file, so it's both human and agent friendly." The architect proposed the shape below, after AWS's
+CLI, and Terry answered "Yes, that shape".
+
+- **One command, `uv run itinerarywatch`, with subcommands** `setup`, `status`, `teardown` and
+  `values`, **and `--help` at every level**. `setup` runs its stages (`aws`, `github`,
+  `cloudflare`, `clerk`, `ses`, `deploy`) in order, or one named stage alone, each with its own
+  help. **Every stage MUST be idempotent**, so that a stopped run is simply run again.
+- **The owner's values are few**: `domain`, `adminEmail` and `awsRegion` are required; the check
+  time, the sender's name, the API's subdomain and the bootstrap qualifier are optional, with
+  defaults. **No default MAY be Terry's own value** (D147, 6), so the region has none. **The
+  command derives every other key of `ITINERARYWATCH_INSTANCE`**, whose 17 keys and checks stay as
+  they are, so `deploy.yml` and the CDK app do not change for it, **and sets the variable once**,
+  after everything it derives is known.
+- **Values come from flags, from a file, or both**: `--values <file>` reads a JSON file whose keys
+  are the flags' names in camel case (`--admin-email` is `adminEmail`), as AWS's
+  `--cli-input-json`; `values --skeleton` prints one with every key, the defaults filled in and the
+  required ones marked, as `--generate-cli-skeleton`; **a flag overrides the same key in the
+  file**.
+- **A run given its values by flags MUST save the resolved values to a file**, outside the clone,
+  which every later run and the teardown read, so that what an instance was set up with is
+  recorded.
+- **For agents and scripts**: `--output json` answers in JSON, with stable exit codes, and
+  `--dry-run` prints the plan and changes nothing. **When the command waits on the owner**, such as
+  SES's verification link or `clerk auth login`, it MUST say which step, and exit with a code of its
+  own rather than hang.
+- **"Agent-friendly" means an agent MAY write the values, read the help and read the output.
+  Running it against an instance stays the owner's**, with the owner's own sign-ins (D116); letting
+  an agent run it would be a change to D116, for Terry alone.
