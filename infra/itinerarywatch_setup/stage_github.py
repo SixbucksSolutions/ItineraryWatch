@@ -49,7 +49,7 @@ from itinerarywatch_infra.config import (
     INSTANCE_VARIABLE,
     NAME_PREFIX,
 )
-from itinerarywatch_setup.errors import CheckRefused, ProviderRefused
+from itinerarywatch_setup.errors import CheckRefused, ProviderRefused, WaitingOnOwner
 from itinerarywatch_setup.fork import Fork, read_fork
 from itinerarywatch_setup.providers import GITHUB
 from itinerarywatch_setup.stages import Context, StageReport, StageState
@@ -79,8 +79,16 @@ WORKFLOWS_STEP = "github-workflows"
 OIDC_STEP = "github-oidc-subject"
 SECRETS_STEP = "github-secrets"
 VARIABLE_STEP = "github-variable"
-# The scopes `gh auth login` MUST have granted (docs/setup.md 1.1).
-REQUIRED_SCOPES = ("repo", "workflow")
+# The scope `gh auth login` MUST have granted. `repo` covers every endpoint this stage calls:
+# Actions' permissions, workflows, OIDC subject and secrets, and `gh variable set`
+# (https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps).
+REQUIRED_SCOPES = ("repo",)
+# The workflow `setup deploy` starts, which the fork MUST list and have active.
+DEPLOY_WORKFLOW_PATH = ".github/workflows/deploy.yml"
+_FORK_DISABLED = "disabled_fork"
+_ACTIVE = "active"
+# What `gh` is asked about its sign-in: the one host, and its active account.
+AUTH_STATUS_ARGUMENTS = ("auth", "status", "--hostname", "github.com", "--active")
 # A workflow list's page size: GitHub's maximum.
 _PER_PAGE = 100
 _SCOPES_HEADER = "x-oauth-scopes"
@@ -95,6 +103,7 @@ class _Workflow:
     identifier: int
     name: str
     state: str
+    path: str
 
 
 def _path(fork: Fork, tail: str) -> str:
@@ -113,7 +122,7 @@ def _mapping(answer: object, step: str, what: str) -> dict[str, object]:
 
 def _check_signed_in(gh: Gh) -> None:
     try:
-        gh.gh(["auth", "status"], step=SIGN_IN_STEP)
+        gh.gh(list(AUTH_STATUS_ARGUMENTS), step=SIGN_IN_STEP)
     except ProviderRefused as refusal:
         message = (
             f"gh is not signed in to GitHub ({refusal.words}). Run `gh auth login`, then run the"
@@ -146,7 +155,7 @@ def _check_scopes(gh: Gh) -> None:
     missing = [scope for scope in REQUIRED_SCOPES if scope not in scopes]
     if missing:
         message = (
-            f"gh's token lacks the scopes {', '.join(missing)}. Run `gh auth refresh --scopes"
+            f"gh's token lacks the {', '.join(missing)} scope. Run `gh auth refresh --scopes"
             f" {','.join(REQUIRED_SCOPES)}`, then run the command again."
         )
         raise CheckRefused(message)
@@ -206,32 +215,81 @@ def _workflows(gh: Gh, fork: Fork) -> list[_Workflow]:
         for item in listed:
             identifier = item.get("id") if isinstance(item, dict) else None
             state = item.get("state") if isinstance(item, dict) else None
-            if not isinstance(identifier, int) or not isinstance(state, str):
-                message = "A workflow in its answer lacks an `id` or a `state`."
+            path = item.get("path") if isinstance(item, dict) else None
+            if (
+                not isinstance(identifier, int)
+                or not isinstance(state, str)
+                or not isinstance(path, str)
+            ):
+                message = "A workflow in its answer lacks an `id`, a `state` or a `path`."
                 raise ProviderRefused(GITHUB, WORKFLOWS_STEP, message)
             name = item.get("name")
-            found.append(_Workflow(identifier, name if isinstance(name, str) else "", state))
+            found.append(_Workflow(identifier, name if isinstance(name, str) else "", state, path))
         if len(listed) < _PER_PAGE:
             return found
         page += 1
 
 
-def _disabled(workflows: list[_Workflow]) -> list[_Workflow]:
-    return [workflow for workflow in workflows if workflow.state.startswith(_DISABLED_PREFIX)]
+def _to_enable(workflows: list[_Workflow]) -> list[_Workflow]:
+    # A fork's workflows are `disabled_fork` until its Actions tab's button is clicked; the
+    # deploy workflow is enabled from any `disabled_*` state. A workflow the owner switched off
+    # (`disabled_manually`, `disabled_inactivity`) is not this command's to switch on.
+    return [
+        workflow
+        for workflow in workflows
+        if workflow.state == _FORK_DISABLED
+        or (workflow.path == DEPLOY_WORKFLOW_PATH and workflow.state.startswith(_DISABLED_PREFIX))
+    ]
 
 
-def _oidc_subject(gh: Gh, fork: Fork) -> tuple[bool, str]:
-    """Return whether the fork's subject is immutable, and its `sub_claim_prefix`."""
+def _deploy_workflow(workflows: list[_Workflow]) -> _Workflow | None:
+    return next((item for item in workflows if item.path == DEPLOY_WORKFLOW_PATH), None)
+
+
+def _not_listed(fork: Fork) -> str:
+    return (
+        f"GitHub lists no {DEPLOY_WORKFLOW_PATH} workflow for {fork.full_name} yet. Open"
+        f' https://github.com/{fork.full_name}/actions, click "I understand my workflows, go'
+        ' ahead and enable them", then run `setup github` again.'
+    )
+
+
+def _workflow_gap(workflows: list[_Workflow], fork: Fork) -> str | None:
+    # What `run` would still do about the workflows, or `None` when it would do nothing.
+    deploy = _deploy_workflow(workflows)
+    if deploy is None:
+        return _not_listed(fork)
+    left = _to_enable(workflows)
+    if left:
+        names = ", ".join(workflow.name or str(workflow.identifier) for workflow in left)
+        return f"These workflows of {fork.full_name} are disabled: {names}."
+    if deploy.state != _ACTIVE:
+        return f"The workflow {DEPLOY_WORKFLOW_PATH} of {fork.full_name} is {deploy.state}."
+    return None
+
+
+def _oidc_subject(gh: Gh, fork: Fork) -> tuple[bool, str | None]:
+    """Return whether the fork's subject is the immutable default one, and its prefix.
+
+    It is only when `use_immutable_subject` and `use_default` are both true. GitHub's
+    `sub_claim_prefix` is promised only then, so it is `None` otherwise, and the caller
+    requires it with `_required_prefix` once the subject is right.
+    """
     answer = _mapping(
         gh.api(_path(fork, "actions/oidc/customization/sub"), step=OIDC_STEP),
         OIDC_STEP,
         "the fork's OIDC subject",
     )
     prefix = answer.get("sub_claim_prefix")
-    if not isinstance(prefix, str):
+    ready = answer.get("use_immutable_subject") is True and answer.get("use_default") is True
+    return ready, prefix if isinstance(prefix, str) else None
+
+
+def _required_prefix(prefix: str | None) -> str:
+    if prefix is None:
         message = "Its answer for the fork's OIDC subject lacks `sub_claim_prefix`."
         raise ProviderRefused(GITHUB, OIDC_STEP, message)
-    return answer.get("use_immutable_subject") is True, prefix
+    return prefix
 
 
 def github_subject(prefix: str) -> str:
@@ -328,6 +386,23 @@ def _secret_exists(gh: Gh, fork: Fork, name: str) -> bool:
     return True
 
 
+def _aws_values(context: Context) -> tuple[str, str]:
+    """Return the account's id and the deploy role's ARN, which the `aws` stage recorded.
+
+    Raises:
+        CheckRefused: Either is missing: run `setup aws` first.
+    """
+    account_id = context.saved.account_id
+    role_arn = context.record("aws").get("deploy_role_arn")
+    if not account_id or not isinstance(role_arn, str) or not role_arn:
+        message = (
+            "The aws stage has not recorded the account or the deploy role's ARN. Run"
+            " `setup aws` first, then run this stage again."
+        )
+        raise CheckRefused(message)
+    return account_id, role_arn
+
+
 # ---- The stage -------------------------------------------------------------------------------
 
 
@@ -339,17 +414,17 @@ class GithubStage:
     description = (
         "Check that the clone's origin is your fork and not the upstream, and that gh can"
         " administer it.\n"
-        "Switch the fork's Actions and every disabled workflow on, make its OIDC subject the"
+        "Switch the fork's Actions on, enable its workflows, and make its OIDC subject the"
         " immutable one, and check that it equals the deploy role's, case for case.\n"
         "Set the repository secrets AWS_ACCOUNT_ID and AWS_DEPLOY_ROLE_ARN, once.\n"
-        "It needs the aws stage done, and `gh auth login` with the repo and workflow scopes."
+        "It needs the aws stage done, and `gh auth login` with the repo scope."
     )
 
     def check(self, context: Context) -> None:
         """Check `gh`'s sign-in, its scopes and its administration of the fork; read only.
 
         Raises:
-            CheckRefused: `gh` is not signed in, lacks `repo` or `workflow`, the clone's origin
+            CheckRefused: `gh` is not signed in, lacks `repo`, the clone's origin
                 is not a fork or is the upstream, or `gh`'s account is not the fork's
                 administrator.
             ProviderRefused: GitHub refused a read.
@@ -364,7 +439,7 @@ class GithubStage:
         return [
             "Read the fork from the clone's origin and GitHub, and save its three keys.",
             "Switch the fork's Actions on if they are off.",
-            "Enable each of the fork's workflows that is disabled.",
+            "Enable the fork's workflows that its Actions tab left disabled, and deploy.yml.",
             "Make the fork's OIDC subject the immutable one, if it is not.",
             f"Check that it equals the subject of the role {DEPLOY_ROLE_NAME}, case for case.",
             (
@@ -377,11 +452,14 @@ class GithubStage:
         """Do the stage; run again, it changes only what is not already right.
 
         Raises:
-            CheckRefused: The origin is not a fork, the deploy role is missing or trusts another
-                subject, or the `aws` stage has not recorded the account or the role.
+            CheckRefused: The `aws` stage has not recorded the account or the role's ARN, the
+                origin is not a fork, or the deploy role is missing or trusts another subject.
+            WaitingOnOwner: GitHub lists no deploy workflow until the owner clicks the button on
+                the fork's Actions tab.
             ProviderRefused: GitHub or AWS refused, or GitHub's subject is still not immutable
                 after the call that switches it on.
         """
+        account_id, role_arn = _aws_values(context)
         fork = read_fork(context)
         record = context.record(STAGE_NAME)
         record[RECORD_REPOSITORY] = fork.full_name
@@ -393,7 +471,7 @@ class GithubStage:
         prefix = self._make_subject_immutable(context, fork)
         _compare_subjects(_role_subject(context), github_subject(prefix))
         context.out.line("The deploy role's subject equals GitHub's, case for case.")
-        self._set_secrets(context, fork)
+        self._set_secrets(context, fork, account_id, role_arn)
 
     def state(self, context: Context) -> StageReport:
         """Say whether the stage is done, reading only; `NOT_DONE` names the first that is not.
@@ -414,14 +492,13 @@ class GithubStage:
         fork = read_fork(context)
         if not _actions_enabled(gh, fork):
             return f"Actions are off on {fork.full_name}."
-        disabled = _disabled(_workflows(gh, fork))
-        if disabled:
-            names = ", ".join(workflow.name or str(workflow.identifier) for workflow in disabled)
-            return f"These workflows of {fork.full_name} are disabled: {names}."
-        immutable, prefix = _oidc_subject(gh, fork)
-        if not immutable:
+        gap = _workflow_gap(_workflows(gh, fork), fork)
+        if gap is not None:
+            return gap
+        ready, prefix = _oidc_subject(gh, fork)
+        if not ready:
             return f"The OIDC subject of {fork.full_name} is not the immutable one."
-        _compare_subjects(_role_subject(context), github_subject(prefix))
+        _compare_subjects(_role_subject(context), github_subject(_required_prefix(prefix)))
         for name in (ACCOUNT_ID_SECRET, DEPLOY_ROLE_ARN_SECRET):
             if not _secret_exists(gh, fork, name):
                 return f"The repository secret {name} is not set on {fork.full_name}."
@@ -439,46 +516,50 @@ class GithubStage:
             context.out.line(f"Switched Actions on for {fork.full_name}.")
         # A fork's workflows are off until they are enabled (docs/setup.md 1.5, 2). The
         # documentation does not say that this call enables a `disabled_fork` one; the walk
-        # proves it (E0.10-T04-S01).
-        for workflow in _disabled(_workflows(gh, fork)):
+        # proves it (E0.10-T04-S01). GitHub lists a fork's workflows only once its Actions tab's
+        # button has been clicked, so none listed is the owner's step.
+        workflows = _workflows(gh, fork)
+        if _deploy_workflow(workflows) is None:
+            raise WaitingOnOwner(ACTIONS_STEP, _not_listed(fork))
+        enabling = _to_enable(workflows)
+        for workflow in enabling:
             gh.api(
                 _path(fork, f"actions/workflows/{workflow.identifier}/enable"),
                 method="PUT",
                 step=WORKFLOWS_STEP,
             )
             context.out.line(f"Enabled the workflow {workflow.name or workflow.identifier}.")
+        if enabling:
+            workflows = _workflows(gh, fork)
+        deploy = _deploy_workflow(workflows)
+        if deploy is None or deploy.state != _ACTIVE:
+            state = "not listed" if deploy is None else deploy.state
+            message = f"The workflow {DEPLOY_WORKFLOW_PATH} of {fork.full_name} is {state}."
+            raise ProviderRefused(GITHUB, WORKFLOWS_STEP, message)
 
     def _make_subject_immutable(self, context: Context, fork: Fork) -> str:
         # Returns GitHub's `sub_claim_prefix`, once the subject is the immutable one.
         gh = context.providers.gh
-        immutable, prefix = _oidc_subject(gh, fork)
-        if immutable:
-            return prefix
+        ready, prefix = _oidc_subject(gh, fork)
+        if ready:
+            return _required_prefix(prefix)
         gh.api(
             _path(fork, "actions/oidc/customization/sub"),
             method="PUT",
             body={"use_default": True, "use_immutable_subject": True},
             step=OIDC_STEP,
         )
-        immutable, prefix = _oidc_subject(gh, fork)
-        if not immutable:
+        ready, prefix = _oidc_subject(gh, fork)
+        if not ready:
             message = (
                 f"The OIDC subject of {fork.full_name} is still not the immutable one after the"
                 " call that switches it on."
             )
             raise ProviderRefused(GITHUB, OIDC_STEP, message)
         context.out.line("Made the fork's OIDC subject the immutable one.")
-        return prefix
+        return _required_prefix(prefix)
 
-    def _set_secrets(self, context: Context, fork: Fork) -> None:
-        account_id = context.saved.account_id
-        role_arn = context.record("aws").get("deploy_role_arn")
-        if not account_id or not isinstance(role_arn, str) or not role_arn:
-            message = (
-                "The aws stage has not recorded the account or the deploy role's ARN. Run"
-                " `setup aws` first, then run this stage again."
-            )
-            raise CheckRefused(message)
+    def _set_secrets(self, context: Context, fork: Fork, account_id: str, role_arn: str) -> None:
         gh = context.providers.gh
         record = context.record(STAGE_NAME)
         wanted = (

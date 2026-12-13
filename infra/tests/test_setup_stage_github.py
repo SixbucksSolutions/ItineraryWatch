@@ -15,8 +15,9 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 import pytest
+from botocore.exceptions import EndpointConnectionError
 
-from itinerarywatch_setup.errors import CheckRefused, ProviderRefused
+from itinerarywatch_setup.errors import CheckRefused, ProviderRefused, WaitingOnOwner
 from itinerarywatch_setup.exit_codes import ExitCode
 from itinerarywatch_setup.fork import Fork
 from itinerarywatch_setup.output import Reporter
@@ -26,6 +27,7 @@ from itinerarywatch_setup.stage_github import (
     ACCOUNT_ID_SECRET,
     DEPLOY_ROLE_ARN_SECRET,
     DEPLOY_ROLE_NAME,
+    DEPLOY_WORKFLOW_PATH,
     STAGE,
     set_instance_variable,
     token_scopes,
@@ -76,10 +78,12 @@ class GitHubWorld:
     runner: FakeRunner
     actions_enabled: bool = True
     workflows: dict[int, str] = field(default_factory=lambda: {101: "active", 102: "active"})
+    deploy_id: int | None = 101
     immutable: bool = True
+    use_default: bool = True
     switch_sticks: bool = True
     secrets: set[str] = field(default_factory=set)
-    scopes: str | None = "repo, workflow"
+    scopes: str | None = "repo"
     admin: bool = True
     is_fork: bool = True
 
@@ -87,7 +91,7 @@ class GitHubWorld:
         """Register every answer on the runner."""
         runner = self.runner
         runner.answer(["git", "remote", "get-url", "origin"], stdout=ORIGIN_URL + "\n")
-        runner.answer(["gh", "auth", "status"], stdout="Logged in to github.com\n")
+        runner.answer(["gh", "auth", "status"], stdout="Logged in to github.com\n")  # `gh`'s own.
         runner.answer(["gh", "api", "--include", "--method", "GET", "user"], self._user)
         # https://docs.github.com/en/rest/repos/repos#get-a-repository: `full_name`, `id`,
         # `owner.id`, `fork` and, for a signed-in caller, `permissions`.
@@ -103,7 +107,8 @@ class GitHubWorld:
             ["gh", "api", "--method", "PUT", f"{BASE}/actions/permissions"], self._put_permissions
         )
         # https://docs.github.com/en/rest/actions/workflows: GET answers `total_count` and
-        # `workflows`, each with `id`, `name` and `state`, 30 a page by default and 100 at most;
+        # `workflows`, each with `id`, `name`, `path` and `state`, 30 a page by default and 100 at
+        # most;
         # PUT `.../{workflow_id}/enable` answers 204.
         runner.answer(["gh", "api", "--method", "GET", f"{BASE}/actions/workflows"], self._list)
         for identifier in self.workflows:
@@ -112,14 +117,17 @@ class GitHubWorld:
                 self._enabler(identifier),
             )
         # https://docs.github.com/en/rest/actions/oidc: GET answers `use_default`,
-        # `use_immutable_subject` and `sub_claim_prefix`; PUT takes `use_default` and
-        # `use_immutable_subject` and answers 201, with no body.
+        # `use_immutable_subject` and `sub_claim_prefix`, which GitHub gives only once the subject
+        # is the immutable default one (the page shows no example, so a walk proves that);
+        # PUT takes `use_default` and `use_immutable_subject` and answers 201, with no body.
         oidc = f"{BASE}/actions/oidc/customization/sub"
         runner.answer(["gh", "api", "--method", "GET", oidc], self._get_subject)
         runner.answer(["gh", "api", "--method", "PUT", oidc], self._put_subject)
         for name in SECRETS:
-            # https://docs.github.com/en/rest/actions/secrets: GET answers `name` and dates, and
-            # `gh api` says "HTTP 404" on stderr for a secret that is not there.
+            # https://docs.github.com/en/rest/actions/secrets: GET answers `name` and dates. The
+            # words for a secret that is not there are `gh api`'s own stderr format, `gh: Not
+            # Found (HTTP 404)`, which that page does not give: the walk proves them
+            # (E0.10-T04-S01).
             runner.answer(
                 ["gh", "api", "--method", "GET", f"{BASE}/actions/secrets/{name}"],
                 self._secret_reader(name),
@@ -163,11 +171,22 @@ class GitHubWorld:
             {
                 "total_count": len(self.workflows),
                 "workflows": [
-                    {"id": identifier, "name": f"Workflow {identifier}", "state": state}
+                    {
+                        "id": identifier,
+                        "name": f"Workflow {identifier}",
+                        "path": self.path_of(identifier),
+                        "state": state,
+                    }
                     for identifier, state in items
                 ],
             }
         )
+
+    def path_of(self, identifier: int) -> str:
+        """Return a workflow's path: the deploy's for `deploy_id`, another's for the rest."""
+        if identifier == self.deploy_id:
+            return DEPLOY_WORKFLOW_PATH
+        return f".github/workflows/other-{identifier}.yml"
 
     def _enabler(self, identifier: int) -> Callable[[RecordedCall], CommandResult]:
         def enable(_call: RecordedCall) -> CommandResult:
@@ -177,19 +196,20 @@ class GitHubWorld:
         return enable
 
     def _get_subject(self, _call: RecordedCall) -> CommandResult:
-        return _ok(
-            {
-                "use_default": True,
-                "use_immutable_subject": self.immutable,
-                "sub_claim_prefix": PREFIX,
-            }
-        )
+        answer: dict[str, object] = {
+            "use_default": self.use_default,
+            "use_immutable_subject": self.immutable,
+        }
+        if self.immutable and self.use_default:
+            answer["sub_claim_prefix"] = PREFIX
+        return _ok(answer)
 
     def _put_subject(self, call: RecordedCall) -> CommandResult:
         body = _body(call)
         assert body == {"use_default": True, "use_immutable_subject": True}
         if self.switch_sticks:
             self.immutable = True
+            self.use_default = True
         return _ok()
 
     def _secret_reader(self, name: str) -> Callable[[RecordedCall], CommandResult]:
@@ -236,8 +256,16 @@ class Rig:
             or call.args[:2] in {("gh", "secret"), ("gh", "variable")}
         ]
 
-    def queue_role(self, subject: object = SUBJECT, *, times: int = 1) -> None:
+    def queue_role(
+        self,
+        subject: object = SUBJECT,
+        *,
+        times: int = 1,
+        condition: dict[str, object] | None = None,
+    ) -> None:
         """Queue IAM's answer to `GetRole`: the deploy role, trusting `subject`.
+
+        `condition` replaces the statement's whole `Condition`, such as one with no subject.
 
         https://docs.aws.amazon.com/IAM/latest/APIReference/API_GetRole.html: `Role` holds
         `Path`, `RoleName`, `RoleId`, `Arn`, `CreateDate` and `AssumeRolePolicyDocument`, which
@@ -253,7 +281,9 @@ class Rig:
                         "token.actions.githubusercontent.com"
                     },
                     "Action": "sts:AssumeRoleWithWebIdentity",
-                    "Condition": {
+                    "Condition": condition
+                    if condition is not None
+                    else {
                         "StringEquals": {
                             "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
                             "token.actions.githubusercontent.com:sub": subject,
@@ -428,15 +458,14 @@ def test_actions_off_are_switched_on_with_a_body_on_standard_input(tmp_path: Pat
     assert rig.world.actions_enabled is True
 
 
-@pytest.mark.parametrize("state", ["disabled_fork", "disabled_manually", "disabled_inactivity"])
-def test_a_disabled_workflow_is_enabled(tmp_path: Path, state: str) -> None:
-    """Every `disabled_*` state is enabled, and an `active` one is left alone."""
-    rig = build(
-        tmp_path,
-        workflows={101: "active", 102: state},
-        secrets=set(SECRETS),
-    )
+def _recorded(rig: Rig) -> None:
     rig.record.update(aws_account_id_set=ACCOUNT_ID, aws_deploy_role_arn_set=ROLE_ARN)
+
+
+def test_a_disabled_fork_workflow_is_enabled(tmp_path: Path) -> None:
+    """A fork's workflows are `disabled_fork`: each is enabled, and an `active` one is not."""
+    rig = build(tmp_path, workflows={101: "active", 102: "disabled_fork"}, secrets=set(SECRETS))
+    _recorded(rig)
     rig.queue_role()
     STAGE.run(rig.context)
     (write,) = rig.writes()
@@ -445,16 +474,86 @@ def test_a_disabled_workflow_is_enabled(tmp_path: Path, state: str) -> None:
     assert rig.world.workflows == {101: "active", 102: "active"}
 
 
+@pytest.mark.parametrize("state", ["disabled_fork", "disabled_manually", "disabled_inactivity"])
+def test_the_deploy_workflow_is_enabled_from_any_disabled_state(tmp_path: Path, state: str) -> None:
+    """`deploy.yml` MUST be active, so every `disabled_*` state of it is enabled."""
+    rig = build(tmp_path, workflows={101: state, 102: "active"}, secrets=set(SECRETS))
+    _recorded(rig)
+    rig.queue_role()
+    STAGE.run(rig.context)
+    (write,) = rig.writes()
+    assert write.args[4] == f"{BASE}/actions/workflows/101/enable"
+    assert rig.world.workflows == {101: "active", 102: "active"}
+
+
+@pytest.mark.parametrize("state", ["disabled_manually", "disabled_inactivity"])
+def test_another_workflow_the_owner_switched_off_is_left_alone(tmp_path: Path, state: str) -> None:
+    """Only `disabled_fork` is the fork's own doing: any other workflow keeps its state."""
+    rig = build(tmp_path, workflows={101: "active", 102: state}, secrets=set(SECRETS))
+    _recorded(rig)
+    rig.queue_role(times=2)
+    STAGE.run(rig.context)
+    assert rig.writes() == []
+    assert rig.world.workflows == {101: "active", 102: state}
+    assert STAGE.state(rig.context).state == StageState.DONE
+    assert rig.writes() == []
+
+
+@pytest.mark.parametrize(
+    "workflows",
+    [{}, {102: "active", 103: "disabled_fork"}],
+    ids=["an-empty-list", "a-list-without-deploy-yml"],
+)
+def test_no_deploy_workflow_listed_waits_on_the_owner_to_click_the_actions_button(
+    tmp_path: Path, workflows: dict[int, str]
+) -> None:
+    """GitHub lists a fork's workflows once its Actions button is clicked: exit 5, say what."""
+    rig = build(tmp_path, workflows=workflows, deploy_id=None)
+    with pytest.raises(WaitingOnOwner) as stop:
+        STAGE.run(rig.context)
+    assert stop.value.code == ExitCode.WAITING_ON_OWNER
+    assert stop.value.step == "github-actions"
+    text = str(stop.value)
+    assert f"https://github.com/{FULL_NAME}/actions" in text
+    assert "I understand my workflows, go ahead and enable them" in text
+    assert "setup github" in text
+    assert rig.writes() == []
+    assert rig.gh.secret_calls() == []
+    report = STAGE.state(rig.context)
+    assert report.state == StageState.NOT_DONE
+    assert "I understand my workflows" in report.detail
+    assert rig.writes() == []
+
+
+def test_a_deploy_workflow_that_stays_inactive_after_enabling_is_a_provider_refusal(
+    tmp_path: Path,
+) -> None:
+    """The enable is read back: a workflow GitHub still does not show active stops the run."""
+    rig = build(tmp_path, workflows={101: "disabled_fork"})
+    rig.runner.answer(
+        ["gh", "api", "--method", "PUT", f"{BASE}/actions/workflows/101/enable"], stdout=""
+    )
+    with pytest.raises(ProviderRefused, match=r"is disabled_fork") as stop:
+        STAGE.run(rig.context)
+    assert stop.value.step == "github-workflows"
+
+
 def test_workflows_are_read_page_by_page(tmp_path: Path) -> None:
-    """A page of 100 means there may be another: the second page's workflow is enabled."""
+    """A page of 100 means there may be another: the second page's workflow is enabled.
+
+    The deploy workflow, 101, is on the second page too.
+    """
     workflows = dict.fromkeys(range(1, 151), "active")
-    workflows[120] = "disabled_manually"
+    workflows[120] = "disabled_fork"
     rig = build(tmp_path, workflows=workflows, secrets=set(SECRETS))
     rig.record.update(aws_account_id_set=ACCOUNT_ID, aws_deploy_role_arn_set=ROLE_ARN)
     rig.queue_role()
     STAGE.run(rig.context)
     listings = rig.runner.calls_to("gh", "api", "--method", "GET", f"{BASE}/actions/workflows")
+    # Two pages to find the disabled one, and two again to read it back as active.
     assert [("page=1" in call.args, "page=2" in call.args) for call in listings] == [
+        (True, False),
+        (False, True),
         (True, False),
         (False, True),
     ]
@@ -474,6 +573,52 @@ def test_a_subject_that_is_not_immutable_is_switched_on(tmp_path: Path) -> None:
         "gh", "api", "--method", "GET", f"{BASE}/actions/oidc/customization/sub"
     )
     assert len(gets) == 2  # noqa: PLR2004 - Before the PUT and after it.
+
+
+def test_a_subject_that_is_immutable_but_not_the_default_is_switched_on(tmp_path: Path) -> None:
+    """`use_immutable_subject` alone is not enough: `use_default` MUST be true too."""
+    rig = build(tmp_path, immutable=True, use_default=False, secrets=set(SECRETS))
+    _recorded(rig)
+    rig.queue_role()
+    STAGE.run(rig.context)
+    (write,) = rig.writes()
+    assert _body(write) == {"use_default": True, "use_immutable_subject": True}
+    assert rig.world.use_default is True
+
+
+def test_a_right_subject_without_a_prefix_is_a_provider_refusal(tmp_path: Path) -> None:
+    """Once the subject is right, an answer with no `sub_claim_prefix` is GitHub's fault (6)."""
+    rig = build(tmp_path)
+    rig.gh.api(
+        f"{BASE}/actions/oidc/customization/sub",
+        {"use_default": True, "use_immutable_subject": True},
+    )
+    with pytest.raises(ProviderRefused, match=r"lacks `sub_claim_prefix`") as stop:
+        STAGE.run(rig.context)
+    assert stop.value.step == "github-oidc-subject"
+    assert rig.gh.secret_calls() == []
+
+
+def test_a_prefix_missing_after_the_put_is_a_provider_refusal(tmp_path: Path) -> None:
+    """The same, after the PUT: the re-read says right and gives no prefix."""
+    rig = build(tmp_path, immutable=False)
+    rig.gh.api(
+        f"{BASE}/actions/oidc/customization/sub",
+        {"use_default": False, "use_immutable_subject": False},
+    )
+
+    def after_put(_call: RecordedCall) -> CommandResult:
+        rig.gh.api(
+            f"{BASE}/actions/oidc/customization/sub",
+            {"use_default": True, "use_immutable_subject": True},
+        )
+        return _ok()
+
+    rig.runner.answer(
+        ["gh", "api", "--method", "PUT", f"{BASE}/actions/oidc/customization/sub"], after_put
+    )
+    with pytest.raises(ProviderRefused, match=r"lacks `sub_claim_prefix`"):
+        STAGE.run(rig.context)
 
 
 def test_a_subject_still_not_immutable_after_the_put_is_a_provider_refusal(
@@ -568,7 +713,7 @@ def test_the_two_secrets_go_on_standard_input_and_never_in_the_arguments(tmp_pat
     for call in calls:
         assert "--body" not in call.args
         assert not any(value in " ".join(call.args) for value in SECRETS.values())
-    assert not any(value in rig.stream.getvalue() for value in (ROLE_ARN,))
+    assert not any(value in rig.stream.getvalue() for value in SECRETS.values())
 
 
 def test_a_secret_the_record_says_was_set_but_github_lacks_is_set_again(tmp_path: Path) -> None:
@@ -616,12 +761,16 @@ def test_a_missing_aws_record_says_to_run_setup_aws_first(
     tmp_path: Path, account_id: str | None, role_arn: str | None, needle: str
 ) -> None:
     """Either value missing is a refusal (exit 3) that sets no secret."""
-    rig = build(tmp_path, account_id=account_id, role_arn=role_arn)
-    rig.queue_role()
+    rig = build(
+        tmp_path, account_id=account_id, role_arn=role_arn, actions_enabled=False, immutable=False
+    )
     with pytest.raises(CheckRefused, match=r"setup aws") as stop:
         STAGE.run(rig.context)
     assert needle in str(stop.value)
-    assert rig.gh.secret_calls() == []
+    # The prerequisites are read first, so that nothing was called, written or saved.
+    assert rig.runner.calls == []
+    assert rig.world.actions_enabled is False
+    assert not rig.context.saved_path.exists()
 
 
 def test_a_refusal_that_is_not_a_missing_secret_stops_the_command(tmp_path: Path) -> None:
@@ -647,27 +796,26 @@ def test_check_refuses_a_gh_that_is_not_signed_in(tmp_path: Path) -> None:
         STAGE.check(rig.context)
     assert "not logged into any GitHub hosts" in str(stop.value)
     assert rig.runner.calls_to("gh", "api") == []
+    (call,) = rig.runner.calls_to("gh", "auth", "status")
+    assert call.args == ("gh", "auth", "status", "--hostname", "github.com", "--active")
 
 
-@pytest.mark.parametrize(
-    ("scopes", "missing"),
-    [
-        ("repo", "workflow"),
-        ("workflow", "repo"),
-        ("read:org", "repo, workflow"),
-        ("", "repo, workflow"),
-    ],
-)
-def test_check_refuses_a_token_without_the_scopes(
-    tmp_path: Path, scopes: str, missing: str
-) -> None:
-    """The missing scopes are named, with the command that adds them."""
+@pytest.mark.parametrize("scopes", ["workflow", "read:org", ""])
+def test_check_refuses_a_token_without_the_repo_scope(tmp_path: Path, scopes: str) -> None:
+    """`repo` covers every endpoint the stage calls, so it is the one scope required."""
     rig = build(tmp_path, scopes=scopes)
     with pytest.raises(CheckRefused) as stop:
         STAGE.check(rig.context)
     text = str(stop.value)
-    assert f"lacks the scopes {missing}." in text
-    assert "gh auth refresh --scopes repo,workflow" in text
+    assert "lacks the repo scope." in text
+    assert "gh auth refresh --scopes repo`" in text
+    assert "workflow" not in text
+
+
+def test_check_does_not_need_the_workflow_scope(tmp_path: Path) -> None:
+    """No endpoint of this stage needs `workflow`: `repo` alone passes."""
+    rig = build(tmp_path, scopes="repo")
+    STAGE.check(rig.context)
 
 
 def test_check_passes_a_token_that_has_no_scopes_header(tmp_path: Path) -> None:
@@ -846,3 +994,73 @@ def test_trust_subject_reads_a_dict_a_url_encoded_string_and_a_list_of_statement
     assert trust_subject({"Statement": [{"Effect": "Allow"}]}) is None
     assert trust_subject("not json %7B") is None
     assert trust_subject(None) is None
+
+
+def test_an_answer_that_is_not_an_object_is_a_provider_refusal(tmp_path: Path) -> None:
+    """A JSON list where GitHub documents an object stops the command (exit 6)."""
+    rig = build(tmp_path)
+    rig.gh.api(f"{BASE}/actions/permissions", [])
+    with pytest.raises(ProviderRefused, match=r"not a JSON object") as stop:
+        STAGE.run(rig.context)
+    assert stop.value.step == "github-actions"
+
+
+def test_a_permissions_answer_without_enabled_is_a_provider_refusal(tmp_path: Path) -> None:
+    """https://docs.github.com/en/rest/actions/permissions says `enabled` is always there."""
+    rig = build(tmp_path)
+    rig.gh.api(f"{BASE}/actions/permissions", {"allowed_actions": "all"})
+    with pytest.raises(ProviderRefused, match=r"lacks `enabled`"):
+        STAGE.run(rig.context)
+    assert rig.writes() == []
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        {"name": "A", "path": DEPLOY_WORKFLOW_PATH, "state": "active"},
+        {"id": 1, "name": "A", "path": DEPLOY_WORKFLOW_PATH},
+        {"id": 1, "name": "A", "state": "active"},
+        "not an object",
+    ],
+    ids=["no-id", "no-state", "no-path", "not-an-object"],
+)
+def test_a_workflow_without_an_id_a_state_or_a_path_is_a_provider_refusal(
+    tmp_path: Path, item: object
+) -> None:
+    """https://docs.github.com/en/rest/actions/workflows: each workflow has all three."""
+    rig = build(tmp_path)
+    rig.gh.api(f"{BASE}/actions/workflows", {"total_count": 1, "workflows": [item]})
+    with pytest.raises(ProviderRefused, match=r"lacks an `id`, a `state` or a `path`") as stop:
+        STAGE.run(rig.context)
+    assert stop.value.step == "github-workflows"
+    rig.gh.api(f"{BASE}/actions/workflows", {"total_count": 0})
+    with pytest.raises(ProviderRefused, match=r"lacks `workflows`"):
+        STAGE.run(rig.context)
+
+
+def test_a_role_whose_trust_names_no_subject_is_refused_with_exit_3(tmp_path: Path) -> None:
+    """A trust policy with no `...:sub` condition: `setup aws` redeploys the role."""
+    rig = build(tmp_path)
+    rig.queue_role(condition={"StringEquals": {"token.actions.githubusercontent.com:aud": "x"}})
+    with pytest.raises(CheckRefused, match=r"names no subject") as stop:
+        STAGE.run(rig.context)
+    assert stop.value.code == ExitCode.REFUSED
+    assert "setup aws" in str(stop.value)
+    assert rig.gh.secret_calls() == []
+
+
+def test_a_botocore_failure_is_a_provider_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An AWS call that fails before an answer, such as no route to IAM, stops with exit 6."""
+    rig = build(tmp_path)
+
+    class _Unreachable:
+        def get_role(self, **_arguments: object) -> object:
+            raise EndpointConnectionError(endpoint_url="https://iam.amazonaws.com")
+
+    monkeypatch.setattr(rig.context.providers.aws, "iam", _Unreachable)
+    with pytest.raises(ProviderRefused, match=r"Could not connect to the endpoint URL") as stop:
+        STAGE.run(rig.context)
+    assert stop.value.provider == "AWS"
+    assert stop.value.code == ExitCode.PROVIDER_REFUSED
