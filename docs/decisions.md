@@ -4040,3 +4040,21 @@ Terry MAY overrule it.
   so it holds across runs.
 - **E0.10-T02-S04 edits the frame's `providers.py` and `stages.py`**, names them in its PR as shared
   files, and merges after S02 and S03.
+
+## D183: The `clerk` stage's patch, in full
+
+**The architect, 2026-12-13**, correcting D180's list, which left out the session token's claims
+that the epic's stage 5 needs; raised by the T02 dev lead. Terry MAY overrule it. **The `clerk`
+stage patches exactly these, and leaves every other key at what the instance holds**:
+
+- **`session.claims`**, which the schema holds as an object, set to exactly
+  `{"email": "{{user.primary_email_address}}", "admin": "{{user.public_metadata.admin}}"}`, as
+  `docs/setup.md` 5.5 has it (D106, D150, D154); `session.lifetime` and
+  `session.allowed_clock_skew` are not patched.
+- **`auth_access_control.sign_up_mode`**: `restricted` (D180).
+- **`auth_email`**: `used_for_sign_up`, `used_for_sign_in`, `required_for_sign_up` and
+  `verify_at_sign_up` true, and `verification_strategies` `["email_code"]`, as `docs/setup.md` 5.2
+  has it. `sign_in_strategies` is not patched: the sign-in is by password, not by an email code
+  or link.
+- **`auth_password`**: `enabled` and `required` true; every other field, `device_trust` included,
+  is left as it is.
