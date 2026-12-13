@@ -3572,7 +3572,7 @@ Terry MAY overrule it.
   `aws:RequestedRegion` `us-east-2`**, as `EventSourceMappingCreate` is. It reads and changes
   nothing, so it is accepted as a fourth gap beside D47's three; `infra/README.md` MUST state it and
   the policy tests MUST pin it. Every other event source mapping action stays as it is.
-- **The fix is a story of its own, not part of v0.9's demo**, and Terry applies the new policy
-  version to his account as D147 has it. Until then, an owner deleting an instance follows the
-  guide's fallback: retain the trigger, then check that no event source mapping is left, and
+- **The fix is a story of its own, card #101, not part of v0.9's demo**, and Terry applies the new
+  policy version to his account as D147 has it. Until then, an owner deleting an instance follows
+  the guide's fallback: retain the trigger, then check that no event source mapping is left, and
   delete any that is.
