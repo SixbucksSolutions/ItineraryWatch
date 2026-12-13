@@ -14,7 +14,13 @@ import pytest
 
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused
 from itinerarywatch_setup.exit_codes import ExitCode
-from itinerarywatch_setup.fork import UPSTREAM, Fork, origin_repository, read_fork
+from itinerarywatch_setup.fork import (
+    UPSTREAM,
+    Fork,
+    origin_repository,
+    read_fork,
+    without_user_info,
+)
 from itinerarywatch_setup.output import Reporter
 from itinerarywatch_setup.providers import Aws, Cdk, Clerk, Gh, Providers
 from itinerarywatch_setup.saved import SavedState
@@ -139,6 +145,51 @@ def test_a_remote_that_is_not_github_is_refused_with_exit_3(url: str) -> None:
     assert refusal.value.code is ExitCode.REFUSED
     assert "GitHub" in str(refusal.value)
     assert "infra/" in str(refusal.value)
+
+
+# A made-up credential in `origin`'s user-info, which no refusal MAY print (D168).
+SECRET = "secret-value"  # noqa: S105 - A placeholder, never a real secret.
+
+
+@pytest.mark.parametrize(
+    ("url", "named"),
+    [
+        (
+            f"https://user:{SECRET}@gitlab.com/o/n.git",
+            "https://gitlab.com/o/n.git",
+        ),
+        (
+            f"https://x-access-token:{SECRET}@github.com/example-owner/itinerarywatch/extra.git",
+            "https://github.com/example-owner/itinerarywatch/extra.git",
+        ),
+        (
+            f"ssh://{SECRET}@example.com:22/o/n.git",
+            "ssh://example.com:22/o/n.git",
+        ),
+    ],
+    ids=["gitlab-user-and-password", "github-token-extra-segment", "ssh-user"],
+)
+def test_a_refused_origin_is_named_without_its_user_info(url: str, named: str) -> None:
+    """D168: the refusal names the host and path, never the token or password before `@`."""
+    with pytest.raises(CheckRefused) as refusal:
+        origin_repository(url)
+    assert SECRET not in str(refusal.value)
+    assert named in str(refusal.value)
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://a:b@c@github.com/o/n", "https://github.com/o/n"),
+        ("https://github.com/o/n@x", "https://github.com/o/n@x"),
+        ("git@github.com:o/n.git", "git@github.com:o/n.git"),
+        ("/home/someone/clone", "/home/someone/clone"),
+    ],
+    ids=["last-at-of-the-authority", "at-in-the-path-kept", "scp-form-kept", "a-path-kept"],
+)
+def test_without_user_info_removes_only_the_authoritys_user_info(url: str, expected: str) -> None:
+    """Everything up to the last `@` of the authority goes; a `@` in the path stays."""
+    assert without_user_info(url) == expected
 
 
 @pytest.mark.parametrize(

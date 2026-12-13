@@ -1,7 +1,7 @@
 """The `aws` stage: the policies, the bootstrap, the deploy role and the API's certificate (D167).
 
 RFC 2119 keywords; the capitals are load-bearing. docs/epics/v0.10.md ("The stages", 3) is its
-design, and docs/setup.md 1.2 and section 2 the steps it takes in place of the owner:
+design, and docs/setup.md 1.2, section 2 and section 7 the steps it takes in place of the owner:
 
 - **Every write is preceded by the account guard** (D168, D179): the account the first run
   recorded, else an account that holds no other instance's policies, stacks or table. **An
@@ -21,12 +21,15 @@ design, and docs/setup.md 1.2 and section 2 the steps it takes in place of the o
 
 import contextlib
 import dataclasses
+import hashlib
 import json
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from urllib.parse import unquote
 
 from botocore.exceptions import (
+    BotoCoreError,
     ClientError,
     CredentialRetrievalError,
     NoCredentialsError,
@@ -104,6 +107,7 @@ DEPLOY_ROLE_ARN = "deploy_role_arn"
 CERTIFICATE_ARN = "certificate_arn"
 API_CERTIFICATE_ID = "api_certificate_id"
 # The steps, as a refusal or a wait names them.
+STEP_IDENTITY = "identity"
 STEP_GUARD = "account-guard"
 STEP_LAMBDA_LIMIT = "lambda-limit"
 STEP_POLICIES = "policies"
@@ -117,6 +121,11 @@ STEP_CERTIFICATE_VALIDATION = "certificate-validation"
 _COMPLETE = ("CREATE_COMPLETE", "UPDATE_COMPLETE")
 _IN_PROGRESS = "_IN_PROGRESS"
 _DELETED = "DELETE_COMPLETE"
+_ARN_ACCOUNT_PART = 4
+_IDEMPOTENCY_TOKEN_LENGTH = 32
+_DEPLOY_ROLE_PRINTED = re.compile(
+    rf"{re.escape(DEPLOY_ROLE_STACK_NAME)}\.{DEPLOY_ROLE_OUTPUT}\s*=\s*(?P<arn>arn:\S+)"
+)
 _OIDC_PROVIDER_TYPE = "AWS::IAM::OIDCProvider"
 _OIDC_PROVIDER_SUFFIX = f":oidc-provider/{GITHUB_OIDC_HOST}"
 # The errors that say the profile cannot sign in, which `check` refuses with what to do.
@@ -150,6 +159,40 @@ def _refusals(step: str) -> Iterator[None]:
         yield
     except ClientError as error:
         raise ProviderRefused(AWS, step, _aws_words(error)) from None
+    except BotoCoreError as error:
+        # Such as `EndpointConnectionError`: botocore's own failure, which no credential is in.
+        raise ProviderRefused(AWS, step, f"{type(error).__name__}: {error}") from None
+
+
+def _profile_args(context: Context) -> list[str]:
+    # The CDK CLI ranks exported AWS keys above `AWS_PROFILE`, while boto3's session with a
+    # profile ignores them; `--profile` makes the CDK CLI act as the account the guard checked.
+    profile = context.values.aws_profile
+    return ["--profile", profile] if profile else []
+
+
+def _check_role_account(context: Context, account: str, role_arn: str) -> None:
+    """Refuse a deploy role in another account than the guarded one.
+
+    Raises:
+        CheckRefused: The role's ARN names another account.
+    """
+    parts = role_arn.split(":")
+    role_account = parts[_ARN_ACCOUNT_PART] if len(parts) > _ARN_ACCOUNT_PART else ""
+    if role_account == account:
+        return
+    message = (
+        f"The deploy role {role_arn} is not in the AWS account {account}, which"
+        f" {_profile_words(context)} signs in to: the CDK CLI acted as another account. Unset the"
+        " exported AWS keys (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN), then"
+        " run the command again."
+    )
+    raise CheckRefused(message)
+
+
+def _idempotency_token(domain: str) -> str:
+    # ACM takes at most 32 word characters; the same domain asks for the same certificate.
+    return hashlib.sha256(domain.encode()).hexdigest()[:_IDEMPOTENCY_TOKEN_LENGTH]
 
 
 def _policy_arn(account: str, name: str) -> str:
@@ -291,6 +334,9 @@ class AwsStage:
                 " command again."
             )
             raise CheckRefused(message) from None
+        except BotoCoreError as error:
+            words = f"{type(error).__name__}: {error}"
+            raise ProviderRefused(AWS, STEP_IDENTITY, words) from None
         account = answer.get("Account")
         if not account:
             message = (
@@ -419,17 +465,19 @@ class AwsStage:
         """
         account = self._account(context)
         self._guard(context, account)
-        if context.saved.account_id is None:
-            context.saved.account_id = account
-            context.save()
         context.out.line(f"Signed in to the AWS account {account} as {_profile_words(context)}.")
         fork = read_fork(context)
         context.out.line(f"The fork is {fork.full_name}.")
+        # The account is recorded just before the first write, so that a run refused at the fork
+        # fixes no account (D168).
+        if context.saved.account_id is None:
+            context.saved.account_id = account
+            context.save()
         self._policies(context, account)
         environment = self._cdk_environment(context, fork)
         self._bootstrap(context, account, environment)
         existed = self._oidc_provider_existed(context)
-        self._deploy_role(context, environment, existed=existed)
+        self._deploy_role(context, account, environment, existed=existed)
         self._service_linked_role(context)
         self._certificate(context)
 
@@ -540,6 +588,7 @@ class AwsStage:
                 execution[1],
                 "--tags",
                 f"{PROJECT_TAG_KEY}={PROJECT_TAG_VALUE}",
+                *_profile_args(context),
             ],
             step=STEP_BOOTSTRAP,
             env=environment,
@@ -593,11 +642,13 @@ class AwsStage:
         return existed
 
     def _deploy_role(
-        self, context: Context, environment: Mapping[str, str], *, existed: bool
+        self, context: Context, account: str, environment: Mapping[str, str], *, existed: bool
     ) -> None:
-        """Deploy the deploy-role stack, every time, and record its role's ARN.
+        """Deploy the deploy-role stack, every time, check its role's account, and record its ARN.
 
         Raises:
+            CheckRefused: The role is in another account than the guarded one: the CDK CLI
+                acted as other credentials than the profile's.
             ProviderRefused: The CDK CLI or AWS refused, or the stack has no `DeployRoleArn`.
         """
         args = [
@@ -611,8 +662,13 @@ class AwsStage:
         ]
         if existed:
             args += ["-c", f"{CONTEXT_OIDC_PROVIDER_EXISTS}=true"]
+        args += _profile_args(context)
         context.out.line(f"Deploying the stack {DEPLOY_ROLE_STACK_NAME}.")
-        context.providers.cdk.cdk(args, step=STEP_DEPLOY_ROLE, env=environment)
+        result = context.providers.cdk.cdk(args, step=STEP_DEPLOY_ROLE, env=environment)
+        # The CDK CLI prints the stack's outputs as `<stack>.<key> = <value>`: the role it names
+        # is in the account the CDK CLI acted as, which the read below cannot see.
+        for printed in _DEPLOY_ROLE_PRINTED.finditer(f"{result.stdout}\n{result.stderr}"):
+            _check_role_account(context, account, printed["arn"])
         with _refusals(STEP_DEPLOY_ROLE):
             stack = _stack(context.providers.aws.cloudformation(), DEPLOY_ROLE_STACK_NAME)
         outputs = {
@@ -623,6 +679,7 @@ class AwsStage:
         if not role_arn:
             words = f"The stack {DEPLOY_ROLE_STACK_NAME} has no output {DEPLOY_ROLE_OUTPUT}."
             raise ProviderRefused(AWS, STEP_DEPLOY_ROLE, words)
+        _check_role_account(context, account, role_arn)
         context.record(STAGE_NAME)[DEPLOY_ROLE_ARN] = role_arn
         context.save()
         context.out.line(f"The deploy role is {role_arn}.")
@@ -659,11 +716,12 @@ class AwsStage:
         domain = _api_domain(context)
         record = context.record(STAGE_NAME)
         with _refusals(STEP_CERTIFICATE):
-            arn = self._find_certificate(acm, record, domain)
+            arn = self._find_certificate(context, acm, record, domain)
             if arn is None:
                 answer = acm.request_certificate(
                     DomainName=domain,
                     ValidationMethod="DNS",
+                    IdempotencyToken=_idempotency_token(domain),
                     Tags=[{"Key": PROJECT_TAG_KEY, "Value": PROJECT_TAG_VALUE}],
                 )
                 arn = answer["CertificateArn"]
@@ -685,9 +743,13 @@ class AwsStage:
         context.out.line(f"The certificate for {domain} is issued.")
 
     def _find_certificate(
-        self, acm: ACMClient, record: Mapping[str, object], domain: str
+        self, context: Context, acm: ACMClient, record: Mapping[str, object], domain: str
     ) -> str | None:
         """Return the certificate's ARN: the record's, else the one tagged as the instance's.
+
+        A recorded certificate that is gone, or is neither pending nor issued (such as one whose
+        validation timed out), is forgotten, and the search runs; one that is still there is
+        left for the owner to delete.
 
         Raises:
             ClientError: AWS refused, other than to say that the recorded one is gone.
@@ -695,12 +757,19 @@ class AwsStage:
         recorded = record.get(CERTIFICATE_ARN)
         if isinstance(recorded, str) and recorded:
             try:
-                acm.describe_certificate(CertificateArn=recorded)
+                answer = acm.describe_certificate(CertificateArn=recorded)
             except ClientError as error:
                 if _code(error) != "ResourceNotFoundException":
                     raise
             else:
-                return recorded
+                status = answer["Certificate"].get("Status", "")
+                if status in CERTIFICATE_STATUSES:
+                    return recorded
+                context.out.line(
+                    f"The recorded certificate {recorded} is {status}, so a new one is found or"
+                    " requested. The old one is left for you to delete, in ACM's console or with"
+                    f" `aws acm delete-certificate --certificate-arn {recorded}`."
+                )
         candidates: list[str] = []
         token: str | None = None
         while True:
@@ -794,14 +863,22 @@ class AwsStage:
     def state(self, context: Context) -> StageReport:
         """Say whether the policies, the stacks, the role and the certificate are all there.
 
-        It reads only. With no account recorded, the stage has not run.
+        It reads only. With no account recorded, the stage has not run; signed in to another
+        account than the recorded one, it reads nothing of that account.
 
         Raises:
+            CheckRefused: The profile cannot sign in.
             ProviderRefused: AWS refused a read.
         """
         account = context.saved.account_id
         if account is None:
             return self._not_done("Not run yet.")
+        current = self._account(context)
+        if current != account:
+            return self._not_done(
+                f"As {_profile_words(context)}, AWS signs in to the account {current}, but this"
+                f" instance was set up in the account {account}."
+            )
         with _refusals(STAGE_NAME):
             missing = (
                 self._missing_policy(context, account)

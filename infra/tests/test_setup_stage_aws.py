@@ -22,6 +22,7 @@ from urllib.parse import quote
 
 import pytest
 from botocore.exceptions import (
+    EndpointConnectionError,
     NoCredentialsError,
     ProfileNotFound,
     SSOTokenLoadError,
@@ -55,7 +56,7 @@ from itinerarywatch_setup.providers import (
     Providers,
 )
 from itinerarywatch_setup.saved import SavedState
-from itinerarywatch_setup.stage_aws import STAGE
+from itinerarywatch_setup.stage_aws import STAGE, _document
 from itinerarywatch_setup.stages import Context, StageState
 from tests.setup_fakes import (
     DnsWrite,
@@ -111,6 +112,8 @@ FORK_REPOSITORY_ID = 8484
 WHEN = datetime(2026, 1, 1, tzinfo=UTC)
 CDK = ["npx", "--yes", f"aws-cdk@{CDK_CLI_VERSION}"]
 LAMBDA_NEEDED = 108
+# `sha256(b"api.example.com").hexdigest()[:32]`, written out so that the derivation is pinned.
+IDEMPOTENCY_TOKEN = "d0c43d3885064d9aeb470214a914a43b"  # noqa: S105 - A hash, no secret.
 
 
 def policy_arn(name: str, account: str = ACCOUNT) -> str:
@@ -333,8 +336,10 @@ def policy_document_is(rig: Rig, name: str, document: object, version: str = "v1
     """Queue GetPolicyVersion's answer, the document URL-encoded as IAM sends it.
 
     https://docs.aws.amazon.com/IAM/latest/APIReference/API_GetPolicyVersion.html says the
-    document is URL-encoded; botocore decodes it to a dict, which its stubbed answers cannot hold
-    (the model says a string), so the stage is given the string, as it MUST accept.
+    document is URL-encoded. botocore's `json_decode_policies` handler decodes it after the call,
+    and runs on a `Stubber`'s answers too, so the stage is given a dict here, as from AWS. The
+    stage's reading of a string is tested directly, in
+    `test_a_url_encoded_document_string_is_read_as_its_json`.
     """
     rig.stub("iam").add_response(
         "get_policy_version",
@@ -640,11 +645,20 @@ def certificate_tags(rig: Rig, arn: str, *, project: str | None) -> None:
 
 
 def certificate_requested(rig: Rig) -> None:
-    """Queue RequestCertificate's answer (https://docs.aws.amazon.com/acm/latest/APIReference/API_RequestCertificate.html)."""
+    """Queue RequestCertificate's answer (https://docs.aws.amazon.com/acm/latest/APIReference/API_RequestCertificate.html).
+
+    Its `IdempotencyToken` is pinned: the first 32 hexadecimal characters of the API domain's
+    SHA-256, within the page's limit of 32 word characters.
+    """
     rig.stub("acm").add_response(
         "request_certificate",
         {"CertificateArn": CERTIFICATE_ARN},
-        {"DomainName": API_DOMAIN, "ValidationMethod": "DNS", "Tags": [PROJECT_TAG]},
+        {
+            "DomainName": API_DOMAIN,
+            "ValidationMethod": "DNS",
+            "IdempotencyToken": IDEMPOTENCY_TOKEN,
+            "Tags": [PROJECT_TAG],
+        },
     )
 
 
@@ -666,8 +680,15 @@ def certificate_known_and_issued(rig: Rig) -> None:
         certificate_described(rig, "ISSUED")
 
 
-def fork_and_cdk_calls(*, provider_existed: bool = False) -> list[list[str]]:
-    """Return the runner's calls of a run that bootstraps and deploys, as argument lists."""
+def fork_and_cdk_calls(
+    *, provider_existed: bool = False, profile: str | None = None
+) -> list[list[str]]:
+    """Return the runner's calls of a run that bootstraps and deploys, as argument lists.
+
+    With a profile, both CDK calls end in `--profile <name>`: the CDK CLI ranks exported AWS keys
+    above `AWS_PROFILE`, so the flag is what makes it act as the account the guard checked.
+    """
+    profile_args = ["--profile", profile] if profile is not None else []
     deploy = [
         *CDK,
         "deploy",
@@ -680,6 +701,7 @@ def fork_and_cdk_calls(*, provider_existed: bool = False) -> list[list[str]]:
     ]
     if provider_existed:
         deploy += ["-c", "githubOidcProviderExists=true"]
+    deploy += profile_args
     return [
         ["git", "remote", "get-url", "origin"],
         ["gh", "api", "--method", "GET", FORK_PATH],
@@ -697,6 +719,7 @@ def fork_and_cdk_calls(*, provider_existed: bool = False) -> list[list[str]]:
             EXEC_2_ARN,
             "--tags",
             "project=itinerarywatch",
+            *profile_args,
         ],
         deploy,
     ]
@@ -1027,6 +1050,42 @@ def test_check_gives_the_lambda_reads_refusal_as_exit_6(tmp_path: Path) -> None:
     assert "AccessDeniedException" in refusal.value.words
 
 
+def endpoint_unreachable(rig: Rig, service: str, method: str, url: str) -> None:
+    """Make the service's `method` fail as botocore does when it cannot reach the endpoint."""
+
+    def unreachable(**_kwargs: object) -> None:
+        raise EndpointConnectionError(endpoint_url=url)
+
+    setattr(rig.fake.client(service), method, unreachable)
+
+
+def test_botocores_own_failure_in_a_step_is_exit_6_naming_its_class(tmp_path: Path) -> None:
+    """`EndpointConnectionError` is AWS's refusal of the step, with its class and words."""
+    rig = make_rig(tmp_path, account_id=ACCOUNT)
+    identity(rig)
+    endpoint_unreachable(
+        rig, "lambda", "get_account_settings", "https://lambda.eu-west-1.amazonaws.com/"
+    )
+    with pytest.raises(ProviderRefused) as refusal:
+        STAGE.check(rig.context)
+    assert refusal.value.code is ExitCode.PROVIDER_REFUSED
+    assert refusal.value.provider == "AWS"
+    assert refusal.value.step == "lambda-limit"
+    assert refusal.value.words.startswith("EndpointConnectionError: ")
+    assert "lambda.eu-west-1.amazonaws.com" in refusal.value.words
+    rig.fake.assert_no_pending()
+
+
+def test_botocores_own_failure_reading_the_identity_is_exit_6(tmp_path: Path) -> None:
+    """The identity's read is a step too: `identity`, and not a sign-in to fix."""
+    rig = make_rig(tmp_path)
+    endpoint_unreachable(rig, "sts", "get_caller_identity", "https://sts.eu-west-1.amazonaws.com/")
+    with pytest.raises(ProviderRefused) as refusal:
+        STAGE.check(rig.context)
+    assert refusal.value.step == "identity"
+    assert "EndpointConnectionError" in refusal.value.words
+
+
 # -- run, a first time ---------------------------------------------------------------------------
 
 
@@ -1110,14 +1169,25 @@ def test_the_cdk_cli_is_given_the_region_the_fork_and_no_profile_when_none_is_se
 
 
 def test_the_cdk_cli_is_given_the_profile_when_one_is_set(tmp_path: Path) -> None:
-    """`AWS_PROFILE` is the owner's profile, for both calls."""
+    """`AWS_PROFILE` and `--profile` are the owner's profile, for both calls, exactly."""
     rig = make_rig(tmp_path, profile=PROFILE)
     queue_first_run(rig)
     STAGE.run(rig.context)
+    assert calls(rig) == fork_and_cdk_calls(profile=PROFILE)
     for call in rig.cdk_calls():
         assert call.env is not None
         assert call.env["AWS_PROFILE"] == PROFILE
     assert rig.fake.profiles == [PROFILE]
+    rig.fake.assert_no_pending()
+
+
+def test_the_cdk_cli_is_given_no_profile_flag_when_none_is_set(tmp_path: Path) -> None:
+    """With boto3's default chain, the CDK CLI's own default chain is the same one."""
+    rig = make_rig(tmp_path)
+    queue_first_run(rig)
+    STAGE.run(rig.context)
+    for call in rig.cdk_calls():
+        assert "--profile" not in call.args
 
 
 def test_the_bootstrap_has_no_custom_permissions_boundary(tmp_path: Path) -> None:
@@ -1179,6 +1249,37 @@ def test_run_stops_before_the_policies_when_the_fork_is_the_upstream(tmp_path: P
         STAGE.run(rig.context)
     rig.fake.assert_no_pending()
     assert rig.cdk_calls() == []
+
+
+def test_run_refused_at_the_fork_on_a_new_account_records_no_account(tmp_path: Path) -> None:
+    """The account is recorded just before the first write: a refused fork fixes none (D168)."""
+    rig = make_rig(tmp_path, origin="https://gitlab.com/example-owner/itinerarywatch.git")
+    identity(rig)
+    nothing_of_another_instance(rig)
+    with pytest.raises(CheckRefused):
+        STAGE.run(rig.context)
+    rig.fake.assert_no_pending()
+    assert rig.context.saved.account_id is None
+    assert not rig.context.saved_path.exists()
+
+
+def test_run_records_the_account_before_its_first_write(tmp_path: Path) -> None:
+    """A first run whose first `CreatePolicy` is refused has already saved the account."""
+    rig = make_rig(tmp_path)
+    identity(rig)
+    nothing_of_another_instance(rig)
+    policy_absent(rig, PERMISSIONS_BOUNDARY_NAME)
+    client_error(
+        rig.stub("iam"),
+        "create_policy",
+        "LimitExceeded",
+        "Cannot exceed quota for PoliciesPerAccount: 1500",
+        status=409,
+    )
+    with pytest.raises(ProviderRefused):
+        STAGE.run(rig.context)
+    rig.fake.assert_no_pending()
+    assert rig.saved_on_disk().account_id == ACCOUNT
 
 
 # -- run, the policies ---------------------------------------------------------------------------
@@ -1312,6 +1413,14 @@ def test_a_policy_with_the_same_document_in_other_spacing_and_order_is_left_alon
     finish_after_the_policies(rig)
     STAGE.run(rig.context)
     rig.fake.assert_no_pending()
+
+
+def test_a_url_encoded_document_string_is_read_as_its_json() -> None:
+    """`_document`'s string branch: URL-decoded, then parsed; a dict is returned as it is."""
+    document = expected_document(CFN_EXEC_POLICY_NAME)
+    assert _document(quote(json.dumps(document))) == document
+    assert _document(document) is document
+    assert _document("not%20JSON") == "not%20JSON"
 
 
 def test_a_policy_is_read_at_its_default_version(tmp_path: Path) -> None:
@@ -1633,6 +1742,58 @@ def test_a_deploy_role_stack_with_no_output_is_exit_6(tmp_path: Path) -> None:
     rig.fake.assert_no_pending()
 
 
+def test_a_deploy_role_in_another_account_is_refused_with_exit_3(tmp_path: Path) -> None:
+    """The role's ARN names another account than the guarded one: the CDK CLI acted as it."""
+    rig = make_rig(tmp_path, account_id=ACCOUNT, record={"oidc_provider_existed": False})
+    to_the_provider_decision(rig)
+    other_role = f"arn:aws:iam::{OTHER_ACCOUNT}:role/itinerarywatch-deploy-role-example"
+    stack_is(rig, DEPLOY_ROLE_STACK, "CREATE_COMPLETE", outputs={"DeployRoleArn": other_role})
+    with pytest.raises(CheckRefused) as refusal:
+        STAGE.run(rig.context)
+    assert refusal.value.code is ExitCode.REFUSED
+    message = str(refusal.value)
+    assert OTHER_ACCOUNT in message
+    assert ACCOUNT in message
+    assert "AWS_ACCESS_KEY_ID" in message
+    assert "deploy_role_arn" not in rig.record()
+    rig.fake.assert_no_pending()
+    assert_lines_capitalized(message)
+
+
+def test_a_deploy_role_the_cdk_cli_printed_in_another_account_is_refused(tmp_path: Path) -> None:
+    """The CDK CLI prints the stack's outputs as `<stack>.<key> = <value>`; its account counts.
+
+    The stage's own read is made as the profile, so it cannot see a deploy into another account;
+    the CDK CLI's printed output can.
+    """
+    rig = make_rig(tmp_path, account_id=ACCOUNT, record={"oidc_provider_existed": False})
+    to_the_provider_decision(rig)
+    other_role = f"arn:aws:iam::{OTHER_ACCOUNT}:role/itinerarywatch-deploy-role-example"
+    rig.runner.answer(
+        [*CDK, "deploy"],
+        stdout=f"Outputs:\n{DEPLOY_ROLE_STACK}.DeployRoleArn = {other_role}\n",
+    )
+    with pytest.raises(CheckRefused) as refusal:
+        STAGE.run(rig.context)
+    assert OTHER_ACCOUNT in str(refusal.value)
+    assert "deploy_role_arn" not in rig.record()
+    rig.fake.assert_no_pending()
+
+
+def test_a_deploy_role_the_cdk_cli_printed_in_the_guarded_account_passes(tmp_path: Path) -> None:
+    """The same printed output in the guarded account is the expected case."""
+    rig = make_rig(tmp_path, account_id=ACCOUNT, record={"oidc_provider_existed": False})
+    to_the_provider_decision(rig)
+    finish_after_the_deploy_role(rig)
+    rig.runner.answer(
+        [*CDK, "deploy"],
+        stdout=f"Outputs:\n{DEPLOY_ROLE_STACK}.DeployRoleArn = {DEPLOY_ROLE_ARN}\n",
+    )
+    STAGE.run(rig.context)
+    assert rig.record()["deploy_role_arn"] == DEPLOY_ROLE_ARN
+    rig.fake.assert_no_pending()
+
+
 def test_the_cdk_clis_refusal_of_the_deploy_is_exit_6_with_its_words(tmp_path: Path) -> None:
     """The step is `deploy-role`."""
     rig = make_rig(tmp_path, account_id=ACCOUNT, record={"oidc_provider_existed": False})
@@ -1761,6 +1922,36 @@ def test_a_certificate_the_record_names_that_is_gone_is_forgotten_and_searched_f
     rig.fake.assert_no_pending()
     assert rig.record()["certificate_arn"] == CERTIFICATE_ARN
     assert rig.record()["api_certificate_id"] == CERTIFICATE_ID
+
+
+@pytest.mark.parametrize(
+    "status", ["VALIDATION_TIMED_OUT", "FAILED", "EXPIRED", "REVOKED", "INACTIVE"]
+)
+def test_a_recorded_certificate_neither_pending_nor_issued_is_forgotten_and_replaced(
+    status: str, tmp_path: Path
+) -> None:
+    """It is left for the owner to delete, named by its ARN, and a new one is requested.
+
+    Each status is one of DescribeCertificate's `Status` values
+    (https://docs.aws.amazon.com/acm/latest/APIReference/API_CertificateDetail.html).
+    """
+    stale = OTHER_CERTIFICATE_ARN
+    rig = make_rig(
+        tmp_path,
+        account_id=ACCOUNT,
+        record={"oidc_provider_existed": False, "certificate_arn": stale},
+    )
+    up_to_the_certificate(rig)
+    certificate_described(rig, status, arn=stale)
+    certificate_new_and_issued(rig)
+    STAGE.run(rig.context)
+    rig.fake.assert_no_pending()
+    assert rig.record()["certificate_arn"] == CERTIFICATE_ARN
+    assert rig.record()["api_certificate_id"] == CERTIFICATE_ID
+    (line,) = [line for line in rig.lines().splitlines() if stale in line]
+    assert status in line
+    assert "delete" in line
+    assert_lines_capitalized(rig.lines())
 
 
 def test_a_certificate_with_the_projects_tag_is_found_by_search_and_not_requested(
@@ -2082,7 +2273,8 @@ def test_a_run_after_a_run_that_stopped_takes_up_from_its_record(tmp_path: Path)
 
 
 def queue_state(rig: Rig, *, certificate: str = "ISSUED") -> None:
-    """Queue `state`'s reads: policies, the two stacks, the service-linked role, the certificate."""
+    """Queue `state`'s reads: the identity, the policies, the stacks, the role, the certificate."""
+    identity(rig)
     for name in POLICY_NAMES:
         policy_exists(rig, name)
     stack_is(rig, TOOLKIT_STACK, "CREATE_COMPLETE")
@@ -2100,6 +2292,20 @@ def test_state_with_no_account_recorded_is_not_done_and_reads_nothing(tmp_path: 
     assert "Not run yet" in report.detail
     rig.fake.assert_no_pending()
     assert rig.runner.calls == []
+
+
+def test_state_in_another_account_than_the_recorded_one_is_not_done_naming_both(
+    tmp_path: Path,
+) -> None:
+    """The identity is read first; another account is named, and nothing of it is read."""
+    rig = make_rig(tmp_path, account_id=ACCOUNT, record=COMPLETE_RECORD)
+    identity(rig, OTHER_ACCOUNT)
+    report = STAGE.state(rig.context)
+    assert report.state is StageState.NOT_DONE
+    assert ACCOUNT in report.detail
+    assert OTHER_ACCOUNT in report.detail
+    assert report.detail[0].isupper()
+    rig.fake.assert_no_pending()
 
 
 def test_state_is_done_when_everything_is_there_and_the_certificate_is_issued(
@@ -2129,6 +2335,7 @@ def test_state_is_not_done_naming_the_certificate_when_it_is_still_pending(tmp_p
 def test_state_is_not_done_when_the_record_names_no_certificate(tmp_path: Path) -> None:
     """A run that never reached the certificate is not done, and the detail says the certificate."""
     rig = make_rig(tmp_path, account_id=ACCOUNT, record={"oidc_provider_existed": False})
+    identity(rig)
     for name in POLICY_NAMES:
         policy_exists(rig, name)
     stack_is(rig, TOOLKIT_STACK, "CREATE_COMPLETE")

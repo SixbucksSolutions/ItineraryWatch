@@ -6,6 +6,8 @@ RFC 2119 keywords; the capitals are load-bearing.
   its three GitHub keys, and `aws` runs before `github` (D179, 1). The `github` stage reuses it.
 - **A repository that is not a fork, or is the upstream itself, MUST be refused with exit 3**, so
   that no role the command makes trusts the upstream.
+- **A refusal MUST NOT print a credential from `origin`**: a URL's user-info, such as a token
+  before `@`, is removed before the URL is named (D168).
 - **The keys are GitHub's, in GitHub's case**: the role's trust compares the subject case for case
   (docs/setup.md 3.1), so the name is `full_name` as GitHub gives it, never as `origin` spells it.
 """
@@ -46,6 +48,19 @@ class Fork:
     repository_id: str
 
 
+def without_user_info(url: str) -> str:
+    """Return `url` with any user-info removed from its authority, such as `user:token@`.
+
+    A URL with `://` loses everything up to the last `@` before the first `/` after it; the form
+    `git@host:path` holds a user name only, and is returned as it is.
+    """
+    scheme, separator, rest = url.partition("://")
+    if not separator:
+        return url
+    authority, slash, path = rest.partition("/")
+    return f"{scheme}{separator}{authority.rpartition('@')[2]}{slash}{path}"
+
+
 def origin_repository(url: str) -> tuple[str, str]:
     """Return the owner and the name of a GitHub remote's URL.
 
@@ -54,8 +69,9 @@ def origin_repository(url: str) -> tuple[str, str]:
     """
     match = _REMOTE_PATTERN.fullmatch(url.strip())
     if match is None:
+        named = without_user_info(url.strip())
         message = (
-            f"The clone's origin, {url.strip()!r}, is not a GitHub repository. Run the command from"
+            f"The clone's origin, {named!r}, is not a GitHub repository. Run the command from"
             " infra/ of a clone of your fork on GitHub."
         )
         raise CheckRefused(message)
