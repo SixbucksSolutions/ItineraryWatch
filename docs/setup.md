@@ -883,8 +883,9 @@ an email code; Password on.** Other sign-in methods MAY stay off.
 **An instance with no open registration (D3) MUST set its sign-up mode to Invite-only** (Clerk's
 `restricted` mode): in the sidebar, Users, then under Configure, Access mode (once named
 Restrictions), then Invite-only, with no allowlist (D114). Sign-up is then possible only through an
-invitation's link. **Hobby offers it**: the first fresh instance set up from this guide
-(E0.9-T05-S01, 2026-12-12) chose it on Hobby with no upgrade asked. **Expect** three choices,
+invitation's link. **Whether Hobby offers it is not proved**: the first fresh instance set up
+from this guide (E0.9-T05-S01, 2026-12-12) chose it with no upgrade asked, but its application was
+made in a Clerk workspace already on a paid plan. **Expect** three choices,
 Waitlist, Invite-only and Open, with Invite-only shown selected once chosen.
 
 ### 5.5 The session token's claims, and the instance's four Clerk values
