@@ -3623,3 +3623,6 @@ the epic's part 2 was met; the record is part 2 of `docs/runs/v0.9-owner-and-sel
   about 5:00 to 5:15am EST and no later than 7:00am, with the subject `ItineraryWatch: 1 search
   alert on 2026-12-14`.
 - **Until then the cause is likely, not proved**: the 2026-12-14 alert arriving proves it.
+- **Terry, 2026-12-13: "Yes, card it in Backlog"**: ItineraryWatch SHOULD lower-case every
+  address it stores or sends to, and every address verified in SES SHOULD be the lower-case form.
+  It is card #103, built only once the 2026-12-14 alert proves the cause.
