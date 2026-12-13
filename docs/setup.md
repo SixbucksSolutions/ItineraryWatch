@@ -762,7 +762,8 @@ Account details, Account name.
    links to them, is not the one this guide uses. **Name it** `itinerarywatch-dns`: the name is
    only a label, and section 9.9 deletes it by it. Under Zone Resources: Include, Specific zone,
    **the instance's zone only**. Nothing else is added. Continue to summary, then Create Token.
-   **Expect** the token's value, shown once.
+   **Expect** the token's value, shown once. A token opened later to edit shows its rights as
+   Policies, a Zone policy and an Account policy, not as Zone Resources.
 2. **Store it only as the fork's repository secret `CLOUDFLARE_API_TOKEN`**: not in a file, a
    message, a note or a password manager an agent can read. `gh` prompts for it, so that it is in
    no command line or shell history. PowerShell and bash:
@@ -1312,12 +1313,25 @@ day the last check did not.
 **This removes everything sections 1 to 8 made, in an order that leaves nothing able to deploy or
 send while it runs.** It MUST be run in order. **The data table's history is deleted with it, and
 cannot be brought back.** Run the AWS steps in one window, from the clone's root, after section
-2.2's commands, as the new account's administrator.
+2.2's commands, as the new account's administrator. **A window opened since MUST first set
+`AWS_PROFILE` to the new account's profile and run section 2.2's commands again**, whose first line
+MUST show the new account's id: **every instance's resources have the same names**, so a command
+run as another instance's account deletes that instance's. **Before each AWS step, `aws sts
+get-caller-identity` SHOULD be run again** and its id compared (E0.9-T05-S01).
 
 ### 9.1 Stop the deploys
 
 **On the fork: Settings, then Actions, then General, then Disable actions**, and Save. **Expect** the
-Actions tab to say that Actions are disabled, so no push deploys while the rest runs.
+Actions tab to say that Actions are disabled, so no push deploys while the rest runs. Or, with the
+fork's `owner/name`, which MUST NOT be the upstream's, PowerShell and bash:
+
+```bash
+gh api repos/example-owner/ItineraryWatch --jq .fork
+gh api --method PUT repos/example-owner/ItineraryWatch/actions/permissions -F enabled=false
+gh api repos/example-owner/ItineraryWatch/actions/permissions --jq .enabled
+```
+
+**Expect `true`**, that it is a fork, **then `false`**.
 
 ### 9.2 Delete the application stack
 
@@ -1428,7 +1442,41 @@ aws ecr describe-repositories --region "$REGION" --query "repositories[?starts_w
 - **Expect the wait to return with no output.**
 - **The last two lines list what the bootstrap left behind**, which CDK keeps when its stack is
   deleted. **A bucket listed**, `cdk-<qualifier>-assets-<account>-<region>`, is versioned: in S3's
-  console, select it, then Empty, and confirm; then Delete, and confirm. **A repository listed** is
+  console, signed in to the new account, select it, then Empty, and confirm; then Delete, and
+  confirm. Or, from the command line, which needs no console sign-in to the member account; it
+  removes every version, then the bucket, and its last line MUST print `0`. PowerShell:
+
+  ```powershell
+  $Bucket = aws s3api list-buckets --query "Buckets[?starts_with(Name, 'cdk-$Qualifier-assets-')].Name | [0]" --output text
+  $Bucket.StartsWith("cdk-$Qualifier-assets-")
+  do {
+    $Page = aws s3api list-object-versions --bucket $Bucket --max-items 1000 --output json | ConvertFrom-Json
+    $Objects = @(@($Page.Versions) + @($Page.DeleteMarkers) | Where-Object { $_ } | ForEach-Object { @{ Key = $_.Key; VersionId = $_.VersionId } })
+    if ($Objects.Count -gt 0) {
+      @{ Objects = $Objects; Quiet = $true } | ConvertTo-Json -Depth 3 -Compress | Set-Content -Encoding ascii iw-delete.json
+      aws s3api delete-objects --bucket $Bucket --delete file://iw-delete.json
+    }
+  } while ($Objects.Count -gt 0)
+  Remove-Item iw-delete.json -ErrorAction SilentlyContinue
+  aws s3api delete-bucket --bucket $Bucket
+  (aws s3api list-buckets --query "Buckets[?starts_with(Name, 'cdk-$Qualifier-')].Name" --output json | ConvertFrom-Json).Count
+  ```
+
+  **The bucket's name MUST be read with `--output text`, as here, and the second line MUST print
+  `True` before the loop runs**: PowerShell 7's `ConvertFrom-Json` returns a list of one as its one
+  string, which `[0]` cuts to one character. Bash:
+
+  ```bash
+  BUCKET=$(aws s3api list-buckets --query "Buckets[?starts_with(Name, 'cdk-${QUALIFIER}-assets-')].Name | [0]" --output text)
+  while :; do
+    OBJECTS=$(aws s3api list-object-versions --bucket "$BUCKET" --max-items 1000 --output json | jq -c '{Objects: [(.Versions // [])[], (.DeleteMarkers // [])[] | {Key, VersionId}], Quiet: true}')
+    [ "$(jq '.Objects | length' <<<"$OBJECTS")" -eq 0 ] && break
+    aws s3api delete-objects --bucket "$BUCKET" --delete "$OBJECTS"
+  done
+  aws s3api delete-bucket --bucket "$BUCKET"
+  ```
+
+  **A repository listed** is
   deleted with `aws ecr delete-repository --repository-name <its name> --force --region <region>`.
   Run the two lines again: **expect both to print nothing.**
 
@@ -1475,18 +1523,27 @@ deletion began, is deleted with `aws logs delete-log-group --log-group-name <its
    it gone from the list, with its custom domain.
 2. **The DNS records** this guide added, in the zone's DNS, Records: the `api` CNAME, the
    certificate's validation CNAME, the three SES DKIM CNAMEs, `_dmarc`, Clerk's five CNAMEs, and any
-   A, AAAA or CNAME still at the apex. Delete each.
+   A, AAAA or CNAME still at the apex. Delete each. **A domain that serves nothing else MAY instead
+   lose its whole zone**: the zone's Overview, then Advanced Actions, then Remove from Cloudflare,
+   with the account named at the top checked first. **A copy of the zone left in another account**
+   (section 1.3, step 4) SHOULD be removed the same way, once its name is checked letter by letter,
+   since that account MAY hold another instance's zone.
 3. **Email Routing**, if section 4.5 set it up: its rules, then disable it, which removes its
    records.
-4. **The two API tokens**: My Profile, then API Tokens, then delete each.
+4. **The two API tokens**: My Profile, then API Tokens, then delete each, by name. **They MUST be
+   deleted even if the account is**: they are User API tokens, your sign-in's and not the
+   account's, so deleting the account leaves them.
 5. **The domain**: Domain Registration, then Manage Domains, then the domain, with **auto-renew
-   turned off**, so that it lapses at the end of its term. The Cloudflare account MAY then be
-   deleted, once nothing else of yours is in it.
+   turned off**, so that it lapses at the end of its term; a domain registered elsewhere, at its
+   registrar, or kept, with its name servers pointed where you want it served. The Cloudflare
+   account MAY then be deleted, once nothing else of yours is in it.
 
 ### 9.10 Clerk and Google
 
-1. **Clerk**: the application's settings, then Delete application, and confirm. **Expect** it gone
-   from the dashboard's list, with its users.
+1. **Clerk**: in the sidebar, Configure, then Settings, then under Application (not Instance),
+   Settings; at the page's foot, Danger zone, then Delete application, and confirm. **Check its
+   "Created on" date or name first** when the dashboard holds another instance's application.
+   **Expect** it gone from the dashboard's list, with its users.
 2. **Google**, if section 5.3 was done: delete the OAuth client, or the whole Google Cloud project.
 
 ### 9.11 GitHub
@@ -1497,11 +1554,33 @@ confirm with its name. Its secrets, variable and logs go with it. **Expect** its
 ### 9.12 The AWS account
 
 **Close the member account**: in the management account's AWS Organizations console, AWS accounts,
-then the account, then Close, and confirm. **Expect** its status to read Suspended; AWS deletes what
-is left in it after its post-closure period.
+then the account, then Close, and confirm. **Expect** its status to read Suspended or Closed; AWS
+deletes what is left in it after its post-closure period. Or from the command line, as the
+management account, with the member account's id in `$AccountId` from section 2.2's commands. Its
+third line MUST name the new account, or nothing more is run. PowerShell:
+
+```powershell
+Remove-Item Env:AWS_PROFILE
+aws sts get-caller-identity --query Account --output text
+aws organizations describe-account --account-id $AccountId --query "Account.[Name,Status]" --output text
+aws organizations close-account --account-id $AccountId
+aws organizations describe-account --account-id $AccountId --query Account.State --output text
+```
+
+**Expect** the management account's id, then the new account's name and `ACTIVE`, then nothing, then
+`PENDING_CLOSURE`, `SUSPENDED` or `CLOSED`.
 
 ### 9.13 Your computer
 
 **Delete what this guide left on your computer**: `itinerarywatch-instance.json` and
 `clerk-public-key.pem` in your home folder, step 2.5's scratch folder, the clone, and the AWS CLI's
-profile for the closed account.
+profile for the closed account. A PowerShell window that no longer holds `$Policies` finds step
+2.5's folder by its contents:
+
+```powershell
+Get-ChildItem ([System.IO.Path]::GetTempPath()) -Directory | Where-Object { Test-Path (Join-Path $_.FullName "itinerarywatch-boundary.json") } | Remove-Item -Recurse -Force
+```
+
+**The CLI has no command to delete a profile**: its `[profile <name>]` block, the header and the
+lines under it to the next `[`, is deleted from `~/.aws/config` in an editor, and a `[<name>]` block
+from `~/.aws/credentials` if one is there. **Expect** `aws configure list-profiles` not to list it.

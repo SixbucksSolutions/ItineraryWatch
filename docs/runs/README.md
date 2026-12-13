@@ -4,12 +4,14 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 This folder holds the records of the runs:
 
-- [`v0.9-owner-and-self-hosting.md`](v0.9-owner-and-self-hosting.md): part 1 of the demo of v0.9's
+- [`v0.9-owner-and-self-hosting.md`](v0.9-owner-and-self-hosting.md): the demo of v0.9's
   owner and self-hosting, on 2026-12-12: Terry on `/admin` with his real searches and each line's
   use, a throwaway watch failing there as `empty_unconfirmed`, the reminder changed and set back, a
   line paused and resumed, and a second user who is not an admin getting the one 404, with the next
-  day's alert email and the throwaway's removal to be filled in from 2026-12-13, and part 2 (a
-  fresh instance) to be added by T05 (E0.9-T04-S01, [docs/epics/v0.9.md](../epics/v0.9.md)).
+  day's alert email and the throwaway's removal to be filled in from 2026-12-13 (E0.9-T04-S01); and
+  part 2, Terry setting up a fresh instance from `docs/setup.md` alone in new accounts the same day,
+  every hand step and gap, its five pass criteria met, and its teardown (E0.9-T05-S01,
+  [docs/epics/v0.9.md](../epics/v0.9.md)).
 - [`v0.8-web-app.md`](v0.8-web-app.md): the demo of v0.8's web app, on 2026-12-06 UTC: Terry's
   Google sign-in at `itinerarywatch.com`, his real watch, a throwaway watch made, renamed and
   removed, his time zone set from the browser's, the rehearsal's steps 1 and 2 and the notifier's
