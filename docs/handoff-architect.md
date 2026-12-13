@@ -161,6 +161,12 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 
 ## Next
 
+- **v0.10 Setup in one command is laid out and approved** (2026-12-13, about 4:05pm EST): its six
+  questions settled with Terry (D165 to D171, Clerk researched in
+  [docs/research/clerk-setup.md](research/clerk-setup.md)), [docs/epics/v0.10.md](epics/v0.10.md)
+  proposed (D172) and approved (D173), twelve stories in four turns. **T01 starts at once, on
+  Terry's word, before v0.9's acceptance**; its S04 (#103) waits on the 2026-12-14 alert. v0.9's
+  step 6 is still due on 2026-12-14 ([docs/handoff-v0.9-to-v0.10.md](handoff-v0.9-to-v0.10.md)).
 - **Read [docs/handoff-v0.9-to-v0.10.md](handoff-v0.9-to-v0.10.md) first when starting v0.10**:
   v0.9's end (demo step 6 on 2026-12-14, D164), the Backlog cards #100 to #103, and v0.10, setup in
   one command (D161): what Terry asked for, what the architect told him it could promise, what the

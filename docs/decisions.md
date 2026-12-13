@@ -3671,7 +3671,7 @@ architect's recommendation.
 
 ## D167: The command takes its values as flags, a JSON file or both, with help at every level
 
-**Terry, 2026-12-13 at about 3:50pm EST**, on v0.10's third question, the values file's shape:
+**Terry, 2026-12-13 at about 3:45pm EST**, on v0.10's third question, the values file's shape:
 "Kind of thinking either use awscli style cmdline args with multi depth help OR a specified JSON
 file, so it's both human and agent friendly." The architect proposed the shape below, after AWS's
 CLI, and Terry answered "Yes, that shape".
@@ -3708,7 +3708,7 @@ CLI, and Terry answered "Yes, that shape".
 
 ## D168: Where the command's credentials come from
 
-**Terry, 2026-12-13 at about 4:00pm EST**, on v0.10's fourth question: "Create-tokens token", the
+**Terry, 2026-12-13 at about 3:55pm EST**, on v0.10's fourth question: "Create-tokens token", the
 architect's recommendation for Cloudflare. The rest is as the architect put it with the question.
 
 - **No credential MAY be passed as a flag, written into the values file, or reach an agent** (D43,
@@ -3737,7 +3737,7 @@ architect's recommendation for Cloudflare. The rest is as the architect put it w
 
 ## D169: Which Backlog cards join v0.10
 
-**Terry, 2026-12-13 at about 4:05pm EST**, on v0.10's fifth question: "Yes, as proposed".
+**Terry, 2026-12-13 at about 3:58pm EST**, on v0.10's fifth question: "Yes, as proposed".
 
 - **Card #101 joins** (D162): the one-command teardown needs `itinerarywatch-cfn-exec-2` to allow
   `lambda:GetEventSourceMapping` on `*` in the instance's region.
@@ -3755,7 +3755,7 @@ architect's recommendation for Cloudflare. The rest is as the architect put it w
 
 ## D170: v0.10 is proved by a throwaway walk that reuses Terry's Cloudflare account and Clerk workspace
 
-**Terry, 2026-12-13 at about 4:10pm EST**, on v0.10's sixth question: "Throwaway, reuse accounts",
+**Terry, 2026-12-13 at about 3:59pm EST**, on v0.10's sixth question: "Throwaway, reuse accounts",
 the architect's recommendation.
 
 - **Before any Clerk story is built, Terry runs `clerk config schema --instance prod` on his own
@@ -3782,7 +3782,7 @@ the architect's recommendation.
 
 ## D171: Setup in one command is best effort, and MUST work for Terry's own accounts
 
-**Terry, 2026-12-13 at about 4:15pm EST**, while the architect drafted v0.10: "We are just going
+**Terry, 2026-12-13 at about 4:00pm EST**, while the architect drafted v0.10: "We are just going
 for best effort on install. It needs to work _for me_ with _my accounts_. If someone forks and
 default accounts don't have what they need, that's work they need to figure out".
 
@@ -3825,3 +3825,23 @@ default accounts don't have what they need, that's work they need to figure out"
   - **The old guide moves to `docs/setup-by-hand.md`** until the walk proves the command.
 - **Its milestone cap would be 19.75 hours** (D107). **No turn starts until Terry approves it**
   (D18, D42); its turns SHOULD wait for v0.9's acceptance unless Terry says otherwise.
+
+## D173: Epic v0.10 is approved, and T01 starts before v0.9's acceptance
+
+**Terry, 2026-12-13 at about 4:05pm EST**: "approved. Write it up and have an EC2 dev lead work".
+This approves [docs/epics/v0.10.md](epics/v0.10.md) and its plan block as D172 proposed them, with
+every design call in it.
+
+- **T01 starts now**, before v0.9's acceptance, on Terry's word, in place of the epic's "SHOULD wait
+  for v0.9's acceptance". **v0.9 stays open** until its demo step 6 on 2026-12-14 and Terry's word
+  (D164); its epic card #31 stays In Progress beside v0.10's.
+- **E0.10-T01-S04 (#103) still waits on the 2026-12-14 alert proving D164's cause**, so T01 builds
+  S01 to S03 now, and S04 joins T01, or moves to T02, once the alert is in.
+- **v0.10's epic card MUST be in In Progress with the epic's description and its one
+  `agentspace-plan` block, and its twelve stories MUST have cards in Ready For Work**, made by the
+  keeper as Bot (D21). **The `v0.10` milestone starts when the epic card enters In Progress** (D84),
+  with a cap of 19.75 hours (D107): the architect adds it to `scripts/milestones.json` once the
+  keeper gives the cards' numbers.
+- **T01's dev lead starts once the keeper has made T01's plan lease** and given its "GO-AHEAD"; its
+  milestone is added, and its cards move to In Progress, only once it is running and its model and
+  effort are checked (D82, D94).
