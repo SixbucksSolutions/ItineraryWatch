@@ -111,11 +111,16 @@ member account is what this guide was proved with (D147 7), and it is closed in 
 
 ### 1.3 Cloudflare: an account and the domain
 
-**The instance MUST have a Cloudflare account that holds no other instance.** The web app's Worker
-has a fixed name, `itinerarywatch-web` (`web/wrangler.jsonc`), so a second instance's deploy into
-an account that already serves one would replace that instance's web app, and section 9.9's
-teardown would delete it. An account that holds other zones and Workers, none of them an
-instance's, MAY be used.
+**Each instance in a Cloudflare account MUST have a Worker name of its own.** The web app's Worker
+is named by the instance's optional `webWorkerName` (D169), and `itinerarywatch-web` when the key
+is absent (`web/wrangler.jsonc`), so a second instance with the same name, in the same account,
+would have its deploy replace the first one's web app, and section 9.9's teardown would delete it.
+**One Cloudflare account MAY hold more than one instance**, each with its own `webWorkerName` in
+its values (step 2.1). An account that holds other zones and Workers MAY be used, as long as none
+of its Workers has the instance's Worker name. **v0.10's setup command, once it exists, MUST refuse
+to deploy over a Worker of the instance's name that is not its own** (D169). **Until then, before
+the first deploy, the owner MUST look in Workers & Pages for a Worker of that name, and MUST choose
+another `webWorkerName` if one is there.**
 
 1. **Make a Cloudflare account** at <https://dash.cloudflare.com/sign-up>, on its Free plan.
 2. **Register a domain with Cloudflare Registrar**: Domain Registration, then Register Domains,
@@ -130,7 +135,8 @@ instance's, MAY be used.
    minutes and at most a day; the zone's Overview offers to check the nameservers again.
 4. **A zone already in another Cloudflare account MUST be moved to the instance's account**, as in
    E0.9-T05-S01: the web app's Worker can take as its custom domain only a zone in its own
-   account (section 1.3's first paragraph). Add the domain in the instance's account as step 3
+   account (Cloudflare's Custom Domains page: a Custom Domain cannot be created "on a zone you do
+   not own"). Add the domain in the instance's account as step 3
    does, and change the nameservers at the registrar to the pair this account shows, which MAY
    differ from the other account's. Once it is Active here, the other account's copy shows as
    moved, and **SHOULD be deleted there at once**: while both exist, a record added in the wrong
@@ -247,6 +253,11 @@ later sections fill:
 - **The four Clerk keys** keep the example's values until section 5.
 - **`cloudflareZoneId`** keeps the example's value until section 4.
 - **`apiCertificateId` MUST be `null`** until section 7: the example's id names no certificate.
+- **`webWorkerName` is not in the example, and MUST be added when the Cloudflare account already
+  holds a Worker named `itinerarywatch-web`** (section 1.3), as
+  `"webWorkerName": "<a name of its own>"`: 1 to 63 lowercase letters, digits and hyphens, not
+  starting or ending with a hyphen (`infra/README.md`, "The instance's values"). Absent, the Worker
+  is `itinerarywatch-web`.
 
 **The three GitHub keys SHOULD be written by command, not typed**: the deploy role trusts the
 subject they make case for case, and a `githubRepository` typed in another case than GitHub's made
@@ -650,7 +661,8 @@ gh api repos/example-owner/ItineraryWatch/actions/oidc/customization/sub
 
 ### 3.2 The instance's values
 
-**`ITINERARYWATCH_INSTANCE` holds 17 keys, every one required, and no other key MAY be present**:
+**`ITINERARYWATCH_INSTANCE` holds 17 required keys and one optional one, `webWorkerName`, and no
+other key MAY be present**:
 a missing, unknown or malformed key stops synthesis and the web build, naming it
 ([`infra/README.md`](../infra/README.md#the-instances-values) gives each key's checks). **None is a
 secret, and none MAY be one**: the web app's part is built into the page every visitor loads.
@@ -674,6 +686,7 @@ secret, and none MAY be one**: the web app's part is built into the page every v
 | `githubOwnerId` | The fork's owner's numeric id, as a string or a number | Section 1.5 | Section 2.1 |
 | `githubRepositoryId` | The fork's numeric id, as a string or a number | Section 1.5 | Section 2.1 |
 | `bootstrapQualifier` | CDK's bootstrap qualifier, 1 to 10 lowercase letters and digits, such as `example`; it names the bootstrap's bucket, so it MUST be lowercase | Your choice | Section 2.1 |
+| `webWorkerName` | Optional: the web app's Worker's name, 1 to 63 lowercase letters, digits and hyphens, not starting or ending with a hyphen; left out, it is `itinerarywatch-web` | Your choice (section 1.3) | Section 2.1, only when section 1.3 needs it |
 
 ### 3.3 Set the two AWS secrets and the variable
 
@@ -1204,7 +1217,8 @@ git push
    <region>, and its toolkit stack CDKToolkit-<qualifier>.`, the CDK CLI's list of the stack's
    outputs, and the CNAME step naming the record `api.example.com` as created.
 2. **`web`**, only once `deploy` succeeded, builds the web app from the instance's values and
-   deploys it to Cloudflare Workers as `itinerarywatch-web`, on the instance's `domain`. **Expect**
+   deploys it to Cloudflare Workers as `itinerarywatch-web`, or as the instance's `webWorkerName`
+   when it has one, on the instance's `domain`. **Expect**
    its last line, `The web app was deployed.`
 
 - **Green is both jobs succeeded, with no `::notice::` that a step was skipped.** A notice that the
@@ -1544,7 +1558,8 @@ deletion began, is deleted with `aws logs delete-log-group --log-group-name <its
 
 ### 9.9 Cloudflare
 
-1. **The Worker**: Workers & Pages, then `itinerarywatch-web`, then Settings, then Delete. **Expect**
+1. **The Worker**: Workers & Pages, then `itinerarywatch-web`, or the instance's `webWorkerName`
+   when it has one, then Settings, then Delete. **Expect**
    it gone from the list, with its custom domain.
 2. **The DNS records** this guide added, in the zone's DNS, Records: the `api` CNAME, the
    certificate's validation CNAME, the three SES DKIM CNAMEs, `_dmarc`, Clerk's five CNAMEs, and any

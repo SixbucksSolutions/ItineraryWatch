@@ -13,8 +13,9 @@
 // whose mode is `test`, reads no instance: the tests give their own.
 //
 // The build also writes the Worker's configuration, `wrangler.generated.json`, from
-// `wrangler.jsonc` and the instance's `domain`, the Worker's one route (src/worker-config.ts),
-// beside `wrangler.jsonc` and never into `dist/`.
+// `wrangler.jsonc`, the instance's `domain`, the Worker's one route, and its `webWorkerName`, the
+// Worker's name (src/worker-config.ts), beside `wrangler.jsonc` and never into `dist/`. The name is
+// the deploy's: it is kept out of the bundle.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -23,7 +24,7 @@ import { type ConfigEnv, loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
 import { ASSETS_DIR, headersFile } from "./src/headers.ts";
-import { type Instance, INSTANCE_VARIABLE, readInstance } from "./src/instance.ts";
+import { appPart, type Instance, INSTANCE_VARIABLE, readInstance } from "./src/instance.ts";
 import { BASE_CONFIG, WORKER_CONFIG, workerConfig } from "./src/worker-config.ts";
 
 /** Writes Cloudflare's `_headers` into the build output. */
@@ -39,8 +40,8 @@ function cloudflareHeaders(instance: Instance): Plugin {
   };
 }
 
-/** Writes the Worker's configuration, with the instance's domain as its one route. */
-function workerConfiguration(instance: Instance): Plugin {
+/** Writes the Worker's configuration, with the instance's domain as its one route and its name. */
+function workerConfiguration(instance: Instance, workerName: string): Plugin {
   let root = ".";
   return {
     name: "itinerarywatch-worker-config",
@@ -51,7 +52,7 @@ function workerConfiguration(instance: Instance): Plugin {
     },
     closeBundle() {
       const base = readFileSync(join(root, BASE_CONFIG), "utf8");
-      writeFileSync(join(root, WORKER_CONFIG), workerConfig(base, instance.domain));
+      writeFileSync(join(root, WORKER_CONFIG), workerConfig(base, instance.domain, workerName));
     },
   };
 }
@@ -59,17 +60,19 @@ function workerConfiguration(instance: Instance): Plugin {
 export default defineConfig(({ mode }: Readonly<ConfigEnv>) => {
   // `loadEnv` gives the process's variables with this prefix, and Vite exposes none of them to the
   // page: only `VITE_` variables reach `import.meta.env`.
-  const instance =
+  const checked =
     mode === "test"
       ? undefined
       : readInstance(loadEnv(mode, ".", INSTANCE_VARIABLE)[INSTANCE_VARIABLE]);
+  // The Worker's name is the deploy's, so the bundle and `_headers` hold the app's part alone.
+  const instance = checked === undefined ? undefined : appPart(checked);
   return {
     // No `svelte.config.*` file: the plugin's defaults are used, and none is a `.js` file.
     plugins: [
       svelte({ configFile: false }),
-      ...(instance === undefined
+      ...(checked === undefined || instance === undefined
         ? []
-        : [cloudflareHeaders(instance), workerConfiguration(instance)]),
+        : [cloudflareHeaders(instance), workerConfiguration(instance, checked.workerName)]),
     ],
     define: instance === undefined ? {} : { ITINERARYWATCH_WEB_INSTANCE: JSON.stringify(instance) },
     build: {

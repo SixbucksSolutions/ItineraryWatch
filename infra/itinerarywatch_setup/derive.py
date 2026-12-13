@@ -29,6 +29,8 @@ from itinerarywatch_infra.config import (
     KEY_GITHUB_REPOSITORY,
     KEY_GITHUB_REPOSITORY_ID,
     KEY_WEB_ORIGIN,
+    KEY_WEB_WORKER_NAME,
+    OPTIONAL_INSTANCE_KEYS,
     InstanceError,
     parse_instance,
 )
@@ -88,7 +90,7 @@ PLACEHOLDER_DERIVED = DerivedValues(
 
 
 def instance_values(values: OwnerValues, derived: DerivedValues) -> dict[str, object]:
-    """Return the 17 keys, in `INSTANCE_KEYS`' order, unchecked.
+    """Return the 17 keys in `INSTANCE_KEYS`' order, then `webWorkerName`, unchecked.
 
     `derive_instance` is the checked form; `values.check_values` calls this one so that it can
     name a refused value by the owner's key.
@@ -113,23 +115,27 @@ def instance_values(values: OwnerValues, derived: DerivedValues) -> dict[str, ob
         KEY_GITHUB_OWNER_ID: derived.github_owner_id,
         KEY_GITHUB_REPOSITORY_ID: derived.github_repository_id,
         KEY_BOOTSTRAP_QUALIFIER: values.bootstrap_qualifier,
+        KEY_WEB_WORKER_NAME: values.web_worker_name,
     }
-    return {key: result[key] for key in INSTANCE_KEYS}
+    return {key: result[key] for key in (*INSTANCE_KEYS, *OPTIONAL_INSTANCE_KEYS)}
 
 
 def derive_instance(values: OwnerValues, derived: DerivedValues) -> dict[str, object]:
-    """Derive `ITINERARYWATCH_INSTANCE`'s 17 keys and check them as the deploy will.
+    """Derive `ITINERARYWATCH_INSTANCE`'s 17 keys and `webWorkerName`, and check them.
 
-    The issuer and the Frontend API's origin are Clerk's origin; the publishable key is derived
-    from its host by Clerk's rule (`clerk_keys.publishable_key`). There is no `webWorkerName`
-    until E0.10-T01-S03 adds it.
+    They are checked as the deploy and the web build will check them. The issuer and the Frontend
+    API's origin are Clerk's origin; the publishable key is derived from its host by Clerk's rule
+    (`clerk_keys.publishable_key`). `webWorkerName` is always written, from the owner's
+    `web_worker_name`, so that the variable names the Worker even when it is the default
+    (E0.10-T01-S03, D169).
 
     Args:
         values: The owner's values.
         derived: What the stages found or made.
 
     Returns:
-        The 17 keys, in `INSTANCE_KEYS`' order, as `ITINERARYWATCH_INSTANCE` holds them.
+        The 17 keys, in `INSTANCE_KEYS`' order, then `webWorkerName`, as
+        `ITINERARYWATCH_INSTANCE` holds them.
 
     Raises:
         CheckRefused: `itinerarywatch_infra.config.parse_instance` refused the result.

@@ -3885,3 +3885,52 @@ them.
      MUST stop with exit 3 and name the key**, and never change it quietly: at least `domain`,
      `aws_region`, `bootstrap_qualifier`, `api_subdomain` and `web_worker_name`. Changing one is a
      teardown and a new setup.
+
+## D176: What E0.10-T01-S01 settled
+
+**The architect, 2026-12-13**, accepting the T01 dev lead's calls in PR #111 (E0.10-T01-S01, the
+command's frame, merged as 59f1b28 and deployed green), within D167, D172 and D175. Terry MAY
+overrule any of them.
+
+- **`infra/` is now an installed project**, built with `uv_build`, holding `itinerarywatch_infra`
+  and `itinerarywatch_setup`, so that the `itinerarywatch` script imports both; `[tool.uv] package
+  = false` is gone. The CDK app, `app.py`, stays outside the wheel. The deploy and `cdk synth` were
+  proved unchanged by the merge's own deploy.
+- **`python-dateutil` drops to 2.9.0.post0 and `tzdata` leaves the lock**, since botocore requires
+  `python-dateutil<3`; nothing in `infra/` or `scripts/` imports either.
+- **Each stage and teardown step is found by name**, `stage_<name>.py` exposing `STAGE` and
+  `teardown_<name>.py` exposing `STEP`, so that each T02 story adds a module and edits no shared
+  file; a stage not yet built exits 1, naming its story (D175, 3).
+- **A child process gets an empty standard input** and never the Cloudflare token's variable, and on
+  Windows a `.cmd` or `.bat` tool is refused an argument `cmd.exe` would read. **So JSON goes on
+  standard input or in a file, and a CDK CLI call MUST NOT wait for an answer** (`--require-approval
+  never` for the deploy-role stack, E0.10-T02-S01).
+- **`--dry-run` calls neither a stage's check nor its run**, so it makes no provider call; an agent
+  MAY run it.
+- **The values are saved after the locked-key check (D175) and before `check` runs**; a stage's
+  record is saved even when it stops part-way, and a stage is finished only once its run returns.
+- **A refusal of `parse_instance` is matched to the owner's key by its wording**, pinned by a test
+  for every key.
+- **Left for later**: moving `config.py`'s import of `aws_cdk` into `environment()`, which would
+  spare the command jsii's start-up; and **E0.10-T03-S02 MUST clear the stages' records on a
+  teardown**, or a new setup with another region would be refused.
+
+## D177: What E0.10-T01-S03 settled
+
+**The architect, 2026-12-13**, accepting the T01 dev lead's calls in PR #110 (E0.10-T01-S03, a
+configurable Worker name, card #106, merged as 0066980), within D169. Terry MAY overrule any of
+them.
+
+- **`webWorkerName` is the one optional key of `ITINERARYWATCH_INSTANCE`**: absent, the Worker is
+  `itinerarywatch-web`, so that Terry's variable, which has no such key, builds a byte-identical
+  Wrangler configuration; **`null` is refused**, since absence is what means the default.
+- **A Worker's name is 1 to 63 lowercase letters, digits and hyphens, with no hyphen at either
+  end**, narrower than Cloudflare allows, so that it stays a DNS label whatever `workers_dev` is
+  set to; `infra/` and `web/` check it alike.
+- **`instance.example.json` holds no `webWorkerName`**, so that CI builds the path Terry's variable
+  takes; a test proves the example with the key passes on both sides. This departs from the
+  epic's row for E0.10-T01-S03, which listed that file.
+- **The command always writes `webWorkerName`**, from the owner's `web_worker_name`, so that an
+  instance it sets up names its Worker even when it is the default, and config's check is the only
+  one (D167).
+- **The name is kept out of the web bundle**; only the generated Wrangler configuration holds it.

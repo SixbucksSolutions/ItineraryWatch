@@ -291,9 +291,10 @@ def test_a_bad_admin_email_is_refused(bad: str) -> None:
 
 @pytest.mark.parametrize("bad", ["Has_Underscore", "-leading", "trailing-", "", "x" * 64, "UPPER"])
 def test_a_bad_web_worker_name_is_refused(bad: str) -> None:
-    """Cloudflare's rule for a Worker's name: 1 to 63 lowercase letters, digits, inner hyphens."""
-    with pytest.raises(UsageError, match="web_worker_name"):
+    """Config's `webWorkerName` check refuses it, named by the owner's key (E0.10-T01-S03)."""
+    with pytest.raises(UsageError, match="web_worker_name") as caught:
         _resolve(file_values={**REQUIRED, "web_worker_name": bad})
+    assert "webWorkerName" not in str(caught.value)
 
 
 @pytest.mark.parametrize("good", ["a", "x" * 63, "my-worker-2", "9lives"])

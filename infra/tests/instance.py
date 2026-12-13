@@ -9,7 +9,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from app import build
-from itinerarywatch_infra.config import INSTANCE_KEYS, Instance, parse_instance
+from itinerarywatch_infra.config import (
+    INSTANCE_KEYS,
+    OPTIONAL_INSTANCE_KEYS,
+    Instance,
+    parse_instance,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -60,6 +65,7 @@ def build_with(settings: Mapping[str, object] | None = None) -> cdk.App:
     Each of `settings` that is an instance's key changes the example's value; every other is
     context. `cdk synth` in CI builds the assets.
     """
-    changes = {key: value for key, value in (settings or {}).items() if key in INSTANCE_KEYS}
-    context = {key: value for key, value in (settings or {}).items() if key not in INSTANCE_KEYS}
+    keys = (*INSTANCE_KEYS, *OPTIONAL_INSTANCE_KEYS)
+    changes = {key: value for key, value in (settings or {}).items() if key in keys}
+    context = {key: value for key, value in (settings or {}).items() if key not in keys}
     return build({"aws:cdk:bundling-stacks": [], **context}, instance(changes))

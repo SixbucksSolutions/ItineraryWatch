@@ -7,9 +7,9 @@ the table this follows.
 - **A value comes from a flag, else the `--values` file, else the saved file, else its default.**
   `domain` MUST come from a flag or the `--values` file, since it names the saved file (D175).
 - **No default MAY be Terry's own value** (D147, 6): `aws_region` has none.
-- **The checks are `itinerarywatch_infra.config`'s**, run on the 17 keys the values derive, and
-  reported by the owner's own key. None of them is copied here. `admin_email` and
-  `web_worker_name` have checks of their own, since no key of the instance holds them yet.
+- **The checks are `itinerarywatch_infra.config`'s**, run on the keys the values derive, and
+  reported by the owner's own key. None of them is copied here. `admin_email` has a check of its
+  own, since no key of the instance holds it.
 - **A locked value MUST NOT change once a stage has finished** (D175): changing it means a
   teardown, then a setup.
 """
@@ -74,11 +74,10 @@ _OWNER_KEY_OF_INSTANCE_KEY = {
     "awsRegion": "aws_region",
     "checkerScheduleTime": "check_time",
     "bootstrapQualifier": "bootstrap_qualifier",
+    "webWorkerName": "web_worker_name",
 }
 # `parse_instance`'s refusal of one value: `ITINERARYWATCH_INSTANCE's <key> is not valid: <why>`.
 _INSTANCE_REFUSAL = re.compile(r"\S+'s (?P<key>[A-Za-z]+) is not valid: (?P<why>.*)", re.DOTALL)
-# A Worker's name, by Cloudflare's rule: 1 to 63 lowercase letters, digits and inner hyphens.
-_WORKER_NAME_PATTERN = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 _MIN_EMAIL_DOMAIN_LABELS = 2
 
 
@@ -261,22 +260,13 @@ def _check_admin_email(address: str) -> None:
         raise UsageError(message)
 
 
-def _check_worker_name(name: str) -> None:
-    # Cloudflare's rule for a Worker's name. E0.10-T01-S03 adds the instance's key for it.
-    if _WORKER_NAME_PATTERN.fullmatch(name) is None:
-        message = (
-            f"The value {_named('web_worker_name')} is not valid: {name!r} is not 1 to 63"
-            " lowercase letters, digits and inner hyphens."
-        )
-        raise UsageError(message)
-
-
 def check_values(values: OwnerValues) -> None:
     """Check the owner's values, naming a bad one by the owner's own key.
 
-    It runs `itinerarywatch_infra.config.parse_instance` on the 17 keys the values derive with
-    `derive.PLACEHOLDER_DERIVED`, and copies none of its checks (D166, D167). `admin_email`,
-    `web_worker_name` and `aws_profile` are checked here, since no key of the instance holds them.
+    It runs `itinerarywatch_infra.config.parse_instance` on the keys the values derive with
+    `derive.PLACEHOLDER_DERIVED`, `webWorkerName` among them, and copies none of its checks (D166,
+    D167). `admin_email` and `aws_profile` are checked here, since no key of the instance holds
+    them.
 
     Raises:
         UsageError: A value is not valid; the message names its flag and its key.
@@ -291,7 +281,6 @@ def check_values(values: OwnerValues) -> None:
         message = f"The value {_named(key)} is not valid: {_owner_words(refusal['why'])}"
         raise UsageError(message) from None
     _check_admin_email(values.admin_email)
-    _check_worker_name(values.web_worker_name)
     if values.aws_profile is not None and not values.aws_profile.strip():
         message = f"The value {_named('aws_profile')} is not valid: it is empty."
         raise UsageError(message)
