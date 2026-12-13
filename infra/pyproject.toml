@@ -8,17 +8,38 @@ dependencies = [
     "aws-cdk-lib==2.278.0",
     "cargo-lambda-cdk==0.0.36",
     "constructs==10.8.1",
+    # The setup command's (E0.10, D166): AWS's SDK, Cloudflare's API over HTTP, and the PEM of
+    # Clerk's signing key (docs/research/clerk-setup.md, S11).
+    "boto3==1.44.23",
+    "botocore==1.44.23",
+    "cryptography==51.0.1",
+    "httpx==0.29.0",
 ]
+
+# The setup command (E0.10-T01-S01, D166, D167), run as `uv run itinerarywatch` from infra/.
+[project.scripts]
+itinerarywatch = "itinerarywatch_setup.cli:main"
 
 [dependency-groups]
 dev = [
+    # The types of the boto3 clients the setup command's stages use (E0.10-T02).
+    "boto3-stubs[acm,cloudformation,dynamodb,iam,lambda,s3,service-quotas,ses,sesv2,sts]==1.44.23",
     "mypy==2.4.1",
     "pytest==9.2.0",
     "ruff==0.17.6",
 ]
 
-[tool.uv]
-package = false
+# The project is installed, editable, so that the `itinerarywatch` script imports both packages
+# from infra/ (E0.10-T01-S01). The CDK app, app.py, is not part of the wheel; `cdk.json` runs it.
+# uv's own backend has no dependencies of its own, so nothing unpinned is installed when
+# `deploy.yml` runs `uv sync --locked`; its range holds infra.yml's and deploy.yml's uv, 0.13.10.
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+module-name = ["itinerarywatch_infra", "itinerarywatch_setup"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -30,6 +51,7 @@ strict = true
 files = [
     "app.py",
     "itinerarywatch_infra",
+    "itinerarywatch_setup",
     "tests",
     "../scripts/history_summary.py",
     "../scripts/api_cname.py",
@@ -50,6 +72,9 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = [
     "S101",    # A test states its checks with assert, which is pytest's way.
+]
+"itinerarywatch_setup/errors.py" = [
+    "N818",    # The errors are named for the outcomes their exit codes name (D167), not `...Error`.
 ]
 
 [tool.ruff.lint.pydocstyle]

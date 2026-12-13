@@ -1,7 +1,8 @@
 # Runs the infrastructure checks on each pull request and on each push to main: ruff, mypy, the
 # tests, and a `cdk synth` of the CDK app in infra/ (D30, D38). Ruff, mypy and the tests also cover
 # scripts/history_summary.py, the job summaries' renderer, and scripts/api_cname.py, the deploy's
-# CNAME step (D116), whose tests serve Cloudflare's answers from a local server.
+# CNAME step (D116), whose tests serve Cloudflare's answers from a local server; they also cover
+# the setup command's package, itinerarywatch_setup (E0.10), whose entry point a step runs.
 # This workflow only runs the checks: it uses no secrets, makes no AWS call and deploys nothing.
 # Deploys get their own workflow.
 # The synth builds the application stack's Rust functions with cargo-lambda, as the deploy does, so
@@ -72,6 +73,14 @@ jobs:
 
       - name: Test
         run: uv run --locked pytest
+
+      # The setup command's entry point (E0.10-T01-S01, D166): the installed `itinerarywatch`
+      # script MUST import both packages from infra/. Its help and its skeleton need no value, no
+      # provider and no credential, so they run here; nothing else of the command MAY run in CI.
+      - name: Run the setup command's help and skeleton
+        run: |
+          uv run --locked itinerarywatch --help
+          uv run --locked itinerarywatch values --skeleton
 
       # check-run.yml, rehearsal-run.yml, history-show.yml and summary-run.yml run the renderer with
       # the runner's own Python, which is older than infra/'s, so the checks above, all on infra/'s,
