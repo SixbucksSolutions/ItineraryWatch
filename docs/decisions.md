@@ -4026,3 +4026,17 @@ Terry MAY overrule it.
   instance's resources. **`--dry-run` MUST NOT mint one**: it calls no provider (D176).
 - **`teardown` deletes this domain's lookup and setup tokens** with the instance's other tokens,
   and the owner deletes the create-tokens token after the run, as D168 says.
+
+## D182: Clerk's CLI is pinned and run through `npx`
+
+**The architect, 2026-12-13**, answering the T02 dev lead for E0.10-T02-S04. Terry MAY overrule it.
+
+- **The command runs Clerk's CLI as `npx --yes clerk@<CLERK_CLI_VERSION>`**, a constant beside
+  `CDK_CLI_VERSION`, set to `4.7.1`, the version Terry's schema came from (D180), as the CDK's CLI
+  is pinned. **`clerk` leaves the tools `check` looks for**: `npx` comes with `node`. A change of
+  the version MUST come with the schema checked again.
+- **The owner signs in with the same pin**, `npx --yes clerk@4.7.1 auth login`, and the command's
+  help and refusals MUST name that form. The sign-in is kept in the operating system's keyring,
+  so it holds across runs.
+- **E0.10-T02-S04 edits the frame's `providers.py` and `stages.py`**, names them in its PR as shared
+  files, and merges after S02 and S03.
