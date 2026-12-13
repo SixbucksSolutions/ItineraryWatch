@@ -36,7 +36,18 @@ export const INSTANCE_KEYS = [
   "bootstrapQualifier",
 ] as const;
 
-type InstanceKey = (typeof INSTANCE_KEYS)[number];
+/**
+ * The one key the instance's values MAY leave out (E0.10-T01-S03, D169): the Worker's name. Absent,
+ * it is `DEFAULT_WORKER_NAME`, so that an instance's variable written before the key existed needs
+ * no change. A present value MUST be a valid Worker name, and `null` is refused: absence, not
+ * `null`, means the default. `infra/itinerarywatch_infra/config.py` lists it the same way.
+ */
+export const OPTIONAL_INSTANCE_KEYS = ["webWorkerName"] as const;
+
+/** The Worker's name when `webWorkerName` is absent: the name `wrangler.jsonc` holds. */
+export const DEFAULT_WORKER_NAME = "itinerarywatch-web";
+
+type InstanceKey = (typeof INSTANCE_KEYS)[number] | (typeof OPTIONAL_INSTANCE_KEYS)[number];
 
 /** The instance's frontend configuration, checked. */
 export interface Instance {
@@ -50,6 +61,15 @@ export interface Instance {
   readonly clerkFrontendApiOrigin: string;
 }
 
+/**
+ * The instance's values the build reads: the app's part, and the Worker's name, `webWorkerName`, or
+ * `itinerarywatch-web` when the key is absent. The name is the deploy's, not the app's, so the build
+ * writes it into the Worker's configuration and keeps it out of the bundle (`vite.config.ts`).
+ */
+export interface CheckedInstance extends Instance {
+  readonly workerName: string;
+}
+
 // A host as `infra/` and `crates/api-lambda` accept one: labels of `a-z`, `0-9` and inner hyphens,
 // in lowercase, two or more of them; an origin is `https://` and such a host, with no path, port or
 // trailing slash.
@@ -57,6 +77,17 @@ const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const HOST = `${LABEL}(?:\\.${LABEL})+`;
 const DOMAIN = new RegExp(`^${HOST}$`, "u");
 const ORIGIN = new RegExp(`^https://${HOST}$`, "u");
+// A Worker's name, as this project accepts one: 1 to 63 lowercase ASCII letters, digits and
+// hyphens, not starting or ending with a hyphen (D169). Cloudflare's Wrangler configuration page,
+// on `name`, allows alphanumeric characters and dashes, no underscores, up to 255 characters, and,
+// for a Worker with a `workers.dev` subdomain, 63 characters or less, not starting or ending with a
+// dash; its `workers.dev` page lists `a-z`, `A-Z` and `0-9`
+// (https://developers.cloudflare.com/workers/wrangler/configuration/,
+// https://developers.cloudflare.com/workers/configuration/routing/workers-dev/). This Worker has
+// `workers_dev` off, so the rule here is narrower on purpose: the `workers.dev` limits, so that the
+// name stays a DNS label whatever `workers_dev` is set to, and lowercase only, as the instance's
+// other names are.
+const WORKER_NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
 // Clerk's publishable key: its kind, then the base64 of its Frontend API's host and a `$`.
 const PUBLISHABLE_KEY = /^pk_(?:live|test)_(?<encoded>[A-Za-z0-9+/]+={0,2})$/u;
 
@@ -99,6 +130,21 @@ function origin(record: Readonly<Record<string, unknown>>, key: InstanceKey): st
   return value;
 }
 
+function workerName(record: Readonly<Record<string, unknown>>): string {
+  const key = "webWorkerName";
+  if (!(key in record)) {
+    return DEFAULT_WORKER_NAME;
+  }
+  const value = text(record, key);
+  if (!WORKER_NAME.test(value)) {
+    throw invalid(
+      key,
+      "it MUST be 1 to 63 lowercase letters, digits and hyphens, not starting or ending with a hyphen.",
+    );
+  }
+  return value;
+}
+
 function decodedHost(key: string): string | undefined {
   const { encoded } = PUBLISHABLE_KEY.exec(key)?.groups ?? {};
   if (encoded === undefined) {
@@ -118,20 +164,23 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 }
 
 /**
- * Check `value` as the instance's values and return the app's part of them, typed.
+ * Check `value` as the instance's values and return the app's part and the Worker's name, typed.
  *
- * It MUST be an object holding only known keys. The app's values are checked here, each refusal
+ * It MUST be an object holding only known keys, `webWorkerName` among them, which MAY be absent.
+ * The app's values are checked here, each refusal
  * naming its key: the domain and the API's domain lowercase domain names, the Frontend API's
  * origin `https://` and a lowercase host, and the publishable key `pk_live_` or `pk_test_` and
  * base64 whose decoded host is the Frontend API's, so that a key from another Clerk instance is
  * refused before it is deployed. The AWS deploy checks every other value, the same way.
  */
-export function parseInstance(value: unknown): Instance {
+export function parseInstance(value: unknown): CheckedInstance {
   if (!isRecord(value)) {
     throw new InstanceError(`${INSTANCE_VARIABLE} is not a JSON object.`);
   }
   const unknownKeys = Object.keys(value).filter(
-    (key) => !(INSTANCE_KEYS as readonly string[]).includes(key),
+    (key) =>
+      !(INSTANCE_KEYS as readonly string[]).includes(key) &&
+      !(OPTIONAL_INSTANCE_KEYS as readonly string[]).includes(key),
   );
   if (unknownKeys.length > 0) {
     throw new InstanceError(
@@ -155,16 +204,29 @@ export function parseInstance(value: unknown): Instance {
       "it names another Frontend API than clerkFrontendApiOrigin.",
     );
   }
+  return {
+    domain: webDomain,
+    apiOrigin,
+    clerkPublishableKey,
+    clerkFrontendApiOrigin,
+    workerName: workerName(value),
+  };
+}
+
+/** The app's part of the checked values: the bundle's, without the Worker's name. */
+export function appPart(checked: CheckedInstance): Instance {
+  const { domain: webDomain, apiOrigin, clerkPublishableKey, clerkFrontendApiOrigin } = checked;
   return { domain: webDomain, apiOrigin, clerkPublishableKey, clerkFrontendApiOrigin };
 }
 
 /**
- * Read the instance's values from `variable`, the variable's value, and return the app's part.
+ * Read the instance's values from `variable`, the variable's value, and return the checked
+ * values: the app's part and the Worker's name.
  *
  * A variable that is not set, or is empty, stops the build naming the variable, as one that is
  * not JSON does.
  */
-export function readInstance(variable: string | undefined): Instance {
+export function readInstance(variable: string | undefined): CheckedInstance {
   if (variable === undefined || variable.trim() === "") {
     throw new InstanceError(
       `${INSTANCE_VARIABLE} is not set: it MUST hold the instance's values as a JSON object, as instance.example.json does.`,

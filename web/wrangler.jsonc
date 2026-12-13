@@ -12,6 +12,9 @@
 //   This file MUST NOT hold `routes`, so that it holds no instance's domain. Cloudflare makes the
 //   domain's DNS record and its certificate itself, and the deploy MUST NOT touch any other DNS
 //   record.
+// - `name` is the Worker's name when the instance's values hold no `webWorkerName`, as Terry's
+//   do not: the build writes the generated configuration's `name` from that key, and keeps this
+//   one's value where `webWorkerName` is absent (E0.10-T01-S03, D169).
 // - `workers_dev` and `preview_urls` are off, so the custom domain is the only address that serves
 //   the app: no `*.workers.dev` address, and no per-version preview address.
 {

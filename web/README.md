@@ -70,7 +70,7 @@ E0.9-T03-S01 added `/admin`, which an admin uses to see and run the instance, an
 | `scripts/*.test.ts`, `scripts/tsconfig.json` | The scripts' tests, and their type check, with Node's types |
 | `vite.config.ts` | Vite's and Vitest's configuration, and the plugin that writes `_headers` |
 | `wrangler.jsonc` | The Worker's configuration, but for its one route |
-| `src/worker-config.ts` | Writes `wrangler.generated.json`, not committed: `wrangler.jsonc` with the instance's domain as its one route |
+| `src/worker-config.ts` | Writes `wrangler.generated.json`, not committed: `wrangler.jsonc` with the instance's domain as its one route and its `webWorkerName` as the Worker's name |
 | `tsconfig.json`, `.oxlintrc.json`, `biome.jsonc`, `.prettierrc.json`, `.prettierignore` | The checks' configuration |
 
 ## The rules for its code
@@ -369,8 +369,12 @@ through `scripts/deploy.ts`.
   the deploy role's keys to every later step of that job, and the build runs the code of hundreds of
   npm packages.
 
-- **The Worker, `itinerarywatch-web`, has assets and no code** (D40), so it makes no outbound
-  request. `wrangler.jsonc` sets:
+- **The Worker, `itinerarywatch-web` unless the instance's values say otherwise, has assets and no
+  code** (D40), so it makes no outbound request. **Its name is the instance's `webWorkerName`**
+  (E0.10-T01-S03, D169), optional, and `itinerarywatch-web` when absent, which is what
+  `wrangler.jsonc` holds: the build writes `wrangler.generated.json` with `name` set from it, in
+  the place `wrangler.jsonc`'s `name` stands, so an instance with no `webWorkerName` gets the file
+  it got before the key existed, and deploys the Worker it deployed. `wrangler.jsonc` sets:
   - **`assets.directory`**, `./dist`, and **`assets.not_found_handling`**,
     `single-page-application`: every path the build does not hold is answered with `index.html`
     and a 200, and the router draws its page, "Not found" included.
@@ -529,7 +533,8 @@ instance's values") lists every key. `deploy.yml`'s `web` job holds the reposito
 ITINERARYWATCH_INSTANCE="$(< ../instance.example.json)" npm run build
 ```
 
-**The web app reads four of its values**, and every one is public (D3, D106):
+**The web app reads four of its values**, and every one is public (D3, D106); **the build reads a
+fifth, the optional `webWorkerName`, for the Worker's name alone**, and it is not put into the page:
 
 | Key | `instance.example.json`'s | What the app does with it |
 | --- | --- | --- |
@@ -537,6 +542,7 @@ ITINERARYWATCH_INSTANCE="$(< ../instance.example.json)" npm run build
 | `apiDomainName` | `api.example.com` | The API's origin is `https://` and it. The Content Security Policy allows connections to it alone |
 | `clerkPublishableKey` | `pk_test_Y2xlcmsuZXhhbXBsZS5jb20k` | The instance's Clerk publishable key, which Clerk is loaded with. The API holds none (E0.8-T04-S01, D139): only this app uses it |
 | `clerkFrontendApiOrigin` | `https://clerk.example.com` | The instance's Clerk Frontend API's origin, the stack's `clerkIssuer`. The Content Security Policy allows connections to it |
+| `webWorkerName` | Absent: `itinerarywatch-web` | **Optional** (D169). The Worker's name, which the build writes as `name` in `wrangler.generated.json`; it is not in the bundle or in `_headers` |
 
 - **`vite.config.ts` reads the variable with `src/instance.ts`, and writes the app's part into the
   bundle, into `_headers` and into `wrangler.generated.json`**, which `npm run deploy` deploys. **A
@@ -544,8 +550,10 @@ ITINERARYWATCH_INSTANCE="$(< ../instance.example.json)" npm run build
   and a missing or malformed value stops it naming the value: the domains MUST be lowercase names of
   two or more labels, the Frontend API's origin MUST be `https://` and a lowercase host with no path
   or port, the publishable key MUST be `pk_live_` or `pk_test_` and base64 whose decoded host is the
-  Frontend API's, and no key the instance's values do not list MAY be present, so that a secret put
-  in by mistake stops the build. The AWS deploy checks the other values.
+  Frontend API's, a `webWorkerName`, when present, MUST be 1 to 63 lowercase letters, digits and
+  hyphens, not starting or ending with a hyphen, and not `null`, and no key the instance's values
+  do not list MAY be present, so that a secret put in by mistake stops the build. The AWS deploy
+  checks the other values.
 - **The tests need no variable**: Vitest runs with no instance, and `src/instance.test.ts` reads
   `instance.example.json` itself.
 - **No secret MAY be put in the instance's values**: the app's part is in the page every visitor

@@ -5,17 +5,24 @@ synthesis, naming the value; a missing variable MUST stop it, naming the variabl
 """
 
 import json
+from dataclasses import replace
 
 import pytest
 
 from app import build
 from itinerarywatch_infra.config import (
+    DEFAULT_WEB_WORKER_NAME,
     INSTANCE_KEYS,
     INSTANCE_VARIABLE,
+    KEY_WEB_WORKER_NAME,
+    OPTIONAL_INSTANCE_KEYS,
     InstanceError,
     parse_instance,
 )
 from tests.instance import EXAMPLE, EXAMPLE_PATH, MISSING, build_with, instance, instance_text
+
+# The keys every instance MUST give (D150), which D169 leaves at 17.
+REQUIRED_KEY_COUNT = 17
 
 # A malformed value for each key, and what the refusal says beside the key.
 MALFORMED: dict[str, object] = {
@@ -180,3 +187,77 @@ def test_a_malformed_region_is_refused(region: str) -> None:
     """A Region's name only, never an availability zone or a mistyped one."""
     with pytest.raises(InstanceError, match="awsRegion is not valid"):
         instance({"awsRegion": region})
+
+
+def test_the_one_optional_key_is_the_workers_name() -> None:
+    """D169: the 17 keys stay required, and `webWorkerName` is the one key that MAY be left out."""
+    assert OPTIONAL_INSTANCE_KEYS == (KEY_WEB_WORKER_NAME,) == ("webWorkerName",)
+    assert len(INSTANCE_KEYS) == REQUIRED_KEY_COUNT
+    assert not set(INSTANCE_KEYS) & set(OPTIONAL_INSTANCE_KEYS)
+
+
+def test_an_absent_worker_name_is_the_default() -> None:
+    """The example holds no `webWorkerName`, as Terry's variable holds none, and it is accepted."""
+    assert KEY_WEB_WORKER_NAME not in EXAMPLE
+    assert DEFAULT_WEB_WORKER_NAME == "itinerarywatch-web"
+    assert parse_instance(EXAMPLE_PATH.read_text(encoding="utf-8")).web_worker_name == (
+        DEFAULT_WEB_WORKER_NAME
+    )
+    assert instance().web_worker_name == "itinerarywatch-web"
+
+
+def test_the_example_with_a_worker_name_is_accepted() -> None:
+    """A valid name flows to the instance, and every other value is the example's."""
+    parsed = instance({KEY_WEB_WORKER_NAME: "example-web"})
+    assert parsed.web_worker_name == "example-web"
+    assert parsed == replace(instance(), web_worker_name="example-web")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["a", "0", "itinerarywatch-web", "example-web-2", "a-b", "a" * 63, "9lives", "a--b"],
+)
+def test_a_valid_worker_name_is_accepted(name: str) -> None:
+    """1 to 63 lowercase ASCII letters, digits and inner hyphens."""
+    assert instance({KEY_WEB_WORKER_NAME: name}).web_worker_name == name
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Example-web",
+        "EXAMPLE",
+        "-example",
+        "example-",
+        "-",
+        "a" * 64,
+        "",
+        " ",
+        "example web",
+        "example_web",
+        "example.web",
+        "exämple",
+        "example-web\n",
+        None,
+        7,
+        True,
+        ["example-web"],
+    ],
+)
+def test_a_malformed_worker_name_is_refused_naming_the_key(name: object) -> None:
+    """Uppercase, a leading or trailing hyphen, 64 characters, empty, `null` and a number."""
+    with pytest.raises(
+        InstanceError, match=f"^{INSTANCE_VARIABLE}'s {KEY_WEB_WORKER_NAME} is not valid"
+    ):
+        instance({KEY_WEB_WORKER_NAME: name})
+    with pytest.raises(InstanceError, match=f"{KEY_WEB_WORKER_NAME} is not valid"):
+        build_with({KEY_WEB_WORKER_NAME: name})
+
+
+def test_a_worker_name_changes_nothing_else_about_synthesis() -> None:
+    """The CDK app does not use the name: the same stacks are built with or without it."""
+    plain = build_with()
+    named = build_with({KEY_WEB_WORKER_NAME: "example-web"})
+    assert [child.node.id for child in plain.node.children] == [
+        child.node.id for child in named.node.children
+    ]
