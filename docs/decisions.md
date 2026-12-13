@@ -3626,3 +3626,29 @@ the epic's part 2 was met; the record is part 2 of `docs/runs/v0.9-owner-and-sel
 - **Terry, 2026-12-13: "Yes, card it in Backlog"**: ItineraryWatch SHOULD lower-case every
   address it stores or sends to, and every address verified in SES SHOULD be the lower-case form.
   It is card #103, built only once the 2026-12-14 alert proves the cause.
+
+## D165: How v0.10 settles what Clerk can set up: the architect researches it before the epic
+
+**Terry, 2026-12-13 at about 3:35pm EST**, on the first of v0.10's questions
+([docs/handoff-v0.9-to-v0.10.md](handoff-v0.9-to-v0.10.md), "What to do first"): "Whatever you
+prefer, as long as the work gets done." The architect chose to research it before proposing the
+epic, in place of a research story as the epic's first turn. Terry added: "Clerk has a CLI and MCP
+and both should be installed on this laptop".
+
+- **The architect settles how much of a Clerk production instance an owner's own Clerk credential
+  can set up before it proposes `docs/epics/v0.10.md`**, so that the epic's Clerk stories are
+  designed, not left open, and no turn waits on a research turn.
+- **The research reads Clerk's public documentation only**, its Backend API, its Platform API, its
+  CLI and its MCP server, through a subagent of the architect's, and is recorded in
+  `docs/research/clerk-setup.md`. **No agent MAY sign in to Clerk, call its API, or install or run
+  its CLI or MCP server** (D116): the command runs on the owner's computer with the owner's own
+  Clerk sign-in, and Terry proves any real call.
+- **Terry's laptop already holds Clerk's CLI and MCP server.** That is evidence the command MAY call
+  the CLI with the owner's own sign-in, as it calls `aws` and `gh`; it gives no agent leave to use
+  them (D116).
+- **The research's answer**, in `docs/research/clerk-setup.md`: **every Clerk step of the guide but
+  the Account Portal's redirect fallbacks can be done through Clerk's Platform API**, which its CLI
+  calls with the owner's `clerk auth login`; three of the four Clerk values need no credential; and
+  Clerk's DNS records can be read by API and written into Cloudflare. **The Platform API is in
+  private beta**, and six points the documentation does not settle are for Terry to prove on his own
+  computer before a story depends on them.
