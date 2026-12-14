@@ -1,6 +1,11 @@
-# Setting up an instance
+# Setting up an instance by hand
 
 RFC 2119 keywords; the capitals are load-bearing.
+
+**This is the step-by-step guide that v0.9 proved, kept until E0.10-T04's walk proves the setup
+command, and then removed** (D161). **[`docs/setup.md`](setup.md) is the guide**: it sets an
+instance up with `uv run itinerarywatch setup`. Where this file says "this guide", it means
+itself, and its section numbers are its own.
 
 **This guide sets up a new ItineraryWatch instance from nothing**: fresh AWS, Cloudflare, Clerk
 and GitHub accounts and a domain, through the first deploy, the first sign-in, a first watch and
