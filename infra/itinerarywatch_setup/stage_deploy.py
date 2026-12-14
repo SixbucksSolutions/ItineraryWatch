@@ -140,7 +140,8 @@ _PRODUCTION = ("--instance", "prod")
 _USERS_PATH = "/users?limit=500"
 
 
-def _sha256(instance: Mapping[str, object]) -> str:
+def instance_sha256(instance: Mapping[str, object]) -> str:
+    """Return the SHA-256 of the instance's variable, its keys sorted, as the record holds it."""
     return hashlib.sha256(json.dumps(instance, sort_keys=True).encode()).hexdigest()
 
 
@@ -469,14 +470,14 @@ def _wait_for_status(context: Context, url: str, wanted: int, step: str) -> None
     while True:
         got = _probe(context, url)
         if got == wanted:
-            context.out.line(f"{url} answers {wanted}.")
+            context.out.line(f"The address {url} answers {wanted}.")
             return
         if context.monotonic() - start >= HTTP_LIMIT_SECONDS:
             last = f"HTTP {got}" if isinstance(got, int) else f"no answer ({got})"
             message = (
-                f"{url} has not answered {wanted} within {HTTP_LIMIT_SECONDS // 60} minutes; its"
-                f" last was {last}. A new domain MAY take some minutes; run the command again"
-                " later."
+                f"The address {url} has not answered {wanted} within"
+                f" {HTTP_LIMIT_SECONDS // 60} minutes; its last was {last}. A new domain MAY take"
+                " some minutes; run the command again later."
             )
             raise WaitingOnWorld(step, message)
         context.sleep(HTTP_POLL_SECONDS)
@@ -662,7 +663,7 @@ class DeployStage:
         fork = read_fork(context)
         instance = derive_instance(context.values, derived_values(context, fork))
         context.out.line(f"{INSTANCE_VARIABLE} passes the instance's check.")
-        sha256 = _sha256(instance)
+        sha256 = instance_sha256(instance)
         record = context.record(STAGE_NAME)
         if _variable_holds(context, fork, instance):
             context.out.line(f"The repository variable {INSTANCE_VARIABLE} already holds it.")
@@ -695,7 +696,7 @@ class DeployStage:
         for url, wanted in ((api_url(context), API_STATUS), (web_url(context), WEB_STATUS)):
             got = _probe(context, url)
             if got != wanted:
-                return self._not_done(f"{url} answers {got}, not {wanted}.")
+                return self._not_done(f"The address {url} answers {got}, not {wanted}.")
         if record.get(RECORD_WEB_WORKER_DEPLOYED) is not True:
             return self._not_done("The web app's deploy is not recorded yet.")
         if not (
