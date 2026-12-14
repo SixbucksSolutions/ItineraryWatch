@@ -23,7 +23,7 @@ DEPLOY_ROLE_STEP = "teardown-deploy-role-stack"
 DEPLOY_ROLE_LIMIT = 900.0
 
 
-@dataclass(frozen=True)
+@dataclass
 class DeployRoleStackStep:
     """`deploy-role-stack`: delete the deploy role's stack (docs/setup.md 9.5)."""
 

@@ -40,7 +40,7 @@ DELETE_ORDER = (CFN_EXEC_POLICY_NAME, CFN_EXEC_2_POLICY_NAME, PERMISSIONS_BOUNDA
 _GONE = "NoSuchEntity"
 
 
-@dataclass(frozen=True)
+@dataclass
 class PoliciesStep:
     """`policies`: delete the three scoped policies, each with its other versions."""
 

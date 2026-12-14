@@ -27,7 +27,7 @@ APP_STACK_STEP = "teardown-app-stack"
 APP_STACK_LIMIT = 1800.0
 
 
-@dataclass(frozen=True)
+@dataclass
 class AppStackStep:
     """`app-stack`: delete the application stack (docs/setup.md 9.2)."""
 

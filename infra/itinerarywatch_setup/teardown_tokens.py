@@ -53,7 +53,7 @@ def names_in_order(domain: str) -> tuple[str, ...]:
     )
 
 
-@dataclass(frozen=True)
+@dataclass
 class TokensStep:
     """`tokens`: delete this domain's four tokens, and no other."""
 

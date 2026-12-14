@@ -28,7 +28,7 @@ STEP_NAME = "actions"
 ACTIONS_STEP = "teardown-actions"
 
 
-@dataclass(frozen=True)
+@dataclass
 class ActionsStep:
     """`actions`: switch Actions off on the fork (docs/setup.md 9.1)."""
 

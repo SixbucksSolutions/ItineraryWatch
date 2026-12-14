@@ -101,7 +101,7 @@ def workers_token_value(context: Context, session: CloudflareSession) -> str:
     return value
 
 
-@dataclass(frozen=True)
+@dataclass
 class DnsAndWorkerStep:
     """`dns-and-worker`: the command's own DNS records, then this instance's Worker."""
 

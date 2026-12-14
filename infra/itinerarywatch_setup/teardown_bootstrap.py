@@ -121,7 +121,7 @@ def empty_bucket(context: Context, bucket: str, account: str) -> bool:
     raise ProviderRefused(AWS, BUCKET_STEP, words)
 
 
-@dataclass(frozen=True)
+@dataclass
 class BootstrapStep:
     """`bootstrap`: the bootstrap's bucket emptied, its stack deleted, then its bucket."""
 

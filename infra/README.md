@@ -1463,6 +1463,21 @@ is its design.
   `deploy.yml` listed the stage exits 5 and says what to click.
   `set_instance_variable` is for the `deploy` stage (E0.10-T03-S01), which sets
   `ITINERARYWATCH_INSTANCE` once.
+- **`teardown`** (`itinerarywatch_setup/teardown_*.py`, E0.10-T03-S02) undoes the setup in
+  [docs/setup.md](../docs/setup.md) section 9's order, one module a step: Actions off on the fork;
+  the application stack, deleted and waited on with no fallback (D162); the data table; the
+  certificate the `aws` stage recorded and the address identity the `ses` stage recorded making;
+  the deploy-role stack; the bootstrap, its bucket emptied; the three policies; the DNS records
+  carrying the command's mark and this instance's Worker (D179, 5), deleted with the deploy's own
+  Workers token, rolled or made again (D190); this domain's four tokens, which needs the "Create
+  additional tokens" token again; and the Clerk application the `clerk` stage recorded. **Every
+  step runs the `aws` stage's account guard first, and refuses a saved file with no account**
+  (D168); every delete is idempotent, so a stopped run is run again. **The data table goes when
+  it holds no item, or with `--delete-data`**; otherwise it is left as it is, the later steps run,
+  and the teardown ends with exit 3 (D190). Each stage's record is removed once it is undone
+  (D176); the account's id is kept, so the domain is set up in another account only once the saved
+  file is moved aside (D190). The fork and the AWS account stay by hand, as section 9's 9.11 and
+  9.12 have them.
 - **It MUST run on the owner's own computer only, with the owner's own sign-ins** (D116, D167).
   **No agent MAY run it against anything real**, and its tests use fakes only
   (`tests/setup_fakes.py`). CI runs its help and its skeleton, which need no value and no

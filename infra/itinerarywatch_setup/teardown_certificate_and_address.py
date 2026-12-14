@@ -66,7 +66,7 @@ def address_to_delete(context: Context) -> str | None:
     return address.lower()
 
 
-@dataclass(frozen=True)
+@dataclass
 class CertificateAndAddressStep:
     """`certificate-and-address`: the recorded certificate and the address SES verified."""
 

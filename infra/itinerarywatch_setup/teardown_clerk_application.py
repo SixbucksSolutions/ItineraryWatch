@@ -84,7 +84,7 @@ def delete_application(context: Context, app_id: str) -> bool:
     return True
 
 
-@dataclass(frozen=True)
+@dataclass
 class ClerkApplicationStep:
     """`clerk-application`: delete the recorded Clerk application, and no other."""
 

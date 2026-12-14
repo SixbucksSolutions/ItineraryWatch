@@ -104,7 +104,7 @@ def kept_message() -> str:
     )
 
 
-@dataclass(frozen=True)
+@dataclass
 class DataTableStep:
     """`data-table`: delete the retained data table, empty or with `--delete-data` (D190)."""
 
