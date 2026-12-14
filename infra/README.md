@@ -1463,6 +1463,33 @@ is its design.
   `deploy.yml` listed the stage exits 5 and says what to click.
   `set_instance_variable` is for the `deploy` stage (E0.10-T03-S01), which sets
   `ITINERARYWATCH_INSTANCE` once.
+- **The `ses` stage** (`itinerarywatch_setup/stage_ses.py`, E0.10-T03-S01) is
+  [docs/setup.md](../docs/setup.md)'s 6.1 as a call. After the `aws` stage's own account guard,
+  which refuses any account but the recorded one, it makes `admin_email`, lower-cased, an SES
+  identity tagged `project: itinerarywatch`, unless it already is one, and **records
+  `address_identity_created` and `address_identity` only when it made it** (D190), so that
+  `teardown` deletes only that one. **Until the owner clicks SES's link it stops with exit 5** and
+  says what to do. No message names the address.
+- **The `deploy` stage** (`itinerarywatch_setup/stage_deploy.py`, E0.10-T03-S01) is
+  [docs/setup.md](../docs/setup.md)'s 6.2 and 8.3 to 8.6 as calls, after the same account guard.
+  It builds `ITINERARYWATCH_INSTANCE` from what the other stages recorded, checks it with
+  `parse_instance`, and sets it with `set_instance_variable` only when GitHub's value differs,
+  saying when it replaces one; **a variable for another domain, or one whose `domain` cannot be
+  read, is never replaced**, and the stage stops with exit 3 (D193). It starts `deploy.yml` with
+  `workflow_dispatch` on `main` and watches the run to its end, stopping with exit 6 and the failed
+  job and step; **run again, it takes up a run started for the same variable that is still going
+  or succeeded**, rather than start a second. It saves `dispatched_at` before the dispatch, so
+  that a run whose id is lost is found among the dispatched runs on `main` (D194). It writes SES's
+  three DKIM records, from the app stack's `DkimRecord<n>` outputs, and `_dmarc` only when the
+  zone has none (D184, D193), through the DNS writer; waits for SES to verify the domain, the API
+  to answer 401 and the web app 200, each stopping with exit 4 past its limit; and records
+  `web_worker_deployed` (D186). **It then makes `admin_email` the first admin** through Clerk's
+  pinned CLI, each body on standard input (D191): a user that already holds the address gets
+  `{"admin": true}` merged into its public metadata, unless it holds it already; otherwise an
+  invitation with that metadata and the web app as its redirect is sent **once**, and not when
+  Clerk holds one pending or accepted for the address. The users and the invitations are each read
+  once, 500 at most, and a full list stops the stage with exit 3. **No Clerk id and no address is
+  printed, and the address is never on a command line** (D92, D184, D191).
 - **It MUST run on the owner's own computer only, with the owner's own sign-ins** (D116, D167).
   **No agent MAY run it against anything real**, and its tests use fakes only
   (`tests/setup_fakes.py`). CI runs its help and its skeleton, which need no value and no

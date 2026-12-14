@@ -296,7 +296,7 @@ def invoke(rig: Rig, argv: Sequence[str]) -> int:
 def assert_lines_capitalized(text: str) -> None:
     """Fail on a line of `text` that is a phrase and does not start with a capital (Terry's rule).
 
-    A line MAY start with a digit, a flag or a path, and a bullet's dash is skipped.
+    A line MAY start with a digit, a flag, a path or a URL, and a bullet's dash is skipped.
     """
     for line in text.splitlines():
         stripped = line.strip()
@@ -308,5 +308,9 @@ def assert_lines_capitalized(text: str) -> None:
         # A stage's or a tool's name is an identifier, and a label in a column (Terry's rule).
         label = re.split(r"\W", stripped)[0]
         assert (
-            first.isupper() or first.isdigit() or first in "-/~" or label in (*STAGE_NAMES, *TOOLS)
+            first.isupper()
+            or first.isdigit()
+            or first in "-/~"
+            or stripped.startswith("https://")
+            or label in (*STAGE_NAMES, *TOOLS)
         ), f"Lowercase line: {line!r}"

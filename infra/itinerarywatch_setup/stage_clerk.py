@@ -228,6 +228,19 @@ def _call(
     return result
 
 
+def call_clerk(
+    context: Context, args: Sequence[str], *, step: str, stdin: str | None = None
+) -> CommandResult:
+    """Run the pinned CLI in agent mode for another stage, as this stage runs it (D191, 3).
+
+    Raises:
+        WaitingOnOwner: It is not signed in, or its sign-in expired (exit 5, naming the pinned
+            sign-in).
+        ProviderRefused: It refused; its words are `clerk_failure`'s.
+    """
+    return _call(context, args, step=step, stdin=stdin)
+
+
 def _parse(result: CommandResult, *, step: str, what: str) -> object:
     try:
         return cast("object", json.loads(result.stdout))

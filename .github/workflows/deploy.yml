@@ -1,6 +1,7 @@
 # RFC 2119 keywords; the capitals are load-bearing.
 #
-# Deploys the application stack on each push to main (D43, D44, D48): it assumes the GitHub deploy
+# Deploys the application stack on each push to main (D43, D44, D48), and when started by hand or by
+# the setup command (`workflow_dispatch`, E0.10-T03-S01) on main only: it assumes the GitHub deploy
 # role through OIDC and runs `cdk deploy itinerarywatch-app` in the instance's region. No AWS key is
 # stored: the role's short-lived credentials come from GitHub's OIDC token. It reads one repository
 # secret, `AWS_DEPLOY_ROLE_ARN`, which is not a credential (D92).
@@ -43,6 +44,13 @@
 #   instance's `githubRepository`, `githubOwnerId` and `githubRepositoryId`.
 # - Cancel a running deploy: the concurrency group queues a later push behind it.
 # - Run on a pull request: only main's `sub` is trusted, and a deploy is for reviewed code only.
+# - Deploy from any ref but main (D50). The boundary is each role's trust policy, which accepts
+#   main's `sub` alone: a run on any other ref cannot assume the role, whatever its copy of this
+#   file says, since a dispatched run runs that ref's own copy. `workflow_dispatch` lets a run be
+#   started on any branch or tag, so the AWS job's first step fails a run on another ref at once,
+#   with a plain message, for the setup command's watch and for a person clicking "Run workflow",
+#   rather than leaving it to fail later at the role; the web job, which needs it, then does not
+#   run.
 #
 # The role is read from the repository secret AWS_DEPLOY_ROLE_ARN (D92), first set by Terry as a
 # variable. The account is not set here: the CDK CLI reads it from the role's credentials
@@ -64,11 +72,17 @@ name: Deploy
 on:
   push:
     branches: [main]
+  # So that the setup command starts a deploy with no commit (docs/epics/v0.10.md). It takes no
+  # inputs, and the first step fails a run on any ref but main.
+  workflow_dispatch:
 
-# One deploy at a time, and a running one is never cancelled: stopping CloudFormation halfway can
-# leave a stack in a failed state. GitHub keeps at most one waiting run, which is the newest main.
+# One deploy of main at a time, and a running one is never cancelled: stopping CloudFormation
+# halfway can leave a stack in a failed state. GitHub keeps at most one waiting run in a group, the
+# newest, so main's group, `deploy-<workflow>`, MUST stay main's alone: a run on another ref gets a
+# group of its own, by its run's id, so that it can never replace main's waiting run. Such a run
+# fails in its first step (below), before it could deploy anything.
 concurrency:
-  group: deploy-${{ github.workflow }}
+  group: ${{ github.ref == 'refs/heads/main' && format('deploy-{0}', github.workflow) || format('deploy-{0}-{1}', github.workflow, github.run_id) }}
   cancel-in-progress: false
 
 # id-token is what lets the job ask GitHub for its OIDC token; nothing else is written.
@@ -95,6 +109,22 @@ jobs:
       # step. Not a secret: the variable holds none.
       ITINERARYWATCH_INSTANCE: ${{ vars.ITINERARYWATCH_INSTANCE }}
     steps:
+      # D50: only main deploys, and the role's trust of main's `sub` alone is what enforces it. A
+      # dispatched run MAY name any branch or tag, and runs that ref's own copy of this file, so
+      # this step is no boundary: it turns a run on the wrong ref into a clear early failure, for
+      # the setup command's watch and for a person clicking "Run workflow", instead of a refusal
+      # at the role. It runs before the checkout, so in the workspace's root: the job's default
+      # working directory, infra/, exists only after it. The ref is read from the runner's own
+      # `GITHUB_REF`, never written into the script, and is not printed, since a branch's name is
+      # anyone's to choose.
+      - name: Refuse any ref but main
+        working-directory: .
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::A deploy runs only from main, and this run is on another ref. Start it on main."
+            exit 1
+          fi
+
       - name: Check out the repository
         uses: actions/checkout@v7
         with:

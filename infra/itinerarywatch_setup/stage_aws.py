@@ -397,6 +397,28 @@ class AwsStage:
             )
             raise CheckRefused(message)
 
+    def guarded_account(self, context: Context) -> str:
+        """Return the account the profile signs in to, once it is the one this stage recorded.
+
+        It is this stage's own guard (D168, D185, D191, 3): its sign-in, then its comparison with
+        the recorded account. A stage after `aws` MUST NOT write to AWS, or to anything AWS's
+        answers decide, without it; `ses` and `deploy` call it, through `guarded_account`.
+
+        Raises:
+            CheckRefused: No account is recorded yet, the profile cannot sign in, or it signs in
+                to another account than the recorded one.
+            ProviderRefused: AWS refused the sign-in's read.
+        """
+        if context.saved.account_id is None:
+            message = (
+                "The aws stage has not recorded the AWS account yet. Run `itinerarywatch setup"
+                " aws` first, then run this stage again."
+            )
+            raise CheckRefused(message)
+        account = self._account(context)
+        self._guard(context, account)
+        return account
+
     def _check_lambda_limit(self, context: Context) -> None:
         """Ask the owner to raise the account's Lambda concurrency limit when it is below 108.
 
@@ -947,3 +969,16 @@ class AwsStage:
 
 
 STAGE = AwsStage()
+
+
+def guarded_account(context: Context) -> str:
+    """Return the account the profile signs in to, once it is the one this stage recorded.
+
+    `AwsStage.guarded_account`, the account guard (D168, D191, 3), as a function.
+
+    Raises:
+        CheckRefused: No account is recorded yet, the profile cannot sign in, or it signs in to
+            another account than the recorded one.
+        ProviderRefused: AWS refused the sign-in's read.
+    """
+    return STAGE.guarded_account(context)
