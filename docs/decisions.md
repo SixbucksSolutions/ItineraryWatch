@@ -4174,3 +4174,17 @@ MAY overrule any of them.
   terminal, whether `dns_targets` carries a disposition, whether the Platform API's calls work
   without the private beta, what a production instance made without cloning holds, and whether the
   certificates start by themselves.
+
+## D189: T02 ends; S04 moves to T03, which starts tonight
+
+**Terry, 2026-12-13 at about 8:15pm EST: "if T02 is done, archive its dev lead and start next piece
+of work"**, which is T03.
+
+- **T02 ends with its four stages merged and deployed** (PRs #113, #114, #112 and #115; D185 to
+  D188), their cards #107 to #110 in Ready For Review. T02's dev lead is archived and `v0.10-T02`
+  is removed from `scripts/milestones.json`.
+- **E0.10-T01-S04 (card #103) moves to T03**, keeping its name and plan entry (D178), and **MUST NOT
+  start until the architect tells T03's dev lead that the 2026-12-14 alert has proved D164's
+  cause**.
+- **T03's three stories start at once**, E0.10-T03-S03 only after S01 and S02 are merged, as the
+  epic's merge order says.

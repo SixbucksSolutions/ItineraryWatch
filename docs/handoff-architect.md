@@ -11,23 +11,26 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ## Start here
 
-**First, if you are an architect session started after 6:30pm EST on 2026-12-13**, do this before
+**First, if you are an architect session started after 8:20pm EST on 2026-12-13**, do this before
 anything below, which is history:
 
-1. **Read [AGENTS.md](../AGENTS.md), [docs/epics/v0.10.md](epics/v0.10.md), D161 to D178 in
-   [docs/decisions.md](decisions.md), and [docs/briefs/v0.10-T02.md](briefs/v0.10-T02.md).** Pull
+1. **Read [AGENTS.md](../AGENTS.md), [docs/epics/v0.10.md](epics/v0.10.md), D161 to D189 in
+   [docs/decisions.md](decisions.md), and [docs/briefs/v0.10-T03.md](briefs/v0.10-T03.md).** Pull
    `main` first.
-2. **Where it stands**: T01 is over (D178). S01, S02 and S03 merged as #111, #109 and #110, their
-   cards #105, #101 and #106 in Ready For Review; `itinerarywatch-cfn-exec-2` v6 is applied; T01's
-   dev lead is archived and `v0.10-T01` removed. **Terry said "Yes, start T02 tonight"**: the
-   keeper releases T01's lease and takes T02's plan lease.
-3. **Once the keeper sends "GO-AHEAD", start T02's dev lead** from its brief, as step 4 below says
-   for T01, titled "ItineraryWatch v0.10 T02 dev lead (EC2)"; check its model (step 5); then add
-   `v0.10-T02` to `scripts/milestones.json` (tickets 107, 108 and 109, plus 110 and 103 as each
-   starts; cap 4.5 hours), push it, and tell the keeper.
-4. **E0.10-T02-S04 (card #110) waits on Terry's `clerk --version` and `clerk config schema
-   --instance prod` output**, which the architect passes to the dev lead; **E0.10-T01-S04 (card
-   #103) waits on the 2026-12-14 alert**, as step 7 below says.
+2. **Where it stands**: T01 and T02 are over (D178, D189). Their seven stories are merged and
+   deployed, cards #105, #101, #106 and #107 to #110 in Ready For Review; both dev leads are
+   archived. **Terry said to start the next piece of work**: the keeper releases T02's lease and
+   takes T03's plan lease (`--epic 104 --turn T03`).
+3. **Once the keeper sends "GO-AHEAD", start T03's dev lead** from its brief, titled
+   "ItineraryWatch v0.10 T03 dev lead (EC2)"; if the app refuses because a peer began the turn,
+   propose it as a card and ask Terry to start it. Check its model and effort (`get_session`:
+   `claude-opus-*`, `high`); then add `v0.10-T03` to `scripts/milestones.json` (tickets 111, 112 and
+   102, plus 103 when it starts; cap 4.5 hours), push it, and tell the keeper.
+4. **E0.10-T01-S04 (card #103) waits on the 2026-12-14 alert**: about 5:00 to 5:15am EST, no later
+   than 7:00am, subject "ItineraryWatch: 1 search alert on 2026-12-14", "Celebrity: started
+   failing.", reason `empty_unconfirmed`. When Terry says it arrived, record it in step 6 of
+   `docs/runs/v0.9-owner-and-self-hosting.md` (D164's cause proved), have him remove the throwaway
+   watch `5f96c854`, tell the dev lead S04 may start, and add 103 to `v0.10-T03`.
 
 **First, if you are the architect session the keeper started after the host's restart on
 2026-12-13** (the keeper released the architect's `s` lease for T01's `m` plan lease, D80), **do
