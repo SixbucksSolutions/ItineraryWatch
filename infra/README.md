@@ -1436,6 +1436,20 @@ is its design.
     which returns a `dns.DnsWriter`.
 
   Until the module is there, the frame's placeholder stands in.
+- **The `github` stage** (`itinerarywatch_setup/stage_github.py`, E0.10-T02-S03) is
+  [docs/setup.md](../docs/setup.md)'s 1.5 and section 3 as calls through `gh`, each naming the fork
+  by `repos/<owner>/<name>` or `--repo`, never `gh`'s default repository. Its check reads `gh`'s
+  sign-in, its `repo` scope and its admin right on the fork. Its run first reads the account and
+  the deploy role's ARN that `aws` recorded, then records the fork's three keys (`fork.py`),
+  switches Actions on, enables each `disabled_fork` workflow and `deploy.yml` from any `disabled_*`
+  state (a workflow the owner switched off stays off), makes the OIDC subject the immutable default
+  one, **refuses with exit 3 unless GitHub's subject equals the deploy role's, case for case**, and
+  sets `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` as secrets, on standard input, unless the saved
+  record says they were set to the same values and GitHub still has them. **GitHub lists a fork's
+  workflows only once the owner has clicked the button on its Actions tab**, so with no
+  `deploy.yml` listed the stage exits 5 and says what to click.
+  `set_instance_variable` is for the `deploy` stage (E0.10-T03-S01), which sets
+  `ITINERARYWATCH_INSTANCE` once.
 - **It MUST run on the owner's own computer only, with the owner's own sign-ins** (D116, D167).
   **No agent MAY run it against anything real**, and its tests use fakes only
   (`tests/setup_fakes.py`). CI runs its help and its skeleton, which need no value and no
