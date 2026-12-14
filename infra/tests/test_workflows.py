@@ -453,3 +453,41 @@ def test_the_secret_messages_print_no_value() -> None:
     assert "${{" not in MISSING_LINE
     assert "$" not in MISSING_LINE
     assert "`" not in MISSING_LINE, "A backquote in double quotes would run a command"
+
+
+# The notice the web job prints when a Cloudflare secret the `cloudflare` stage sets is missing
+# (D199, 3): it names the stage and the guide's section. `$missing` holds only the secrets' names,
+# which the step sets itself, never a value (D92).
+CLOUDFLARE_NOTICE = (
+    'echo "::notice::The web app was not deployed, since a repository secret is not set: $missing.'
+    " The setup command's cloudflare stage sets them (docs/setup.md 2.3).\""
+)
+
+
+def test_a_missing_cloudflare_secret_points_at_the_setup_commands_cloudflare_stage() -> None:
+    """D199 (3): the web job's notice names the stage that sets the secrets, and the guide.
+
+    The check is proved able to find one: the old line, which named Terry, is not the notice.
+    """
+    lines = [line.strip() for line in _web_deploy_run().splitlines()]
+    notices = [line for line in lines if line.startswith('echo "::notice::')]
+    old = (
+        'echo "::notice::The web app was not deployed, since a repository secret is not set:'
+        ' $missing. web/README.md says how Terry sets them."'
+    )
+    assert old != CLOUDFLARE_NOTICE
+    assert notices == [CLOUDFLARE_NOTICE]
+    assert "${{" not in CLOUDFLARE_NOTICE
+    assert "`" not in CLOUDFLARE_NOTICE, "A backquote in double quotes would run a command"
+    assert CLOUDFLARE_NOTICE.count("$") == 1, "Only the names the step set are printed"
+
+
+def test_no_workflow_names_terry_as_the_one_who_sets_a_secret() -> None:
+    """A fork's owner reads these messages: none MAY say Terry sets a secret.
+
+    The check is proved able to find one.
+    """
+    pattern = re.compile(r"Terry sets (it|them)")
+    assert pattern.search("web/README.md says how Terry sets them.")
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        assert not pattern.search(path.read_text(encoding="utf-8")), path.name

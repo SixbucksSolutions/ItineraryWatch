@@ -305,7 +305,7 @@ jobs:
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then missing="CLOUDFLARE_WORKERS_TOKEN"; fi
           if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then missing="${missing:+$missing and }CLOUDFLARE_ACCOUNT_ID"; fi
           if [ -n "$missing" ]; then
-            echo "::notice::The web app was not deployed, since a repository secret is not set: $missing. web/README.md says how Terry sets them."
+            echo "::notice::The web app was not deployed, since a repository secret is not set: $missing. The setup command's cloudflare stage sets them (docs/setup.md 2.3)."
             exit 0
           fi
           npm run deploy
