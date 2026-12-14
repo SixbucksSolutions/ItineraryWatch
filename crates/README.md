@@ -559,8 +559,9 @@ cargo lambda build --release --arm64 --locked
 - **`POST /login` needs a valid `email` claim**, and answers the caller's user: found through its
   identity, or made with its identity item last (`make_user`), its address refreshed when the
   claim's lower-case form differs (E0.10-T01-S04, D200), so that a stored address with a capital is
-  rewritten at that user's next login, and **marked an admin or not from the token's `admin` claim on every login, the
-  first included** (`set_admin`, E0.9-T01-S03): the user item's `admin` written when it changed,
+  rewritten at that user's next login, and **marked an admin or not from the token's `admin` claim
+  on every login, the first included** (`set_admin`, E0.9-T01-S03): the user item's `admin`
+  written when it changed,
   then the admins' item `ADMINS`, `USER#<uuid>` put or deleted on every login. **The user's JSON,
   from `POST /login` and `GET` and `PATCH /users/{id}` alike, is `{"id", "email", "timeZone",
   "admin"}`, `admin` always a boolean**: the item's flag, which is the claim of the caller's last
