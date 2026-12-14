@@ -4146,3 +4146,31 @@ MAY overrule any of them.
   `deploy.yml` waits on the owner, exit 5**, before any workflow is switched on.
 - **Left for the walk**: whether switching on a `disabled_fork` workflow through the API works, and
   `gh api`'s words for a missing secret.
+
+## D188: What E0.10-T02-S04 settled
+
+**The architect, 2026-12-13**, accepting the T02 dev lead's calls in PR #115 (E0.10-T02-S04, the
+`clerk` stage, card #110), within D180 and D182 to D184. Terry MAY overrule any of them.
+
+- **Every call is `npx --yes clerk@4.7.1 --mode agent`**, with `--app` on every call but the
+  application's listing and creation; **the sign-in's check is the application's listing**, and
+  only a 401 or `auth_required` counts as signed out (exit 5, naming the pinned `auth login`); a
+  403 stays exit 6.
+- **The application is the recorded one, else the one named `ItineraryWatch <domain>`, else a new
+  one**; two or more of that name stop with exit 3, each described by its instances' environment
+  types, since Clerk gives no creation time, and the owner told to rename all but one (D184, 4).
+  A recorded application that is gone is exit 3.
+- **The production instance is made without cloning**, and a 409 means it is read again.
+- **The configuration is patched leaf by leaf, only where it differs, and read back**; with session
+  claims beyond D183's two, the other leaves are patched first, so that sign-up is invite-only, and
+  the run then waits on the owner (exit 5), naming the extra claims' keys only.
+- **A CNAME Clerk lists with no `automation_disposition` is written**, through the DNS writer, which
+  never changes a record that is not the command's. A missing or empty `dns_targets` is exit 4.
+- **Two `v=DMARC1` policies in the zone stop the run with exit 5** (RFC 7489, 6.6.3).
+- **The wait** reads every 15 seconds for up to 20 minutes; certificates still `not_started` 5
+  minutes after DNS completes send the owner to the dashboard's "Deploy certificates" (exit 5).
+- **A JWKS that is not a 200 is exit 4; a malformed one is exit 6.**
+- **Left for the walk**: whether `config patch` deep-merges and reads standard input with no
+  terminal, whether `dns_targets` carries a disposition, whether the Platform API's calls work
+  without the private beta, what a production instance made without cloning holds, and whether the
+  certificates start by themselves.
