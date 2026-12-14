@@ -6,6 +6,8 @@ RFC 2119 keywords; the capitals are load-bearing. docs/setup.md 9.1 as calls, E0
   upstream (D179, 1); **`gh`'s default repository is never used**.
 - **It runs after the account guard** (D168), like every step, and **is idempotent**: Actions
   already off are left off.
+- **A fork the owner already deleted counts as Actions off** (D195, 2): GitHub's 404 for the
+  repository, or for its Actions, is no fork to switch off, and the run goes on.
 - **Once Actions are off, the `github` stage's record is removed** (D176): the fork's secrets and
   variable go with the fork, which the owner deletes by hand (docs/setup.md 9.11).
 
@@ -16,6 +18,7 @@ and answer hold `enabled` (https://docs.github.com/en/rest/actions/permissions).
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from itinerarywatch_setup.errors import ProviderRefused
 from itinerarywatch_setup.fork import read_fork
 from itinerarywatch_setup.stage_github import STAGE_NAME as GITHUB_STAGE
 from itinerarywatch_setup.stage_github import actions_enabled
@@ -26,6 +29,34 @@ if TYPE_CHECKING:
 
 STEP_NAME = "actions"
 ACTIONS_STEP = "teardown-actions"
+# How `gh` words GitHub's 404 on standard error ("gh: Not Found (HTTP 404)").
+_NOT_FOUND = "HTTP 404"
+FORK_GONE = "The fork in the clone's origin is gone (GitHub answers 404), so no Actions run there."
+
+
+def fork_actions_on(context: Context, *, say: bool = True) -> str | None:
+    """Return the fork's name when its Actions are on; `None` when they are off or it is gone.
+
+    With `say`, it prints why there is nothing to switch off.
+
+    Raises:
+        CheckRefused: The clone's origin is not a fork, or is the upstream.
+        ProviderRefused: GitHub refused, other than with a 404.
+    """
+    try:
+        fork = read_fork(context)
+        on = actions_enabled(context.providers.gh, fork)
+    except ProviderRefused as refusal:
+        if _NOT_FOUND in refusal.words:
+            if say:
+                context.out.line(FORK_GONE)
+            return None
+        raise
+    if not on:
+        if say:
+            context.out.line(f"Actions are already off for {fork.full_name}.")
+        return None
+    return fork.full_name
 
 
 @dataclass
@@ -55,18 +86,15 @@ class ActionsStep:
             ProviderRefused: GitHub refused.
         """
         guard(context)
-        fork = read_fork(context)
-        gh = context.providers.gh
-        if actions_enabled(gh, fork):
-            gh.api(
-                f"repos/{fork.full_name}/actions/permissions",
+        fork = fork_actions_on(context)
+        if fork is not None:
+            context.providers.gh.api(
+                f"repos/{fork}/actions/permissions",
                 method="PUT",
                 body={"enabled": False},
                 step=ACTIONS_STEP,
             )
-            context.out.line(f"Switched Actions off for {fork.full_name}.")
-        else:
-            context.out.line(f"Actions are already off for {fork.full_name}.")
+            context.out.line(f"Switched Actions off for {fork}.")
         forget_stage(context, GITHUB_STAGE)
 
     def state(self, context: Context) -> StageReport:
@@ -74,9 +102,8 @@ class ActionsStep:
         refused = guard_report(context, self.name)
         if refused is not None:
             return refused
-        fork = read_fork(context)
-        on = actions_enabled(context.providers.gh, fork)
-        return report(self.name, f"Actions are on for {fork.full_name}." if on else None)
+        fork = fork_actions_on(context, say=False)
+        return report(self.name, None if fork is None else f"Actions are on for {fork}.")
 
 
 STEP = ActionsStep()

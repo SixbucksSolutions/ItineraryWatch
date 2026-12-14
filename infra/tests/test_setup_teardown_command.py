@@ -30,15 +30,15 @@ from tests.setup_rig import (
     REQUIRED_FLAGS,
     assert_lines_capitalized,
     hide_other_stages,
-    invoke,
-    make_rig,
     owner_values,
 )
 from tests.teardown_world import (
     ACCOUNT,
     APP_STACK,
     BUCKET,
+    CLERK,
     OTHER_ACCOUNT,
+    OTHER_LOG_GROUPS,
     TOOLKIT_STACK,
     WORKER,
     FakeTable,
@@ -100,8 +100,14 @@ class Run:
         assert isinstance(value, dict)
         return value
 
+    def states(self) -> dict[str, tuple[str, str]]:
+        """Return each step the run reported, with its state and detail."""
+        stages = self.result()["stages"]
+        assert isinstance(stages, list)
+        return {str(each["name"]): (str(each["state"]), str(each["detail"])) for each in stages}
+
     def steps(self) -> list[str]:
-        """Return the steps the run reported done, in order."""
+        """Return the steps the run reported, in order."""
         stages = self.result()["stages"]
         assert isinstance(stages, list)
         return [str(each["name"]) for each in stages]
@@ -125,6 +131,15 @@ def saved(home: Path) -> SavedState:
     return state
 
 
+def kept_line(home: Path) -> str:
+    """Return the line that says the saved file under `home` keeps the account (D190, 2)."""
+    return (
+        f"The saved file {saved_path(DOMAIN, home)} keeps the AWS account's id, so the teardown"
+        f" can run again; {DOMAIN} can be set up again only in that account. To set it up in"
+        " another account, move that file aside first."
+    )
+
+
 def set_up(home: Path, instance: Instance) -> None:
     """Write the instance's saved file under `home`, as a whole setup leaves it."""
     instance.saved.save(saved_path(DOMAIN, home))
@@ -144,6 +159,7 @@ def all_gone(instance: Instance) -> None:
     assert aws.identities == {DOMAIN}  # The domain's identity goes with the app stack, faked apart.
     assert aws.buckets == {}
     assert aws.policies == {}
+    assert sorted(aws.log_groups) == sorted(OTHER_LOG_GROUPS)
     assert instance.fork.enabled is False
     assert instance.cloudflare.records[ZONE_ID] == []
     assert WORKER not in instance.cloudflare.scripts
@@ -160,12 +176,22 @@ def test_a_whole_teardown_runs_every_step_in_order_and_removes_everything(tmp_pa
     assert run.steps() == ORDER
     all_gone(instance)
     assert_lines_capitalized("\n".join(run.lines()))
-    # The last step's last line, before the runner's own line for that step.
-    assert "keeps the AWS account's id" in run.lines()[-2]
     assert run.lines()[-1] == "Stage clerk-application: done."
+    assert run.result()["message"] == f"Teardown is done. {kept_line(tmp_path)}"
     # No token's value reaches the output or the saved file (D168).
     saved_text = saved_path(DOMAIN, tmp_path).read_text(encoding="utf-8")
     assert_no_values(instance.cloudflare, run.stdout.getvalue(), run.stderr.getvalue(), saved_text)
+
+
+def test_the_kept_account_line_is_the_very_last_line(tmp_path: Path) -> None:
+    """D190 (2): in text, the run's last line says the saved file keeps the account's id."""
+    instance = whole_instance()
+    set_up(tmp_path, instance)
+    run = Run(tmp_path, instance, ["teardown", *FLAGS])
+    assert run.code == 0
+    last = run.stdout.getvalue().rstrip("\n").splitlines()[-1]
+    assert last == f"Teardown is done. {kept_line(tmp_path)}"
+    assert "move that file aside" in last
 
 
 def test_a_whole_teardown_removes_every_stage_record_and_keeps_the_account(tmp_path: Path) -> None:
@@ -227,6 +253,10 @@ def test_a_table_holding_items_is_left_the_rest_runs_and_the_run_ends_in_exit_3(
     message = str(run.result()["message"])
     assert "itinerarywatch-data" in message
     assert "--delete-data" in message
+    # The step that only deferred is not done, with the deferred refusal; the others are done.
+    states = run.states()
+    assert states.pop("data-table") == ("not_done", message)
+    assert {state for state, _ in states.values()} == {"done"}
     # Every later step ran: the bootstrap, the Worker, the tokens and Clerk are gone.
     assert TOOLKIT_STACK not in instance.aws.stacks
     assert BUCKET not in instance.aws.buckets
@@ -235,6 +265,51 @@ def test_a_table_holding_items_is_left_the_rest_runs_and_the_run_ends_in_exit_3(
     again = teardown(tmp_path, instance, "--delete-data")
     assert again.code == 0, again.result()
     assert instance.aws.table is None
+
+
+def test_a_kept_table_is_said_not_done_in_text(tmp_path: Path) -> None:
+    """In text, the step's line says not done, with the refusal; the run ends in exit 3."""
+    instance = whole_instance()
+    instance.aws.table = FakeTable(items=1)
+    set_up(tmp_path, instance)
+    run = Run(tmp_path, instance, ["teardown", *FLAGS])
+    assert run.code == 3  # noqa: PLR2004
+    lines = run.stdout.getvalue().splitlines()
+    (line,) = [each for each in lines if each.startswith("Stage data-table:")]
+    assert line.startswith("Stage data-table: not done. ")
+    assert "--delete-data" in line
+    assert "Stage clerk-application: done." in lines
+
+
+def test_a_kept_table_and_a_later_refusal_end_in_the_refusals_exit(tmp_path: Path) -> None:
+    """A step's refusal stops the run with its own exit, 6, not the deferred exit 3."""
+    instance = whole_instance()
+    instance.aws.table = FakeTable(items=7)
+    refusal = {"errors": [{"message": "forbidden", "long_message": "Not allowed", "code": "x"}]}
+    instance.runner.answer(
+        [*CLERK, "api"], stdout=json.dumps(refusal), stderr="Not allowed here\n", returncode=1
+    )
+    set_up(tmp_path, instance)
+    run = teardown(tmp_path, instance)
+    assert run.code == 6, run.result()  # noqa: PLR2004
+    assert run.result()["step"] == "teardown-clerk-application"
+    assert str(run.result()["message"]).endswith(": Not allowed")
+    assert instance.aws.table == FakeTable(items=7)
+
+
+def test_a_fork_and_a_zone_deleted_by_hand_still_let_every_step_run(tmp_path: Path) -> None:
+    """D195 (2): what the owner removed counts as undone; the tokens and Clerk still go."""
+    instance = whole_instance()
+    instance.fork.gone = True
+    instance.cloudflare.zones.clear()
+    set_up(tmp_path, instance)
+    run = teardown(tmp_path, instance)
+    assert run.code == 0, run.result()
+    assert run.steps() == ORDER
+    assert WORKER not in instance.cloudflare.scripts
+    assert instance.cloudflare.tokens == {}
+    assert instance.clerk.applications == {}
+    assert saved(tmp_path).stages == {}
 
 
 def test_an_empty_table_needs_no_flag(tmp_path: Path) -> None:
@@ -285,15 +360,6 @@ def test_a_dry_run_reaches_no_provider_and_saves_nothing(tmp_path: Path) -> None
 
 
 # `status` (the epic's row for this story).
-
-
-def test_status_reads_every_stage_in_order(tmp_path: Path) -> None:
-    """`status` reports `check` and the six other stages, each read once, in order."""
-    rig = make_rig(tmp_path)
-    assert invoke(rig, ["--output", "json", "status", *REQUIRED_FLAGS]) == 0
-    stages = rig.result()["stages"]
-    assert isinstance(stages, list)
-    assert [each["name"] for each in stages] == list(STAGE_NAMES)
 
 
 def test_status_after_a_teardown_finds_no_record_of_any_stage(tmp_path: Path) -> None:

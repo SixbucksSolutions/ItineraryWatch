@@ -154,14 +154,21 @@ class DataTableStep:
                     )
                     context.deferred.append(CheckRefused(kept_message()))
                     return
-                if table.get("DeletionProtectionEnabled"):
-                    dynamodb.update_table(
-                        TableName=DATA_TABLE_NAME, DeletionProtectionEnabled=False
-                    )
-                    context.out.line(
-                        f"Turned the table {DATA_TABLE_NAME}'s deletion protection off."
-                    )
-                dynamodb.delete_table(TableName=DATA_TABLE_NAME)
+                try:
+                    if table.get("DeletionProtectionEnabled"):
+                        dynamodb.update_table(
+                            TableName=DATA_TABLE_NAME, DeletionProtectionEnabled=False
+                        )
+                        context.out.line(
+                            f"Turned the table {DATA_TABLE_NAME}'s deletion protection off."
+                        )
+                    dynamodb.delete_table(TableName=DATA_TABLE_NAME)
+                except ClientError as error:
+                    # Gone between the read and the delete, such as by the owner's own hand.
+                    if aws_code(error) != _NOT_FOUND:
+                        raise
+                    context.out.line(f"The table {DATA_TABLE_NAME} is already gone.")
+                    return
                 context.out.line(f"Deleting the table {DATA_TABLE_NAME}.")
             wait_for(
                 context,

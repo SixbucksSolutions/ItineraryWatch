@@ -14,8 +14,14 @@ E0.10-T03-S02, within D179 (5), D186 and D190 (1):
 - **The Worker is deleted with the deploy's own token, `itinerarywatch-workers <domain>`** (D190,
   1): the token is rolled and its new value held in memory only; a token gone, or not active, is
   minted anew exactly as the `cloudflare` stage mints it. The `tokens` step then deletes it.
+- **What the owner already deleted by hand counts as undone** (D195, 2): a zone that is gone holds
+  no records, and the Worker is then looked for in the account the `cloudflare` stage recorded, or
+  skipped with a line saying so. A record or a Worker gone between its read and its delete is
+  gone, not a refusal.
 - **It runs after the account guard** (D168), and **is idempotent**: no record of the command's
-  and no Worker is success. **Once both are gone, the `deploy` stage's record is removed** (D176).
+  and no Worker is success. **Once both are gone, the `deploy` stage's record is removed** (D176),
+  **and so is the `aws` stage's**, since the certificate's validation record, which the `aws`
+  stage wrote, is the last thing of that stage's to go.
 
 Cloudflare's pages, read 2026-12-13: the Workers' list and custom domains as `stage_cloudflare`
 cites them, and the delete,
@@ -27,6 +33,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from itinerarywatch_setup.cloudflare_tokens import (
+    ACCOUNT_ID_KEY,
+    Zone,
     delete_token,
     find_token,
     list_of_objects,
@@ -35,19 +43,49 @@ from itinerarywatch_setup.cloudflare_tokens import (
     session_for,
     workers_token_name,
 )
-from itinerarywatch_setup.errors import CheckRefused
+from itinerarywatch_setup.errors import CheckRefused, ProviderRefused
+from itinerarywatch_setup.stage_aws import STAGE_NAME as AWS_STAGE
 from itinerarywatch_setup.stage_cloudflare import ACTIVE, DEPLOY_STAGE, deploy_tokens
 from itinerarywatch_setup.stage_cloudflare import STAGE as CLOUDFLARE_STAGE
+from itinerarywatch_setup.stage_cloudflare import STAGE_NAME as CLOUDFLARE_STAGE_NAME
 from itinerarywatch_setup.undo import forget_stage, guard, guard_report, report
 
 if TYPE_CHECKING:
-    from itinerarywatch_setup.cloudflare_tokens import CloudflareSession, Zone
+    from itinerarywatch_setup.cloudflare_tokens import CloudflareSession
     from itinerarywatch_setup.providers import Cloudflare
     from itinerarywatch_setup.stages import Context, StageReport
 
 STEP_NAME = "dns-and-worker"
 DNS_STEP = "teardown-dns"
 WORKER_STEP = "teardown-worker"
+
+
+def zone_or_none(
+    context: Context, session: CloudflareSession, *, fresh: bool = False
+) -> Zone | None:
+    """Return the instance's zone, or `None` when the owner's Cloudflare no longer shows it.
+
+    Raises:
+        CheckRefused: The zone is seen more than once.
+        ProviderRefused: Cloudflare refused.
+    """
+    domain = context.values.domain
+    answer = session.lookup().get("/zones", step=DNS_STEP, params={"name": domain})
+    zones = list_of_objects(answer, "the zones", step=DNS_STEP)
+    if not any(str(zone.get("name", "")).lower() == domain for zone in zones):
+        return None
+    return session.zone(fresh=fresh)
+
+
+def recorded_account(context: Context) -> Zone | None:
+    """Return the account the `cloudflare` stage recorded, as a zone with no zone id, or `None`.
+
+    Only its `account_id` is read: the Workers are the account's, not the zone's.
+    """
+    account_id = context.saved.stages.get(CLOUDFLARE_STAGE_NAME, {}).get(ACCOUNT_ID_KEY)
+    if not isinstance(account_id, str) or not account_id:
+        return None
+    return Zone(zone_id="", account_id=account_id)
 
 
 def worker_exists(context: Context, lookup: Cloudflare, zone: Zone) -> bool:
@@ -70,11 +108,14 @@ def not_own_worker(context: Context, session: CloudflareSession, zone: Zone) -> 
     return None
 
 
-def workers_token_value(context: Context, session: CloudflareSession) -> str:
+def workers_token_value(
+    context: Context, session: CloudflareSession, zone: Zone | None
+) -> str | None:
     """Return a value of the deploy's Workers token, held in memory only (D190, 1).
 
     An active token of its name is rolled; one that is not active is deleted, and one that is gone
-    minted anew, with the `cloudflare` stage's own policies for it.
+    minted anew, with the `cloudflare` stage's own policies for it. With the zone gone (`zone` is
+    `None`) those policies cannot be made, and `None` is returned.
 
     Raises:
         CheckRefused: Two tokens hold its name.
@@ -90,10 +131,12 @@ def workers_token_value(context: Context, session: CloudflareSession) -> str:
             if found.get("status") == ACTIVE:
                 return roll_token(owner, token_id, name, domain=domain, step=WORKER_STEP)
             delete_token(owner, token_id, name, domain=domain, step=WORKER_STEP)
+    if zone is None:
+        return None
     token = deploy_tokens(domain)[1]
     ids = session.permission_ids(list(token.groups), step=WORKER_STEP)
     _, value = mint_token(
-        owner, token.name, token.policies(session.zone(), ids), expires_on=None, step=WORKER_STEP
+        owner, token.name, token.policies(zone, ids), expires_on=None, step=WORKER_STEP
     )
     context.out.line(
         f"Made the token {name} again, to delete the Worker; the next step deletes it."
@@ -114,15 +157,16 @@ class DnsAndWorkerStep:
         worker = context.values.web_worker_name
         return [
             "Check that the AWS account is the one the saved file records.",
+            "Ask for the Cloudflare token from the Create additional tokens template again.",
             (
                 f"Delete every DNS record of the zone {domain} whose comment is exactly"
-                f" 'itinerarywatch {domain}', and no other."
+                f" 'itinerarywatch {domain}', and no other; a zone already gone holds none."
             ),
             (
                 f"Delete the Worker {worker}, only if it is this instance's, with the token"
                 f" {workers_token_name(domain)}, rolled or made again; leave any other Worker."
             ),
-            "Remove the deploy stage's record from the saved file.",
+            "Remove the deploy and aws stages' records from the saved file.",
         ]
 
     def run(self, context: Context) -> None:
@@ -133,26 +177,61 @@ class DnsAndWorkerStep:
             ProviderRefused: Cloudflare refused.
         """
         guard(context)
-        context.dns().delete_own_records(step=DNS_STEP)
-        context.out.line(f"Deleted the DNS records this command wrote in {context.values.domain}.")
-        self._worker(context)
-        forget_stage(context, DEPLOY_STAGE)
-
-    def _worker(self, context: Context) -> None:
-        worker = context.values.web_worker_name
+        domain = context.values.domain
         session = session_for(context)
-        zone = session.zone()
-        if not worker_exists(context, session.lookup(), zone):
+        zone = zone_or_none(context, session)
+        if zone is None:
+            context.out.line(
+                f"The zone {domain} is gone from Cloudflare, so no DNS record of the command's is"
+                " left."
+            )
+        else:
+            count = context.dns().delete_own_records(step=DNS_STEP)
+            context.out.line(
+                f"Deleted {count} DNS record{'' if count == 1 else 's'} the command wrote in"
+                f" {domain}."
+                if count
+                else f"No DNS record of the command's was left in {domain}."
+            )
+        self._worker(context, session, zone)
+        forget_stage(context, DEPLOY_STAGE)
+        forget_stage(context, AWS_STAGE)
+
+    def _worker(self, context: Context, session: CloudflareSession, zone: Zone | None) -> None:
+        worker = context.values.web_worker_name
+        account = zone if zone is not None else recorded_account(context)
+        if account is None:
+            context.out.line(
+                f"Skipped the Worker {worker}: the zone is gone and the saved file records no"
+                " Cloudflare account to look in. Delete it by hand if it is there"
+                " (docs/setup.md 9.9)."
+            )
+            return
+        lookup = session.lookup()
+        if not worker_exists(context, lookup, account):
             context.out.line(f"There is no Worker named {worker}.")
             return
-        why = not_own_worker(context, session, zone)
+        why = not_own_worker(context, session, account)
         if why is not None:
             context.out.line(f"Left the Worker {worker}, which is not this instance's: {why}")
             return
-        value = workers_token_value(context, session)
+        value = workers_token_value(context, session, zone)
+        if value is None:
+            context.out.line(
+                f"Skipped the Worker {worker}: the zone is gone, and so is the token"
+                f" {workers_token_name(context.values.domain)}, which cannot be made again"
+                " without it. Delete the Worker by hand (docs/setup.md 9.9)."
+            )
+            return
         client = session.owner().with_token(value)
+        path = f"/accounts/{account.account_id}/workers/scripts/{worker}"
         try:
-            client.delete(f"/accounts/{zone.account_id}/workers/scripts/{worker}", step=WORKER_STEP)
+            client.delete(path, step=WORKER_STEP)
+        except ProviderRefused:
+            if worker_exists(context, lookup, account):
+                raise
+            context.out.line(f"The Worker {worker} is already gone.")
+            return
         finally:
             client.close()
         context.out.line(f"Deleted the Worker {worker}.")
@@ -167,10 +246,13 @@ class DnsAndWorkerStep:
         if refused is not None:
             return refused
         session = session_for(context)
-        zone = session.zone(fresh=True)
+        zone = zone_or_none(context, session, fresh=True)
+        account = zone if zone is not None else recorded_account(context)
         worker = context.values.web_worker_name
-        if worker_exists(context, session.lookup(), zone) and (
-            not_own_worker(context, session, zone) is None
+        if account is None:
+            return report(self.name, None)
+        if worker_exists(context, session.lookup(), account) and (
+            not_own_worker(context, session, account) is None
         ):
             return report(self.name, f"The Worker {worker} is still there.")
         return report(self.name, None)

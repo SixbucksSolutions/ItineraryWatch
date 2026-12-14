@@ -65,7 +65,6 @@ class TokensStep:
         names = ", ".join(names_in_order(context.values.domain))
         return [
             "Check that the AWS account is the one the saved file records.",
-            "Ask for the Cloudflare token from the Create additional tokens template again.",
             f"Delete every token named exactly one of: {names}; and no other token.",
             "Remove the cloudflare stage's record from the saved file.",
             LAST_WORD,

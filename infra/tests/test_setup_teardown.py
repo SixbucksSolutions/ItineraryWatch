@@ -18,9 +18,11 @@ GitHub and Clerk answer through a `FakeRunner`. The rules checked:
 import json
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 
 from itinerarywatch_setup import stages
+from itinerarywatch_setup.cloudflare_tokens import own_token_names
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused, WaitingOnWorld
 from itinerarywatch_setup.stages import (
     NotBuiltTeardownStep,
@@ -38,6 +40,7 @@ from itinerarywatch_setup.teardown_deploy_role_stack import STEP as DEPLOY_ROLE
 from itinerarywatch_setup.teardown_dns_and_worker import STEP as DNS_AND_WORKER
 from itinerarywatch_setup.teardown_policies import STEP as POLICIES
 from itinerarywatch_setup.teardown_tokens import STEP as TOKENS
+from itinerarywatch_setup.teardown_tokens import names_in_order
 from tests.setup_rig import assert_lines_capitalized
 from tests.teardown_world import (
     ACCOUNT,
@@ -52,6 +55,8 @@ from tests.teardown_world import (
     FORK,
     OTHER_ACCOUNT,
     OTHER_APP_ID,
+    OTHER_LOG_GROUPS,
+    OWN_LOG_GROUPS,
     TOOLKIT_STACK,
     WORKER,
     FakeAwsAccount,
@@ -65,6 +70,7 @@ from tests.teardown_world import (
     POLICIES as POLICY_NAMES,
 )
 from tests.test_setup_cloudflare_tokens import (
+    ACCOUNT_ID,
     DOMAIN,
     FOREIGN_NAMES,
     LOOKUP_NAME,
@@ -76,6 +82,7 @@ from tests.test_setup_cloudflare_tokens import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from itinerarywatch_setup.stages import Context, TeardownStep
@@ -516,18 +523,18 @@ def test_the_bootstrap_is_the_qualifiers_own(tmp_path: Path) -> None:
 # The policies.
 
 
-def test_each_policy_loses_its_other_versions_then_goes_and_aws_is_forgotten(
-    tmp_path: Path,
-) -> None:
-    """Every version that is not the default first, then the policy (DeletePolicy's page)."""
+def test_each_policy_loses_its_other_versions_then_goes(tmp_path: Path) -> None:
+    """Every version that is not the default first, then the policy (DeletePolicy's page).
+
+    The `aws` record is kept: the certificate's validation record, the stage's last, goes later.
+    """
     instance = whole_instance()
     context = instance.context(tmp_path)
     POLICIES.run(context)
     assert instance.aws.policies == {}
     versions = [p["VersionId"] for s, op, p in instance.aws.calls if op == "DeletePolicyVersion"]
     assert versions == ["v1", "v1", "v1"]
-    assert "aws" not in context.saved.stages
-    assert context.saved.account_id == ACCOUNT
+    assert "aws" in context.saved.stages
 
 
 def test_a_policy_still_attached_stops_with_iams_words(tmp_path: Path) -> None:
@@ -683,15 +690,13 @@ def test_an_application_gone_before_its_delete_is_gone(tmp_path: Path) -> None:
     assert "clerk" not in context.saved.stages
 
 
-def test_the_last_line_says_the_saved_file_keeps_the_account(tmp_path: Path) -> None:
-    """D190 (2): the account is kept, and moving the file aside frees the domain."""
+def test_the_clerk_step_keeps_the_account(tmp_path: Path) -> None:
+    """D190 (2): the account is kept; the frame, not the step, says so last."""
     instance = whole_instance()
     context: Context = instance.context(tmp_path)
     CLERK_APPLICATION.run(context)
-    last = printed(context).strip().splitlines()[-1]
-    assert "keeps the AWS account's id" in last
-    assert "move that file aside" in last
     assert context.saved.account_id == ACCOUNT
+    assert "keeps the AWS account's id" not in printed(context)
 
 
 def test_a_delete_clerk_refuses_while_the_application_is_listed_stops(tmp_path: Path) -> None:
@@ -706,3 +711,249 @@ def test_a_delete_clerk_refuses_while_the_application_is_listed_stops(tmp_path: 
         CLERK_APPLICATION.run(context)
     assert instance.clerk.applications == {APP_ID: APP_NAME}
     assert "clerk" in context.saved.stages
+
+
+# The log groups (D192, 1).
+
+
+def test_the_instances_log_groups_go_after_the_stack_and_no_other(tmp_path: Path) -> None:
+    """Both prefixes, read page by page; a group of another name is never touched."""
+    instance = whole_instance()
+    APP_STACK_STEP.run(instance.context(tmp_path))
+    assert sorted(instance.aws.log_groups) == sorted(OTHER_LOG_GROUPS)
+    deleted = [str(p["logGroupName"]) for s, op, p in instance.aws.calls if op == "DeleteLogGroup"]
+    assert sorted(deleted) == sorted(OWN_LOG_GROUPS)
+    prefixes = [
+        p["logGroupNamePrefix"]
+        for s, op, p in instance.aws.calls
+        if s == "logs" and (op == "DescribeLogGroups")
+    ]
+    assert prefixes.count("/aws/lambda/itinerarywatch-") == 2  # noqa: PLR2004 - Two pages.
+    ops = instance.aws.operations()
+    assert ops.index("DeleteStack") < ops.index("DeleteLogGroup")
+
+
+def test_a_log_group_gone_before_its_delete_is_success(tmp_path: Path) -> None:
+    """`ResourceNotFoundException` on the delete is a group already gone."""
+    instance = whole_instance()
+    original = instance.aws._logs_DescribeLogGroups  # noqa: SLF001
+
+    def listed_then_gone(params: Mapping[str, object]) -> dict[str, object]:
+        answer = original(params)
+        instance.aws.log_groups.clear()
+        return answer
+
+    instance.aws._logs_DescribeLogGroups = listed_then_gone  # type: ignore[method-assign]  # noqa: SLF001
+    context = instance.context(tmp_path)
+    APP_STACK_STEP.run(context)
+    assert "already gone" in printed(context)
+
+
+def test_the_app_stacks_state_names_a_log_group_left(tmp_path: Path) -> None:
+    """With the stack gone and a group of the instance's left, the step is not done."""
+    instance = whole_instance()
+    instance.aws.stacks.pop(APP_STACK)
+    found = APP_STACK_STEP.state(instance.context(tmp_path))
+    assert found.state == StageState.NOT_DONE
+    assert "log groups" in found.detail
+
+
+# What the owner deleted by hand (D195, 2).
+
+
+def test_a_fork_already_deleted_counts_as_actions_off(tmp_path: Path) -> None:
+    """GitHub's 404 for the fork: nothing is switched off, the record goes, the run goes on."""
+    instance = gone_instance()
+    instance.fork.gone = True
+    context = instance.context(tmp_path)
+    ACTIONS.run(context)
+    assert gh_writes(instance) == []
+    assert "github" not in context.saved.stages
+    assert "The fork in the clone's origin is gone" in printed(context)
+    assert ACTIONS.state(context).state == StageState.DONE
+
+
+def test_a_fork_refusing_otherwise_still_stops(tmp_path: Path) -> None:
+    """Only a 404 is a fork gone: any other refusal is exit 6, and the record is kept."""
+    instance = whole_instance()
+    instance.runner.answer(
+        ["gh", "api", "--method", "GET", f"repos/{FORK}"],
+        stderr="gh: Forbidden (HTTP 403)\n",
+        returncode=1,
+    )
+    context = instance.context(tmp_path)
+    with pytest.raises(ProviderRefused, match="HTTP 403"):
+        ACTIONS.run(context)
+    assert "github" in context.saved.stages
+
+
+def test_a_zone_already_removed_has_no_records_and_its_worker_is_found_by_the_account(
+    tmp_path: Path,
+) -> None:
+    """No zone: no record is listed or deleted; the Worker is found in the recorded account."""
+    instance = whole_instance()
+    cloudflare = instance.cloudflare
+    cloudflare.zones.clear()
+    context = instance.context(tmp_path)
+    DNS_AND_WORKER.run(context)
+    assert [r for r in cloudflare.fake.requests if "/dns_records" in r.path] == []
+    assert WORKER not in cloudflare.scripts
+    assert "is gone from Cloudflare" in printed(context)
+    assert {"deploy", "aws"}.isdisjoint(context.saved.stages)
+    assert DNS_AND_WORKER.state(context).state == StageState.DONE
+
+
+def test_a_zone_removed_and_no_recorded_account_skips_the_worker_saying_so(
+    tmp_path: Path,
+) -> None:
+    """Without a zone or a recorded Cloudflare account there is nowhere to look: it is said."""
+    instance = whole_instance()
+    instance.cloudflare.zones.clear()
+    instance.saved.stages["cloudflare"].pop("account_id")
+    context = instance.context(tmp_path)
+    DNS_AND_WORKER.run(context)
+    assert WORKER in instance.cloudflare.scripts
+    assert f"Skipped the Worker {WORKER}" in printed(context)
+    assert "deploy" not in context.saved.stages
+
+
+def test_a_zone_removed_with_the_workers_token_gone_skips_the_worker(tmp_path: Path) -> None:
+    """The token's policies name the zone: with both gone it cannot be made again, and is not."""
+    instance = whole_instance()
+    cloudflare = instance.cloudflare
+    cloudflare.zones.clear()
+    (token,) = cloudflare.named(WORKERS_NAME)
+    del cloudflare.tokens[token.id]
+    context = instance.context(tmp_path)
+    DNS_AND_WORKER.run(context)
+    assert WORKER in cloudflare.scripts
+    assert cloudflare.minted(WORKERS_NAME) == []
+    assert "cannot be made again" in printed(context)
+
+
+# Gone between the read and the delete: success, not exit 6.
+
+
+def test_a_record_gone_between_its_list_and_its_delete_is_success(tmp_path: Path) -> None:
+    """Cloudflare's 404 for a record no longer listed is a record already gone."""
+    instance = whole_instance()
+    cloudflare = instance.cloudflare
+    record = cloudflare.records[ZONE_ID][0]
+
+    def gone(request: httpx.Request) -> httpx.Response:
+        del request
+        cloudflare.records[ZONE_ID].remove(record)
+        # https://developers.cloudflare.com/api/resources/dns/subresources/records/methods/delete/
+        body = {"success": False, "errors": [{"code": 81044, "message": "Record not found"}]}
+        return httpx.Response(404, json={**body, "messages": [], "result": None})
+
+    cloudflare.fake.route("DELETE", f"/zones/{ZONE_ID}/dns_records/{record['id']}", gone)
+    context = instance.context(tmp_path)
+    DNS_AND_WORKER.run(context)
+    assert cloudflare.records[ZONE_ID] == []
+    assert "Deleted 1 DNS record the command wrote" in printed(context)
+
+
+def test_a_worker_gone_between_its_read_and_its_delete_is_success(tmp_path: Path) -> None:
+    """Cloudflare's refusal of the delete, the Worker no longer listed, is a Worker gone."""
+    instance = whole_instance()
+    cloudflare = instance.cloudflare
+
+    def gone(request: httpx.Request) -> httpx.Response:
+        del request
+        cloudflare.scripts.remove(WORKER)
+        return cloudflare._missing(f"script {WORKER}")  # noqa: SLF001
+
+    cloudflare.fake.route("DELETE", f"/accounts/{ACCOUNT_ID}/workers/scripts/{WORKER}", gone)
+    context = instance.context(tmp_path)
+    DNS_AND_WORKER.run(context)
+    assert f"The Worker {WORKER} is already gone." in printed(context)
+
+
+def test_a_table_gone_between_its_read_and_its_delete_is_success(tmp_path: Path) -> None:
+    """`ResourceNotFoundException` on the delete is a table already gone."""
+    instance = whole_instance()
+    original = instance.aws._dynamodb_DescribeTable  # noqa: SLF001
+
+    def described_then_gone(params: Mapping[str, object]) -> dict[str, object]:
+        answer = original(params)
+        instance.aws.table = None
+        return answer
+
+    instance.aws._dynamodb_DescribeTable = described_then_gone  # type: ignore[method-assign]  # noqa: SLF001
+    context = instance.context(tmp_path, delete_data=True)
+    DATA_TABLE.run(context)
+    assert "is already gone" in printed(context)
+
+
+def test_a_policy_gone_between_its_read_and_its_delete_is_said_to_be_gone(tmp_path: Path) -> None:
+    """`NoSuchEntity` on the delete: the line says the policy was already gone."""
+    instance = whole_instance()
+    original = instance.aws._iam_ListPolicyVersions  # noqa: SLF001
+
+    def listed_then_gone(params: Mapping[str, object]) -> dict[str, object]:
+        answer = original(params)
+        instance.aws.policies.pop(str(params["PolicyArn"]).rsplit("/", 1)[-1])
+        return answer
+
+    instance.aws._iam_ListPolicyVersions = listed_then_gone  # type: ignore[method-assign]  # noqa: SLF001
+    context = instance.context(tmp_path)
+    POLICIES.run(context)
+    assert printed(context).count("is already gone") == 3  # noqa: PLR2004
+    assert "Deleted the policy" not in printed(context)
+
+
+def test_a_stack_left_in_review_is_deleted_not_waited_on(tmp_path: Path) -> None:
+    """`REVIEW_IN_PROGRESS`, a change set never executed, would never move: it is deleted."""
+    instance = whole_instance()
+    instance.aws.stacks[APP_STACK] = FakeStack(status="REVIEW_IN_PROGRESS")
+    APP_STACK_STEP.run(instance.context(tmp_path))
+    assert APP_STACK not in instance.aws.stacks
+    assert instance.aws.operations().count("DeleteStack") == 1
+
+
+# The nits.
+
+
+def test_the_tokens_step_deletes_exactly_the_domains_own_names() -> None:
+    """The four names are the command's own (D179, 2; D181), in the order they are deleted."""
+    assert set(names_in_order(DOMAIN)) == set(own_token_names(DOMAIN))
+    assert len(names_in_order(DOMAIN)) == len(own_token_names(DOMAIN))
+
+
+def test_the_dns_step_counts_what_it_deleted(tmp_path: Path) -> None:
+    """It says how many records it deleted, or that none was left."""
+    instance = whole_instance()
+    context = instance.context(tmp_path)
+    DNS_AND_WORKER.run(context)
+    assert "Deleted 2 DNS records the command wrote in example.com." in printed(context)
+    again = instance.context(tmp_path)
+    DNS_AND_WORKER.run(again)
+    assert "No DNS record of the command's was left in example.com." in printed(again)
+
+
+def test_the_aws_record_goes_with_the_certificates_validation_record(tmp_path: Path) -> None:
+    """`dns-and-worker` removes the `aws` record: its validation record is that stage's last."""
+    instance = whole_instance()
+    context = instance.context(tmp_path)
+    DNS_AND_WORKER.run(context)
+    assert "aws" not in context.saved.stages
+    assert context.saved.account_id == ACCOUNT
+
+
+def test_only_dns_and_worker_asks_for_the_cloudflare_token_again(tmp_path: Path) -> None:
+    """The first step that needs the owner's token says it will be asked for again."""
+    context = whole_instance().context(tmp_path)
+    asking = [
+        step.name for step in ALL_STEPS if any("token from" in line for line in step.plan(context))
+    ]
+    assert asking == ["dns-and-worker"]
+
+
+def test_the_refusal_with_no_account_names_the_tokens_step_by_hand(tmp_path: Path) -> None:
+    """D192 (2): exit 3, naming docs/setup.md 9.9 for the tokens."""
+    instance = whole_instance(account_id=None)
+    with pytest.raises(CheckRefused) as raised:
+        ACTIONS.run(instance.context(tmp_path))
+    assert "docs/setup.md 9.9" in str(raised.value)
+    assert raised.value.code == 3  # noqa: PLR2004

@@ -80,6 +80,20 @@ FORK = "example-owner/example-fork"
 APP_ID = "app_not_a_real_id_0001"
 OTHER_APP_ID = "app_not_a_real_id_0002"
 APP_NAME = f"ItineraryWatch {DOMAIN}"
+# The log groups the app stack's resources leave (D46, D192), and others that are not its.
+OWN_LOG_GROUPS = (
+    "/aws/lambda/itinerarywatch-api",
+    "/aws/lambda/itinerarywatch-checker",
+    "/aws/lambda/itinerarywatch-summary",
+    "itinerarywatch-api-access",
+)
+OTHER_LOG_GROUPS = (
+    "/aws/lambda/someone-elses-function",
+    "/aws/lambda/itinerarywatch",
+    "itinerarywatchers-log",
+    "/aws/apigateway/welcome",
+)
+LOG_PAGE = 2
 CLERK = ("npx", "--yes", f"clerk@{CLERK_CLI_VERSION}", "--mode", "agent")
 
 
@@ -140,6 +154,7 @@ class FakeAwsAccount:
         bucket_owners: Each bucket's owning account.
         policies: Each policy's versions, as `(version id, is default)`, by name.
         attached: The policies IAM refuses to delete as still attached.
+        log_groups: CloudWatch Logs' log groups, by name.
         calls: Every call, as `(service, operation, parameters)`, in order.
     """
 
@@ -152,6 +167,7 @@ class FakeAwsAccount:
     bucket_owners: dict[str, str] = field(default_factory=dict)
     policies: dict[str, list[tuple[str, bool]]] = field(default_factory=dict)
     attached: set[str] = field(default_factory=set)
+    log_groups: list[str] = field(default_factory=list)
     calls: list[tuple[str, str, dict[str, object]]] = field(default_factory=list)
     _pending: list[tuple[int, Mapping[str, object]]] = field(default_factory=list)
 
@@ -168,6 +184,7 @@ class FakeAwsAccount:
         fake.bucket_owners[BUCKET] = ACCOUNT
         for name in POLICIES:
             fake.policies[name] = [("v1", False), ("v2", True)]
+        fake.log_groups = [*OWN_LOG_GROUPS, *OTHER_LOG_GROUPS]
         return fake
 
     # What a test looks at.
@@ -405,6 +422,33 @@ class FakeAwsAccount:
         del self.buckets[str(params["Bucket"])]
         return {}
 
+    # CloudWatch Logs' DescribeLogGroups and DeleteLogGroup, from their pages:
+    # https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_DescribeLogGroups.html
+    # (`logGroupNamePrefix`, and `nextToken` while more pages follow) and
+    # https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_DeleteLogGroup.html
+    # (a group that is not there is `ResourceNotFoundException`). Pages hold `LOG_PAGE` groups, so
+    # that every test reads more than one.
+
+    def _logs_DescribeLogGroups(self, params: Mapping[str, object]) -> dict[str, object]:  # noqa: N802
+        prefix = str(params.get("logGroupNamePrefix", ""))
+        named = sorted(name for name in self.log_groups if name.startswith(prefix))
+        start = int(str(params.get("nextToken", "0")))
+        page = named[start : start + LOG_PAGE]
+        answer: dict[str, object] = {"logGroups": [{"logGroupName": name} for name in page]}
+        if start + LOG_PAGE < len(named):
+            answer["nextToken"] = str(start + LOG_PAGE)
+        return answer
+
+    def _logs_DeleteLogGroup(self, params: Mapping[str, object]) -> dict[str, object]:  # noqa: N802
+        name = str(params["logGroupName"])
+        if name not in self.log_groups:
+            raise AwsRefusal(
+                code="ResourceNotFoundException",
+                message="The specified log group does not exist.",
+            )
+        self.log_groups.remove(name)
+        return {}
+
     # IAM: GetPolicy, ListPolicyVersions, DeletePolicyVersion and DeletePolicy
     # (https://docs.aws.amazon.com/IAM/latest/APIReference/API_DeletePolicy.html and the pages
     # beside it): a missing policy is `NoSuchEntity`; one still attached, or with a version that is
@@ -488,6 +532,7 @@ class FakeFork:
     """The fork's Actions, as GitHub's permissions endpoint gives them."""
 
     enabled: bool = True
+    gone: bool = False
 
     def answer(self, runner: FakeRunner, fork: str = FORK) -> None:
         """Answer `origin`, the fork's repository and its Actions' permissions on `runner`."""
@@ -497,20 +542,35 @@ class FakeFork:
         )
         # https://docs.github.com/en/rest/repos/repos#get-a-repository
         repository = {"full_name": fork, "id": 900001, "owner": {"login": owner, "id": 900002}}
+        answer = json.dumps({**repository, "fork": True})
         runner.answer(
             ["gh", "api", "--method", "GET", f"repos/{fork}"],
-            stdout=json.dumps({**repository, "fork": True}),
+            lambda _call: self._gone() or CommandResult(0, answer, ""),
         )
         path = f"repos/{fork}/actions/permissions"
         runner.answer(["gh", "api", "--method", "GET", path], self._get)
         runner.answer(["gh", "api", "--method", "PUT", path], self._put)
 
+    def _gone(self) -> CommandResult | None:
+        # A repository that is not there: 404, which `gh api` prints as its body and words
+        # (https://docs.github.com/en/rest/repos/repos#get-a-repository, "Resource not found").
+        if not self.gone:
+            return None
+        body = json.dumps({"message": "Not Found", "status": "404"})
+        return CommandResult(1, body, "gh: Not Found (HTTP 404)\n")
+
     def _get(self, call: RecordedCall) -> CommandResult:
         del call
+        gone = self._gone()
+        if gone is not None:
+            return gone
         body = {"enabled": self.enabled, "allowed_actions": "all"}
         return CommandResult(0, json.dumps(body), "")
 
     def _put(self, call: RecordedCall) -> CommandResult:
+        gone = self._gone()
+        if gone is not None:
+            return gone
         body = json.loads(call.stdin or "{}")
         self.enabled = bool(body["enabled"])
         # The PUT answers 204 No Content: `gh api` prints nothing.
@@ -722,6 +782,7 @@ def whole_instance(*, account_id: str | None = ACCOUNT) -> Instance:
     cloudflare.add_token("itinerarywatch-dns example.com")
     cloudflare.add_token(WORKERS_NAME, body=workers_token_body())
     zone = "a" * 28 + "0001"
+    # The `api` CNAME as `scripts/api_cname.py` writes it, with the mark (D195, 1).
     cloudflare.add_record(
         f"api.{DOMAIN}", "CNAME", "d-example.execute-api.eu-west-1.amazonaws.com", comment=MARK
     )

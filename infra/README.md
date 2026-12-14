@@ -1264,12 +1264,12 @@ bootstrap and the deploy-role stack himself (D43, D48), as each instance's owner
   - **It skips with a `::notice::`, and the job succeeds**, when the stack has no custom domain (an
     `apiCertificateId` of `null`), when the secret `CLOUDFLARE_API_TOKEN` is not set, or when the
     instance's `cloudflareZoneId` is `null`, for DNS not on Cloudflare. **It fails, naming it, when
-    `ITINERARYWATCH_INSTANCE`, its `cloudflareZoneId` or its `domain` is missing or malformed. A failed Cloudflare
-    call fails the job**: an HTTP error, `success` not true, an answer that is not JSON, a
-    connection error or a 30-second timeout.
+    `ITINERARYWATCH_INSTANCE`, its `cloudflareZoneId` or its `domain` is missing or malformed. A
+    failed Cloudflare call fails the job**: an HTTP error, `success` not true, an answer that is
+    not JSON, a connection error or a 30-second timeout.
   - **It MUST NOT print the token or any of Cloudflare's answers**: its log names the record, its
-    target and whether it was created, updated, marked or already right, and a failure only the call and its
-    HTTP status. The token reaches it through the step's environment only.
+    target and whether it was created, updated, marked or already right, and a failure only the
+    call and its HTTP status. The token reaches it through the step's environment only.
   - **No agent MAY hold, read, print or ask for the token, and no request to Cloudflare MAY be made
     from an agent's machine** (D116): `tests/test_api_cname.py` serves Cloudflare's answers from a
     local server, and `tests/test_workflows.py` pins the step.
@@ -1469,8 +1469,9 @@ is its design.
   `ITINERARYWATCH_INSTANCE` once.
 - **`teardown`** (`itinerarywatch_setup/teardown_*.py`, E0.10-T03-S02) undoes the setup in
   [docs/setup.md](../docs/setup.md) section 9's order, one module a step: Actions off on the fork;
-  the application stack, deleted and waited on with no fallback (D162); the data table; the
-  certificate the `aws` stage recorded and the address identity the `ses` stage recorded making;
+  the application stack, deleted and waited on with no fallback (D162), then the log groups named
+  for its resources (D192); the data table; the certificate the `aws` stage recorded and the
+  address identity the `ses` stage recorded making;
   the deploy-role stack; the bootstrap, its bucket emptied; the three policies; the DNS records
   carrying the command's mark and this instance's Worker (D179, 5), deleted with the deploy's own
   Workers token, rolled or made again (D190); this domain's four tokens, which needs the "Create
@@ -1478,7 +1479,8 @@ is its design.
   step runs the `aws` stage's account guard first, and refuses a saved file with no account**
   (D168); every delete is idempotent, so a stopped run is run again. **The data table goes when
   it holds no item, or with `--delete-data`**; otherwise it is left as it is, the later steps run,
-  and the teardown ends with exit 3 (D190). Each stage's record is removed once it is undone
+  and the teardown ends with exit 3 (D190). What the owner already deleted by hand, such as the
+  fork or the zone, counts as undone (D195). Each stage's record is removed once it is undone
   (D176); the account's id is kept, so the domain is set up in another account only once the saved
   file is moved aside (D190). The fork and the AWS account stay by hand, as section 9's 9.11 and
   9.12 have them.

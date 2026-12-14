@@ -229,7 +229,12 @@ def test_a_domain_missing_or_not_a_host_name_fails_before_any_call(
     """Without the domain there is no mark to write: refused by name, nothing called."""
     environment = {"CLOUDFLARE_API_TOKEN": TOKEN, "ITINERARYWATCH_INSTANCE": instance}
     status, text = _run(tmp_path, capsys, api, environment)
-    assert (status, text.startswith("::error::"), "domain" in text, Stub.calls) == (1, True, True, [])
+    assert (status, text.startswith("::error::"), "domain" in text, Stub.calls) == (
+        1,
+        True,
+        True,
+        [],
+    )
 
 
 @pytest.mark.parametrize(
