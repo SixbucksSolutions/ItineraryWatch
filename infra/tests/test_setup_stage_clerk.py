@@ -59,12 +59,15 @@ from itinerarywatch_setup.stage_clerk import (
     WAIT_LIMIT_SECONDS,
     WANTED_CONFIG,
     config_patch,
+    creation_time,
+    extra_claims,
 )
 from itinerarywatch_setup.stages import TOOLS, Context, StageState, load_stage
 from tests.setup_fakes import FakeAws, FakeClock, FakeDnsWriter, FakeRunner, RecordedCall
 from tests.setup_rig import assert_lines_capitalized, owner_values
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from itinerarywatch_setup.providers import Cloudflare
@@ -208,10 +211,19 @@ def wanted_config() -> dict[str, Any]:
     return config
 
 
+def _changes(current: object, patch: object) -> bool:
+    # CLI, `commands/config/push.ts`, `collectChanges` in patch mode: only the payload's own keys
+    # are walked, so a key the configuration holds besides them is never a change.
+    if isinstance(current, dict) and isinstance(patch, dict):
+        return any(_changes(current.get(key), value) for key, value in patch.items())
+    return current != patch
+
+
 def _merge(into: dict[str, Any], patch: dict[str, Any]) -> None:
-    # CLI, `config patch`: "Only the fields you include in the payload are modified".
+    # CLI, `config patch`: "Only the fields you include in the payload are modified": every object
+    # is merged, `session.claims` too, so a claim the payload does not name stays.
     for key, value in patch.items():
-        if isinstance(value, dict) and isinstance(into.get(key), dict) and key != "claims":
+        if isinstance(value, dict) and isinstance(into.get(key), dict):
             _merge(into[key], value)
         else:
             into[key] = copy.deepcopy(value)
@@ -221,6 +233,20 @@ def _ok(payload: object, *, stderr: str = NPM_NOTICE) -> CommandResult:
     return CommandResult(0, json.dumps(payload, indent=2), stderr)
 
 
+def _api_ok(payload: object) -> CommandResult:
+    # CLI, `commands/api/index.ts`, `printHeaders`: `--include` writes the status and the headers
+    # on standard error; the body alone is on standard output.
+    return _ok(payload, stderr=f"{NPM_NOTICE}\nHTTP 200\ncontent-type: application/json\n")
+
+
+def _api_refused(status: int, code: str, message: str) -> CommandResult:
+    # CLI, `commands/api/index.ts`: an `ApiError` prints the API's body (PAPI, `ClerkErrors`) on
+    # standard output and exits 1; `--include` writes its status on standard error.
+    body = {"errors": [{"code": code, "message": message}]}
+    stderr = f"{NPM_NOTICE}\nHTTP {status}\ncontent-type: application/json\n"
+    return CommandResult(1, json.dumps(body), stderr)
+
+
 @dataclass
 class ClerkWorld:
     """One Clerk account as the pinned CLI shows it, answering the fake runner, keeping state.
@@ -228,9 +254,12 @@ class ClerkWorld:
     Attributes:
         signed_in: Whether `clerk auth login` was run.
         apps: The applications, as `apps list --json` gives them.
-        targets: The domain's `dns_targets`, read on each `GET .../domains`.
-        dmarc_again: The `_dmarc` disposition on the second and later reads, if it changes.
+        targets: The domain's `dns_targets`, read on each `GET .../domains`, or `None` to leave
+            them out.
+        domain_name: The production domain's name, or `None` for no domain listed.
         statuses: The domain's DNS and certificate states, one per status read; the last repeats.
+        mail: Mail's state and whether Clerk requires it.
+        overall: Clerk's overall status, if not the one DNS, the certificates and mail give.
         dns_check_status: The HTTP status `dns_check` answers.
         config: The production instance's configuration.
         patch_sticks: Whether a patch changes the configuration.
@@ -238,13 +267,19 @@ class ClerkWorld:
         frontend_api_url: The domain's `frontend_api_url`.
         publishable: The production instance's publishable key.
         domain_reads: How many times the domains were read.
+        encrypted: Whether the creation answers `encrypted_secret_key` in place of `secret_key`.
     """
 
     signed_in: bool = True
     apps: list[dict[str, Any]] = field(default_factory=list)
-    targets: list[dict[str, object]] = field(default_factory=default_targets)
-    dmarc_again: str | None = None
-    statuses: list[tuple[str, str]] = field(default_factory=lambda: [("complete", "complete")])
+    targets: list[dict[str, object]] | None = field(default_factory=default_targets)
+    domain_name: str | None = DOMAIN
+    # A new domain starts not started; the check's first read finds it complete.
+    statuses: list[tuple[str, str]] = field(
+        default_factory=lambda: [("not_started", "not_started"), ("complete", "complete")]
+    )
+    mail: tuple[str, bool] = ("complete", True)
+    overall: str | None = None
     dns_check_status: int = 200
     config: dict[str, Any] = field(default_factory=default_config)
     patch_sticks: bool = True
@@ -252,6 +287,7 @@ class ClerkWorld:
     frontend_api_url: str = ORIGIN
     publishable: str = field(default_factory=lambda: publishable_key(f"clerk.{DOMAIN}"))
     domain_reads: int = 0
+    encrypted: bool = False
 
     def answer(self, call: RecordedCall) -> CommandResult:
         """Answer one call of `npx --yes clerk@4.7.1 --mode agent ...`."""
@@ -265,7 +301,8 @@ class ClerkWorld:
         if args[:2] == ["apps", "create"]:
             return self._create_app(args[2])
         if args[0] == "api":
-            return self._api(args, call.stdin)
+            assert args[-1] == "--include", args
+            return self._api(args[:-1], call.stdin)
         if args[:2] == ["config", "pull"]:
             # CLI, config/README.md: `config pull --keys` gives those top-level keys as JSON.
             keys = args[args.index("--keys") + 1].split(",")
@@ -309,19 +346,21 @@ class ClerkWorld:
         if (method, path) == ("GET", f"{base}/domains"):
             self.domain_reads += 1
             # PAPI, `PlatformListApplicationDomainsResponse`: `data` and `total_count`.
-            domains = [self._domain()] if self.production() is not None else []
-            return _ok({"data": domains, "total_count": len(domains)})
+            listed = self.production() is not None and self.domain_name is not None
+            domains = [self._domain()] if listed else []
+            return _api_ok({"data": domains, "total_count": len(domains)})
         if (method, path) == ("POST", f"{base}/domains/{DOMAIN_ID}/dns_check"):
-            # CLI, api/README.md: `--include` shows the status; PAPI, `PlatformTriggerDNSCheck`:
-            # 409 while a check runs or ran recently, with a `ClerkErrors` body.
-            assert "--include" in args
+            # PAPI, `PlatformTriggerDNSCheck`: 409 while a check runs or ran recently, with a
+            # `ClerkErrors` body.
             status = self.dns_check_status
             if status == 200:  # noqa: PLR2004 - HTTP's OK.
-                return CommandResult(0, "{}", f"{NPM_NOTICE}\nHTTP 200\n")
-            body = {"errors": [{"code": "conflict", "message": "A check is running"}]}
-            return CommandResult(1, json.dumps(body), f"{NPM_NOTICE}\nHTTP {status}\n")
+                # PAPI, `PlatformDNSCheckResponse`: the status, the domain and the check's time.
+                return _api_ok(
+                    {**self._status(peek=True), "domain_id": DOMAIN_ID, "last_run_at": None}
+                )
+            return _api_refused(status, "conflict", "A check is running")
         if (method, path) == ("GET", f"{base}/domains/{DOMAIN_ID}/status"):
-            return _ok(self._status())
+            return _api_ok(self._status())
         message = f"ClerkWorld has no API answer for {method} {path}."
         raise AssertionError(message)
 
@@ -331,8 +370,7 @@ class ClerkWorld:
         assert body == {"domain": DOMAIN, "environment_type": "production"}
         if self.production() is not None:
             # The deploy command's README, "PLAPI Lifecycle": 409 `production_instance_exists`.
-            error = {"errors": [{"code": "production_instance_exists", "message": "Exists"}]}
-            return CommandResult(1, json.dumps(error), NPM_NOTICE)
+            return _api_refused(409, "production_instance_exists", "Exists")
         self.apps[0]["instances"].append(
             {
                 "instance_id": PROD_INSTANCE_ID,
@@ -340,14 +378,16 @@ class ClerkWorld:
                 "publishable_key": self.publishable,
             }
         )
-        # PAPI, `PlatformCreateInstance`'s 201: the instance, its domain, and its secret key.
-        return _ok(
+        # PAPI, `PlatformCreateInstance`'s 201: the instance, its domain, and its secret key, or
+        # the key encrypted (`PlatformEncryptedSecretKey`).
+        secret = "encrypted_secret_key" if self.encrypted else "secret_key"
+        return _api_ok(
             {
                 "object": "instance",
                 "id": PROD_INSTANCE_ID,
                 "environment_type": "production",
                 "active_domain": self._domain(),
-                "secret_key": FAKE_SECRET_KEY,
+                secret: FAKE_SECRET_KEY,
                 "publishable_key": self.publishable,
                 "created_at": 1765000000000,
                 "updated_at": 1765000000000,
@@ -355,32 +395,36 @@ class ClerkWorld:
         )
 
     def _domain(self) -> dict[str, object]:
-        # PAPI, `PlatformDomainResponse`.
-        targets = copy.deepcopy(self.targets)
-        if self.domain_reads > 1 and self.dmarc_again is not None:
-            for target in targets:
-                if str(target["host"]).startswith("_dmarc."):
-                    target["automation_disposition"] = self.dmarc_again
-        return {
+        # PAPI, `PlatformDomainResponse`: `dns_targets` MAY be left out.
+        domain: dict[str, object] = {
             "object": "domain",
             "id": DOMAIN_ID,
-            "name": DOMAIN,
+            "name": self.domain_name,
             "is_satellite": False,
             "is_provider_domain": False,
             "frontend_api_url": self.frontend_api_url,
             "accounts_portal_url": f"https://accounts.{DOMAIN}",
             "development_origin": "",
-            "dns_targets": targets,
             "created_at": "2026-12-13T00:00:00Z",
             "updated_at": "2026-12-13T00:00:00Z",
         }
+        if self.targets is not None:
+            domain["dns_targets"] = copy.deepcopy(self.targets)
+        return domain
 
-    def _status(self) -> dict[str, object]:
+    def _status(self, *, peek: bool = False) -> dict[str, object]:
         # PAPI, `PlatformDomainStatusResponse`: `dns` (`DNSStatus`), `ssl`, `mail`, `status`.
-        dns, ssl = self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0]
+        if peek or len(self.statuses) == 1:
+            dns, ssl = self.statuses[0]
+        else:
+            dns, ssl = self.statuses.pop(0)
+        mail, mail_required = self.mail
+        complete = (dns, ssl) == ("complete", "complete") and (
+            mail == "complete" or not mail_required
+        )
         hints = [{"code": "caa", "message": "A CAA record forbids the issuer."}]
         return {
-            "status": "complete" if (dns, ssl) == ("complete", "complete") else "incomplete",
+            "status": self.overall or ("complete" if complete else "incomplete"),
             "dns": {
                 "status": dns,
                 "cnames": {
@@ -398,7 +442,7 @@ class ClerkWorld:
                 "required": True,
                 "failure_hints": hints if ssl == "failed" else None,
             },
-            "mail": {"status": "complete", "required": True},
+            "mail": {"status": mail, "required": mail_required},
         }
 
     def _patch(self, stdin: str | None) -> CommandResult:
@@ -406,8 +450,13 @@ class ClerkWorld:
         assert stdin is not None
         if self.patch_refusal is not None:
             return CommandResult(1, "", f"{NPM_NOTICE}\n{json.dumps(self.patch_refusal)}\n")
+        patch = json.loads(stdin)
+        if not _changes(self.config, patch):
+            # CLI, `config/push.ts`: with nothing to change it sends nothing, says so on standard
+            # error (`log.info`), and succeeds with no output.
+            return CommandResult(0, "", f"{NPM_NOTICE}\nNo changes detected\n")
         if self.patch_sticks:
-            _merge(self.config, json.loads(stdin))
+            _merge(self.config, patch)
         return _ok({"before": {}, "after": {}, "config_version": 8})
 
 
@@ -450,6 +499,7 @@ def build(
     world: ClerkWorld | None = None,
     *,
     jwks: httpx.Response | None = None,
+    jwks_error: httpx.HTTPError | None = None,
     saved: SavedState | None = None,
 ) -> Rig:
     """Build a context whose Clerk is `world`, whose JWKS answers `jwks`, and fakes elsewhere."""
@@ -462,6 +512,8 @@ def build(
         requests.append(request)
         assert str(request.url) == JWKS_URL
         assert "authorization" not in request.headers
+        if jwks_error is not None:
+            raise jwks_error
         return jwks if jwks is not None else httpx.Response(200, json=JWKS)
 
     clock = FakeClock()
@@ -498,7 +550,8 @@ def _assert_quiet(rig: Rig, extra: str = "") -> None:
     # D180: `npx`'s own lines, which echo `--app`, never reach the output; the secret key never.
     text = rig.output() + extra
     assert "npm notice" not in text
-    assert APP_ID not in rig.output()
+    for clerk_id in (APP_ID, DEV_INSTANCE_ID, PROD_INSTANCE_ID, DOMAIN_ID):
+        assert clerk_id not in text, clerk_id
     assert FAKE_SECRET_KEY not in text
     assert FAKE_SECRET_KEY not in json.dumps(rig.record())
     assert_lines_capitalized(rig.output())
@@ -576,24 +629,28 @@ def test_the_frame_wrapper_refuses_with_clerks_words_only() -> None:
 
 
 def test_a_first_run_makes_everything_and_records_it(tmp_path: Path) -> None:
-    """Every call of a first run, in order, with `--app`, telemetry off and no JSON argument."""
+    """Every call of a first run, in order, with `--app`, telemetry off and no JSON argument.
+
+    D184: the configuration is patched as soon as the instance is made, before any DNS write.
+    """
     rig = build(tmp_path)
     STAGE.run(rig.context)
     base = f"/v1/platform/applications/{APP_ID}"
     app = ("--platform", "--app", APP_ID)
+    post = ("-X", "POST", "--yes", "--include")
     keys = "auth_access_control,auth_email,auth_password,session"
     prod = ("--app", APP_ID, "--instance", "prod")
     assert rig.clerk_args() == [
         ("apps", "list", "--json"),
         ("apps", "create", APP_NAME, "--json"),
-        ("api", f"{base}/instances", *app, "-X", "POST", "--yes"),
-        ("api", f"{base}/domains", *app),
-        ("api", f"{base}/domains", *app),
-        ("api", f"{base}/domains/{DOMAIN_ID}/dns_check", *app, "-X", "POST", "--yes", "--include"),
-        ("api", f"{base}/domains/{DOMAIN_ID}/status", *app),
+        ("api", f"{base}/instances", *app, *post),
         ("config", "pull", *prod, "--keys", keys),
         ("config", "patch", *prod, "--yes"),
         ("config", "pull", *prod, "--keys", keys),
+        ("api", f"{base}/domains", *app, "--include"),
+        ("api", f"{base}/domains/{DOMAIN_ID}/status", *app, "--include"),
+        ("api", f"{base}/domains/{DOMAIN_ID}/dns_check", *app, *post),
+        ("api", f"{base}/domains/{DOMAIN_ID}/status", *app, "--include"),
     ]
     for call in rig.runner.calls:
         assert call.args[: len(AGENT)] == AGENT
@@ -623,6 +680,8 @@ def test_a_first_run_makes_everything_and_records_it(tmp_path: Path) -> None:
         (f"_dmarc.{DOMAIN}", "TXT"),
     ]
     assert {write.step for write in rig.dns.writes} == {"clerk-dns"}
+    assert rig.dns.reads == [(f"_dmarc.{DOMAIN}", "clerk-dns")]
+    assert "DMARC policy written: TXT _dmarc.example.com." in rig.output()
     assert len(rig.jwks_requests) == 1
     _assert_quiet(rig)
     assert rig.context.saved_path.exists()
@@ -650,20 +709,27 @@ def test_the_redirect_fallbacks_are_printed_as_the_owners_step(tmp_path: Path) -
 
 
 def test_a_run_again_with_everything_right_makes_and_patches_nothing(tmp_path: Path) -> None:
-    """D167: run again, nothing is made or patched, and the record is the same."""
+    """D167: run again, nothing is made, patched, written or checked, and the record is the same.
+
+    A domain already complete has no DNS record written, read or checked, since the writer MAY
+    mint a Cloudflare token to write.
+    """
     rig = build(tmp_path)
     STAGE.run(rig.context)
     first = dict(rig.record())
     records = dict(rig.dns.records)
+    writes, reads = len(rig.dns.writes), len(rig.dns.reads)
     rig.runner.calls.clear()
     STAGE.run(rig.context)
     args = rig.clerk_args()
     assert ("apps", "create", APP_NAME, "--json") not in args
-    assert not any("-X" in each and "instances" in each[1] for each in args if len(each) > 1)
+    assert not any("-X" in each for each in args)
     assert not any(each[:2] == ("config", "patch") for each in args)
     assert rig.record() == first
     assert rig.dns.records == records
+    assert (len(rig.dns.writes), len(rig.dns.reads)) == (writes, reads)
     assert "Clerk's configuration already holds what is wanted." in rig.output()
+    assert "Clerk's domain is already complete; no DNS record is written." in rig.output()
     _assert_quiet(rig)
 
 
@@ -677,8 +743,12 @@ def test_an_application_of_the_name_is_found_not_made(tmp_path: Path) -> None:
     assert rig.record()["app_id"] == APP_ID
 
 
-def test_two_applications_of_the_name_are_refused_naming_them(tmp_path: Path) -> None:
-    """More than one application of the name: exit 3, naming each, and nothing made."""
+def test_two_applications_of_the_name_are_refused_with_no_id(tmp_path: Path) -> None:
+    """More than one application of the name: exit 3, by their name and count, never an id.
+
+    D184: an application is described by its name and creation time; PAPI's
+    `PlatformApplicationResponse` gives it no creation time, so the words say so.
+    """
     world = ClerkWorld()
     world._create_app(APP_NAME)  # noqa: SLF001 - The world's own set-up.
     world.apps.append({"application_id": "app_other", "name": APP_NAME, "instances": []})
@@ -686,9 +756,24 @@ def test_two_applications_of_the_name_are_refused_naming_them(tmp_path: Path) ->
     stop = _stop(rig)
     assert isinstance(stop, CheckRefused)
     assert stop.code == ExitCode.REFUSED
-    assert APP_ID in str(stop)
-    assert "app_other" in str(stop)
+    assert f"2 Clerk applications are named {APP_NAME!r}" in str(stop)
+    assert "made at a time Clerk does not give" in str(stop)
+    assert "Keep one in Clerk's dashboard" in str(stop)
+    assert "app_other" not in str(stop)
     assert "app_id" not in rig.record()
+    _assert_quiet(rig, str(stop))
+    assert_lines_capitalized(str(stop))
+
+
+def test_a_creation_time_is_written_readably_in_utc() -> None:
+    """D184: a time is written as a date, hours and minutes, and says UTC."""
+    assert creation_time("2026-12-13T14:05:09Z") == "2026-12-13 14:05 UTC"
+    assert creation_time("2026-12-13T09:05:00-05:00") == "2026-12-13 14:05 UTC"
+    assert creation_time(1765000000000) == creation_time(1765000000)
+    assert creation_time(1765000000) == "2025-12-06 05:46 UTC"
+    nothings: tuple[object, ...] = (None, "", "not a time", True, [])
+    for nothing in nothings:
+        assert creation_time(nothing) is None
 
 
 def test_a_stopped_run_takes_up_from_the_record(tmp_path: Path) -> None:
@@ -744,8 +829,8 @@ def test_an_instance_made_by_a_lost_answer_is_found_again(tmp_path: Path) -> Non
 def test_each_disposition_is_kept(tmp_path: Path) -> None:
     """`already_satisfied` is left; `manual_resolution_required` stops with exit 5, naming it."""
     world = ClerkWorld()
-    world.targets[1]["automation_disposition"] = "already_satisfied"
-    world.targets[2]["automation_disposition"] = "manual_resolution_required"
+    _targets(world)[1]["automation_disposition"] = "already_satisfied"
+    _targets(world)[2]["automation_disposition"] = "manual_resolution_required"
     rig = build(tmp_path, world)
     stop = _stop(rig)
     assert isinstance(stop, WaitingOnOwner)
@@ -761,31 +846,120 @@ def test_each_disposition_is_kept(tmp_path: Path) -> None:
     _assert_quiet(rig, str(stop))
 
 
-def test_dmarc_is_fetched_again_and_written_only_on_safe_to_create(tmp_path: Path) -> None:
-    """S1: before `_dmarc` is written its decision is read again; a changed one is kept."""
-    world = ClerkWorld(dmarc_again="already_satisfied")
+DMARC_NAME = f"_dmarc.{DOMAIN}"
+
+
+def _targets(world: ClerkWorld) -> list[dict[str, object]]:
+    assert world.targets is not None
+    return world.targets
+
+
+def test_dmarc_with_none_in_the_zone_is_written_as_the_commands(tmp_path: Path) -> None:
+    """D184: no `_dmarc` TXT in the zone, so Clerk's value is written, with no disposition too."""
+    world = ClerkWorld()
+    del _targets(world)[5]["automation_disposition"]
     rig = build(tmp_path, world)
     STAGE.run(rig.context)
-    assert world.domain_reads == 2  # noqa: PLR2004 - The first read and the fresh one.
-    assert f"_dmarc.{DOMAIN}" not in [write.name for write in rig.dns.writes]
+    (write,) = [write for write in rig.dns.writes if write.name == DMARC_NAME]
+    assert (write.record_type, write.content) == ("TXT", "v=DMARC1; p=none;")
+    # Written through `ensure_record`, which marks it as the instance's: teardown removes it.
+    assert (DMARC_NAME, "TXT") in rig.dns.records
+    rig.dns.delete_own_records(step="teardown")
+    assert rig.dns.txt_records(DMARC_NAME, step="teardown") == ()
+
+
+def test_a_dmarc_policy_already_in_the_zone_is_left(tmp_path: Path) -> None:
+    """D184: one `_dmarc` TXT starting `v=DMARC1`, whoever wrote it, is left as it is."""
+    rig = build(tmp_path)
+    rig.dns.others[DMARC_NAME] = ['"v=DMARC1; p=reject; rua=mailto:dmarc@example.com"']
+    STAGE.run(rig.context)
+    assert DMARC_NAME not in [write.name for write in rig.dns.writes]
+    assert f"DMARC policy already in the zone, left as it is: {DMARC_NAME}." in rig.output()
+    _assert_quiet(rig)
+
+
+def test_another_txt_at_dmarc_is_exit_5_naming_it(tmp_path: Path) -> None:
+    """D184: a `_dmarc` TXT that is not a DMARC policy stops the run, naming it; nothing written."""
+    rig = build(tmp_path)
+    rig.dns.others[DMARC_NAME] = ["some-verification=example"]
+    stop = _stop(rig)
+    assert isinstance(stop, WaitingOnOwner)
+    assert stop.code == ExitCode.WAITING_ON_OWNER
+    assert stop.step == "clerk-dns"
+    assert f"TXT {DMARC_NAME} some-verification=example" in str(stop)
+    assert DMARC_NAME not in [write.name for write in rig.dns.writes]
+    assert_lines_capitalized(str(stop))
+
+
+def test_two_dmarc_policies_are_exit_5(tmp_path: Path) -> None:
+    """RFC 7489, 6.6.3: with two policies a receiver applies neither, so the owner keeps one."""
+    rig = build(tmp_path)
+    rig.dns.others[DMARC_NAME] = ["v=DMARC1; p=none", "v=DMARC1; p=reject"]
+    stop = _stop(rig)
+    assert isinstance(stop, WaitingOnOwner)
+    assert "2 DMARC policies" in str(stop)
 
 
 def test_a_txt_with_no_decision_is_not_written(tmp_path: Path) -> None:
-    """S1: "an absent decision does not authorize a write"; a CNAME with none is written."""
+    """S1: "an absent decision does not authorize a write"; a CNAME with none is written.
+
+    The TXT record is made up: Clerk documents no TXT record but `_dmarc`.
+    """
     world = ClerkWorld()
-    del world.targets[5]["automation_disposition"]
+    _targets(world).append(_target(f"_made-up.{DOMAIN}", "made-up", record_type="TXT"))
     rig = build(tmp_path, world)
     STAGE.run(rig.context)
     written = [write.name for write in rig.dns.writes]
-    assert f"_dmarc.{DOMAIN}" not in written
+    assert f"_made-up.{DOMAIN}" not in written
     assert f"clk._domainkey.{DOMAIN}" in written
     assert "not written, since Clerk gave no decision" in rig.output()
+
+
+def test_an_undocumented_disposition_is_exit_6(tmp_path: Path) -> None:
+    """PAPI, `PlatformDNSTarget`: three dispositions; any other is refused, naming the record."""
+    world = ClerkWorld()
+    _targets(world)[0]["automation_disposition"] = "made_up_disposition"
+    rig = build(tmp_path, world)
+    stop = _stop(rig)
+    assert isinstance(stop, ProviderRefused)
+    assert stop.step == "clerk-dns"
+    assert "made_up_disposition" in str(stop)
+
+
+@pytest.mark.parametrize("targets", [None, []], ids=["missing", "empty"])
+def test_dns_targets_missing_or_empty_are_exit_4(
+    tmp_path: Path, targets: list[dict[str, object]] | None
+) -> None:
+    """PAPI, `PlatformDomainResponse`: `dns_targets` MAY be left out; neither it nor [] is done."""
+    rig = build(tmp_path, ClerkWorld(targets=targets))
+    stop = _stop(rig)
+    assert isinstance(stop, WaitingOnWorld)
+    assert stop.step == "clerk-dns"
+    assert rig.dns.writes == []
+
+
+def test_no_domain_listed_is_exit_4(tmp_path: Path) -> None:
+    """A production instance whose domain Clerk does not list yet: wait on the world."""
+    rig = build(tmp_path, ClerkWorld(domain_name=None))
+    stop = _stop(rig)
+    assert isinstance(stop, WaitingOnWorld)
+    assert stop.step == "clerk-dns"
+
+
+def test_another_domain_is_exit_3(tmp_path: Path) -> None:
+    """An application whose production domain is another one is refused, naming both."""
+    rig = build(tmp_path, ClerkWorld(domain_name="example.net"))
+    stop = _stop(rig)
+    assert isinstance(stop, CheckRefused)
+    assert "example.net" in str(stop)
+    assert DOMAIN in str(stop)
+    assert rig.dns.writes == []
 
 
 def test_a_record_outside_the_zone_is_refused(tmp_path: Path) -> None:
     """A record Clerk asks for outside the domain is never written: exit 6."""
     world = ClerkWorld()
-    world.targets.append(
+    _targets(world).append(
         _target("clerk.example.net", "x.clerk.services", disposition="safe_to_create")
     )
     rig = build(tmp_path, world)
@@ -807,14 +981,40 @@ def test_the_wait_past_its_limit_is_exit_4(tmp_path: Path) -> None:
     assert set(rig.clock.sleeps) == {POLL_SECONDS}
     assert rig.clock.now >= WAIT_LIMIT_SECONDS
     assert rig.clock.now < WAIT_LIMIT_SECONDS + POLL_SECONDS
-    assert "clerk" in str(stop)
-    assert "config_patched" not in rig.record()
+    assert "records not yet verified: clerk" in str(stop)
+    assert "DNS (in_progress)" in str(stop)
+    # D184: the configuration was patched before the wait, so sign-up is not left public.
+    assert rig.record()["config_patched"] is True
+    assert rig.world.config == wanted_config()
+    args = rig.clerk_args()
+    patched = args.index(next(each for each in args if each[:2] == ("config", "patch")))
+    assert all(each[0] != "api" or "/domains" not in each[1] for each in args[:patched])
+
+
+def test_the_wait_needs_the_overall_status_complete(tmp_path: Path) -> None:
+    """D184: DNS and the certificates complete are not enough while Clerk's status is not."""
+    rig = build(tmp_path, ClerkWorld(overall="incomplete"))
+    stop = _stop(rig)
+    assert isinstance(stop, WaitingOnWorld)
+    assert "still pending: the overall status (incomplete)" in str(stop)
+
+
+def test_the_wait_needs_mail_when_clerk_requires_it(tmp_path: Path) -> None:
+    """D184: the invitation and the email code at sign-up need mail verified."""
+    rig = build(tmp_path, ClerkWorld(mail=("in_progress", True), overall="incomplete"))
+    stop = _stop(rig)
+    assert isinstance(stop, WaitingOnWorld)
+    assert "mail (in_progress)" in str(stop)
+    done = build(tmp_path / "done", ClerkWorld(mail=("in_progress", False)))
+    STAGE.run(done.context)
+    assert done.record()["public_key_pem"] == PEM
 
 
 def test_the_wait_ends_when_dns_and_the_certificates_complete(tmp_path: Path) -> None:
     """The status is read until both are complete."""
     world = ClerkWorld(
         statuses=[
+            ("not_started", "not_started"),
             ("in_progress", "not_started"),
             ("complete", "in_process"),
             ("complete", "complete"),
@@ -823,6 +1023,7 @@ def test_the_wait_ends_when_dns_and_the_certificates_complete(tmp_path: Path) ->
     rig = build(tmp_path, world)
     STAGE.run(rig.context)
     assert rig.clock.sleeps == [POLL_SECONDS, POLL_SECONDS]
+    assert "Clerk's domain is complete: DNS, the certificates and mail." in rig.output()
 
 
 def test_failed_certificates_are_exit_6_with_clerks_hints(tmp_path: Path) -> None:
@@ -844,6 +1045,20 @@ def test_certificates_that_never_start_send_the_owner_to_the_dashboard(tmp_path:
     assert "Deploy certificates" in str(stop)
     assert rig.clock.now >= CERTIFICATE_START_GRACE_SECONDS
     assert rig.clock.now < WAIT_LIMIT_SECONDS
+
+
+def test_the_certificates_grace_restarts_when_their_state_moves(tmp_path: Path) -> None:
+    """The 5 minutes count from when DNS is complete and the certificates not started, again."""
+    reads = int(CERTIFICATE_START_GRACE_SECONDS // POLL_SECONDS)
+    statuses = [("not_started", "not_started")]
+    statuses += [("complete", "not_started")] * reads
+    statuses += [("in_progress", "not_started"), ("complete", "not_started")]
+    rig = build(tmp_path, ClerkWorld(statuses=statuses))
+    stop = _stop(rig)
+    assert isinstance(stop, WaitingOnOwner)
+    # The run reads at 0, 15 and on; DNS leaves complete at 300, and is complete again at 315.
+    restarted = CERTIFICATE_START_GRACE_SECONDS + POLL_SECONDS
+    assert rig.clock.now == restarted + CERTIFICATE_START_GRACE_SECONDS
 
 
 def test_a_dns_check_already_running_is_not_a_failure(tmp_path: Path) -> None:
@@ -902,15 +1117,66 @@ def test_a_plan_refusal_stops_with_clerks_words(tmp_path: Path) -> None:
     _assert_quiet(rig, str(stop))
 
 
-def test_config_patch_compares_leaves_and_claims_whole() -> None:
-    """A sibling leaf is never sent; extra claims make the claims differ."""
+def _claims() -> dict[str, object]:
+    claims = WANTED_CONFIG["session"]["claims"]
+    assert isinstance(claims, dict)
+    return dict(claims)
+
+
+def test_config_patch_compares_leaves_and_each_wanted_claim() -> None:
+    """A sibling leaf is never sent; the claims are sent whole when a wanted one differs."""
     current = wanted_config()
     current["auth_password"]["min_length"] = 20
     assert config_patch(current) == {}
-    claims = WANTED_CONFIG["session"]["claims"]
-    assert isinstance(claims, dict)
-    current["session"]["claims"] = {**claims, "extra": "x"}
-    assert config_patch(current) == {"session": {"claims": WANTED_CONFIG["session"]["claims"]}}
+    current["session"]["claims"] = {**_claims(), "extra": "x"}
+    assert config_patch(current) == {}
+    assert extra_claims(current) == ["extra"]
+    current["session"]["claims"] = {"email": "{{user.id}}", "extra": "x"}
+    assert config_patch(current) == {"session": {"claims": _claims()}}
+
+
+def test_the_fake_patch_merges_as_the_cli_does() -> None:
+    """CLI, `collectChanges` and "only modifies the fields you include": a claim stays."""
+    config = wanted_config()
+    config["session"]["claims"] = {"email": "{{user.id}}", "extra": "x"}
+    patch = {"session": {"claims": _claims()}}
+    assert _changes(config, patch)
+    _merge(config, patch)
+    assert config["session"]["claims"] == {**_claims(), "extra": "x"}
+    assert not _changes(config, patch)
+
+
+def test_an_extra_claim_is_exit_5_naming_it_not_its_value(tmp_path: Path) -> None:
+    """A patch cannot remove a claim: the owner removes it in the dashboard; nothing else waits."""
+    world = ClerkWorld(config=wanted_config())
+    world.config["session"]["claims"] = {**_claims(), "zeta": "{{user.zz}}", "alpha": "{{x.y}}"}
+    rig = build(tmp_path, world)
+    stop = _stop(rig)
+    assert isinstance(stop, WaitingOnOwner)
+    assert stop.code == ExitCode.WAITING_ON_OWNER
+    assert stop.step == "clerk-config"
+    assert "alpha, zeta" in str(stop)
+    assert "{{user.zz}}" not in str(stop)
+    assert "{{x.y}}" not in str(stop)
+    assert "Sessions" in str(stop)
+    assert "Customize session token" in str(stop)
+    assert "refused" not in str(stop)
+    assert not any(each[:2] == ("config", "patch") for each in rig.clerk_args())
+    assert rig.dns.writes == []
+    assert "config_patched" not in rig.record()
+    assert_lines_capitalized(str(stop))
+
+
+def test_an_extra_claim_waits_only_once_the_other_leaves_are_patched(tmp_path: Path) -> None:
+    """D184: sign-up is made invite-only before the run stops for the claim."""
+    world = ClerkWorld()
+    world.config["session"]["claims"] = {"extra": "x"}
+    rig = build(tmp_path, world)
+    stop = _stop(rig)
+    assert isinstance(stop, WaitingOnOwner)
+    assert world.config["auth_access_control"]["sign_up_mode"] == "restricted"
+    assert world.config["session"]["claims"] == {"extra": "x", **_claims()}
+    assert "extra" in str(stop)
 
 
 # ---- The values --------------------------------------------------------------------------------
@@ -927,12 +1193,15 @@ def test_a_publishable_key_that_differs_is_exit_6_naming_both(tmp_path: Path) ->
 
 
 def test_a_frontend_api_url_that_differs_is_exit_6_naming_both(tmp_path: Path) -> None:
-    """S1: the domain's `frontend_api_url` MUST be `https://clerk.<domain>`."""
+    """S1: the domain's `frontend_api_url` MUST be `https://clerk.<domain>`, checked before DNS."""
     rig = build(tmp_path, ClerkWorld(frontend_api_url="https://clerk.example.net"))
     stop = _stop(rig)
     assert stop.code == ExitCode.PROVIDER_REFUSED
     assert "https://clerk.example.net" in str(stop)
     assert ORIGIN in str(stop)
+    assert rig.dns.writes == []
+    assert rig.dns.reads == []
+    assert not any("dns_check" in " ".join(each) for each in rig.clerk_args())
 
 
 def test_a_jwks_not_served_yet_is_exit_4_with_the_status(tmp_path: Path) -> None:
@@ -951,6 +1220,29 @@ def test_a_jwks_redirect_is_not_followed(tmp_path: Path) -> None:
     assert isinstance(stop, WaitingOnWorld)
     assert "302" in str(stop)
     assert len(rig.jwks_requests) == 1
+
+
+def test_a_jwks_not_reached_is_exit_4(tmp_path: Path) -> None:
+    """A transport error is the world's: run again later, naming the error's kind only."""
+    rig = build(tmp_path, jwks_error=httpx.ConnectError("Made up."))
+    stop = _stop(rig)
+    assert isinstance(stop, WaitingOnWorld)
+    assert "ConnectError" in str(stop)
+
+
+@pytest.mark.parametrize(
+    "response",
+    [httpx.Response(200, text="<html>Not JSON</html>"), httpx.Response(200, json=[JWKS])],
+    ids=["not-json", "not-an-object"],
+)
+def test_a_jwks_that_is_not_a_json_object_is_exit_6(
+    tmp_path: Path, response: httpx.Response
+) -> None:
+    """The JWKS MUST be a JSON object; anything else is refused."""
+    rig = build(tmp_path, jwks=response)
+    stop = _stop(rig)
+    assert isinstance(stop, ProviderRefused)
+    assert stop.step == "clerk-jwks"
 
 
 def test_a_jwks_with_two_keys_is_exit_6(tmp_path: Path) -> None:
@@ -973,6 +1265,9 @@ def test_a_cli_not_signed_in_is_exit_5_naming_the_pinned_sign_in(tmp_path: Path)
     assert stop.value.step == "clerk-sign-in"
     assert CLERK_SIGN_IN in str(stop.value)
     assert "npm notice" not in str(stop.value)
+    # Only the pinned sign-in is named, never the CLI's own advice.
+    assert "CLERK_PLATFORM_API_KEY" not in str(stop.value)
+    assert "Run `clerk auth login`" not in str(stop.value)
     run_stop = _stop(build(tmp_path / "run", ClerkWorld(signed_in=False)))
     assert run_stop.code == ExitCode.WAITING_ON_OWNER
     assert len(rig.runner.calls) == 1
@@ -987,15 +1282,142 @@ def test_check_reads_only(tmp_path: Path) -> None:
     assert not rig.context.saved_path.exists()
 
 
-def test_check_refuses_a_recorded_application_that_is_gone(tmp_path: Path) -> None:
-    """The record's application MUST still exist: exit 3, naming it and what to do."""
+def _gone(tmp_path: Path, world: ClerkWorld | None = None) -> Rig:
     saved = _saved()
     saved.stages["clerk"] = {"app_id": "app_gone"}
-    rig = build(tmp_path, saved=saved)
+    return build(tmp_path, world, saved=saved)
+
+
+def test_check_refuses_a_recorded_application_that_is_gone(tmp_path: Path) -> None:
+    """The record's application MUST still exist: exit 3, naming the saved file, never the id."""
+    rig = _gone(tmp_path)
     with pytest.raises(CheckRefused) as stop:
         STAGE.check(rig.context)
-    assert "app_gone" in str(stop.value)
+    assert "app_gone" not in str(stop.value)
+    assert f"the saved file {rig.context.saved_path} records" in str(stop.value)
     assert_lines_capitalized(str(stop.value))
+
+
+def test_a_run_whose_recorded_application_is_gone_is_exit_3(tmp_path: Path) -> None:
+    """`run` finds it gone too, and makes nothing in its place."""
+    world = ClerkWorld()
+    world._create_app(APP_NAME)  # noqa: SLF001 - Another application, of the same name.
+    rig = _gone(tmp_path, world)
+    stop = _stop(rig)
+    assert isinstance(stop, CheckRefused)
+    assert "app_gone" not in str(stop)
+    assert str(rig.context.saved_path) in str(stop)
+    assert ("apps", "create", APP_NAME, "--json") not in rig.clerk_args()
+    assert rig.record()["app_id"] == "app_gone"
+    _assert_quiet(rig, str(stop))
+
+
+# ---- A sign-in that expired, and answers that are not what Clerk documents --------------------
+
+
+def _answering(rig: Rig, special: Callable[[list[str]], CommandResult | None]) -> None:
+    # Answer a call by `special`, or else as the world does.
+    original = rig.world.answer
+
+    def answer(call: RecordedCall) -> CommandResult:
+        found = special(list(call.args[len(AGENT) :]))
+        return found if found is not None else original(call)
+
+    rig.runner.answer(AGENT, answer)
+
+
+def test_an_api_401_is_exit_5_naming_the_pinned_sign_in(tmp_path: Path) -> None:
+    """`src/lib/errors.ts`, `isAuthError`: a 401 is the sign-in; `--include` shows `HTTP 401`.
+
+    PAPI, `AuthenticationInvalid`: a `ClerkErrors` body; its code here is made up, since the
+    specification names none.
+    """
+    rig = build(tmp_path)
+
+    def special(args: list[str]) -> CommandResult | None:
+        if args[0] == "api":
+            return _api_refused(401, "made_up_code", "Unauthorized")
+        return None
+
+    _answering(rig, special)
+    stop = _stop(rig)
+    assert isinstance(stop, WaitingOnOwner)
+    assert stop.step == "clerk-sign-in"
+    assert CLERK_SIGN_IN in str(stop)
+    _assert_quiet(rig, str(stop))
+
+
+def test_a_cli_error_naming_401_is_exit_5(tmp_path: Path) -> None:
+    """CLI, `outputJsonError`: an `ApiError` in agent mode names its status as "(401)"."""
+    rig = build(tmp_path)
+    error = {
+        "error": {"code": "api_error", "message": "Failed to fetch config (401): Unauthorized"}
+    }
+
+    def special(args: list[str]) -> CommandResult | None:
+        if args[:2] == ["config", "pull"]:
+            return CommandResult(1, "", f"{NPM_NOTICE}\n{json.dumps(error)}\n")
+        return None
+
+    _answering(rig, special)
+    stop = _stop(rig)
+    assert isinstance(stop, WaitingOnOwner)
+    assert stop.step == "clerk-sign-in"
+    assert "(401)" not in str(stop)
+
+
+def test_a_refusal_under_include_with_no_clerk_words_names_the_status(tmp_path: Path) -> None:
+    """A body that is not `ClerkErrors` leaves a header last on standard error: name the status."""
+    rig = build(tmp_path)
+
+    def special(args: list[str]) -> CommandResult | None:
+        if args[0] == "api" and args[1].endswith("/instances"):
+            return CommandResult(1, "Bad gateway", f"{NPM_NOTICE}\nHTTP 502\nserver: made-up\n")
+        return None
+
+    _answering(rig, special)
+    stop = _stop(rig)
+    assert isinstance(stop, ProviderRefused)
+    assert stop.words == "It answered HTTP 502."
+
+
+def test_an_instance_said_to_exist_but_not_listed_is_exit_4(tmp_path: Path) -> None:
+    """A 409 `production_instance_exists` while the list still shows none: wait on the world."""
+    rig = build(tmp_path)
+
+    def special(args: list[str]) -> CommandResult | None:
+        if args[0] == "api" and args[1].endswith("/instances"):
+            return _api_refused(409, "production_instance_exists", "Exists")
+        return None
+
+    _answering(rig, special)
+    stop = _stop(rig)
+    assert isinstance(stop, WaitingOnWorld)
+    assert stop.step == "clerk-instance"
+    assert "instance_id" not in rig.record()
+
+
+def test_cli_output_that_is_not_json_is_exit_6_and_not_repeated(tmp_path: Path) -> None:
+    """An answer that is not JSON is refused, and never repeated, since it MAY hold a secret."""
+    rig = build(tmp_path)
+
+    def special(args: list[str]) -> CommandResult | None:
+        if args[:2] == ["apps", "list"]:
+            return CommandResult(0, f"Not JSON {FAKE_SECRET_KEY}", NPM_NOTICE)
+        return None
+
+    _answering(rig, special)
+    stop = _stop(rig)
+    assert isinstance(stop, ProviderRefused)
+    assert "is not JSON" in str(stop)
+    _assert_quiet(rig, str(stop))
+
+
+def test_an_encrypted_secret_key_is_dropped_too(tmp_path: Path) -> None:
+    """PAPI, `PlatformEncryptedSecretKey`: it is dropped as the secret key is (D168)."""
+    rig = build(tmp_path, ClerkWorld(encrypted=True))
+    STAGE.run(rig.context)
+    _assert_quiet(rig)
 
 
 def test_plan_calls_nothing(tmp_path: Path) -> None:
@@ -1040,3 +1462,56 @@ def test_state_when_not_signed_in_is_not_done_naming_the_sign_in(tmp_path: Path)
     report = STAGE.state(rig.context)
     assert report.state == StageState.NOT_DONE
     assert CLERK_SIGN_IN in report.detail
+
+
+def test_state_after_a_run_stopped_at_the_jwks_is_not_done(tmp_path: Path) -> None:
+    """A run stopped before the values are recorded is not done, though Clerk is."""
+    rig = build(tmp_path, jwks=httpx.Response(404))
+    _stop(rig)
+    report = STAGE.state(rig.context)
+    assert report.state == StageState.NOT_DONE
+    assert "public_key_pem" in report.detail
+
+
+def test_state_for_an_application_gone_is_not_done_naming_the_file(tmp_path: Path) -> None:
+    """The recorded application is gone: not done, naming the saved file and no id."""
+    rig = _gone(tmp_path)
+    report = STAGE.state(rig.context)
+    assert report.state == StageState.NOT_DONE
+    assert str(rig.context.saved_path) in report.detail
+    assert "app_gone" not in report.detail
+
+
+def test_state_with_no_production_instance_is_not_done(tmp_path: Path) -> None:
+    """An application with a development instance only is not done."""
+    world = ClerkWorld()
+    world._create_app(APP_NAME)  # noqa: SLF001 - The world's own set-up.
+    saved = _saved()
+    saved.stages["clerk"] = {"app_id": APP_ID}
+    report = STAGE.state(build(tmp_path, world, saved=saved).context)
+    assert report.state == StageState.NOT_DONE
+    assert "no production instance" in report.detail
+
+
+def _made(tmp_path: Path, world: ClerkWorld) -> Rig:
+    # A world whose application and production instance a run made, and a record naming them.
+    rig = build(tmp_path, world)
+    with pytest.raises(CommandError):
+        STAGE.run(rig.context)
+    return rig
+
+
+def test_state_for_a_domain_not_ready_is_not_done(tmp_path: Path) -> None:
+    """A domain whose DNS is not complete is not done, naming what is still pending."""
+    rig = _made(tmp_path, ClerkWorld(statuses=[("in_progress", "not_started")]))
+    report = STAGE.state(rig.context)
+    assert report.state == StageState.NOT_DONE
+    assert "DNS (in_progress)" in report.detail
+
+
+def test_state_for_a_domain_not_listed_yet_is_not_done(tmp_path: Path) -> None:
+    """A domain Clerk does not list yet is not done, not unknown."""
+    rig = _made(tmp_path, ClerkWorld(domain_name=None))
+    report = STAGE.state(rig.context)
+    assert report.state == StageState.NOT_DONE
+    assert "no domain" in report.detail

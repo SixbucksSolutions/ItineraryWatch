@@ -1426,12 +1426,14 @@ is its design.
 - **The `clerk` stage** (`stage_clerk.py`, E0.10-T02-S04) runs Clerk's CLI only, as
   `npx --yes clerk@4.7.1 --mode agent`, with `--app` on every call but the applications' list and
   creation, and never `clerk link`. It finds or makes the application `ItineraryWatch <domain>`
-  and its production instance on the domain, writes Clerk's DNS records through the DNS writer by
-  their `automation_disposition`, waits up to 20 minutes for Clerk's DNS and certificates, patches
-  exactly D183's configuration leaves where they differ and reads them back, records the Frontend
-  API's origin, the publishable key and the public key, and prints the Account Portal's redirect
-  fallbacks as the owner's step. **The owner signs in first with `npx --yes clerk@4.7.1 auth
-  login`**; a CLI not signed in stops the stage with exit 5.
+  and its production instance on the domain, then at once patches exactly D183's configuration
+  leaves where they differ and reads them back (D184). It writes Clerk's DNS records through the
+  DNS writer by their `automation_disposition`, and `_dmarc` only when the zone has no `_dmarc`
+  TXT record (D184); waits up to 20 minutes for Clerk's overall status, DNS, certificates and
+  mail; records the Frontend API's origin, the publishable key and the public key; and prints the
+  Account Portal's redirect fallbacks as the owner's step. **No Clerk id is printed** (D184).
+  **The owner signs in first with `npx --yes clerk@4.7.1 auth login`**; a CLI not signed in, or
+  whose sign-in expired, stops the stage with exit 5.
 - **It MUST run on the owner's own computer only, with the owner's own sign-ins** (D116, D167).
   **No agent MAY run it against anything real**, and its tests use fakes only
   (`tests/setup_fakes.py`). CI runs its help and its skeleton, which need no value and no

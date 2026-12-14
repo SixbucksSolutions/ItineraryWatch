@@ -237,6 +237,8 @@ def test_the_dns_writer_is_a_placeholder_until_e0_10_t02_s02() -> None:
         writer.ensure_record("_x.example.com", "TXT", "made-up", step="dns")
     with pytest.raises(NotBuilt, match=r"E0\.10-T02-S02"):
         writer.delete_own_records(step="dns")
+    with pytest.raises(NotBuilt, match=r"E0\.10-T02-S02"):
+        writer.txt_records("_dmarc.example.com", step="dns")
     assert isinstance(FakeDnsWriter(), FakeDnsWriter)
 
 

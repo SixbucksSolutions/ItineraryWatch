@@ -401,11 +401,16 @@ class FakeDnsWriter:
         writes: Every `ensure_record`, in order.
         deletes: The step of every `delete_own_records`, in order.
         records: The records it holds, by name and type, with their ids.
+        others: The zone's TXT records the instance did not write, by name, which
+            `delete_own_records` leaves.
+        reads: The name and step of every `txt_records`, in order.
     """
 
     writes: list[DnsWrite] = field(default_factory=list)
     deletes: list[str] = field(default_factory=list)
     records: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict)
+    others: dict[str, list[str]] = field(default_factory=dict)
+    reads: list[tuple[str, str]] = field(default_factory=list)
 
     def ensure_record(self, name: str, record_type: str, content: str, *, step: str) -> str:
         """Record the write, and return the record's made-up id, the same each time."""
@@ -414,6 +419,12 @@ class FakeDnsWriter:
         if key not in self.records or self.records[key][1] != content:
             self.records[key] = (f"fake-record-{len(self.records) + 1}", content)
         return self.records[key][0]
+
+    def txt_records(self, name: str, *, step: str) -> tuple[str, ...]:
+        """Record the read, and return the TXT records at `name`: others', then its own."""
+        self.reads.append((name, step))
+        own = self.records.get((name, "TXT"))
+        return (*self.others.get(name, []), *([own[1]] if own is not None else []))
 
     def delete_own_records(self, *, step: str) -> None:
         """Record the delete, and forget every record."""

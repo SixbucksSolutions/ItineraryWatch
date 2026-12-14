@@ -192,14 +192,29 @@ class SubprocessRunner:
         return shutil.which(name)
 
 
-def _words(result: CommandResult) -> str:
-    # What a command said when it failed: its standard error, else its output, else its status.
-    return result.stderr.strip() or result.stdout.strip() or f"It exited with {result.returncode}."
-
-
 # The start of the lines `npx` writes about itself, which echo the whole command line, `--app`
-# included (D180), and so MUST NOT reach the command's output.
+# included (D180), and so MUST NOT reach the command's output (D184).
 _NPM_NOTICE = "npm notice"
+
+
+def _own_lines(text: str) -> list[str]:
+    """Return the text's lines that are not `npx`'s own `npm notice` lines, stripped, none empty.
+
+    The one place a refusal of a tool run through `npx` drops them (D184): `_words`, which the CDK
+    CLI's refusals use, and `clerk_failure` both read through it.
+    """
+    lines = (line.strip() for line in text.splitlines())
+    return [line for line in lines if line and not line.lower().startswith(_NPM_NOTICE)]
+
+
+def _words(result: CommandResult) -> str:
+    # What a command said when it failed: its standard error, else its output, else its status,
+    # never a line of `npx`'s own.
+    return (
+        "\n".join(_own_lines(result.stderr))
+        or "\n".join(_own_lines(result.stdout))
+        or f"It exited with {result.returncode}."
+    )
 
 
 @dataclass(frozen=True)
@@ -265,7 +280,7 @@ def clerk_failure(result: CommandResult) -> ClerkFailure:
     found = _clerk_api_errors(result.stdout.strip())
     if found is not None:
         return found
-    own = [line for line in lines if not line.lower().startswith(_NPM_NOTICE)]
+    own = _own_lines(result.stderr)
     if own:
         return ClerkFailure(None, own[-1])
     return ClerkFailure(None, f"It exited with {result.returncode}.")
@@ -415,7 +430,8 @@ class Cdk:
         """Run the CDK CLI with `args`, with `env` over the process's environment.
 
         Raises:
-            ProviderRefused: The CDK CLI exited with a non-zero status; its words are the message.
+            ProviderRefused: The CDK CLI exited with a non-zero status; its words are the message,
+                without `npx`'s `npm notice` lines (D184).
         """
         result = self.runner.run(self.command(args), env={**CDK_ENVIRONMENT, **(env or {})})
         if result.returncode != 0:
