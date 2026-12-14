@@ -30,6 +30,8 @@ from botocore.exceptions import ClientError
 
 from itinerarywatch_setup.stage_aws import CERTIFICATE_ARN
 from itinerarywatch_setup.stage_aws import STAGE_NAME as AWS_STAGE
+from itinerarywatch_setup.stage_ses import ADDRESS_IDENTITY, ADDRESS_IDENTITY_CREATED
+from itinerarywatch_setup.stage_ses import STAGE_NAME as SES_STAGE
 from itinerarywatch_setup.undo import (
     aws_code,
     aws_refusals,
@@ -45,10 +47,6 @@ if TYPE_CHECKING:
 STEP_NAME = "certificate-and-address"
 CERTIFICATE_STEP = "teardown-certificate"
 ADDRESS_STEP = "teardown-address"
-# The `ses` stage's record and its keys (E0.10-T03-S01; D190, 3).
-SES_STAGE = "ses"
-ADDRESS_IDENTITY_CREATED = "address_identity_created"
-ADDRESS_IDENTITY = "address_identity"
 _CERTIFICATE_GONE = "ResourceNotFoundException"
 _IDENTITY_GONE = "NotFoundException"
 

@@ -957,3 +957,17 @@ def test_the_refusal_with_no_account_names_the_tokens_step_by_hand(tmp_path: Pat
         ACTIONS.run(instance.context(tmp_path))
     assert "docs/setup.md 9.9" in str(raised.value)
     assert raised.value.code == 3  # noqa: PLR2004
+
+
+def test_a_404_on_the_forks_actions_still_stops(tmp_path: Path) -> None:
+    """Only the repository's 404 is a fork gone: one on its Actions' read is exit 6."""
+    instance = whole_instance()
+    instance.runner.answer(
+        ["gh", "api", "--method", "GET", f"repos/{FORK}/actions/permissions"],
+        stderr="gh: Not Found (HTTP 404)\n",
+        returncode=1,
+    )
+    context = instance.context(tmp_path)
+    with pytest.raises(ProviderRefused, match="HTTP 404"):
+        ACTIONS.run(context)
+    assert "github" in context.saved.stages

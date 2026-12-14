@@ -7,7 +7,8 @@ RFC 2119 keywords; the capitals are load-bearing. docs/setup.md 9.1 as calls, E0
 - **It runs after the account guard** (D168), like every step, and **is idempotent**: Actions
   already off are left off.
 - **A fork the owner already deleted counts as Actions off** (D195, 2): GitHub's 404 for the
-  repository, or for its Actions, is no fork to switch off, and the run goes on.
+  repository is no fork to switch off, and the run goes on. A refusal of its Actions' read, 404
+  included, still stops the step.
 - **Once Actions are off, the `github` stage's record is removed** (D176): the fork's secrets and
   variable go with the fork, which the owner deletes by hand (docs/setup.md 9.11).
 
@@ -45,14 +46,13 @@ def fork_actions_on(context: Context, *, say: bool = True) -> str | None:
     """
     try:
         fork = read_fork(context)
-        on = actions_enabled(context.providers.gh, fork)
     except ProviderRefused as refusal:
         if _NOT_FOUND in refusal.words:
             if say:
                 context.out.line(FORK_GONE)
             return None
         raise
-    if not on:
+    if not actions_enabled(context.providers.gh, fork):
         if say:
             context.out.line(f"Actions are already off for {fork.full_name}.")
         return None

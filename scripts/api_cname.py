@@ -74,6 +74,8 @@ DOMAIN_KEY = "domain"
 # as `itinerarywatch_setup.dns_writer.MARK`, which a test checks: this script imports nothing of
 # infra/.
 MARK = "itinerarywatch {domain}"
+# What `point` returns for a record already right that carries a comment of the owner's (D196, 1).
+UNMARKED = "left unmarked"
 # How long one call MAY take, in seconds.
 TIMEOUT_SECONDS = 30
 # Cloudflare's automatic TTL.
@@ -212,9 +214,6 @@ def point(  # noqa: PLR0913, PLR0917 - Each is one part of the call.
         return "marked"
     _call("update the record", "PATCH", f"{records_url}/{record_id}", token, wanted)
     return "updated"
-
-
-UNMARKED = "left unmarked"
 
 
 def _comment(mark: str) -> dict[str, object]:

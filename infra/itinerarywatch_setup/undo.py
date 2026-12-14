@@ -12,10 +12,9 @@ D176 and D190 are the design. This module is not a step: `lookup.py` looks up on
   runs again to the end.
 - **A wait reads every so often up to a limit**, through `Context.sleep` and `Context.monotonic`,
   and past it stops with exit 4 and the step.
-- **A name another story uses MUST be public** (D191, 3). Until `stage_aws.guarded_account` and
-  `stage_clerk.call_clerk` are merged (E0.10-T03-S01), `guard` and `clerk_call` below are the one
-  place each is reached. What finds what setup made is the stages' own, by public names; only the
-  error plumbing here is the teardown's own.
+- **A name another story uses MUST be public** (D191, 3): the guard is
+  `stage_aws.guarded_account`, the Clerk call `stage_clerk.call_clerk`, and what finds what setup
+  made is the stages' own, by public names; only the error plumbing here is the teardown's own.
 - **A stage's record is removed once everything that stage made is undone** (D176), so that the
   locked values (D175) are free again and no later setup reads an id of something gone. **The
   saved file's AWS account id is kept** (D190, 2).
@@ -26,10 +25,9 @@ from typing import TYPE_CHECKING
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from itinerarywatch_setup import stage_clerk
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused, WaitingOnWorld
-from itinerarywatch_setup.stage_aws import AWS, find_stack
-from itinerarywatch_setup.stage_aws import STAGE as AWS_STAGE
+from itinerarywatch_setup.stage_aws import AWS, find_stack, guarded_account
+from itinerarywatch_setup.stage_clerk import call_clerk
 from itinerarywatch_setup.stages import StageReport, StageState
 
 if TYPE_CHECKING:
@@ -73,25 +71,21 @@ def guard(context: Context) -> str:
         ProviderRefused: AWS refused the sign-in's read.
     """
     if context.saved.account_id is None:
+        # The teardown's own words, which name the tokens' hand step (D192, 2).
         raise CheckRefused(no_account_message(context))
-    # The `aws` stage's own sign-in and guard (D168, D179), reused rather than copied. Once
-    # E0.10-T03-S01 is merged this is `stage_aws.guarded_account(context)` (D191, 3).
-    account = AWS_STAGE._account(context)  # noqa: SLF001 - Until S01's public name is merged.
-    AWS_STAGE._guard(context, account)  # noqa: SLF001 - Likewise.
-    return account
+    return guarded_account(context)
 
 
 def clerk_call(context: Context, args: Sequence[str], *, step: str) -> CommandResult:
     """Run the pinned Clerk CLI in agent mode, and return its answer once it succeeded.
 
-    It is the `clerk` stage's own call. Once E0.10-T03-S01 is merged this is
-    `stage_clerk.call_clerk` (D191, 3).
+    It is the `clerk` stage's own call, `stage_clerk.call_clerk` (D191, 3).
 
     Raises:
         WaitingOnOwner: The CLI is not signed in (exit 5).
         ProviderRefused: Clerk refused, in its words.
     """
-    return stage_clerk._call(context, args, step=step)  # noqa: SLF001 - Until S01's name is merged.
+    return call_clerk(context, args, step=step)
 
 
 def aws_code(error: ClientError) -> str:
