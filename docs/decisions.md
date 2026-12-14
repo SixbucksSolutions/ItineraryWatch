@@ -4262,7 +4262,9 @@ overrule it.
    one, and then replaced**, saying so ("replaced a variable holding other values"), since the
    derived values are the truth and D175's locked keys stop a meaningful change. **A variable whose
    `domain` is another domain is never replaced**: that is another instance's fork, and the stage
-   refuses with exit 3, naming both domains.
+   refuses with exit 3, naming both domains. **Nor is one that is not JSON or has no readable
+   `domain`**: whose it is cannot be told, so the stage refuses with exit 3 and the owner clears it
+   by hand.
 3. **SES's DKIM `FAILED` stays exit 6**, and its words name both causes: a record that is wrong or
    proxied, and SES's 72-hour lapse when the records came late. It tells the owner to check that
    the three CNAMEs are DNS only and, for a lapse, to restart verification from SES's console, then
