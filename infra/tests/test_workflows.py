@@ -334,3 +334,43 @@ def test_the_web_deploy_skips_with_a_notice_without_a_secret_and_else_fails_with
     # The deploy is the last command that can fail: GitHub's bash runs with -e, so its failure is
     # the step's, and the closing line is reached only after a success.
     assert lines[-2:] == ["npm run deploy", 'echo "The web app was deployed."']
+
+
+def _on_block(text: str) -> str:
+    """A workflow's `on:` block, its lines of comment left out."""
+    block = text.split("\non:\n", 1)[1].split("\n\n", 1)[0]
+    return "\n".join(line for line in block.splitlines() if not line.lstrip().startswith("#"))
+
+
+def test_the_deploy_runs_on_a_push_to_main_and_by_hand_with_no_inputs() -> None:
+    """E0.10-T03-S01: `workflow_dispatch` joins `push` to main, and no other trigger is added.
+
+    The setup command starts a deploy with no commit (docs/epics/v0.10.md); it gives no inputs.
+    """
+    text = (WORKFLOWS / "deploy.yml").read_text(encoding="utf-8")
+    assert _on_block(text) == "  push:\n    branches: [main]\n  workflow_dispatch:"
+    assert "pull_request" not in _on_block(text)
+    assert "inputs:" not in text
+
+
+def test_a_run_on_any_ref_but_main_stops_in_the_first_step_before_any_aws_step() -> None:
+    """D50: a dispatched run MAY name any ref, so the AWS job's first step fails all but main.
+
+    It fails rather than skips, so that the run and the setup command's watch of it see a
+    failure; the web job needs the AWS job, so it does not run either. The check is proved able
+    to find a guard that is not first. A comment before the first step is its own part, not a
+    step, and is left out.
+    """
+    steps = [step for step in _deploy_steps() if "      - name: " in step]
+    guard = "Refuse any ref but main"
+    assert _index(steps, guard) == 0
+    assert _index(["      - name: Check out\n", f"      - name: {guard}\n"], guard) == 1
+    first = steps[0]
+    assert '        run: |\n          if [ "$GITHUB_REF" != "refs/heads/main" ]; then\n' in first
+    assert "            exit 1\n" in first
+    assert "${{" not in first, "The ref is read from the environment, never written in"
+    assert "$GITHUB_REF" not in first.split("::error::", 1)[1], "The ref is not printed"
+    assert "        working-directory: .\n" in first, "infra/ exists only after the checkout"
+    credentials = next(i for i, step in enumerate(steps) if "configure-aws-credentials" in step)
+    assert credentials > 0
+    assert "    needs: deploy\n" in _deploy_jobs()["web"]
