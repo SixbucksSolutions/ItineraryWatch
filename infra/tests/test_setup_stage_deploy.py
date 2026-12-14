@@ -965,7 +965,7 @@ def test_a_failed_run_stops_with_its_job_and_step_and_the_next_starts_anew(
 def test_a_dispatch_answer_without_a_run_id_finds_the_run_among_the_dispatched(
     tmp_path: Path,
 ) -> None:
-    """Item 7: the run is looked for, and watched once it is listed; none is started again."""
+    """D194: the run is looked for, and watched once it is listed; none is started again."""
     rig = build(tmp_path, dispatch_gives_id=False, listed_after=2)
     rig.the_world_answers()
     STAGE.run(rig.context)
@@ -977,7 +977,7 @@ def test_a_dispatch_answer_without_a_run_id_finds_the_run_among_the_dispatched(
 
 
 def test_dispatched_at_is_saved_before_the_dispatch(tmp_path: Path) -> None:
-    """Item 7: the saved file holds `dispatched_at`, and no run, as the dispatch is sent."""
+    """D194: the saved file holds `dispatched_at`, and no run, as the dispatch is sent."""
     rig = build(tmp_path)
     seen: list[dict[str, object]] = []
 
@@ -1089,8 +1089,8 @@ def test_a_run_created_up_to_the_allowance_before_dispatched_at_is_found(
         assert rig.record[RECORD_RUN_ID] == RUN_ID
 
 
-def test_a_refused_dispatch_clears_dispatched_at(tmp_path: Path) -> None:
-    """GitHub's refusal started nothing, so there is nothing to look for next time (exit 6)."""
+def test_a_dispatch_refused_with_a_client_error_clears_dispatched_at(tmp_path: Path) -> None:
+    """GitHub's 4xx started nothing, so there is nothing to look for next time (exit 6)."""
     rig = build(tmp_path)
     rig.runner.answer(
         ["gh", "api", "--method", "POST", DISPATCH_PATH],
@@ -1105,8 +1105,64 @@ def test_a_refused_dispatch_clears_dispatched_at(tmp_path: Path) -> None:
     assert RECORD_RUN_ID not in saved.stages["deploy"]
 
 
+def test_a_dispatch_failing_on_the_way_keeps_dispatched_at_and_the_next_run_finds_it(
+    tmp_path: Path,
+) -> None:
+    """D194, 1: a timeout MAY have started the run, so the next run looks before it dispatches."""
+    rig = build(tmp_path)
+
+    def timed_out(call: RecordedCall) -> CommandResult:
+        rig.world._dispatch(call)  # noqa: SLF001 - GitHub started the run; its answer was lost.
+        words = (
+            'Post "https://api.github.com/repos/example/dispatches": net/http: request canceled'
+            " (Client.Timeout exceeded while awaiting headers)"
+        )
+        return CommandResult(1, "", words)
+
+    rig.runner.answer(["gh", "api", "--method", "POST", DISPATCH_PATH], timed_out)
+    rig.signed_in()
+    with pytest.raises(ProviderRefused, match="request canceled"):
+        STAGE.run(rig.context)
+    saved = SavedState.load(rig.context.saved_path)
+    assert saved is not None
+    assert saved.stages["deploy"][RECORD_DISPATCHED_AT] == T0.isoformat()
+    rig.clock.sleep(30)
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert len(rig.dispatches()) == 1
+    assert rig.record[RECORD_RUN_ID] == RUN_ID
+    assert rig.record[RECORD_RUN_SUCCEEDED] is True
+
+
+def test_the_search_never_takes_the_run_the_new_dispatch_replaced(tmp_path: Path) -> None:
+    """The failed run before it, created within the 60 seconds' allowance, is not the new one."""
+    records = stage_records()
+    records["deploy"] = {
+        RECORD_RUN_ID: RUN_ID - 1,
+        RECORD_RUN_SHA256: instance_sha256(instance()),
+        RECORD_RUN_SUCCEEDED: False,
+    }
+    rig = build(
+        tmp_path,
+        records=records,
+        variable=json.dumps(instance()),
+        dispatch_gives_id=False,
+        listed_after=1,
+    )
+    rig.world.runs[RUN_ID - 1] = [("completed", "failure")]
+    rig.world.created[RUN_ID - 1] = T0 - timedelta(seconds=30)
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert len(rig.dispatches()) == 1
+    # The first read lists the replaced run alone, within the allowance, and it is passed over.
+    assert len(rig.runner.calls_to("gh", "api", "--method", "GET", RUNS_PATH)) == 2  # noqa: PLR2004
+    assert rig.record[RECORD_RUN_ID] == RUN_ID
+    assert rig.record[RECORD_RUN_SUCCEEDED] is True
+    assert "superseded_run_id" not in rig.record
+
+
 def test_a_recorded_run_github_no_longer_has_is_dispatched_anew(tmp_path: Path) -> None:
-    """Item 8: a 404 for the recorded run clears it, as a 404 for the variable does."""
+    """A 404 for the recorded run clears it and starts a new one, as a 404 for the variable does."""
     records = stage_records()
     records["deploy"] = {
         RECORD_RUN_ID: RUN_ID - 1,
@@ -1124,7 +1180,7 @@ def test_a_recorded_run_github_no_longer_has_is_dispatched_anew(tmp_path: Path) 
 
 
 def test_a_run_completed_with_no_conclusion_says_so(tmp_path: Path) -> None:
-    """Item 15: GitHub's `conclusion` is null; the words say it ended with none (exit 6)."""
+    """GitHub's `conclusion` is null; the words say it ended with none (exit 6)."""
     rig = build(tmp_path, first_run_states=[("completed", None)])
     rig.signed_in()
     with pytest.raises(ProviderRefused) as raised:
@@ -1341,6 +1397,29 @@ def test_a_merge_whose_answer_is_no_admin_is_refused(tmp_path: Path) -> None:
     assert RECORD_ADMIN_ON_EXISTING_USER not in rig.record
 
 
+@pytest.mark.parametrize("user_id", [None, "user_x/../y", "user_x&y"])
+def test_a_user_id_missing_or_malformed_is_refused_with_no_merge(
+    tmp_path: Path, user_id: str | None
+) -> None:
+    """The id goes into the metadata's path, so one not of Clerk's form stops it (exit 6)."""
+    user = _user()
+    if user_id is None:
+        del user["id"]
+    else:
+        user["id"] = user_id
+    rig = build(tmp_path, users=[user])
+    rig.the_world_answers()
+    with pytest.raises(ProviderRefused) as raised:
+        STAGE.run(rig.context)
+    assert raised.value.code is ExitCode.PROVIDER_REFUSED
+    assert raised.value.step == "deploy-admin"
+    assert not any("PATCH" in call.args for call in rig.runner.calls)
+    assert rig.world.invitation_bodies == []
+    assert_nothing_private(str(raised.value))
+    assert_nothing_private(rig.output())
+    assert RECORD_ADMIN_ON_EXISTING_USER not in rig.record
+
+
 @pytest.mark.parametrize("full", ["invitations", "users"])
 def test_a_list_that_comes_back_full_stops_before_any_write(tmp_path: Path, full: str) -> None:
     """D191, 2: 500 entries MAY hide the address; exit 3, and nothing is sent or merged."""
@@ -1433,7 +1512,7 @@ def test_the_state_follows_the_record_and_one_read_of_each_check(tmp_path: Path)
 def test_the_state_is_not_done_once_the_derived_variable_differs_from_the_deployed_one(
     tmp_path: Path,
 ) -> None:
-    """Item 12: the run deployed other values than those derived now, so it is not done."""
+    """Once a stage's record changes, the deployed variable is not the derived one: not done."""
     rig = build(tmp_path)
     rig.the_world_answers()
     STAGE.run(rig.context)
