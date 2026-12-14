@@ -14,11 +14,15 @@ GUIDES = {
     "setup.md": ROOT / "docs" / "setup.md",
     "setup-by-hand.md": ROOT / "docs" / "setup-by-hand.md",
 }
-# A citation: the guide's file name, `docs/` before it or not, and `section` before the number or
-# not. `clerk-setup.md` is another file, and is not matched.
+# A citation: the guide's file name, `docs/` before it or not, `'s` after it or not, and `section`
+# before the number or not; then any further numbers of a list joined by `, `, ` and ` or ` to `.
+# `clerk-setup.md` is another file, and is not matched.
+_NUMBER = r"(?:section )?\d+(?:\.\d+)?"
 CITATION = re.compile(
-    r"(?<![\w-])(?:docs/)?(setup(?:-by-hand)?\.md),? (?:section )?(\d+(?:\.\d+)?)(?![\d.]*\d)"
+    r"(?<![\w-])(?:docs/)?(setup(?:-by-hand)?\.md)(?:'s)?,? "
+    rf"({_NUMBER}(?:(?:, | and | to ){_NUMBER})*)"
 )
+_PART = re.compile(r"(, | and | to )?(section )?(\d+(?:\.\d+)?)")
 # A section heading: `## 1. The hand steps` is section 1, `### 1.2 AWS: ...` section 1.2.
 HEADING = re.compile(r"^#{2,3} (\d+(?:\.\d+)?)\.? ", re.MULTILINE)
 
@@ -51,12 +55,28 @@ def _sections(guide: Path) -> set[str]:
     return set(HEADING.findall(guide.read_text(encoding="utf-8")))
 
 
+def _numbers(cited: str) -> list[str]:
+    """Return the sections a citation's list names.
+
+    A bare whole number after `, ` that follows a section with a dot, as in `1.2, 4`, is an item of
+    that section, not a section, and is left out.
+    """
+    numbers: list[str] = []
+    for joiner, section, number in _PART.findall(cited):
+        item = joiner == ", " and not section and "." not in number
+        if item and numbers and "." in numbers[-1]:
+            continue
+        numbers.append(number)
+    return numbers
+
+
 def _bad_citations(text: str) -> list[str]:
-    """Return each citation in the text whose section is not a heading of the guide it names."""
+    """Return each cited section in the text that is not a heading of the guide it names."""
     sections = {name: _sections(path) for name, path in GUIDES.items()}
     return [
         f"{name} {number}"
-        for name, number in CITATION.findall(_joined(text))
+        for name, cited in CITATION.findall(_joined(text))
+        for number in _numbers(cited)
         if number not in sections[name]
     ]
 
@@ -80,6 +100,14 @@ def test_the_check_finds_a_citation_of_a_section_that_is_not_there() -> None:
     assert _bad_citations("(docs/setup-by-hand.md 10.1)") == ["setup-by-hand.md 10.1"]
     assert _bad_citations("docs/research/clerk-setup.md, S18") == []
     assert _bad_citations("(docs/setup.md 1.2, 4)") == []
+    assert _bad_citations("as docs/setup.md's 9.9 says") == ["setup.md 9.9"]
+    assert _bad_citations("docs/setup.md's section 2.3") == []
+    assert _bad_citations("docs/setup.md 1.2 and 9.9") == ["setup.md 9.9"]
+    assert _bad_citations("docs/setup.md 2.1, 9.9 and 1.3") == ["setup.md 9.9"]
+    assert _bad_citations("docs/setup-by-hand.md 8.3 to 8.12") == ["setup-by-hand.md 8.12"]
+    assert _bad_citations("docs/setup-by-hand.md 1.2, section 2 and section 12") == [
+        "setup-by-hand.md 12"
+    ]
 
 
 def test_every_citation_of_a_guide_names_a_section_it_has() -> None:
