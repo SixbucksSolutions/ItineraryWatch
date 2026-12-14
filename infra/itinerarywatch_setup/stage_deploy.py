@@ -5,11 +5,16 @@ stages", 7) and docs/setup.md 6.2, 8.3 to 8.6, in this order:
 
 1. **`ITINERARYWATCH_INSTANCE` is built from the derived values**, the 17 keys and `webWorkerName`
    (D177), **and checked by `parse_instance`, the function `instance_from_environment` wraps,
-   before anything is set** (`derive.derive_instance`). It is set once, with
-   `stage_github.set_instance_variable` (D187), and not at all when GitHub already holds it.
+   before anything is set** (`derive.derive_instance`). It is set with
+   `stage_github.set_instance_variable` (D187) only when GitHub's value differs, and then replaced,
+   saying so (D193, 2). **A variable for another domain, or one whose `domain` cannot be read, is
+   never replaced**: the stage refuses with exit 3.
 2. **`deploy.yml` is started with `workflow_dispatch` on `main`** and watched to its end. **A run
    started for the same variable that is still going, or that succeeded, is taken up**, never
-   started again; one that failed stops the stage with its words, and the next run starts anew.
+   started again; one that failed stops the stage with its words, and the next run starts anew,
+   as it does for a recorded run GitHub no longer has. **`dispatched_at` is saved before the
+   dispatch**, so that a run whose id is lost is found among the dispatched runs on `main`
+   (D194); a dispatch with no run after the window is taken as never started, and made anew.
 3. **SES's three DKIM records**, the app stack's `DkimRecord<n>Name` and `DkimRecord<n>Value`
    outputs (docs/setup.md 6.2), **and `_dmarc` only when the zone has none** (D184, 1,
    `dns.ensure_dmarc`), are written through the DNS writer, so that each carries the instance's
@@ -17,10 +22,14 @@ stages", 7) and docs/setup.md 6.2, 8.3 to 8.6, in this order:
 4. **The API answers 401 and the web app 200**, each waited on with a limit, over the plain HTTP
    client, which follows no redirect and holds no credential. The web app's 200 records
    `web_worker_deployed` (D179, 5; D186).
-5. **Clerk's invitation to `admin_email`**, with the public metadata `{"admin": true}` and the web
-   app as its redirect (D165), through the pinned CLI (D182), its body on standard input. **It is
-   not sent again** once the record says it was sent, or Clerk holds one pending or accepted for
-   the address, or a user with the address.
+5. **The first admin** (D165, D191), through the pinned CLI (D182), each body on standard input.
+   **A user that already holds `admin_email` is made an admin**, its public metadata merged with
+   `{"admin": true}` unless it already holds it, and is not invited. **Otherwise Clerk's
+   invitation to the address**, with that metadata and the web app as its redirect, **is sent
+   once**: not when the record says it was sent, nor when Clerk holds one pending or accepted for
+   the address. **The users and the invitations are each read once, 500 at most, and matched
+   here**, so that the address never goes on a command line; a list that comes back full stops
+   the stage with exit 3 before any write (D191, 2).
 
 - **Every write is preceded by the account guard** (D168): `stage_aws.guarded_account`, the
   `aws` stage's own (D191, 3), before the variable is set, since the DKIM records are read from
@@ -35,8 +44,10 @@ The providers' documentation, for each call used (read 2026-12-13):
 - A repository variable, `GET repos/{owner}/{repo}/actions/variables/{name}`, answering `name` and
   `value`: https://docs.github.com/en/rest/actions/variables
 - A workflow dispatch, `POST repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches` with
-  `ref`, answering 200 with `workflow_run_id`, `run_url` and `html_url`; a workflow run, `GET
-  .../actions/runs/{run_id}` with `status` and `conclusion`; and its jobs, `GET
+  `ref`, answering 200 with `workflow_run_id`, `run_url` and `html_url`; a workflow's runs, `GET
+  .../actions/workflows/{workflow_id}/runs` with the query parameters `event` and `branch`,
+  answering `workflow_runs`, each with `id`, `event`, `head_branch` and `created_at`; a workflow
+  run, `GET .../actions/runs/{run_id}` with `status` and `conclusion`; and its jobs, `GET
   .../actions/runs/{run_id}/jobs` with each job's and step's `name` and `conclusion`:
   https://docs.github.com/en/rest/actions/workflows and
   https://docs.github.com/en/rest/actions/workflow-runs and
@@ -47,22 +58,26 @@ The providers' documentation, for each call used (read 2026-12-13):
   https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_GetEmailIdentity.html
 - Clerk's Backend API through `clerk api <path> --app <app> --instance prod`, which uses the
   instance's secret key itself, with `-X`, `--yes` and a body on standard input (clerk/cli at
-  6bb1add, `commands/api/README.md`); `GET /invitations`, a plain list of at most 500 that are not
-  revoked, each with `email_address` and `status`; `POST /invitations` with `email_address`,
-  `public_metadata` and `redirect_url`; and `GET /users`, a plain list, each with
-  `email_addresses[].email_address` (Clerk's Backend API specification, `bapi/2026-08-20.yml` at
-  `b6cf4ee`, `ListInvitations`, `CreateInvitation` and `GetUserList`).
+  6bb1add, `commands/api/README.md`); `GET /invitations` with `limit`, at most 500, a plain list
+  of those that are not revoked, each with `email_address` and `status`; `POST /invitations` with
+  `email_address`, `public_metadata` and `redirect_url`; `GET /users` with `limit`, a plain list,
+  each with `id`, `public_metadata` and `email_addresses[].email_address`; and `PATCH
+  /users/{user_id}/metadata`, which deep-merges `public_metadata` into the user's and answers the
+  user (Clerk's Backend API specification, `bapi/2026-08-20.yml` at `b6cf4ee`,
+  `ListInvitations`, `CreateInvitation`, `GetUserList` and `UpdateUserMetadata`).
 """
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, cast
 
 import httpx
 from botocore.exceptions import ClientError
 
-from itinerarywatch_infra.config import INSTANCE_VARIABLE
+from itinerarywatch_infra.config import INSTANCE_VARIABLE, KEY_DOMAIN
 from itinerarywatch_setup import stage_clerk
 from itinerarywatch_setup.derive import DerivedValues, derive_instance
 from itinerarywatch_setup.dns import ensure_dmarc
@@ -84,6 +99,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from itinerarywatch_setup.fork import Fork
+    from itinerarywatch_setup.providers import CommandResult
     from itinerarywatch_setup.stages import Context
 
 STAGE_NAME = "deploy"
@@ -96,13 +112,16 @@ STEP_SES_DOMAIN = "deploy-ses-domain"
 STEP_API = "deploy-api"
 STEP_WEB = "deploy-web"
 STEP_INVITATION = "deploy-invitation"
-# The record's keys: ids, hashes and flags, never a secret, an address or a Clerk id.
-RECORD_VARIABLE_SHA256 = "instance_variable_sha256"
+STEP_ADMIN = "deploy-admin"
+# The record's keys: ids, times, hashes and flags, never a secret, an address or a Clerk id.
 RECORD_RUN_ID = "run_id"
+RECORD_DISPATCHED_AT = "dispatched_at"
 RECORD_RUN_SHA256 = "run_instance_sha256"
 RECORD_RUN_SUCCEEDED = "run_succeeded"
 RECORD_INVITATION_SENT = "invitation_sent"
-RECORD_ADMIN_USER_EXISTED = "admin_user_existed"
+# An existing user that holds `admin_email` is an admin, by this command's merge or already
+# (D191, 1).
+RECORD_ADMIN_ON_EXISTING_USER = "admin_set_on_existing_user"
 RECORD_WEB_WORKER_DEPLOYED = WEB_WORKER_DEPLOYED
 # The workflow and the branch a dispatch names (D50): only `main` deploys.
 DEPLOY_WORKFLOW_FILE = DEPLOY_WORKFLOW_PATH.rsplit("/", 1)[-1]
@@ -116,6 +135,11 @@ DKIM_VALUE_OUTPUT = "DkimRecord{number}Value"
 # The waits, each in seconds: the deploy's two jobs time out after 30 and 10 minutes.
 RUN_POLL_SECONDS = 20.0
 RUN_LIMIT_SECONDS = 45 * 60
+# A dispatched run is looked for this long after its dispatch, and one not listed by then was never
+# started (D194, 1); the owner's clock MAY run this far ahead of GitHub's (D194, 2).
+FIND_POLL_SECONDS = 10.0
+FIND_WINDOW_SECONDS = 5 * 60
+CLOCK_ALLOWANCE_SECONDS = 60
 SES_POLL_SECONDS = 30.0
 SES_LIMIT_SECONDS = 30 * 60
 HTTP_POLL_SECONDS = 15.0
@@ -129,19 +153,31 @@ WEB_STATUS = 200
 _COMPLETED = "completed"
 _SUCCESS = "success"
 _NOT_FOUND = "HTTP 404"
+_DISPATCH_EVENT = "workflow_dispatch"
 # SES's DKIM states (`DkimAttributes.Status`).
 _DKIM_SUCCESS = "SUCCESS"
 _DKIM_FAILED = "FAILED"
 # Clerk's invitation states that mean the address needs no other one.
 _INVITATION_HELD = ("pending", "accepted")
 _PRODUCTION = ("--instance", "prod")
-# `GET /users` answers 10 by default and 500 at most; a new application holds a few.
-_USERS_PATH = "/users?limit=500"
+# Each list answers 10 by default and 500 at most; a new application holds a few, and a full one
+# MAY hide the address, so it stops the stage (D191, 2). Neither path holds `&` or `%`, which a
+# `.cmd` argument MUST NOT carry on Windows (`providers.SubprocessRunner`).
+_LIST_LIMIT = 500
+_INVITATIONS_PATH = f"/invitations?limit={_LIST_LIMIT}"
+_USERS_PATH = f"/users?limit={_LIST_LIMIT}"
+# A Clerk user's id, as it goes into the metadata's path: nothing a command line could misread.
+_USER_ID = re.compile(r"user_[A-Za-z0-9]+")
 
 
 def instance_sha256(instance: Mapping[str, object]) -> str:
     """Return the SHA-256 of the instance's variable, its keys sorted, as the record holds it."""
     return hashlib.sha256(json.dumps(instance, sort_keys=True).encode()).hexdigest()
+
+
+def utc_now() -> datetime:
+    """Return the time now, in UTC, which `dispatched_at` records; the tests set their own."""
+    return datetime.now(UTC)
 
 
 # ---- The values -------------------------------------------------------------------------------
@@ -213,7 +249,16 @@ def _mapping(answer: object, step: str, what: str) -> dict[str, object]:
 
 
 def _variable_holds(context: Context, fork: Fork, instance: Mapping[str, object]) -> bool:
-    """Say whether GitHub's `ITINERARYWATCH_INSTANCE` already holds `instance`, as JSON."""
+    """Say whether GitHub's `ITINERARYWATCH_INSTANCE` already holds `instance`, as JSON.
+
+    A variable for the same domain that holds other values is to be replaced, and this says so
+    (D193, 2).
+
+    Raises:
+        CheckRefused: The variable is for another domain, or its `domain` cannot be read: it is
+            not replaced, since it MAY be another instance's.
+        ProviderRefused: GitHub refused, other than with a 404.
+    """
     path = f"repos/{fork.full_name}/actions/variables/{INSTANCE_VARIABLE}"
     try:
         answer = context.providers.gh.api(path, step=STEP_VARIABLE)
@@ -222,12 +267,38 @@ def _variable_holds(context: Context, fork: Fork, instance: Mapping[str, object]
             return False
         raise
     value = _mapping(answer, STEP_VARIABLE, "the variable").get("value")
-    if not isinstance(value, str):
-        return False
-    try:
-        return cast("object", json.loads(value)) == dict(instance)
-    except json.JSONDecodeError:
-        return False
+    held: object = None
+    if isinstance(value, str):
+        try:
+            held = cast("object", json.loads(value))
+        except json.JSONDecodeError:
+            held = None
+    domain = held.get(KEY_DOMAIN) if isinstance(held, dict) else None
+    if not isinstance(domain, str) or not domain:
+        # Its value is never printed: whatever it holds is not this command's to show.
+        message = (
+            f"The repository variable {INSTANCE_VARIABLE} on {fork.full_name} is not a JSON"
+            f" object with a {KEY_DOMAIN}, so whose instance it is cannot be told, and it is not"
+            " replaced. If it is no other instance's, delete it by hand, in the fork's Settings,"
+            " then Secrets and variables, then Actions, then Variables, or with `gh variable"
+            f" delete {INSTANCE_VARIABLE} --repo {fork.full_name}`, then run the command again."
+        )
+        raise CheckRefused(message)
+    if domain.lower() != context.values.domain.lower():
+        message = (
+            f"The repository variable {INSTANCE_VARIABLE} on {fork.full_name} is for the domain"
+            f" {domain}, not {context.values.domain}: the fork is another instance's, and its"
+            " variable is not replaced. Run the command from a clone of this instance's own"
+            " fork, then run this stage again."
+        )
+        raise CheckRefused(message)
+    if held == dict(instance):
+        return True
+    context.out.line(
+        f"The repository variable {INSTANCE_VARIABLE} holds other values for {domain}; it is"
+        " replaced with the derived ones."
+    )
+    return False
 
 
 @dataclass(frozen=True)
@@ -298,11 +369,11 @@ def _failed_steps(context: Context, fork: Fork, run: Run) -> str:
     return f": {'; '.join(failed)}" if failed else ""
 
 
-def _dispatch(context: Context, fork: Fork) -> int:
-    """Start `deploy.yml` on `main` and return the run's id.
+def _dispatch(context: Context, fork: Fork) -> int | None:
+    """Start `deploy.yml` on `main`, and return the run's id, or `None` when GitHub gave none.
 
     Raises:
-        ProviderRefused: GitHub refused, or gave no run's id.
+        ProviderRefused: GitHub refused.
     """
     path = f"repos/{fork.full_name}/actions/workflows/{DEPLOY_WORKFLOW_FILE}/dispatches"
     answer = context.providers.gh.api(
@@ -310,12 +381,81 @@ def _dispatch(context: Context, fork: Fork) -> int:
     )
     run_id = answer.get("workflow_run_id") if isinstance(answer, dict) else None
     if not isinstance(run_id, int):
-        message = "Its answer to the workflow dispatch holds no workflow_run_id."
-        raise ProviderRefused(GITHUB, STEP_RUN, message)
+        context.out.line(
+            f"Started the deploy on {DEPLOY_BRANCH}; GitHub's answer gives no run's id, so the run"
+            " is looked for among the deploy's runs."
+        )
+        return None
     html_url = answer.get("html_url") if isinstance(answer, dict) else None
     where = html_url if isinstance(html_url, str) else f"the run {run_id}"
     context.out.line(f"Started the deploy on {DEPLOY_BRANCH}: {where}.")
     return run_id
+
+
+def _parse_time(value: object) -> datetime | None:
+    """Return an ISO 8601 time, as GitHub and the record write it, or `None`."""
+    if not isinstance(value, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
+def _list_dispatched(context: Context, fork: Fork, dispatched_at: datetime) -> int | None:
+    """Return the id of the dispatched run on `main` created first since `dispatched_at`, if any.
+
+    The query's parameters go as `gh api`'s `--raw-field`s, which it adds to a GET's query, so no
+    `&` is on the command line; `created_at` is compared here, less the clock's allowance (D194,
+    2).
+
+    Raises:
+        ProviderRefused: GitHub refused.
+    """
+    path = f"repos/{fork.full_name}/actions/workflows/{DEPLOY_WORKFLOW_FILE}/runs"
+    fields = {"event": _DISPATCH_EVENT, "branch": DEPLOY_BRANCH}
+    answer = _mapping(
+        context.providers.gh.api(path, fields=fields, step=STEP_RUN), STEP_RUN, "the deploy's runs"
+    )
+    earliest = dispatched_at - timedelta(seconds=CLOCK_ALLOWANCE_SECONDS)
+    found: list[tuple[datetime, int]] = []
+    runs = answer.get("workflow_runs")
+    for run in runs if isinstance(runs, list) else []:
+        if not isinstance(run, dict):
+            continue
+        run_id = run.get("id")
+        created = _parse_time(run.get("created_at"))
+        if (
+            isinstance(run_id, int)
+            and created is not None
+            and created >= earliest
+            and run.get("event") == _DISPATCH_EVENT
+            and run.get("head_branch") == DEPLOY_BRANCH
+        ):
+            found.append((created, run_id))
+    return min(found)[1] if found else None
+
+
+def _find_dispatched(context: Context, fork: Fork, dispatched_at: datetime) -> int | None:
+    """Look for the dispatch's run until it is listed, or its window has passed (D194).
+
+    Returns:
+        The run's id, or `None` once the window after `dispatched_at` has passed with none.
+
+    Raises:
+        ProviderRefused: GitHub refused.
+    """
+    start = context.monotonic()
+    while True:
+        run_id = _list_dispatched(context, fork, dispatched_at)
+        if run_id is not None:
+            context.out.line(f"Found the run the deploy's dispatch started, the run {run_id}.")
+            return run_id
+        age = (utc_now() - dispatched_at).total_seconds()
+        if age >= FIND_WINDOW_SECONDS or context.monotonic() - start >= FIND_WINDOW_SECONDS:
+            return None
+        context.sleep(FIND_POLL_SECONDS)
 
 
 def _watch(context: Context, fork: Fork, run_id: int) -> None:
@@ -333,8 +473,7 @@ def _watch(context: Context, fork: Fork, run_id: int) -> None:
                 context.out.line(f"The deploy succeeded: {run.html_url}.")
                 return
             words = (
-                f"The deploy run {run.html_url} ended {run.conclusion}"
-                f"{_failed_steps(context, fork, run)}."
+                f"The deploy run {run.html_url} {_ended(run)}{_failed_steps(context, fork, run)}."
             )
             raise ProviderRefused(GITHUB, STEP_RUN, words)
         if context.monotonic() - start >= RUN_LIMIT_SECONDS:
@@ -347,28 +486,98 @@ def _watch(context: Context, fork: Fork, run_id: int) -> None:
         context.sleep(RUN_POLL_SECONDS)
 
 
+def _ended(run: Run) -> str:
+    return f"ended {run.conclusion}" if run.conclusion else "ended with no conclusion"
+
+
+def _take_up(context: Context, fork: Fork, record: Mapping[str, object]) -> int | None:
+    """Return the recorded run for this variable when it is going or succeeded, else `None`.
+
+    A recorded run GitHub no longer has, or one that did not succeed, is not taken up. A dispatch
+    recorded with no run's id is looked for, and is taken as never started once its window has
+    passed with no run (D194, 1).
+
+    Raises:
+        ProviderRefused: GitHub refused, other than with a 404 for the recorded run.
+    """
+    run_id = record.get(RECORD_RUN_ID)
+    if isinstance(run_id, int):
+        try:
+            run = read_run(context, fork, run_id)
+        except ProviderRefused as refusal:
+            if _NOT_FOUND not in refusal.words:
+                raise
+            context.out.line(
+                f"GitHub no longer has the deploy run {run_id}, recorded for this variable; a new"
+                " one is started."
+            )
+            return None
+        if run.status != _COMPLETED or run.conclusion == _SUCCESS:
+            context.out.line(f"Taking up the deploy run already started: {run.html_url}.")
+            return run_id
+        context.out.line(f"The deploy run {run.html_url} {_ended(run)}; a new one is started.")
+        return None
+    dispatched_at = _parse_time(record.get(RECORD_DISPATCHED_AT))
+    if dispatched_at is None:
+        return None
+    found = _find_dispatched(context, fork, dispatched_at)
+    if found is None:
+        context.out.line(
+            f"GitHub lists no run of the deploy's last dispatch, {FIND_WINDOW_SECONDS // 60}"
+            " minutes or more after it, so it never started; the deploy is started anew."
+        )
+    return found
+
+
+def _start(context: Context, fork: Fork, sha256: str) -> int:
+    """Dispatch the deploy, `dispatched_at` saved first, and return its run's id.
+
+    Raises:
+        ProviderRefused: GitHub refused the dispatch.
+        WaitingOnWorld: GitHub gave no run's id, and lists no run of the dispatch within its
+            window; the next run looks again, and dispatches anew only if there is still none.
+    """
+    record = context.record(STAGE_NAME)
+    dispatched_at = utc_now()
+    record.pop(RECORD_RUN_ID, None)
+    record[RECORD_DISPATCHED_AT] = dispatched_at.isoformat()
+    record[RECORD_RUN_SHA256] = sha256
+    record[RECORD_RUN_SUCCEEDED] = False
+    context.save()
+    try:
+        run_id = _dispatch(context, fork)
+    except ProviderRefused:
+        # GitHub answered with a refusal, so it started nothing, and there is nothing to find.
+        record.pop(RECORD_DISPATCHED_AT, None)
+        context.save()
+        raise
+    if run_id is None:
+        run_id = _find_dispatched(context, fork, dispatched_at)
+    if run_id is None:
+        message = (
+            f"GitHub lists no run of the deploy dispatched on {DEPLOY_BRANCH} within"
+            f" {FIND_WINDOW_SECONDS // 60} minutes. Run the command again: it looks for the run"
+            " again, and starts the deploy anew only if there is still none."
+        )
+        raise WaitingOnWorld(STEP_RUN, message)
+    return run_id
+
+
 def _deploy_run(context: Context, fork: Fork, sha256: str) -> None:
     """Take up the recorded run for this variable, or start one, and watch it to its end."""
     record = context.record(STAGE_NAME)
-    run_id = record.get(RECORD_RUN_ID)
-    same = isinstance(run_id, int) and record.get(RECORD_RUN_SHA256) == sha256
-    if same and record.get(RECORD_RUN_SUCCEEDED) is True:
-        context.out.line("The deploy already succeeded for this variable; it is not started again.")
-        return
-    if same and isinstance(run_id, int):
-        run = read_run(context, fork, run_id)
-        if run.status != _COMPLETED or run.conclusion == _SUCCESS:
-            context.out.line(f"Taking up the deploy run already started: {run.html_url}.")
-        else:
-            run_id = None
-    else:
-        run_id = None
+    run_id: int | None = None
+    if record.get(RECORD_RUN_SHA256) == sha256:
+        if record.get(RECORD_RUN_SUCCEEDED) is True and isinstance(record.get(RECORD_RUN_ID), int):
+            context.out.line(
+                "The deploy already succeeded for this variable; it is not started again."
+            )
+            return
+        run_id = _take_up(context, fork, record)
     if run_id is None:
-        run_id = _dispatch(context, fork)
-        record[RECORD_RUN_ID] = run_id
-        record[RECORD_RUN_SHA256] = sha256
-        record[RECORD_RUN_SUCCEEDED] = False
-        context.save()
+        run_id = _start(context, fork, sha256)
+    record[RECORD_RUN_ID] = run_id
+    context.save()
     _watch(context, fork, run_id)
     record[RECORD_RUN_SUCCEEDED] = True
     context.save()
@@ -412,6 +621,19 @@ def dkim_records(context: Context) -> list[tuple[str, str]]:
     return records
 
 
+def _dkim_failed_words(domain: str) -> str:
+    # D193, 3: both causes, and the owner's steps for each.
+    return (
+        f"SES's DKIM status for {domain} is {_DKIM_FAILED}. Either a DKIM record is wrong or"
+        " proxied, or SES stopped looking for the records 72 hours after the identity was made"
+        " because they came later. In Cloudflare's dashboard, check that the zone's three"
+        " _domainkey CNAMEs are DNS only, the grey cloud, and name the targets the stack"
+        f" {APP_STACK_NAME}'s DkimRecord outputs give (docs/setup.md 6.2), and fix any that is"
+        " not. If they are right, the 72 hours lapsed: restart the domain's DKIM verification"
+        " from its identity's page in SES's console. Then run the command again."
+    )
+
+
 def _wait_for_ses_domain(context: Context) -> None:
     """Read the domain's identity until SES has verified it and its DKIM, up to the limit.
 
@@ -433,11 +655,7 @@ def _wait_for_ses_domain(context: Context) -> None:
             context.out.line(f"SES has verified {domain}.")
             return
         if dkim == _DKIM_FAILED:
-            message = (
-                f"SES's DKIM status for {domain} is {_DKIM_FAILED}: a DKIM record is wrong or"
-                " proxied (docs/setup.md 6.2)."
-            )
-            raise ProviderRefused(AWS, STEP_SES_DOMAIN, message)
+            raise ProviderRefused(AWS, STEP_SES_DOMAIN, _dkim_failed_words(domain))
         if context.monotonic() - start >= SES_LIMIT_SECONDS:
             message = (
                 f"SES has not verified {domain} within {SES_LIMIT_SECONDS // 60} minutes; its DKIM"
@@ -469,12 +687,12 @@ def _wait_for_status(context: Context, url: str, wanted: int, step: str) -> None
     while True:
         got = _probe(context, url)
         if got == wanted:
-            context.out.line(f"The address {url} answers {wanted}.")
+            context.out.line(f"{url} answers {wanted}.")
             return
         if context.monotonic() - start >= HTTP_LIMIT_SECONDS:
             last = f"HTTP {got}" if isinstance(got, int) else f"no answer ({got})"
             message = (
-                f"The address {url} has not answered {wanted} within"
+                f"{url} has not answered {wanted} within"
                 f" {HTTP_LIMIT_SECONDS // 60} minutes; its last was {last}. A new domain MAY take"
                 " some minutes; run the command again later."
             )
@@ -495,24 +713,45 @@ def web_url(context: Context) -> str:
 # ---- Clerk's invitation -----------------------------------------------------------------------
 
 
+def _clerk_json(result: CommandResult, what: str, step: str) -> object:
+    try:
+        return cast("object", json.loads(result.stdout))
+    except json.JSONDecodeError:
+        # Its output is never repeated: an answer MAY hold an address or a Clerk id.
+        message = f"Its output for {what} is not JSON."
+        raise ProviderRefused(CLERK, step, message) from None
+
+
 def _clerk_list(context: Context, app_id: str, path: str, what: str) -> list[object]:
+    """Read one of Clerk's lists whole, 500 at most (D191, 2).
+
+    Raises:
+        CheckRefused: The list came back full, so it MAY hide the address.
+        WaitingOnOwner: Clerk's CLI is not signed in (exit 5).
+        ProviderRefused: Clerk refused, or its answer is not a JSON list.
+    """
     result = stage_clerk.call_clerk(
         context, ["api", path, "--app", app_id, *_PRODUCTION, "--include"], step=STEP_INVITATION
     )
-    try:
-        answer = cast("object", json.loads(result.stdout))
-    except json.JSONDecodeError:
-        message = f"Its output for {what} is not JSON."
-        raise ProviderRefused(CLERK, STEP_INVITATION, message) from None
+    answer = _clerk_json(result, f"the {what}", STEP_INVITATION)
     if not isinstance(answer, list):
-        message = f"Its answer for {what} is not a JSON list."
+        message = f"Its answer for the {what} is not a JSON list."
         raise ProviderRefused(CLERK, STEP_INVITATION, message)
-    return cast("list[object]", answer)
+    entries = cast("list[object]", answer)
+    if len(entries) >= _LIST_LIMIT:
+        message = (
+            f"Clerk's production instance holds {_LIST_LIMIT} {what} or more, too many for the"
+            " command to check for the admin's address, so it invites no one and changes no"
+            " user. An instance's Clerk application is its own and new (docs/setup.md section"
+            " 5): check that the clerk stage recorded this instance's application."
+        )
+        raise CheckRefused(message)
+    return entries
 
 
-def _held_invitation(context: Context, app_id: str, address: str) -> str | None:
+def _held_invitation(invitations: list[object], address: str) -> str | None:
     # The status of an invitation to `address` that needs no other one, or `None`.
-    for invitation in _clerk_list(context, app_id, "/invitations", "the invitations"):
+    for invitation in invitations:
         if not isinstance(invitation, dict):
             continue
         given = invitation.get("email_address")
@@ -522,27 +761,81 @@ def _held_invitation(context: Context, app_id: str, address: str) -> str | None:
     return None
 
 
-def _user_exists(context: Context, app_id: str, address: str) -> bool:
-    # The address is never put in the command line: the list is read whole and matched here.
-    for user in _clerk_list(context, app_id, _USERS_PATH, "the users"):
+def _user_with(users: list[object], address: str) -> dict[str, object] | None:
+    # The user that holds `address`, matched here so that it is never on a command line.
+    for user in users:
         addresses = user.get("email_addresses") if isinstance(user, dict) else None
         for entry in addresses if isinstance(addresses, list) else []:
             given = entry.get("email_address") if isinstance(entry, dict) else None
             if isinstance(given, str) and given.lower() == address:
-                return True
-    return False
+                return cast("dict[str, object]", user)
+    return None
 
 
-def _invite(context: Context) -> None:
-    """Invite `admin_email` as an admin, unless Clerk already holds an invitation or a user.
+def _is_admin(user: Mapping[str, object]) -> bool:
+    metadata = user.get("public_metadata")
+    return isinstance(metadata, dict) and metadata.get("admin") is True
+
+
+def _make_admin(context: Context, app_id: str, user: Mapping[str, object]) -> None:
+    """Make the existing user an admin, merging `{"admin": true}` into its public metadata.
+
+    `PATCH /users/{user_id}/metadata` deep-merges, so the user's other metadata is kept (D191,
+    1). The user's id goes into the path, never into the output (D92, D184, 4).
 
     Raises:
-        CheckRefused: The `clerk` stage has recorded no application.
+        WaitingOnOwner: Clerk's CLI is not signed in (exit 5).
+        ProviderRefused: Clerk refused, or its answer does not hold the admin's flag.
+    """
+    if _is_admin(user):
+        context.out.line(
+            "Clerk already holds a user with the admin's address, and it is an admin already;"
+            " nothing is changed, and no invitation is sent."
+        )
+        return
+    user_id = user.get("id")
+    if not isinstance(user_id, str) or not _USER_ID.fullmatch(user_id):
+        message = "Its answer for the users gives the admin's user no id of the form user_<id>."
+        raise ProviderRefused(CLERK, STEP_ADMIN, message)
+    result = stage_clerk.call_clerk(
+        context,
+        [
+            "api",
+            f"/users/{user_id}/metadata",
+            "--app",
+            app_id,
+            *_PRODUCTION,
+            "-X",
+            "PATCH",
+            "--yes",
+            "--include",
+        ],
+        step=STEP_ADMIN,
+        stdin=json.dumps({"public_metadata": {"admin": True}}),
+    )
+    answer = _clerk_json(result, "the user's metadata", STEP_ADMIN)
+    if not isinstance(answer, dict) or not _is_admin(cast("dict[str, object]", answer)):
+        message = 'Its answer to the metadata\'s merge does not hold {"admin": true}.'
+        raise ProviderRefused(CLERK, STEP_ADMIN, message)
+    context.out.line(
+        "Clerk already held a user with the admin's address; it is now an admin, its other"
+        " metadata kept, and no invitation is sent."
+    )
+
+
+def _first_admin(context: Context) -> None:
+    """Make `admin_email` the first admin: its user made one, or an invitation sent once.
+
+    Raises:
+        CheckRefused: The `clerk` stage has recorded no application, or a list came back full.
         WaitingOnOwner: Clerk's CLI is not signed in (exit 5).
         ProviderRefused: Clerk refused.
     """
     record = context.record(STAGE_NAME)
-    if record.get(RECORD_INVITATION_SENT) is True or record.get(RECORD_ADMIN_USER_EXISTED) is True:
+    if record.get(RECORD_ADMIN_ON_EXISTING_USER) is True:
+        context.out.line("The admin's user was already made an admin; nothing is changed.")
+        return
+    if record.get(RECORD_INVITATION_SENT) is True:
         context.out.line("The first admin's invitation was already sent; it is not sent again.")
         return
     app_id = _recorded(context, "clerk", stage_clerk.RECORD_APP_ID)
@@ -553,22 +846,22 @@ def _invite(context: Context) -> None:
         )
         raise CheckRefused(message)
     address = context.values.admin_email
-    held = _held_invitation(context, app_id, address)
+    # Both lists are read, and checked for being full, before anything is written (D191, 2).
+    invitations = _clerk_list(context, app_id, _INVITATIONS_PATH, "invitations")
+    users = _clerk_list(context, app_id, _USERS_PATH, "users")
+    user = _user_with(users, address)
+    if user is not None:
+        _make_admin(context, app_id, user)
+        record[RECORD_ADMIN_ON_EXISTING_USER] = True
+        context.save()
+        return
+    held = _held_invitation(invitations, address)
     if held is not None:
         record[RECORD_INVITATION_SENT] = True
         context.save()
         context.out.line(
             f"Clerk already holds an invitation to the admin's address that is {held}; no other"
             " is sent."
-        )
-        return
-    if _user_exists(context, app_id, address):
-        record[RECORD_ADMIN_USER_EXISTED] = True
-        context.save()
-        context.out.line(
-            "Clerk already holds a user with the admin's address, so no invitation is sent. If it"
-            ' is not an admin yet, set its public metadata to {"admin": true} in Clerk\'s'
-            " dashboard, as docs/setup.md 5.6 says."
         )
         return
     body = {
@@ -590,6 +883,49 @@ def _invite(context: Context) -> None:
     )
 
 
+def _run_not_done(context: Context, record: Mapping[str, object]) -> str | None:
+    # The deploy that succeeded MUST have run for the variable derived now.
+    if not isinstance(record.get(RECORD_RUN_ID), int):
+        return "Not run yet: no deploy was started."
+    if record.get(RECORD_RUN_SUCCEEDED) is not True:
+        return "The deploy has not succeeded yet."
+    fork = read_fork(context)
+    instance = derive_instance(context.values, derived_values(context, fork))
+    if record.get(RECORD_RUN_SHA256) != instance_sha256(instance):
+        return (
+            f"The deploy ran for other values than the {INSTANCE_VARIABLE} derived now; run the"
+            " stage again to deploy them."
+        )
+    return None
+
+
+def _rest_not_done(context: Context, record: Mapping[str, object]) -> str | None:
+    for url, wanted in ((api_url(context), API_STATUS), (web_url(context), WEB_STATUS)):
+        got = _probe(context, url)
+        if got != wanted:
+            return f"{url} answers {got}, not {wanted}."
+    if record.get(RECORD_WEB_WORKER_DEPLOYED) is not True:
+        return "The web app's deploy is not recorded yet."
+    if not (
+        record.get(RECORD_INVITATION_SENT) is True
+        or record.get(RECORD_ADMIN_ON_EXISTING_USER) is True
+    ):
+        return "The first admin is neither invited nor made an admin yet."
+    return None
+
+
+def _first_not_done(context: Context) -> str | None:
+    """Return what is first not done, in the stage's order, or `None` once it is all done.
+
+    Raises:
+        CheckRefused: The fork, a stage's record or the derived variable fails its check.
+        ProviderRefused: GitHub refused the fork's read.
+    """
+    record = context.saved.stages.get(STAGE_NAME, {})
+    detail = _run_not_done(context, record)
+    return detail if detail is not None else _rest_not_done(context, record)
+
+
 # ---- The stage --------------------------------------------------------------------------------
 
 
@@ -600,13 +936,14 @@ class DeployStage:
     summary: str = "Set the instance's variable, run the deploy, and invite the first admin."
     description: str = (
         "Build ITINERARYWATCH_INSTANCE from what the other stages derived, check it as the deploy"
-        " will, and set it on the fork once.\n"
+        " will, and set it on the fork, replacing other values for the same domain only.\n"
         "Start deploy.yml on main with workflow_dispatch and watch it to its end; run again, it"
         " takes up a run already started for the same variable.\n"
         "Write SES's three DKIM records, and _dmarc if the zone has none, through the DNS writer,"
         " and wait for SES to verify the domain.\n"
         "Wait for the API to answer 401 and the web app 200.\n"
-        "Invite admin_email through Clerk as the first admin, once.\n"
+        "Make admin_email the first admin: its Clerk user made an admin if it has one, else"
+        " invited once.\n"
         "It needs every other stage done, and acts only as the AWS account the aws stage recorded."
     )
 
@@ -624,7 +961,8 @@ class DeployStage:
             "Check that AWS signs in to the account the aws stage recorded.",
             (
                 f"Build {INSTANCE_VARIABLE} from the values the other stages recorded, check it,"
-                " and set it on the fork once, unless it already holds it."
+                " and set it on the fork unless it already holds it; one for another domain is"
+                " refused."
             ),
             (
                 f"Start {DEPLOY_WORKFLOW_FILE} on {DEPLOY_BRANCH} with workflow_dispatch, or take"
@@ -641,8 +979,9 @@ class DeployStage:
                 f" answer {API_STATUS} and {web_url(context)} to answer {WEB_STATUS}."
             ),
             (
-                "Invite admin_email through Clerk as an admin, redirected to"
-                f" {web_url(context)}, unless Clerk already holds an invitation or a user for it."
+                "Make admin_email's Clerk user an admin if Clerk holds one, else invite"
+                f" admin_email as an admin, redirected to {web_url(context)}, unless Clerk holds"
+                " an invitation for it already."
             ),
         ]
 
@@ -666,8 +1005,6 @@ class DeployStage:
             context.out.line(f"The repository variable {INSTANCE_VARIABLE} already holds it.")
         else:
             set_instance_variable(context, fork, instance)
-        record[RECORD_VARIABLE_SHA256] = sha256
-        context.save()
         _deploy_run(context, fork, sha256)
         for name, value in dkim_records(context):
             context.dns().ensure_record(name, "CNAME", value, step=STEP_DKIM)
@@ -678,29 +1015,24 @@ class DeployStage:
         _wait_for_status(context, web_url(context), WEB_STATUS, STEP_WEB)
         record[RECORD_WEB_WORKER_DEPLOYED] = True
         context.save()
-        _invite(context)
+        _first_admin(context)
 
     def state(self, context: Context) -> StageReport:
         """Say whether the stage is done, by its record and one read each of the API and the web.
 
-        It changes nothing, and waits on nothing.
+        The deploy that succeeded MUST have run for the variable derived now: once a stage's
+        record changes, the stage is not done until it deploys the new values. It changes
+        nothing, and waits on nothing.
+
+        Raises:
+            ProviderRefused: GitHub refused the fork's read.
         """
-        record = context.saved.stages.get(STAGE_NAME, {})
-        if not isinstance(record.get(RECORD_RUN_ID), int):
-            return self._not_done("Not run yet: no deploy was started.")
-        if record.get(RECORD_RUN_SUCCEEDED) is not True:
-            return self._not_done("The deploy has not succeeded yet.")
-        for url, wanted in ((api_url(context), API_STATUS), (web_url(context), WEB_STATUS)):
-            got = _probe(context, url)
-            if got != wanted:
-                return self._not_done(f"The address {url} answers {got}, not {wanted}.")
-        if record.get(RECORD_WEB_WORKER_DEPLOYED) is not True:
-            return self._not_done("The web app's deploy is not recorded yet.")
-        if not (
-            record.get(RECORD_INVITATION_SENT) is True
-            or record.get(RECORD_ADMIN_USER_EXISTED) is True
-        ):
-            return self._not_done("The first admin has not been invited yet.")
+        try:
+            detail = _first_not_done(context)
+        except CheckRefused as refusal:
+            detail = str(refusal)
+        if detail is not None:
+            return self._not_done(detail)
         return StageReport(self.name, StageState.DONE)
 
     def _not_done(self, detail: str) -> StageReport:

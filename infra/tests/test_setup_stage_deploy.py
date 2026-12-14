@@ -11,12 +11,13 @@ value is `example.com`'s or plainly false: `111122223333` is AWS's documentation
 import io
 import json
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
 
+from itinerarywatch_setup import stage_deploy
 from itinerarywatch_setup.derive import PLACEHOLDER_DERIVED, DerivedValues, derive_instance
 from itinerarywatch_setup.errors import (
     CheckRefused,
@@ -39,14 +40,16 @@ from itinerarywatch_setup.providers import (
 )
 from itinerarywatch_setup.saved import SavedState
 from itinerarywatch_setup.stage_deploy import (
+    CLOCK_ALLOWANCE_SECONDS,
     DMARC_POLICY,
+    FIND_WINDOW_SECONDS,
     HTTP_LIMIT_SECONDS,
-    RECORD_ADMIN_USER_EXISTED,
+    RECORD_ADMIN_ON_EXISTING_USER,
+    RECORD_DISPATCHED_AT,
     RECORD_INVITATION_SENT,
     RECORD_RUN_ID,
     RECORD_RUN_SHA256,
     RECORD_RUN_SUCCEEDED,
-    RECORD_VARIABLE_SHA256,
     RECORD_WEB_WORKER_DEPLOYED,
     RUN_LIMIT_SECONDS,
     SES_LIMIT_SECONDS,
@@ -75,7 +78,7 @@ from tests.setup_rig import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from itinerarywatch_setup.providers import Cloudflare
@@ -99,6 +102,9 @@ RUN_ID = 9001
 SECOND_RUN_ID = 9002
 VARIABLE_PATH = f"{BASE}/actions/variables/ITINERARYWATCH_INSTANCE"
 DISPATCH_PATH = f"{BASE}/actions/workflows/deploy.yml/dispatches"
+RUNS_PATH = f"{BASE}/actions/workflows/deploy.yml/runs"
+# The wall clock's start, for `dispatched_at` and a run's `created_at`; the rig's clock moves it.
+T0 = datetime(2026, 12, 13, 17, 0, tzinfo=UTC)
 API_URL = f"https://api.{DOMAIN}/watches"
 WEB_URL = f"https://{DOMAIN}"
 DKIM = [
@@ -107,9 +113,21 @@ DKIM = [
 ]
 PINNED = ("npx", "--yes", f"clerk@{CLERK_CLI_VERSION}", "--mode", "agent")
 PROD = ("--app", APP_ID, "--instance", "prod")
-INVITATIONS_GET = (*PINNED, "api", "/invitations", *PROD, "--include")
+INVITATIONS_GET = (*PINNED, "api", "/invitations?limit=500", *PROD, "--include")
 USERS_GET = (*PINNED, "api", "/users?limit=500", *PROD, "--include")
 INVITATIONS_POST = (*PINNED, "api", "/invitations", *PROD, "-X", "POST", "--yes", "--include")
+# A plainly false Clerk user id: it MUST NOT reach the output either.
+USER_ID = "user_example000000000000000000"
+USER_PATCH = (
+    *PINNED,
+    "api",
+    f"/users/{USER_ID}/metadata",
+    *PROD,
+    "-X",
+    "PATCH",
+    "--yes",
+    "--include",
+)
 NPM_NOTICE = f"npm notice Running clerk@{CLERK_CLI_VERSION} with --app {APP_ID}"
 
 
@@ -174,9 +192,18 @@ class DeployWorld:
         invitations: Clerk's invitations, as `GET /invitations` lists them.
         users: Clerk's users, as `GET /users` lists them.
         signed_in: Whether Clerk's CLI is signed in.
+        clock: The rig's clock; the wall clock is `T0` moved on by it.
+        created_after: How long after its dispatch a run is created, in seconds.
+        dispatch_gives_id: Whether the dispatch's answer holds `workflow_run_id`.
+        listed_after: How many reads of the runs' list pass before a dispatched run is in it.
+        created: Each run's `created_at`, by its id; a run with none is not in the list.
+        gone: The runs GitHub no longer has, which it answers with a 404.
+        starts_run: Whether a dispatch starts a run at all.
+        metadata_patches: Each body of a user's metadata merge.
     """
 
     runner: FakeRunner
+    clock: FakeClock = field(default_factory=FakeClock)
     variable: str | None = None
     runs: dict[int, list[tuple[str, str | None]]] = field(default_factory=dict)
     next_run: int = RUN_ID
@@ -188,6 +215,19 @@ class DeployWorld:
     users: list[dict[str, object]] = field(default_factory=list)
     signed_in: bool = True
     invitation_bodies: list[object] = field(default_factory=list)
+    created_after: float = 2.0
+    dispatch_gives_id: bool = True
+    listed_after: int = 0
+    created: dict[int, datetime] = field(default_factory=dict)
+    gone: set[int] = field(default_factory=set)
+    metadata_patches: list[object] = field(default_factory=list)
+    list_reads: int = 0
+    starts_run: bool = True
+    dispatched: set[int] = field(default_factory=set)
+
+    def wall(self) -> datetime:
+        """The wall clock: `T0`, moved on by the rig's clock."""
+        return T0 + timedelta(seconds=self.clock.now)
 
     def install(self) -> None:
         """Register every answer on the runner."""
@@ -208,6 +248,12 @@ class DeployWorld:
         # https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event:
         # `ref`, answered 200 with `workflow_run_id`, `run_url` and `html_url`.
         runner.answer(["gh", "api", "--method", "POST", DISPATCH_PATH], self._dispatch)
+        # https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow:
+        # the query parameters `event` and `branch`, which `gh api` adds to a GET's query from its
+        # `--raw-field`s (https://cli.github.com/manual/gh_api); `total_count` and
+        # `workflow_runs`, newest first, each with `id`, `event`, `head_branch`, `created_at`,
+        # `status`, `conclusion` and `html_url`.
+        runner.answer(["gh", "api", "--method", "GET", RUNS_PATH], self._list_runs)
         self._answer_runs()
         # Clerk's Backend API through `clerk api` (bapi/2026-08-20.yml at b6cf4ee):
         # `ListInvitations` and `GetUserList` answer plain lists; `CreateInvitation` an
@@ -215,6 +261,9 @@ class DeployWorld:
         runner.answer(list(INVITATIONS_GET), self._clerk(lambda: _clerk_ok(self.invitations)))
         runner.answer(list(USERS_GET), self._clerk(lambda: _clerk_ok(self.users)))
         runner.answer(list(INVITATIONS_POST), self._invite)
+        # `UpdateUserMetadata`, `PATCH /users/{user_id}/metadata`: `public_metadata` deep-merged
+        # into the user's, which it answers.
+        runner.answer(list(USER_PATCH), self._clerk_call(self._merge_metadata))
 
     def _answer_runs(self) -> None:
         # https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run: `id`,
@@ -250,9 +299,17 @@ class DeployWorld:
         assert call.args[-2:] == ("--input", "-")
         assert call.stdin is not None
         assert json.loads(call.stdin) == {"ref": "main"}
+        if not self.starts_run:
+            return _ok()
         run_id = self.next_run
         self.next_run += 1
         self.runs[run_id] = list(self.first_run_states)
+        self.created[run_id] = self.wall() + timedelta(seconds=self.created_after)
+        self.dispatched.add(run_id)
+        self.list_reads = 0
+        if not self.dispatch_gives_id:
+            # An answer of 204 with no body, as the dispatch gave before it named the run.
+            return _ok()
         return _ok(
             {
                 "workflow_run_id": run_id,
@@ -261,8 +318,36 @@ class DeployWorld:
             }
         )
 
+    def _list_runs(self, call: RecordedCall) -> CommandResult:
+        fields = call.args[call.args.index(RUNS_PATH) + 1 :]
+        assert fields == (
+            "--raw-field",
+            "event=workflow_dispatch",
+            "--raw-field",
+            "branch=main",
+        )
+        self.list_reads += 1
+        listed = self.list_reads > self.listed_after
+        runs = [
+            {
+                "id": run_id,
+                "event": "workflow_dispatch",
+                "head_branch": "main",
+                "created_at": created.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "status": "queued",
+                "conclusion": None,
+                "html_url": f"https://github.com/{FULL_NAME}/actions/runs/{run_id}",
+            }
+            for run_id, created in sorted(self.created.items(), key=lambda item: item[1])
+            if listed or run_id not in self.dispatched
+        ]
+        runs.reverse()
+        return _ok({"total_count": len(runs), "workflow_runs": runs})
+
     def _run_reader(self, run_id: int) -> Callable[[RecordedCall], CommandResult]:
         def read(_call: RecordedCall) -> CommandResult:
+            if run_id in self.gone:
+                return CommandResult(1, "", "gh: Not Found (HTTP 404)")
             states = self.runs[run_id]
             status, conclusion = states.pop(0) if len(states) > 1 else states[0]
             return _ok(
@@ -281,15 +366,32 @@ class DeployWorld:
     def _clerk(
         self, answer: Callable[[], CommandResult]
     ) -> Callable[[RecordedCall], CommandResult]:
-        def call(_call: RecordedCall) -> CommandResult:
+        return self._clerk_call(lambda _call: answer())
+
+    def _clerk_call(
+        self, answer: Callable[[RecordedCall], CommandResult]
+    ) -> Callable[[RecordedCall], CommandResult]:
+        def call(recorded: RecordedCall) -> CommandResult:
             if not self.signed_in:
                 # The CLI's error in agent mode when it is not signed in (clerk/cli at 6bb1add,
                 # `src/lib/errors.ts`, `AUTH_REQUIRED`; `cli-program.ts`, `outputJsonError`).
                 error = {"error": {"code": "auth_required", "message": "Not authenticated."}}
                 return CommandResult(1, "", f"{NPM_NOTICE}\n{json.dumps(error)}\n")
-            return answer()
+            return answer(recorded)
 
         return call
+
+    def _merge_metadata(self, call: RecordedCall) -> CommandResult:
+        assert call.stdin is not None
+        body = json.loads(call.stdin)
+        self.metadata_patches.append(body)
+        (user,) = [user for user in self.users if user["id"] == USER_ID]
+        held = user.get("public_metadata")
+        user["public_metadata"] = {
+            **(held if isinstance(held, dict) else {}),
+            **body["public_metadata"],
+        }
+        return _clerk_ok(user)
 
     def _invite(self, call: RecordedCall) -> CommandResult:
         assert call.stdin is not None
@@ -470,6 +572,18 @@ def the_world_answers(fake_aws: FakeAws) -> None:
     domain_identity(fake_aws, (False, "PENDING"), (True, "SUCCESS"))
 
 
+# The world whose clock `stage_deploy.utc_now` reads, the last built.
+_WALLS: list[DeployWorld] = []
+
+
+@pytest.fixture(autouse=True)
+def _wall_clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """`dispatched_at` is read from the rig's clock, from `T0`, never from the machine's."""
+    monkeypatch.setattr(stage_deploy, "utc_now", lambda: _WALLS[-1].wall() if _WALLS else T0)
+    yield
+    _WALLS.clear()
+
+
 def _no_cloudflare() -> Cloudflare:
     message = "The deploy stage MUST NOT call Cloudflare but through the DNS writer."
     raise AssertionError(message)
@@ -484,12 +598,13 @@ def build(
 ) -> Rig:
     """Build a rig; `world` gives `DeployWorld`'s fields, and `records` the saved stages."""
     runner = FakeRunner()
-    deploy_world = DeployWorld(runner, **world)
+    clock = FakeClock()
+    deploy_world = DeployWorld(runner, clock, **world)
     deploy_world.install()
+    _WALLS.append(deploy_world)
     fake_aws = FakeAws()
     dns = FakeDnsWriter()
     web = Web()
-    clock = FakeClock()
     stream = io.StringIO()
     saved = SavedState(
         values={}, account_id=account_id, stages=records if records is not None else stage_records()
@@ -521,6 +636,7 @@ def assert_nothing_private(text: str) -> None:
     assert APP_ID not in text
     assert "npm notice" not in text
     assert "inv_" not in text
+    assert "user_" not in text
 
 
 # ---- The whole stage --------------------------------------------------------------------------
@@ -562,7 +678,9 @@ def test_a_first_run_does_every_step_in_order(tmp_path: Path) -> None:
     assert record[RECORD_RUN_SUCCEEDED] is True
     assert record[RECORD_WEB_WORKER_DEPLOYED] is True
     assert record[RECORD_INVITATION_SENT] is True
-    assert record[RECORD_VARIABLE_SHA256] == record[RECORD_RUN_SHA256]
+    assert record[RECORD_RUN_SHA256] == instance_sha256(instance())
+    assert record[RECORD_DISPATCHED_AT] == T0.isoformat()
+    assert f"{API_URL} answers 401." in rig.output()
     rig.aws.assert_no_pending()
     assert_nothing_private(rig.output())
     assert_lines_capitalized(rig.output())
@@ -579,7 +697,7 @@ def test_the_saved_record_holds_no_address_and_no_clerk_id(tmp_path: Path) -> No
     assert ADDRESS not in text
     assert APP_ID not in text
     assert set(saved.stages["deploy"]) == {
-        RECORD_VARIABLE_SHA256,
+        RECORD_DISPATCHED_AT,
         RECORD_RUN_ID,
         RECORD_RUN_SHA256,
         RECORD_RUN_SUCCEEDED,
@@ -622,12 +740,58 @@ def test_a_variable_already_held_is_not_set_again(tmp_path: Path) -> None:
     assert len(rig.dispatches()) == 1
 
 
-def test_a_variable_holding_other_values_is_set(tmp_path: Path) -> None:
-    """A variable whose JSON differs, or is not JSON, is replaced by the derived one."""
-    rig = build(tmp_path, variable="{not json")
+def test_a_variable_holding_other_values_for_the_domain_is_replaced_and_says_so(
+    tmp_path: Path,
+) -> None:
+    """D193, 2: the derived values are the truth; the output says the variable was replaced."""
+    other = {**instance(), "webWorkerName": "itinerarywatch-web-old"}
+    rig = build(tmp_path, variable=json.dumps(other))
     rig.the_world_answers()
     STAGE.run(rig.context)
-    assert len(rig.runner.calls_to("gh", "variable", "set")) == 1
+    sets = rig.runner.calls_to("gh", "variable", "set")
+    assert len(sets) == 1
+    assert sets[0].stdin is not None
+    assert json.loads(sets[0].stdin) == instance()
+    assert (
+        f"The repository variable ITINERARYWATCH_INSTANCE holds other values for {DOMAIN}; it is"
+        " replaced with the derived ones."
+    ) in rig.output()
+    assert "itinerarywatch-web-old" not in rig.output()
+
+
+def test_a_variable_for_another_domain_is_refused_and_nothing_is_written(
+    tmp_path: Path,
+) -> None:
+    """D193, 2: another instance's fork; exit 3, naming both domains, and nothing is written."""
+    other = {**instance(), "domain": "example.org"}
+    rig = build(tmp_path, variable=json.dumps(other))
+    rig.signed_in()
+    with pytest.raises(CheckRefused) as raised:
+        STAGE.run(rig.context)
+    assert raised.value.code is ExitCode.REFUSED
+    assert "example.org" in str(raised.value)
+    assert f"not {DOMAIN}" in str(raised.value)
+    assert rig.gh_writes() == []
+    assert rig.record == {}
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["{not json", json.dumps(["a list"]), json.dumps({"region": "eu-west-1"}), '{"domain": ""}'],
+)
+def test_a_variable_whose_domain_cannot_be_read_is_refused_and_named_to_clear(
+    tmp_path: Path, value: str
+) -> None:
+    """D193, 2: whose it is cannot be told; exit 3, naming what to clear and where, unwritten."""
+    rig = build(tmp_path, variable=value)
+    rig.signed_in()
+    with pytest.raises(CheckRefused) as raised:
+        STAGE.run(rig.context)
+    words = str(raised.value)
+    assert f"gh variable delete ITINERARYWATCH_INSTANCE --repo {FULL_NAME}" in words
+    assert "Secrets and variables" in words
+    assert value not in words
+    assert rig.gh_writes() == []
 
 
 def test_a_value_that_fails_the_instances_check_stops_before_anything_is_set(
@@ -798,14 +962,175 @@ def test_a_failed_run_stops_with_its_job_and_step_and_the_next_starts_anew(
     assert rig.record[RECORD_RUN_ID] == SECOND_RUN_ID
 
 
-def test_a_dispatch_answer_without_a_run_id_is_refused(tmp_path: Path) -> None:
-    """The dispatch's page promises `workflow_run_id`; without it, nothing can be watched."""
+def test_a_dispatch_answer_without_a_run_id_finds_the_run_among_the_dispatched(
+    tmp_path: Path,
+) -> None:
+    """Item 7: the run is looked for, and watched once it is listed; none is started again."""
+    rig = build(tmp_path, dispatch_gives_id=False, listed_after=2)
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert len(rig.dispatches()) == 1
+    assert len(rig.runner.calls_to("gh", "api", "--method", "GET", RUNS_PATH)) == 3  # noqa: PLR2004
+    assert rig.record[RECORD_RUN_ID] == RUN_ID
+    assert rig.record[RECORD_RUN_SUCCEEDED] is True
+    assert f"Found the run the deploy's dispatch started, the run {RUN_ID}." in rig.output()
+
+
+def test_dispatched_at_is_saved_before_the_dispatch(tmp_path: Path) -> None:
+    """Item 7: the saved file holds `dispatched_at`, and no run, as the dispatch is sent."""
     rig = build(tmp_path)
-    rig.runner.answer(["gh", "api", "--method", "POST", DISPATCH_PATH], stdout="")
+    seen: list[dict[str, object]] = []
+
+    def dispatch(call: RecordedCall) -> CommandResult:
+        saved = SavedState.load(rig.context.saved_path)
+        assert saved is not None
+        seen.append(dict(saved.stages["deploy"]))
+        return rig.world._dispatch(call)  # noqa: SLF001 - The world's own answer, after the look.
+
+    rig.runner.answer(["gh", "api", "--method", "POST", DISPATCH_PATH], dispatch)
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    (record,) = seen
+    assert record[RECORD_DISPATCHED_AT] == T0.isoformat()
+    assert RECORD_RUN_ID not in record
+
+
+def test_a_lost_run_not_listed_within_the_window_waits_and_is_not_dispatched_again(
+    tmp_path: Path,
+) -> None:
+    """Exit 4 past the window, with `dispatched_at` kept and no second dispatch in the run."""
+    rig = build(tmp_path, dispatch_gives_id=False, starts_run=False)
     rig.signed_in()
-    with pytest.raises(ProviderRefused, match="workflow_run_id"):
+    with pytest.raises(WaitingOnWorld) as raised:
         STAGE.run(rig.context)
-    assert RECORD_RUN_ID not in rig.record
+    assert raised.value.step == STEP_RUN
+    assert "starts the deploy anew only if there is still none" in str(raised.value)
+    assert len(rig.dispatches()) == 1
+    assert rig.clock.now >= FIND_WINDOW_SECONDS
+    saved = SavedState.load(rig.context.saved_path)
+    assert saved is not None
+    assert saved.stages["deploy"][RECORD_DISPATCHED_AT] == T0.isoformat()
+    assert RECORD_RUN_ID not in saved.stages["deploy"]
+
+
+def _dispatch_recorded(seconds_ago: float) -> dict[str, dict[str, str | int | bool | None]]:
+    # The records of a run that dispatched `seconds_ago` before `T0`, and lost the run's id.
+    records = stage_records()
+    records["deploy"] = {
+        RECORD_DISPATCHED_AT: (T0 - timedelta(seconds=seconds_ago)).isoformat(),
+        RECORD_RUN_SHA256: instance_sha256(instance()),
+        RECORD_RUN_SUCCEEDED: False,
+    }
+    return records
+
+
+def test_a_stale_dispatch_with_no_run_is_dispatched_again_and_says_so(tmp_path: Path) -> None:
+    """D194, 1: older than the window with no run listed, it never started; one is started."""
+    records = _dispatch_recorded(FIND_WINDOW_SECONDS + 1)
+    rig = build(tmp_path, records=records, variable=json.dumps(instance()))
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert len(rig.dispatches()) == 1
+    assert len(rig.runner.calls_to("gh", "api", "--method", "GET", RUNS_PATH)) == 1
+    assert "so it never started; the deploy is started anew" in rig.output()
+    assert rig.record[RECORD_RUN_ID] == RUN_ID
+    assert rig.record[RECORD_DISPATCHED_AT] == T0.isoformat()
+
+
+def test_a_fresh_dispatch_is_looked_for_and_not_dispatched_again(tmp_path: Path) -> None:
+    """D194, 1: within the window its run is waited for, and taken up once it is listed."""
+    records = _dispatch_recorded(30)
+    rig = build(tmp_path, records=records, variable=json.dumps(instance()))
+    rig.world.runs[RUN_ID - 1] = [("completed", "success")]
+    rig.world.created[RUN_ID - 1] = T0 - timedelta(seconds=28)
+    rig.world.dispatched.add(RUN_ID - 1)
+    rig.world.listed_after = 2
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert rig.dispatches() == []
+    assert rig.record[RECORD_RUN_ID] == RUN_ID - 1
+    assert rig.record[RECORD_RUN_SUCCEEDED] is True
+
+
+def test_a_fresh_dispatch_with_no_run_waits_out_its_window_before_one_is_started(
+    tmp_path: Path,
+) -> None:
+    """D194, 1: none is dispatched until the window after `dispatched_at` has passed."""
+    records = _dispatch_recorded(60)
+    rig = build(tmp_path, records=records, variable=json.dumps(instance()))
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    (dispatch,) = rig.dispatches()
+    reads = rig.runner.calls_to("gh", "api", "--method", "GET", RUNS_PATH)
+    assert rig.runner.calls.index(reads[-1]) < rig.runner.calls.index(dispatch)
+    assert rig.clock.sleeps[: len(reads) - 1] == [10.0] * (len(reads) - 1)
+    assert sum(rig.clock.sleeps[: len(reads) - 1]) >= FIND_WINDOW_SECONDS - 60
+
+
+@pytest.mark.parametrize(
+    ("before", "found"),
+    [(CLOCK_ALLOWANCE_SECONDS, "found"), (CLOCK_ALLOWANCE_SECONDS + 1, "not found")],
+)
+def test_a_run_created_up_to_the_allowance_before_dispatched_at_is_found(
+    tmp_path: Path, before: int, found: str
+) -> None:
+    """D194, 2: up to 60 seconds before `dispatched_at` is the dispatch's run; older is not."""
+    records = _dispatch_recorded(0)
+    rig = build(tmp_path, records=records, variable=json.dumps(instance()))
+    rig.world.runs[RUN_ID - 1] = [("completed", "success")]
+    rig.world.created[RUN_ID - 1] = T0 - timedelta(seconds=before)
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    if found == "found":
+        assert rig.dispatches() == []
+        assert rig.record[RECORD_RUN_ID] == RUN_ID - 1
+    else:
+        assert len(rig.dispatches()) == 1
+        assert rig.record[RECORD_RUN_ID] == RUN_ID
+
+
+def test_a_refused_dispatch_clears_dispatched_at(tmp_path: Path) -> None:
+    """GitHub's refusal started nothing, so there is nothing to look for next time (exit 6)."""
+    rig = build(tmp_path)
+    rig.runner.answer(
+        ["gh", "api", "--method", "POST", DISPATCH_PATH],
+        CommandResult(1, "", "gh: Workflow does not have 'workflow_dispatch' trigger (HTTP 422)"),
+    )
+    rig.signed_in()
+    with pytest.raises(ProviderRefused, match="HTTP 422"):
+        STAGE.run(rig.context)
+    saved = SavedState.load(rig.context.saved_path)
+    assert saved is not None
+    assert RECORD_DISPATCHED_AT not in saved.stages["deploy"]
+    assert RECORD_RUN_ID not in saved.stages["deploy"]
+
+
+def test_a_recorded_run_github_no_longer_has_is_dispatched_anew(tmp_path: Path) -> None:
+    """Item 8: a 404 for the recorded run clears it, as a 404 for the variable does."""
+    records = stage_records()
+    records["deploy"] = {
+        RECORD_RUN_ID: RUN_ID - 1,
+        RECORD_DISPATCHED_AT: (T0 - timedelta(days=1)).isoformat(),
+        RECORD_RUN_SHA256: instance_sha256(instance()),
+        RECORD_RUN_SUCCEEDED: False,
+    }
+    rig = build(tmp_path, records=records, variable=json.dumps(instance()), gone={RUN_ID - 1})
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert len(rig.dispatches()) == 1
+    assert rig.record[RECORD_RUN_ID] == RUN_ID
+    assert rig.record[RECORD_DISPATCHED_AT] == T0.isoformat()
+    assert f"GitHub no longer has the deploy run {RUN_ID - 1}" in rig.output()
+
+
+def test_a_run_completed_with_no_conclusion_says_so(tmp_path: Path) -> None:
+    """Item 15: GitHub's `conclusion` is null; the words say it ended with none (exit 6)."""
+    rig = build(tmp_path, first_run_states=[("completed", None)])
+    rig.signed_in()
+    with pytest.raises(ProviderRefused) as raised:
+        STAGE.run(rig.context)
+    assert f"actions/runs/{RUN_ID} ended with no conclusion." in str(raised.value)
+    assert "None" not in str(raised.value)
 
 
 # ---- SES's records ----------------------------------------------------------------------------
@@ -853,14 +1178,25 @@ def test_a_missing_dkim_output_is_refused_with_its_name(tmp_path: Path) -> None:
     assert rig.dns.writes == []
 
 
-def test_ses_dkim_failed_is_refused(tmp_path: Path) -> None:
-    """docs/setup.md 6.2: `FAILED` means a record is wrong or proxied (exit 6)."""
+def test_ses_dkim_failed_is_refused_naming_both_causes_and_each_ones_steps(
+    tmp_path: Path,
+) -> None:
+    """D193, 3: a record wrong or proxied, or SES's 72 hours lapsed; exit 6."""
     rig = build(tmp_path)
     rig.signed_in()
     rig.stack_outputs()
     rig.domain_identity((False, "FAILED"))
-    with pytest.raises(ProviderRefused, match="FAILED"):
+    with pytest.raises(ProviderRefused, match="FAILED") as raised:
         STAGE.run(rig.context)
+    assert raised.value.code is ExitCode.PROVIDER_REFUSED
+    words = str(raised.value)
+    assert "wrong or proxied" in words
+    assert "72 hours" in words
+    assert "DNS only" in words
+    assert "restart the domain's DKIM verification from its identity's page in SES's console" in (
+        words
+    )
+    assert words.rstrip().endswith("Then run the command again.")
     assert RECORD_WEB_WORKER_DEPLOYED not in rig.record
 
 
@@ -939,21 +1275,89 @@ def test_an_expired_invitation_does_not_count(tmp_path: Path) -> None:
     assert len(rig.world.invitation_bodies) == 1
 
 
-def test_a_user_already_holding_the_address_is_not_invited(tmp_path: Path) -> None:
-    """Clerk refuses an invitation to a user's address (`CreateInvitation`); none is sent."""
-    user = {
+def _user(metadata: dict[str, object] | None = None) -> dict[str, object]:
+    # A user as `GetUserList` lists it, with the admin's address in another case.
+    return {
         "object": "user",
-        "id": "user_example000000000000000000",
+        "id": USER_ID,
+        "public_metadata": metadata if metadata is not None else {},
         "email_addresses": [{"id": "idn_example0000", "email_address": "ADMIN@example.com"}],
     }
-    rig = build(tmp_path, users=[user])
+
+
+def test_a_user_already_holding_the_address_is_made_an_admin_and_not_invited(
+    tmp_path: Path,
+) -> None:
+    """D191, 1: `{"admin": true}` merged into its metadata, on standard input; no invitation."""
+    rig = build(tmp_path, users=[_user({"plan": "example"})])
     rig.the_world_answers()
     STAGE.run(rig.context)
     assert rig.world.invitation_bodies == []
-    assert rig.record[RECORD_ADMIN_USER_EXISTED] is True
+    (patch,) = rig.runner.calls_to(*USER_PATCH)
+    assert patch.stdin is not None
+    assert json.loads(patch.stdin) == {"public_metadata": {"admin": True}}
+    assert rig.world.users[0]["public_metadata"] == {"plan": "example", "admin": True}
+    assert rig.record[RECORD_ADMIN_ON_EXISTING_USER] is True
     assert RECORD_INVITATION_SENT not in rig.record
-    assert "docs/setup.md 5.6" in rig.output()
+    assert "it is now an admin" in rig.output()
+    assert "docs/setup.md 5.6" not in rig.output()
+    assert "by hand" not in rig.output()
     assert_nothing_private(rig.output())
+    assert_lines_capitalized(rig.output())
+
+
+def test_a_user_that_is_an_admin_already_is_left_as_it_is(tmp_path: Path) -> None:
+    """D191, 1: nothing is written when its `public_metadata.admin` is already true."""
+    rig = build(tmp_path, users=[_user({"admin": True})])
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert rig.runner.calls_to(*USER_PATCH) == []
+    assert rig.world.invitation_bodies == []
+    assert rig.record[RECORD_ADMIN_ON_EXISTING_USER] is True
+    assert_nothing_private(rig.output())
+
+
+def test_a_user_with_a_pending_invitation_too_is_made_an_admin_and_not_invited(
+    tmp_path: Path,
+) -> None:
+    """D191, 1: the user decides; a pending invitation is not sent again either."""
+    pending = {"email_address": ADDRESS, "status": "pending"}
+    rig = build(tmp_path, users=[_user()], invitations=[pending])
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert len(rig.runner.calls_to(*USER_PATCH)) == 1
+    assert rig.world.invitation_bodies == []
+
+
+def test_a_merge_whose_answer_is_no_admin_is_refused(tmp_path: Path) -> None:
+    """Clerk's answer is the user; one without the flag did not take, so nothing is recorded."""
+    rig = build(tmp_path, users=[_user()])
+    rig.runner.answer(list(USER_PATCH), _clerk_ok(_user()))
+    rig.the_world_answers()
+    with pytest.raises(ProviderRefused, match="admin") as raised:
+        STAGE.run(rig.context)
+    assert raised.value.step == "deploy-admin"
+    assert_nothing_private(str(raised.value))
+    assert RECORD_ADMIN_ON_EXISTING_USER not in rig.record
+
+
+@pytest.mark.parametrize("full", ["invitations", "users"])
+def test_a_list_that_comes_back_full_stops_before_any_write(tmp_path: Path, full: str) -> None:
+    """D191, 2: 500 entries MAY hide the address; exit 3, and nothing is sent or merged."""
+    filler: list[dict[str, object]] = [
+        {"email_address": f"someone{number}@example.com", "status": "pending"}
+        for number in range(500)
+    ]
+    invitations = filler if full == "invitations" else []
+    rig = build(tmp_path, invitations=invitations, users=filler if full == "users" else [_user()])
+    rig.the_world_answers()
+    with pytest.raises(CheckRefused, match=f"500 {full} or more") as raised:
+        STAGE.run(rig.context)
+    assert raised.value.code is ExitCode.REFUSED
+    assert rig.world.invitation_bodies == []
+    assert rig.runner.calls_to(*USER_PATCH) == []
+    assert RECORD_INVITATION_SENT not in rig.record
+    assert RECORD_ADMIN_ON_EXISTING_USER not in rig.record
 
 
 def test_the_address_is_never_put_on_the_command_line(tmp_path: Path) -> None:
@@ -1024,6 +1428,24 @@ def test_the_state_follows_the_record_and_one_read_of_each_check(tmp_path: Path)
     sleeps = len(rig.clock.sleeps)
     STAGE.state(rig.context)
     assert len(rig.clock.sleeps) == sleeps, "The state waits on nothing"
+
+
+def test_the_state_is_not_done_once_the_derived_variable_differs_from_the_deployed_one(
+    tmp_path: Path,
+) -> None:
+    """Item 12: the run deployed other values than those derived now, so it is not done."""
+    rig = build(tmp_path)
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert STAGE.state(rig.context).state is StageState.DONE
+    rig.context.record("aws")["api_certificate_id"] = "87654321-4321-4321-8321-210987654321"
+    report = STAGE.state(rig.context)
+    assert report.state is StageState.NOT_DONE
+    assert "other values than the ITINERARYWATCH_INSTANCE derived now" in report.detail
+    del rig.context.record("aws")["api_certificate_id"]
+    report = STAGE.state(rig.context)
+    assert report.state is StageState.NOT_DONE
+    assert "aws" in report.detail
 
 
 def test_the_plan_calls_nothing_and_every_line_starts_with_a_capital(tmp_path: Path) -> None:
