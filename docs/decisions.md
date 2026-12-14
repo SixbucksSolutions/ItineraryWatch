@@ -3988,3 +3988,118 @@ settle. Terry MAY overrule any of them.
 instance" MUST NOT be true of the instance's own resources on a run again.** A policy, a stack or
 the table that exists is another instance's only when the saved record does not hold this
 account's id; the guard reads the record first.
+
+## D180: Terry's Clerk schema; the `clerk` stage starts
+
+**Terry, 2026-12-13 at about 6:45pm EST**, ran the Clerk CLI 4.7.1 on his computer, signed in, and
+gave the architect `clerk config schema --instance prod`'s output for his application, as the
+epic's "What Terry provides" asks for E0.10-T02-S04 (D178). It holds no value of his.
+`docs/research/clerk-setup.md`'s "What Terry's schema settled" records what it shows.
+
+- **The configuration the `clerk` stage patches holds exactly these keys**:
+  `auth_access_control.sign_up_mode` set to `restricted`, and the `auth_email` and `auth_password`
+  fields the research note lists. **It MUST NOT patch a key the schema does not hold.**
+- **The redirect fallbacks are not in the configuration**, so they stay the owner's step, which the
+  command prints with the values to set (the epic's "else the owner's step").
+- **Every `clerk` call passes `--app`** and runs with `CLERK_TELEMETRY_DISABLED=1`; the command
+  never runs `clerk link`.
+- **E0.10-T02-S04 (card #110) starts now.** The schema is on the host at
+  `/home/ubuntu/.cache/itinerarywatch-clerk-config-schema-2025-01-01.json`, for its fakes; it is
+  Clerk's, and MUST NOT be committed whole.
+
+## D181: Two short-lived Cloudflare tokens, one to look up and one to write DNS
+
+**The architect, 2026-12-13**, answering the T02 dev lead: Cloudflare's "Create additional tokens"
+template grants only "API Tokens Write" (User), so the owner's token cannot read a zone, an account
+or a Worker, and D179 (3)'s zone-scoped token cannot be minted before the zone's id is known.
+Terry MAY overrule it.
+
+- **The command's first Cloudflare call, in any stage, `check` included, mints a lookup token,
+  `itinerarywatch-lookup <domain>`**: Zone Read on every zone, and Account Settings Read and
+  Workers Scripts Read on every account, of the owner's; it expires 15 minutes ahead, only reads,
+  is held in memory only, and is minted after this domain's earlier lookup tokens are deleted. It
+  finds the zone by name, its account, and the Workers and their custom domains.
+- **Then, once the zone is known, the DNS writer mints `itinerarywatch-setup <domain>` as D179 (3)
+  says**: DNS Write on that zone only, two hours ahead. **No token the command mints MAY write
+  anything but the instance's own zone**, and the deploy's two tokens stay as D179 (2) names them.
+- **Minting the lookup token is the one change `check` makes**, to tokens only and never to the
+  instance's resources. **`--dry-run` MUST NOT mint one**: it calls no provider (D176).
+- **`teardown` deletes this domain's lookup and setup tokens** with the instance's other tokens,
+  and the owner deletes the create-tokens token after the run, as D168 says.
+
+## D182: Clerk's CLI is pinned and run through `npx`
+
+**The architect, 2026-12-13**, answering the T02 dev lead for E0.10-T02-S04. Terry MAY overrule it.
+
+- **The command runs Clerk's CLI as `npx --yes clerk@<CLERK_CLI_VERSION>`**, a constant beside
+  `CDK_CLI_VERSION`, set to `4.7.1`, the version Terry's schema came from (D180), as the CDK's CLI
+  is pinned. **`clerk` leaves the tools `check` looks for**: `npx` comes with `node`. A change of
+  the version MUST come with the schema checked again.
+- **The owner signs in with the same pin**, `npx --yes clerk@4.7.1 auth login`, and the command's
+  help and refusals MUST name that form. The sign-in is kept in the operating system's keyring,
+  so it holds across runs.
+- **E0.10-T02-S04 edits the frame's `providers.py` and `stages.py`**, names them in its PR as shared
+  files, and merges after S02 and S03.
+
+## D183: The `clerk` stage's patch, in full
+
+**The architect, 2026-12-13**, correcting D180's list, which left out the session token's claims
+that the epic's stage 5 needs; raised by the T02 dev lead. Terry MAY overrule it. **The `clerk`
+stage patches exactly these, and leaves every other key at what the instance holds**:
+
+- **`session.claims`**, which the schema holds as an object, set to exactly
+  `{"email": "{{user.primary_email_address}}", "admin": "{{user.public_metadata.admin}}"}`, as
+  `docs/setup.md` 5.5 has it (D106, D150, D154); `session.lifetime` and
+  `session.allowed_clock_skew` are not patched.
+- **`auth_access_control.sign_up_mode`**: `restricted` (D180).
+- **`auth_email`**: `used_for_sign_up`, `used_for_sign_in`, `required_for_sign_up` and
+  `verify_at_sign_up` true, and `verification_strategies` `["email_code"]`, as `docs/setup.md` 5.2
+  has it. `sign_in_strategies` is not patched: the sign-in is by password, not by an email code
+  or link.
+- **`auth_password`**: `enabled` and `required` true; every other field, `device_trust` included,
+  is left as it is.
+
+## D184: The `clerk` stage's DMARC, waits, order and ids
+
+**The architect, 2026-12-13**, answering the T02 dev lead on E0.10-T02-S04's review. Terry MAY
+overrule it.
+
+1. **`_dmarc` is written only when the zone has none.** Clerk requires a DMARC policy and accepts
+   any valid one, and its domains list gives that record no `automation_disposition`. So the stage
+   reads the zone's `_dmarc` TXT records through the DNS writer: **one that starts `v=DMARC1` is
+   left as it is**; with none, the stage writes Clerk's value, marked as the command's, so that
+   teardown removes it; any other `_dmarc` TXT stops the run with exit 5, naming it. **E0.10-T03-S01's
+   `ses` stage uses the same rule and the same helper**, which the DNS writer exposes as a read.
+2. **The stage waits until Clerk's overall `status` is `complete`**, and until `mail.status` is
+   `complete` whenever `mail.required` is true, besides DNS and the certificates: the invitation
+   and the email code at sign-up need mail verified.
+3. **The configuration is patched as soon as the instance is found or made**, before any wait, so
+   that a run stopped by a wait never leaves an instance whose sign-up is still public.
+4. **No Clerk id is printed, on the owner's terminal or anywhere** (D92): a refusal describes an
+   application by its name and creation time. **`npm notice` lines are dropped from every refusal
+   of a tool run through `npx`**, the CDK's CLI included, since they echo the whole command line.
+
+**Clerk's answer to creating an instance carries the production secret key**, and `clerk api`
+cannot ask for it to be left out. The command drops it when it parses the answer and never
+prints, records or echoes it; it passes through memory only, which D168 allows.
+
+## D185: What E0.10-T02-S01 settled
+
+**The architect, 2026-12-13**, accepting the T02 dev lead's calls in PR #113 (E0.10-T02-S01, the
+`aws` stage, card #107, merged as 51cf7fc), within D179 and D184. Terry MAY overrule any of them.
+
+- **The CDK CLI acts only as the profile's account**: with a profile, `--profile` goes on every call
+  beside `AWS_PROFILE`, so that exported keys cannot redirect it, and **a `DeployRoleArn` in another
+  account, read back or printed by the CLI, is refused with exit 3** before anything is recorded.
+- **The account is recorded just before the first write**, after the fork is read, so that a run
+  refused earlier leaves no account saved.
+- **The API's certificate is requested with an idempotency token** from the SHA-256 of the API
+  domain, and, for a replacement, of the domain and the forgotten certificate's ARN, so that a
+  replacement never waits out ACM's hour. A forgotten certificate is named for the owner to delete.
+- **The Lambda limit's check in the `aws` stage's `check` blocks every `setup`**, as the epic says.
+- **`status --dry-run` reads the saved file only and calls no stage's `state()`** (D176): each stage
+  is reported unknown, with its record's keys and never their values; a test runs every dry-run
+  command against providers that all fail.
+- **`fork.py` drops any user-info from `origin` before it names it**, so that a token in a remote
+  URL is never printed.
+- **Left for the walk**: whether `cdk bootstrap` asks a question under the command.

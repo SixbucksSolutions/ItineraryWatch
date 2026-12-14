@@ -168,6 +168,37 @@ MAY be pasted to the architect.
 5. **How a Platform API key is made and scoped**, if the sign-in's token is not used.
 6. **The Platform API's rate limits**, and an API for "Deploy certificates".
 
+## What Terry's schema settled
+
+**On 2026-12-13 Terry ran `clerk config schema --app <his application> --instance prod` with the
+CLI 4.7.1** (through `npx --yes clerk@4.7.1`, signed in with `clerk auth login`), and gave the
+architect its output (D180): Clerk's JSON schema `https://clerk.com/schemas/platform-config/2025-01-01`,
+166,310 bytes, 53 top-level keys, holding no id, key or address of his. It settles points 2 and 3
+above, and part of 1.
+
+- **The sign-up mode is `auth_access_control.sign_up_mode`**, a string of `public` (the default),
+  `restricted` or `waitlist`. **Invite-only is `restricted`** (S20).
+- **`auth_email`** holds the booleans `used_for_sign_up`, `used_for_sign_in`, `required_for_sign_up`,
+  `verify_at_sign_up` and `immutable`, and the arrays `sign_in_strategies` and
+  `verification_strategies`, each of `email_code` or `email_link`.
+- **`auth_password`** holds `enabled` and `required`, `min_length` (default 15) and `max_length`
+  (default 72), the four `require_*` character rules, the HIBP and zxcvbn settings, and
+  `device_trust.enabled`.
+- **The Account Portal's redirect fallbacks are not in the config document.** `paths` holds only
+  `home`, `sign_in`, `sign_up`, `after_sign_out_all`, `unauthorized_sign_in`, `oauth_consent` and
+  `waitlist`, and nothing else in the schema names a redirect or a fallback. **They stay the
+  owner's step in the dashboard** ("What stays by hand"), unless the walk shows that `paths.home`
+  serves in their place.
+- **The CLI read the production instance's schema with the sign-in's token alone** ("Pulling
+  config schema from ItineraryWatch (production)"): the CLI's config commands reach the
+  production instance without a Platform API key. Whether `config patch` does too is proved only
+  by the walk.
+- **The CLI needs the application named**: with no linked project it refuses with
+  `{"error":{"code":"not_linked",...}}` and asks for `--app <app_id>` or `clerk link`. **The
+  command MUST pass `--app`** from the application it made or found, and never link a folder.
+  `npx` echoes the whole command line, `--app` included, in its `npm notice` lines.
+- **Points 4, 5 and 6 stay open**, for the walk.
+
 ## Sources
 
 | | Source | Where |

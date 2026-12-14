@@ -347,6 +347,8 @@ def build_parser(
         _lines(
             "Run check, then read every stage's state.",
             "It changes and saves nothing.",
+            "With --dry-run, it reads no provider and no stage's state: it says what each stage's"
+            " saved record holds, by its keys only.",
         ),
     )
     _add_values(status)
