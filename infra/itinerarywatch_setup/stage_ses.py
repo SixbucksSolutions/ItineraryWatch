@@ -200,7 +200,7 @@ class SesStage:
             guarded_account(context)
         except CheckRefused as refusal:
             return self._not_done(str(refusal))
-        with aws_refusals(STAGE_NAME):
+        with aws_refusals(STEP_IDENTITY):
             identity = read_identity(context.providers.aws.sesv2(), context.values.admin_email)
         if identity is None:
             return self._not_done("The admin's address is not an SES identity yet.")
