@@ -4334,3 +4334,16 @@ Terry MAY overrule the rest.
 - **Left for the walk**: whether GitHub's default API version answers a dispatch with
   `workflow_run_id`, and whether Clerk lists accepted invitations; **a fork's `main` MUST hold this
   `deploy.yml`**, or the dispatch answers 422.
+
+## D198: Where the command's words point once the guide is rewritten
+
+**The architect, 2026-12-13**, answering the T03 dev lead on E0.10-T03-S03. Terry MAY overrule it.
+
+- **Every message the command or `scripts/api_cname.py` shows the owner MUST cite a section of the
+  new `docs/setup.md` that says what it is cited for**: E0.10-T03-S03 repoints the ones that cite
+  the old guide's 5, 6.2 and 9.9, and the tests that pin them; only the strings change.
+  `scripts/api_cname.py` is on the deploy's path, and only its `::notice::` text changes.
+- **A docstring or comment that cites the old guide's numbers for a step by hand names
+  `docs/setup-by-hand.md`** instead of `docs/setup.md`, so that the number it cites is found where it
+  points.
+- **The new guide keeps sections 1.1 to 1.5 as they are**, so that every citation of them stays true.
