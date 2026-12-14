@@ -4126,3 +4126,23 @@ MAY overrule any of them.
   MUST delete this domain's lookup, setup and deploy tokens (D181).
 - **A story's command test keeps only its own stage** (`hide_other_stages` in `tests/setup_rig.py`),
   so that a merged stage's real check never runs in another's test.
+
+## D187: What E0.10-T02-S03 settled
+
+**The architect, 2026-12-13**, accepting the T02 dev lead's calls in PR #112 (E0.10-T02-S03, the
+`github` stage, card #109), within D179. Terry MAY overrule any of them.
+
+- **The stage reads the account and the deploy role the `aws` stage recorded first**, and stops
+  before any GitHub call when either is missing; it makes no account guard of its own.
+- **`gh` needs the `repo` scope only**: the stage writes no workflow file.
+- **The two AWS values are repository secrets, set on standard input** (D92, D168), again only when
+  the saved record does not say they were set to the same values or GitHub no longer has them.
+  **The instance's variable is left to E0.10-T03-S01's `deploy` stage**, which sets it once with
+  this module's `set_instance_variable`.
+- **The OIDC subject counts as set only when `use_default` and `use_immutable_subject` are both
+  true**, and a role trust with no `sub` condition is refused with exit 3.
+- **Only workflows GitHub switched off as a fork's (`disabled_fork`) are switched on, and
+  `deploy.yml` in any `disabled_*` state**; one the owner switched off stays off. **A missing
+  `deploy.yml` waits on the owner, exit 5**, before any workflow is switched on.
+- **Left for the walk**: whether switching on a `disabled_fork` workflow through the API works, and
+  `gh api`'s words for a missing secret.
