@@ -9,8 +9,9 @@ design this follows:
 - **`check` changes nothing**, and runs before every other stage.
 - **The first error stops the run**, with its exit code; a stage that waits on the world or on
   the owner raises the error that says so, and the next run takes up from there.
-- **`--dry-run` calls no stage's `run` and no provider**: it prints each stage's plan, and saves
-  nothing (D167).
+- **`--dry-run` calls no stage's `run` and no provider, in any command** (D167, D176): `setup`
+  and `teardown` print each stage's or step's plan, and `status` calls no stage's `state`, but
+  says what each stage's saved record holds, by its keys only. Nothing is saved.
 - **A stage is recorded as finished once its `run` returns**, as `finished` in its part of the
   saved file, and the saved file is written after each stage, and also when a stage stops the
   run, so that the ids it stored before it stopped are kept (D175).
@@ -462,17 +463,42 @@ def run_setup(context: Context, stages: Sequence[Stage], only: str | None) -> No
         context.save()
 
 
+def _saved_record_report(context: Context, stage: Stage) -> StageReport:
+    # Under `--dry-run`, a stage's state is not read (D176): its saved record is named by its
+    # keys, and none of its values is printed.
+    record = context.saved.stages.get(stage.name)
+    if not record:
+        detail = "Dry run: its state was not read, and the saved file holds no record of it."
+    else:
+        detail = (
+            "Dry run: its state was not read. Its saved record holds the keys:"
+            f" {', '.join(sorted(record))}."
+        )
+    return StageReport(stage.name, StageState.UNKNOWN, detail)
+
+
 def run_status(context: Context, stages: Sequence[Stage]) -> list[StageReport]:
     """Run `status`: `check`'s state, then every stage's, changing nothing (D167).
 
     A stage whose `state` raises is reported `UNKNOWN`, with the error's message, and the
-    others are still read.
+    others are still read. **Under `--dry-run` no stage's `state` is called and no provider is
+    reached** (D176): each stage is reported `UNKNOWN`, with what its saved record holds, by its
+    keys only, and the run ends with the dry run's line.
 
     Raises:
         CheckRefused: A locked value differs from the saved file's (D175).
     """
     check_locked(context.values, context.saved)
     reports: list[StageReport] = []
+    if context.dry_run:
+        recorded = "records an" if context.saved.account_id is not None else "records no"
+        context.out.line(f"Dry run: the saved file {recorded} AWS account; no provider is read.")
+        for stage in stages:
+            report = _saved_record_report(context, stage)
+            reports.append(report)
+            context.out.stage(report)
+        context.out.line("Dry run: nothing was changed or saved.")
+        return reports
     for stage in stages:
         try:
             report = stage.state(context)

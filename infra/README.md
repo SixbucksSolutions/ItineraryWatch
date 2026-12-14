@@ -1412,6 +1412,21 @@ is its design.
   in. A flag overrides the file. `domain`, `admin_email` and `aws_region` are required.
 - **A stage or a step of `teardown` whose module is not there yet** stops with exit code 1 and
   names the story that builds it (E0.10-T01-S01).
+- **The `aws` stage** (`itinerarywatch_setup/stage_aws.py`) does docs/setup.md 1.2's Lambda check,
+  section 2 and section 7, the API's certificate, in the owner's place, and MUST be run from
+  `infra/` of the fork's clone. Its check signs in as the profile, refuses an account other than
+  the one the saved file records or, before one is recorded, an account holding another instance's
+  policies, stacks or table (D168, D179), and stops with exit code 5 and the exact quota request
+  when the account's Lambda concurrency limit is below 108. It then creates the three policies from
+  `policies/`, rendered in code for the region and qualifier (`itinerarywatch_setup/policies.py`,
+  D157), or brings each to the file's document; bootstraps with both execution policies; deploys
+  the deploy-role stack with `--exclusively` and the fork's keys (D179, 1), giving the CDK CLI
+  `--profile` when a profile is set and refusing a role in another account than the guarded one;
+  makes API Gateway's service-linked role (D160); and finds or requests the API's certificate,
+  writes its validation record through the DNS writer and waits for it to be issued, stopping with
+  exit code 4 past its limit. Run again, it finds what an earlier run made, and a policy already
+  right is left alone; a recorded certificate whose validation failed or timed out is replaced,
+  and left for the owner to delete.
 - **A later story adds its part as a module of its own, found by its name**
   (`itinerarywatch_setup/lookup.py`), and MUST NOT need to edit `stages.py` or `cli.py`:
   - The stage `<name>` is `itinerarywatch_setup/stage_<name>.py`, exposing `STAGE`.
@@ -1443,6 +1458,17 @@ is its design.
 - **What it records is in `~/.itinerarywatch/<domain>.json`**, outside the clone: the values, the
   AWS account's id and what each stage made, never a secret. **That file MUST NOT be committed**
   (D92).
+- **The `cloudflare` stage and the DNS writer** (E0.10-T02-S02; D168, D179, D181) are
+  `stage_cloudflare.py`, `dns_writer.py` and `cloudflare_tokens.py`. The owner's "Create
+  additional tokens" token only makes tokens. With it the command mints its own two, held in
+  memory only: `itinerarywatch-lookup <domain>`, which only reads and expires in 15 minutes, at
+  its first Cloudflare call, `check` included; and `itinerarywatch-setup <domain>`, DNS Write on
+  the zone for two hours, at the DNS writer's first call. The stage mints the deploy's
+  `itinerarywatch-dns <domain>` and `itinerarywatch-workers <domain>` once each, by name, straight
+  into the fork's secrets with `CLOUDFLARE_ACCOUNT_ID`. **It MUST NOT roll or delete a token
+  whose name is not one of these four for its own domain.** Every record the writer makes carries
+  the comment `itinerarywatch <domain>` and is DNS only; **it MUST NOT change or delete a record
+  without that comment**, and leaves one that is already exactly what is wanted, unmarked.
 
 ## The one-time bootstrap
 

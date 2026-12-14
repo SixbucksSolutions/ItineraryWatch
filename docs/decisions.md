@@ -4058,3 +4058,71 @@ stage patches exactly these, and leaves every other key at what the instance hol
   or link.
 - **`auth_password`**: `enabled` and `required` true; every other field, `device_trust` included,
   is left as it is.
+
+## D184: The `clerk` stage's DMARC, waits, order and ids
+
+**The architect, 2026-12-13**, answering the T02 dev lead on E0.10-T02-S04's review. Terry MAY
+overrule it.
+
+1. **`_dmarc` is written only when the zone has none.** Clerk requires a DMARC policy and accepts
+   any valid one, and its domains list gives that record no `automation_disposition`. So the stage
+   reads the zone's `_dmarc` TXT records through the DNS writer: **one that starts `v=DMARC1` is
+   left as it is**; with none, the stage writes Clerk's value, marked as the command's, so that
+   teardown removes it; any other `_dmarc` TXT stops the run with exit 5, naming it. **E0.10-T03-S01's
+   `ses` stage uses the same rule and the same helper**, which the DNS writer exposes as a read.
+2. **The stage waits until Clerk's overall `status` is `complete`**, and until `mail.status` is
+   `complete` whenever `mail.required` is true, besides DNS and the certificates: the invitation
+   and the email code at sign-up need mail verified.
+3. **The configuration is patched as soon as the instance is found or made**, before any wait, so
+   that a run stopped by a wait never leaves an instance whose sign-up is still public.
+4. **No Clerk id is printed, on the owner's terminal or anywhere** (D92): a refusal describes an
+   application by its name and creation time. **`npm notice` lines are dropped from every refusal
+   of a tool run through `npx`**, the CDK's CLI included, since they echo the whole command line.
+
+**Clerk's answer to creating an instance carries the production secret key**, and `clerk api`
+cannot ask for it to be left out. The command drops it when it parses the answer and never
+prints, records or echoes it; it passes through memory only, which D168 allows.
+
+## D185: What E0.10-T02-S01 settled
+
+**The architect, 2026-12-13**, accepting the T02 dev lead's calls in PR #113 (E0.10-T02-S01, the
+`aws` stage, card #107, merged as 51cf7fc), within D179 and D184. Terry MAY overrule any of them.
+
+- **The CDK CLI acts only as the profile's account**: with a profile, `--profile` goes on every call
+  beside `AWS_PROFILE`, so that exported keys cannot redirect it, and **a `DeployRoleArn` in another
+  account, read back or printed by the CLI, is refused with exit 3** before anything is recorded.
+- **The account is recorded just before the first write**, after the fork is read, so that a run
+  refused earlier leaves no account saved.
+- **The API's certificate is requested with an idempotency token** from the SHA-256 of the API
+  domain, and, for a replacement, of the domain and the forgotten certificate's ARN, so that a
+  replacement never waits out ACM's hour. A forgotten certificate is named for the owner to delete.
+- **The Lambda limit's check in the `aws` stage's `check` blocks every `setup`**, as the epic says.
+- **`status --dry-run` reads the saved file only and calls no stage's `state()`** (D176): each stage
+  is reported unknown, with its record's keys and never their values; a test runs every dry-run
+  command against providers that all fail.
+- **`fork.py` drops any user-info from `origin` before it names it**, so that a token in a remote
+  URL is never printed.
+- **Left for the walk**: whether `cdk bootstrap` asks a question under the command.
+
+## D186: What E0.10-T02-S02 settled
+
+**The architect, 2026-12-13**, accepting the T02 dev lead's calls in PR #114 (E0.10-T02-S02, the
+`cloudflare` stage and the DNS writer, card #108, merged as 49c36cc), within D179 and D181. Terry
+MAY overrule any of them.
+
+- **Every record the DNS writer writes carries the comment `itinerarywatch <domain>`**, and it
+  writes only A, AAAA, CNAME, OPENPGPKEY, PTR and TXT records, refusing any other type before
+  anything is sent: an MX needs a priority its interface cannot carry, and an NS a check it does
+  not make.
+- **A proxied record that is not the command's is refused.**
+- **A token is minted again when it has under 60 seconds left**, the old one deleted first; **a
+  deploy token that is not active is deleted and minted anew**, then set, never rolled, since
+  Cloudflare does not say whether a roll makes a disabled token active.
+- **A token name over Cloudflare's 120 characters is refused with exit 3**, before anything is sent.
+- **The `deploy` stage records `web_worker_deployed`**, which the Worker's guard reads (D179, 5).
+- **Two runs for one domain at once can delete each other's short-lived tokens**; the one refused
+  stops with exit 6, and running it again mints anew.
+- **`cloudflare_tokens.delete_tokens_named` and `own_token_names` are for E0.10-T03-S02**, which
+  MUST delete this domain's lookup, setup and deploy tokens (D181).
+- **A story's command test keeps only its own stage** (`hide_other_stages` in `tests/setup_rig.py`),
+  so that a merged stage's real check never runs in another's test.
