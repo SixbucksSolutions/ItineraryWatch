@@ -22,13 +22,20 @@ before anything below, which is history:
    `local_64e14614-45eb-4119-a401-56cbad53c65b`, is not yet archived, ask Terry; once it is,
    remove `v0.10-T03` from `scripts/milestones.json`, push, and have the keeper send `stop` and
    release T03's lease.
-3. **Terry said "Start T04" on 2026-12-14** (D202): E0.10-T04-S01, the walk (card #113), from
-   [docs/briefs/v0.10-T04.md](briefs/v0.10-T04.md). The keeper takes its plan lease (`--epic 104
-   --turn T04`); on its "GO-AHEAD", start the dev lead, titled "ItineraryWatch v0.10 T04 dev lead
-   (EC2)" (if the app refuses because a peer began the turn, propose it as a card and ask Terry to
-   start it), check its model and effort (`claude-opus-*`, `high`), add `v0.10-T04` to
-   `scripts/milestones.json` (ticket 113, cap 3 hours), push, and tell the keeper. **Terry talks
-   to the dev lead in its own session**; the architect reviews each gap's PR and the record's.
+3. **T04, the walk (card #113), is paused after its step 20, since about 3:25pm EST on
+   2026-12-14** (D202, D203). Its dev lead is "ItineraryWatch v0.10 T04 dev lead (EC2)",
+   `local_4cb158aa-4b4a-4604-9378-e92161bb8f29`, from [docs/briefs/v0.10-T04.md](briefs/v0.10-T04.md);
+   Terry talks to it in its own session. **Gap 1 is fixed**: #120, merged as 9714a19 and deployed
+   (D203). `setup check` passes every check up to `lambda-limit`, and **the walk's AWS account
+   waits on AWS raising its Lambda concurrency limit** (its case is open). The dev lead told the
+   architect that Terry said to drop every lease and let the host stop until then, and that he
+   will take the lease again himself; the architect relayed that to the keeper.
+4. **On resume**: Terry has the keeper take the leases and resumes the dev lead's session, which
+   keeps its timeline at `/home/ubuntu/.cache/itinerarywatch-t04-walk/timeline.md` on the host,
+   uncommitted. Check the dev lead's model and effort again (`claude-opus-*`, `high`): this
+   session was on Fable 5.2 when it started it, and raised it. `v0.10-T04` stays in
+   `scripts/milestones.json` (ticket 113, cap 3 hours). The architect reviews each gap's PR and
+   the record's, and records each gap's call as a D-number.
 
 **First, if you are an architect session started after 11:30pm EST on 2026-12-13**, do this
 before anything below, which is history:
