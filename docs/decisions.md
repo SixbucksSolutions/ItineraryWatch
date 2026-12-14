@@ -4246,3 +4246,21 @@ table and the flag**, so that keeping the data never leaves the rest of the inst
    `cloudflare` stage minted tokens before the `aws` stage recorded the account; the refusal names
    `docs/setup.md` 9.9's step for the tokens. One guard for all of teardown is simpler, and that
    case arises only when the `aws` stage never reached its first write.
+
+## D193: Where `_dmarc` is written, the variable replaced, and DKIM's failure
+
+**The architect, 2026-12-13**, answering the T03 dev lead on E0.10-T03-S01's review. Terry MAY
+overrule it.
+
+1. **`_dmarc` is written by the `deploy` stage, after SES's DKIM records**, as the epic's stage 7
+   has it. **D184 (1) is corrected**: where it says E0.10-T03-S01's `ses` stage uses the rule, it
+   means that story's `deploy` stage; `dns.py`'s words are fixed to match.
+2. **"Set once" means the variable is written only when GitHub's value differs from the derived
+   one, and then replaced**, saying so ("replaced a variable holding other values"), since the
+   derived values are the truth and D175's locked keys stop a meaningful change. **A variable whose
+   `domain` is another domain is never replaced**: that is another instance's fork, and the stage
+   refuses with exit 3, naming both domains.
+3. **SES's DKIM `FAILED` stays exit 6**, and its words name both causes: a record that is wrong or
+   proxied, and SES's 72-hour lapse when the records came late. It tells the owner to check that
+   the three CNAMEs are DNS only and, for a lapse, to restart verification from SES's console, then
+   run again.
