@@ -50,6 +50,7 @@ aws --version
 node --version
 gh --version
 uv --version
+git --version
 ```
 
 **Expect** each to print its version: `aws-cli/2.` and the rest, and `v` with Node's major version
@@ -76,8 +77,10 @@ account that already holds another instance's policies, stacks or table (D168).
    aws configure set region <region> --profile <profile>
    ```
 
-   **The command uses the profile given as `aws_profile` (section 2.1), else `AWS_PROFILE`**, so
-   set one of them to it.
+   **The command uses the profile from `--aws-profile`, else `aws_profile` in the values file,
+   else the one the saved file holds (section 2.5), else `AWS_PROFILE`**, else boto3's default.
+   Set one of them to it. **Once a run has saved a profile, changing `AWS_PROFILE` alone does not
+   change it**: give `--aws-profile`.
 3. **Check it**, PowerShell and bash:
 
    ```bash
@@ -145,6 +148,9 @@ application of its own**, never one another instance uses.
   workspace, the command stops with exit 6 and Clerk's words.
 - **More than one application named `ItineraryWatch example.com` stops the command with exit 3**:
   rename all but one in Clerk's dashboard.
+
+**Expect** to reach Clerk's dashboard, at <https://dashboard.clerk.com>, signed in to the workspace
+the instance's application will be made in.
 
 ### 1.5 GitHub: an account and the fork
 
@@ -227,8 +233,9 @@ so that no token's value is ever shown.
    read -rsp "Token: " ITINERARYWATCH_CLOUDFLARE_TOKEN && export ITINERARYWATCH_CLOUDFLARE_TOKEN
    ```
 
-3. **Check**: the `cloudflare` stage's own check verifies it, and stops with exit 3 if it is not
-   active.
+3. **Check**: the `cloudflare` stage's own check verifies it. A token Cloudflare verifies as not
+   active stops it with exit 3; one Cloudflare rejects outright, with HTTP 401, stops it with exit
+   6 and Cloudflare's words.
 4. **Once the whole setup is done, you MUST delete it**, in My Profile, then API Tokens: Cloudflare
    warns that it "can create tokens with access to any of a user's resources". The command says so
    when its `cloudflare` stage is done. **The teardown needs one again** (section 5.1), made the same
@@ -287,21 +294,21 @@ the three required values filled in:
 | --- | --- | --- | --- | --- |
 | `domain` | `--domain` | Yes | | The domain the web app is served at, a zone of section 1.3 |
 | `admin_email` | `--admin-email` | Yes | | The first admin's address, lower-cased (D164): the one SES verifies and Clerk invites as an admin |
-| `aws_region` | `--aws-region` | Yes | None | The AWS Region the instance runs in, such as `eu-west-1` |
+| `aws_region` | `--aws-region` | Yes | | The AWS Region the instance runs in, such as `eu-west-1` |
 | `api_subdomain` | `--api-subdomain` | No | `api` | The API's subdomain of the domain |
 | `sender_name` | `--sender-name` | No | `summaries` | The local part of the address the summaries come from, at the domain; it needs no mailbox |
 | `check_time` | `--check-time` | No | `09:00` | The daily check's time, `HH:MM` in UTC, 11:45 at the latest |
 | `bootstrap_qualifier` | `--bootstrap-qualifier` | No | `iwatch` | The CDK bootstrap's qualifier |
 | `web_worker_name` | `--web-worker-name` | No | `itinerarywatch-web` | The web app's Worker's name (section 1.3) |
-| `aws_profile` | `--aws-profile` | No | `AWS_PROFILE`, else boto3's own | The AWS profile the command uses (section 1.2); not a value of the instance |
+| `aws_profile` | `--aws-profile` | No | The saved file's, else `AWS_PROFILE`, else boto3's own | The AWS profile the command uses (section 1.2); not a value of the instance |
 
 - **A value comes from its flag, else the `--values` file, else the saved file (section 2.5), else
   its default.** `domain` MUST come from a flag or the `--values` file, since it names the saved
   file.
 - **No credential MAY be a value** (D168): the Cloudflare token is given as section 1.7 says.
 - **The command derives every other value of the instance** (D167): the zone's id, the fork's
-  keys, the certificate's id and Clerk's four values, into the 17 keys of the fork's variable
-  `ITINERARYWATCH_INSTANCE`, which no one edits by hand
+  keys, the certificate's id and Clerk's four values, into the 17 keys and `webWorkerName` of the
+  fork's variable `ITINERARYWATCH_INSTANCE` (D177), which no one edits by hand
   ([`infra/README.md`](../infra/README.md#the-instances-values) says what each holds).
 - **`domain`, `aws_region`, `bootstrap_qualifier`, `api_subdomain` and `web_worker_name` are
   locked once a stage has used them** (D175): a run that changes one stops with exit 3 and names
@@ -350,7 +357,8 @@ own terminal, where its checks need you to compare them.
 ### 2.4 `status`, `--dry-run` and `--output json`
 
 - **`uv run itinerarywatch status --values <file>`** runs `check`, then reads every stage and says
-  of each `done`, `not done` or `unknown`, with what is left. It changes nothing.
+  of each `done`, `not done` or `unknown`, with what is left. It changes nothing but `check`'s
+  read-only Cloudflare token for 15 minutes (D181), and saves nothing.
 - **`--dry-run`**, on `setup`, `status` or `teardown`, prints what each stage or step would do and
   changes and saves nothing; it calls no provider and mints no token (D176, D181), so it needs no
   sign-in. **Expect its last line to be `Dry run: nothing was changed or saved.`** `status
@@ -363,15 +371,18 @@ own terminal, where its checks need you to compare them.
 
 ### 2.5 The saved file
 
-**Every run writes `~/.itinerarywatch/example.com.json`**, outside the clone: the values it was
+**Every `setup` and `teardown` run, but a dry run, writes `~/.itinerarywatch/example.com.json`**,
+outside the clone; `status`, `values` and any dry run save nothing. It holds the values it was
 given, the AWS account's id the first run recorded, and what each stage made that a later stage
 or the teardown needs (ids, never a secret).
 
 - **It is yours, and MUST NOT be committed or shared** (D92): it holds the account's id.
 - **It MUST be kept until the teardown**: every later run reads it, and the teardown deletes only
   what it records.
-- **A run with no `--domain` and no `--values` stops with exit 2** and lists the domains it holds
-  saved files for.
+- **A run whose domain comes from neither `--domain` nor the `--values` file stops with exit 2**,
+  and lists the domains it holds saved files for.
+- **A saved file the command did not write stops every run with exit 2**: move it aside, then run
+  again with every value.
 
 ## 3. What it may stop for
 
@@ -392,7 +403,7 @@ or the teardown needs (ids, never a secret).
 | The step | What to do |
 | --- | --- |
 | The account's Lambda concurrency limit is below 108 (`aws`, in every `check`) | Ask for more with the `aws service-quotas request-service-quota-increase` command the message gives (section 1.2, step 4), and wait for AWS to grant it, which MAY take hours |
-| Clerk's CLI is not signed in, or its sign-in expired (`clerk`, `deploy`, the teardown) | Run `npx --yes clerk@4.7.1 auth login` and sign in in the browser (section 1.6) |
+| Clerk's CLI is not signed in, or its sign-in expired (every `check`, `clerk`, `deploy`, the teardown) | Run `npx --yes clerk@4.7.1 auth login` and sign in in the browser (section 1.6) |
 | GitHub lists no `deploy.yml` for the fork (`github`) | Open the fork's Actions tab and click "I understand my workflows, go ahead and enable them" (section 1.5), then run `setup github` again |
 | SES has emailed a verification link to `admin_email` (`ses`) | Open the email and click its link within 24 hours. A link that lapsed is sent again from the identity's page in SES's console, Send verification email |
 | Clerk marks DNS records `manual_resolution_required` (`clerk`) | A record already in the zone is in the way: resolve each record the message names in the zone's DNS by hand |
@@ -408,20 +419,26 @@ hand:`, and goes on (section 4.1).
 **Each wait has a limit, and past it the command stops with exit 4 and says on what**: the API's
 certificate to be validated, Clerk's domain (20 minutes), the deploy's run (45 minutes, and a run
 still going is watched again, never started twice), SES's domain (30 minutes; SES MAY take up to 72
-hours), the API's 401 and the web app's 200 (10 minutes each), a stack being deleted in the
-teardown, and a provider that has not yet listed what it made. **Run the same command again later**.
+hours), the API's 401 and the web app's 200 (10 minutes each), Clerk's JWKS answering 200, the
+bootstrap's stack while it is still in progress, a stack being deleted in the teardown, and a
+provider that has not yet listed what it made. **Run the same command again later**.
 
 ### 3.4 What a check refuses: exit 3
 
 **The message names what is wrong and what to do.** The ones an owner MAY meet:
 
+- **A tool is missing** (section 1.1).
 - **The command is not run from `infra/` of the fork's clone**, or the clone's `origin` is the
   upstream, not a fork, or not the fork the `github` stage recorded.
 - **A sign-in fails**: AWS cannot sign in as the profile; `gh` is not signed in, lacks the `repo`
   scope, or is not an administrator of the fork.
 - **The AWS account is not the one the saved file records, or holds another instance's resources**
-  (section 1.2). Switch the profile, or set the domain up in a new account (section 5.4).
-- **The Cloudflare token is not active**, the zone is in none of your accounts or in more than one,
+  (section 1.2). Switch the profile with `--aws-profile`, or set the domain up in a new account
+  (section 5.4).
+- **The CDK CLI acted as another account than the profile's**, because `AWS_ACCESS_KEY_ID`,
+  `AWS_SECRET_ACCESS_KEY` or `AWS_SESSION_TOKEN` is exported: unset them.
+- **The Cloudflare token verifies as not active** (one Cloudflare rejects outright is exit 6), the
+  zone is in none of your accounts or in more than one,
   two tokens have one of the command's names, or a token's name would be over Cloudflare's 120
   characters, for a long domain.
 - **A Worker of `web_worker_name` is another instance's** (section 1.3): choose another name.
@@ -433,9 +450,10 @@ teardown, and a provider that has not yet listed what it made. **Run the same co
   replaces it. Run the command from this instance's own fork, or delete the variable by hand, as the
   message says, if it is no other instance's.
 - **Clerk**: two or more applications named `ItineraryWatch example.com`; the recorded application
-  is gone from the signed-in account; or its production instance holds 500 users or invitations
-  or more, too many to look for the admin's address in (section 1.4).
-- **A locked value changed** (section 2.1), or the saved file is not one the command wrote.
+  is gone from the signed-in account; the application's production instance is on another domain,
+  for which a new application is needed (section 1.4); or its production instance holds 500 users or
+  invitations or more, too many to look for the admin's address in (section 1.4).
+- **A locked value changed** (section 2.1).
 
 ### 3.5 What a provider refuses: exit 6
 
@@ -567,7 +585,7 @@ each after the account guard, which refuses any account but the one the saved fi
 - **With no AWS account in the saved file, it refuses whole, with exit 3**, and deletes nothing
   (D192): anything the `cloudflare` stage made before the `aws` stage recorded the account is
   deleted by hand (section 5.3).
-- **`--dry-run` prints each step's plan first**, and changes nothing.
+- **`--dry-run` prints each step's plan**, and changes nothing.
 
 ### 5.2 The data table and `--delete-data`
 

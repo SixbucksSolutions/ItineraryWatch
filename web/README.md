@@ -431,8 +431,9 @@ through `scripts/deploy.ts`.
 
 ### The token's permissions, from Cloudflare's documentation
 
-**Each instance's owner makes one Cloudflare API token, once** (D120 3), with exactly these two
-permissions:
+**Each instance has one Cloudflare API token for the web app's deploy**, minted once by the setup
+command's `cloudflare` stage (D120 3, D168), or made by hand as `docs/setup-by-hand.md` 4.4 says,
+with exactly these two permissions:
 
 | Scope | Permission group, as the dashboard names it (the API's name) | Resources | Why |
 | --- | --- | --- | --- |
@@ -579,7 +580,8 @@ instance's values ("The instance's values"); no file in `web/` holds an instance
   operator's services and its contact. **A self-hoster MUST replace it with their own instance's
   policy** before anyone but its owner is invited, and, if they publish a Google OAuth app, before
   they submit it; until then, the page their instance serves is Terry's text, which is not true of
-  it. How a fork replaces it without conflicting with upstream is not yet settled
+  it. A fork MAY serve it while its owner is its only user (D158). The fork writes its own text
+  into that file on its `main`, and keeps its version when a merge from upstream conflicts
   ([docs/setup.md](../docs/setup.md#43-the-instances-privacy-page)).
 - **A self-hoster's repository holds its own `CLOUDFLARE_WORKERS_TOKEN` and
   `CLOUDFLARE_ACCOUNT_ID`**, with the same two permissions on its own account and zone, or neither:

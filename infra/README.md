@@ -486,8 +486,8 @@ the boundary (`RolesWithBoundary`, `Roles`), all named `itinerarywatch-*`. At ru
   stack creates in the instance's region with Easy DKIM: SES makes a 2,048-bit key pair
   (`RSA_2048_BIT`), signs every email from the domain with it, and gives three CNAME records, which
   verify the domain once they are in its DNS: the setup command's `deploy` stage writes them
-  (`docs/setup-by-hand.md`, section 6.2, by hand). **No custom MAIL FROM
-  domain and no configuration set are used**, as the epic says. It carries the tag `project:
+  (`docs/setup-by-hand.md`, section 6.2, by hand). **No custom MAIL FROM domain and no
+  configuration set are used**, as the epic says. It carries the tag `project:
   itinerarywatch`, on the resource itself, which the execution policy requires to create it and to
   change it (D47); no send depends on it (D102).
 - **The stack's six outputs are the three DKIM records**: `DkimRecord1Name` and
@@ -1188,13 +1188,12 @@ finding behind the move, recorded 2026-11-29:
 
 **`.github/workflows/deploy.yml` deploys the application stack on each push to `main`**, and on
 `workflow_dispatch` on `main`, with no inputs, which the setup command's `deploy` stage starts
-(D197); and on nothing else, not on a pull request. Its first step fails a run on any other ref.
-A failed run MAY be re-run from
-its page on GitHub, but **only the newest run on `main` MAY be re-run**: a re-run deploys the commit
-it first ran on, so re-running an older one would deploy older code over newer. Terry runs the
-bootstrap and the deploy-role stack himself (D43, D48), as each instance's owner does, with the
-setup command's `aws` stage (`docs/setup.md`, section 2.3; `docs/setup-by-hand.md`, section 2, by
-hand); CI deploys only what is built on them.
+(D197); and on nothing else, not on a pull request. Its first step fails a run on any other ref. A
+failed run MAY be re-run from its page on GitHub, but **only the newest run on `main` MAY be
+re-run**: a re-run deploys the commit it first ran on, so re-running an older one would deploy older
+code over newer. Terry runs the bootstrap and the deploy-role stack himself (D43, D48), as each
+instance's owner does, with the setup command's `aws` stage (`docs/setup.md`, section 2.3;
+`docs/setup-by-hand.md`, section 2, by hand); CI deploys only what is built on them.
 
 - **What the job does**, in order: it checks out the repository; reads the instance's region and
   bootstrap qualifier from the variable `ITINERARYWATCH_INSTANCE`, which its `env:` holds, and
@@ -1590,11 +1589,11 @@ card #102 pointed them at the setup command's `github` stage:
 
 ## After the notifier's first deploy
 
-**The setup command's `ses` stage verifies the first admin's address, and its `deploy` stage writes
-SES's DKIM records and the DMARC record** ([docs/setup.md](../docs/setup.md), section 2.3); each
-further user's address is verified by hand (its section 4.5). By hand, they are in
-[docs/setup-by-hand.md](../docs/setup-by-hand.md), section 6 (E0.9-T03-S02). Terry ran them for his
-instance in v0.6 (`docs/runs/v0.6-summaries.md`).
+**The setup command's `ses` stage makes the first admin's address an SES identity, which its owner
+verifies, and its `deploy` stage writes SES's DKIM records and the DMARC record**
+([docs/setup.md](../docs/setup.md), section 2.3); each further user's address is verified by hand
+(its section 4.5). By hand, they are in [docs/setup-by-hand.md](../docs/setup-by-hand.md), section 6
+(E0.9-T03-S02). Terry ran them for his instance in v0.6 (`docs/runs/v0.6-summaries.md`).
 
 - **SES stays in its sandbox** (D96), at least until v1.0 (D119), so every address the instance
   emails MUST be verified first: each user's, and each admin's, whose send otherwise fails, and
