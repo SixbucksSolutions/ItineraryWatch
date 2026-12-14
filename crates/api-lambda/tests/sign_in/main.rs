@@ -25,6 +25,7 @@ mod event;
 mod failures;
 mod isolation;
 mod login;
+mod login_case;
 mod patch;
 mod preflight;
 mod protocol;

@@ -589,7 +589,9 @@ fn facts_of(request: &ApiRequest) -> TokenFacts {
             if let Some(subject) = claims["sub"].as_str() {
                 secrets.push(subject.to_owned());
             }
-            email = claims["email"].as_str().map(str::to_owned);
+            // The address every user body MUST hold: the claim's, lower-cased by `POST /login`
+            // (D200).
+            email = claims["email"].as_str().map(str::to_lowercase);
         }
     }
     TokenFacts { secrets, email }
@@ -697,7 +699,7 @@ fn check_addresses(response: &ApiResponse, own: Option<&str>, context: &str) {
         && serde_json::from_str::<Value>(body).is_ok_and(|json| json.get("email").is_some());
     if !user_body {
         assert!(
-            !body.contains("@example.com"),
+            !body.to_ascii_lowercase().contains("@example.com"),
             "No body but a user's holds an address, {context}"
         );
         return;
