@@ -589,7 +589,9 @@ fn facts_of(request: &ApiRequest) -> TokenFacts {
             if let Some(subject) = claims["sub"].as_str() {
                 secrets.push(subject.to_owned());
             }
-            email = claims["email"].as_str().map(str::to_owned);
+            // The address `POST /login` stores and answers with is the claim's, in lower case
+            // (E0.10-T01-S04, D200).
+            email = claims["email"].as_str().map(str::to_lowercase);
         }
     }
     TokenFacts { secrets, email }

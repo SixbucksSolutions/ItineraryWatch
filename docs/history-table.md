@@ -459,7 +459,7 @@ the identity item points at the user, and the user does not point back.
 | Attribute | Type | Holds |
 | --- | --- | --- |
 | `id` | `S` | The user's id, as in its `pk` |
-| `email` | `S` | The user's address, from a claim in the identity provider's session token; refreshed on each login |
+| `email` | `S` | The user's address, from a claim in the identity provider's session token; refreshed on each login. **From v0.10 it is lower-cased at sign-in** (E0.10-T01-S04, D200): `POST /login` stores the claim in lower case, and **a stored address with a capital is rewritten in lower case at that user's next sign-in** |
 | `timeZone` | `S`, `NULL` or absent | An IANA name the user sets, or none: a time is then shown in UTC, labelled (D96). Its shape is checked, 1 to 64 of `A` to `Z`, `a` to `z`, `0` to `9`, `/`, `_`, `-` and `+`; **the API checks the name against its compiled-in database** (D99) before it writes one |
 | `admin` | `BOOL` `true`, or absent | From v0.9 (E0.9-T01-S03, D147, 3): `true` while the user is an admin, copied by `POST /login` from the session token's `admin` claim; **absent for every other user**, as on every user item written before v0.9. A store reads it absent or `false` as not an admin, and refuses any other value |
 

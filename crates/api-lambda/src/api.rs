@@ -418,7 +418,15 @@ impl Api {
         now: u64,
     ) -> Result<User, Failure> {
         let caller = self.caller(request, now)?;
-        let email = caller.email().ok_or(Failure::Unauthorized("email"))?;
+        // The address in lower case (E0.10-T01-S04, D200), from here on: the comparison with the
+        // stored address and every write below use it, so that a stored address with a capital is
+        // rewritten by `refresh` at this login. A lower-cased text that is not an address is the
+        // claim's absence, as an invalid claim is.
+        let email = caller
+            .email()
+            .and_then(|email| EmailAddress::new(email.expose().to_lowercase()).ok())
+            .ok_or(Failure::Unauthorized("email"))?;
+        let email = &email;
         let identity = caller.identity();
         let user = match store
             .user_for_identity(identity)

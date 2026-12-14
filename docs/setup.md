@@ -521,9 +521,10 @@ fork's version when a merge from upstream conflicts.
 
 **For each user after you**, in this order:
 
-1. **Verify their address in SES**, exactly as Clerk will give it, which is lower case for a Google
-   sign-in (D164): SES's sandbox sends only to verified addresses (D96). With the profile and
-   region, PowerShell and bash:
+1. **Verify their address in SES, in lower case** (D164, D200): SES's sandbox sends only to
+   verified addresses (D96), and **from v0.10 ItineraryWatch stores every address in lower case**,
+   whatever case Clerk gives it in, so the address verified MUST be the lower-case form. With the
+   profile and region, PowerShell and bash:
 
    ```bash
    aws sesv2 create-email-identity --email-identity <address> --tags "Key=project,Value=itinerarywatch" --profile <profile> --region <region>
