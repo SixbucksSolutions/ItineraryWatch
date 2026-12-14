@@ -4366,3 +4366,29 @@ overrule it.
 4. **When E0.10-T04's PR removes `docs/setup-by-hand.md`** (D161), every docstring and comment that
    cites it drops the section number and names the step it replaces in words, so that the citation
    test passes; T04's plan MUST carry that step.
+
+## D200: Where and how an address is lower-cased
+
+**The architect, 2026-12-14**, answering the T03 dev lead on E0.10-T01-S04 (card #103), which
+v0.9's demo step 6 unblocked by proving D164's cause on 2026-12-14. Terry MAY overrule it.
+
+1. **`POST /login` lower-cases the session token's `email` claim right after reading it**, before
+   it is compared with the stored address or written, as the epic says, and nowhere else:
+   `EmailAddress::new` and the token's parser are unchanged, so that no stored item, nor a v0.6
+   watch's `recipients`, is read differently.
+2. **It uses Rust's full Unicode `str::to_lowercase`**, which agrees with the setup command's
+   Python `str.lower()` on `admin_email`.
+3. **No migration is run, and none is read differently**: since `login` already rewrites a stored
+   address that differs from the token's, **a user whose stored address has a capital has it
+   rewritten in lower case at their next sign-in**, which is what makes every stored address lower
+   case (D164). **Terry's own item is already lower case and is unchanged.** Where SES is in its
+   sandbox, a user whose verified identity has capitals would then fail D164's way until the lower
+   case form is verified, so **the PR MUST say so, and MUST NOT merge until Terry confirms that no
+   other user on his instance has a stored address with a capital, or that each such user's lower
+   case form is verified in SES.** No agent can read his table (D43, D45).
+4. **The guide's words go in both guides**: `docs/setup.md` 4.5, "More users", and
+   `docs/setup-by-hand.md` 6.1 and 8.9 say to verify the lower case form in SES, since
+   ItineraryWatch stores an address in lower case; `docs/history-table.md`'s user item says its
+   address is lower-cased at sign-in from v0.10.
+5. **A v0.6 watch's `recipients` and the admins' item are out of scope**: the admins' item holds
+   ids and no address (`docs/history-table.md`).
