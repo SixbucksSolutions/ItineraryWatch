@@ -22,8 +22,9 @@ stages", 7) and docs/setup.md 6.2, 8.3 to 8.6, in this order:
    not sent again** once the record says it was sent, or Clerk holds one pending or accepted for
    the address, or a user with the address.
 
-- **Every write is preceded by the account guard** (D168): `stage_ses.guarded_account`, the `aws`
-  stage's own, before the variable is set, since the DKIM records are read from that account.
+- **Every write is preceded by the account guard** (D168): `stage_aws.guarded_account`, the
+  `aws` stage's own (D191, 3), before the variable is set, since the DKIM records are read from
+  that account.
 - **A wait past its limit exits 4 with the step** (`WaitingOnWorld`), and the next run takes up
   from there.
 - **No Clerk id and no email address is printed** (D92, D184, 4); `npx`'s `npm notice` lines are
@@ -68,23 +69,21 @@ from itinerarywatch_setup.dns import ensure_dmarc
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused, WaitingOnWorld
 from itinerarywatch_setup.fork import read_fork
 from itinerarywatch_setup.providers import CLERK, GITHUB
-from itinerarywatch_setup.stage_aws import APP_STACK_NAME
+from itinerarywatch_setup.stage_aws import APP_STACK_NAME, guarded_account
 from itinerarywatch_setup.stage_cloudflare import WEB_WORKER_DEPLOYED
 from itinerarywatch_setup.stage_github import DEPLOY_WORKFLOW_PATH, set_instance_variable
 from itinerarywatch_setup.stage_ses import (
     AWS,
     aws_refusals,
     error_code,
-    guarded_account,
     read_identity,
 )
 from itinerarywatch_setup.stages import StageReport, StageState
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Mapping
 
     from itinerarywatch_setup.fork import Fork
-    from itinerarywatch_setup.providers import CommandResult
     from itinerarywatch_setup.stages import Context
 
 STAGE_NAME = "deploy"
@@ -497,8 +496,7 @@ def web_url(context: Context) -> str:
 
 
 def _clerk_list(context: Context, app_id: str, path: str, what: str) -> list[object]:
-    call: Callable[..., CommandResult] = stage_clerk._call  # noqa: SLF001 - The clerk stage's own.
-    result = call(
+    result = stage_clerk.call_clerk(
         context, ["api", path, "--app", app_id, *_PRODUCTION, "--include"], step=STEP_INVITATION
     )
     try:
@@ -578,8 +576,7 @@ def _invite(context: Context) -> None:
         "public_metadata": {"admin": True},
         "redirect_url": web_url(context),
     }
-    call: Callable[..., CommandResult] = stage_clerk._call  # noqa: SLF001 - The clerk stage's own.
-    call(
+    stage_clerk.call_clerk(
         context,
         ["api", "/invitations", "--app", app_id, *_PRODUCTION, "-X", "POST", "--yes", "--include"],
         step=STEP_INVITATION,

@@ -7,7 +7,7 @@ design, and docs/setup.md 6.1 the step it takes in the owner's place:
   address as written, and ItineraryWatch stores it lower-cased.
 - **Every write is preceded by the account guard** (D168): the account the `aws` stage recorded,
   and no other. With no account recorded yet, the stage stops before any AWS call, as the
-  `github` stage does (D187). `guarded_account` is the guard, and the `deploy` stage uses it too.
+  `github` stage does (D187). `stage_aws.guarded_account` is the guard (D191, 3).
 - **The identity is made once**: one that is already there is left as it is. **The record holds
   `address_identity_created` only when this command made it**, so that `teardown` deletes only
   an identity the command made (E0.10-T03-S02), and `address_identity`, the lower-cased address it
@@ -33,7 +33,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from itinerarywatch_infra.config import PROJECT_TAG_KEY, PROJECT_TAG_VALUE
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused, WaitingOnOwner
-from itinerarywatch_setup.stage_aws import STAGE as AWS_STAGE
+from itinerarywatch_setup.stage_aws import guarded_account
 from itinerarywatch_setup.stages import StageReport, StageState
 
 if TYPE_CHECKING:
@@ -83,31 +83,6 @@ def aws_refusals(step: str) -> Iterator[None]:
         raise ProviderRefused(AWS, step, aws_words(error)) from None
     except BotoCoreError as error:
         raise ProviderRefused(AWS, step, f"{type(error).__name__}: {error}") from None
-
-
-def guarded_account(context: Context) -> str:
-    """Return the account the profile signs in to, once it is the one the `aws` stage recorded.
-
-    It is the `aws` stage's own guard (D168, D185): its sign-in, then its comparison with the
-    recorded account. A stage after `aws` MUST NOT write to AWS, or to anything AWS's answers
-    decide, without it.
-
-    Raises:
-        CheckRefused: No account is recorded yet, the profile cannot sign in, or it signs in to
-            another account than the recorded one.
-        ProviderRefused: AWS refused the sign-in's read.
-    """
-    if context.saved.account_id is None:
-        message = (
-            "The aws stage has not recorded the AWS account yet. Run `itinerarywatch setup aws`"
-            " first, then run this stage again."
-        )
-        raise CheckRefused(message)
-    # The `aws` stage's guard, reused whole rather than copied: the sign-in, then the recorded
-    # account's comparison, which refuses any other account.
-    account = AWS_STAGE._account(context)  # noqa: SLF001 - The aws stage's own guard (D168).
-    AWS_STAGE._guard(context, account)  # noqa: SLF001 - Likewise.
-    return account
 
 
 def read_identity(sesv2: SESV2Client, identity: str) -> GetEmailIdentityResponseTypeDef | None:
