@@ -334,3 +334,71 @@ def test_the_web_deploy_skips_with_a_notice_without_a_secret_and_else_fails_with
     # The deploy is the last command that can fail: GitHub's bash runs with -e, so its failure is
     # the step's, and the closing line is reached only after a success.
     assert lines[-2:] == ["npm run deploy", 'echo "The web app was deployed."']
+
+
+def _on_block(text: str) -> str:
+    """A workflow's `on:` block, its lines of comment left out."""
+    block = text.split("\non:\n", 1)[1].split("\n\n", 1)[0]
+    return "\n".join(line for line in block.splitlines() if not line.lstrip().startswith("#"))
+
+
+def test_the_deploy_runs_on_a_push_to_main_and_by_hand_with_no_inputs() -> None:
+    """E0.10-T03-S01: `workflow_dispatch` joins `push` to main, and no other trigger is added.
+
+    The setup command starts a deploy with no commit (docs/epics/v0.10.md); it gives no inputs.
+    """
+    text = (WORKFLOWS / "deploy.yml").read_text(encoding="utf-8")
+    assert _on_block(text) == "  push:\n    branches: [main]\n  workflow_dispatch:"
+    assert "pull_request" not in _on_block(text)
+    assert "inputs:" not in text
+
+
+def test_a_run_on_any_ref_but_main_stops_in_the_first_step_before_any_aws_step() -> None:
+    """D50: a dispatched run MAY name any ref, so the AWS job's first step fails all but main.
+
+    The boundary is the role's trust of main's `sub` alone: a dispatched run runs that ref's own
+    copy of the file, so this step can be edited away on that ref. It turns a run on the wrong ref
+    into a clear early failure, for the setup command's watch and for a person clicking "Run
+    workflow". It fails rather than skips, so that both see a failure; the web job needs the AWS
+    job, so it does not run either. The check is proved able to find a guard that is not first. A
+    comment before the first step is its own part, not a step, and is left out.
+    """
+    steps = [step for step in _deploy_steps() if "      - name: " in step]
+    guard = "Refuse any ref but main"
+    assert _index(steps, guard) == 0
+    assert _index(["      - name: Check out\n", f"      - name: {guard}\n"], guard) == 1
+    first = steps[0]
+    assert '        run: |\n          if [ "$GITHUB_REF" != "refs/heads/main" ]; then\n' in first
+    assert "            exit 1\n" in first
+    assert "${{" not in first, "The ref is read from the environment, never written in"
+    assert "$GITHUB_REF" not in first.split("::error::", 1)[1], "The ref is not printed"
+    assert "        working-directory: .\n" in first, "infra/ exists only after the checkout"
+    credentials = next(i for i, step in enumerate(steps) if "configure-aws-credentials" in step)
+    assert credentials > 0
+    assert "    needs: deploy\n" in _deploy_jobs()["web"]
+
+
+def test_no_step_of_the_aws_job_is_conditional_or_may_fail_unseen() -> None:
+    """Every step runs, and a failed one fails the job: the guard, above all, is never skipped.
+
+    The check is proved able to find each: a step with `if:` or `continue-on-error` is caught.
+    """
+    pattern = re.compile(r"^\s+(if|continue-on-error):", re.MULTILINE)
+    assert pattern.search("      - name: A step\n        if: always()\n")
+    assert pattern.search("      - name: A step\n        continue-on-error: true\n")
+    for step in _deploy_steps():
+        assert not pattern.search(step), step.split("\n", 1)[0]
+
+
+def test_mains_deploys_share_one_group_and_any_other_refs_run_has_its_own() -> None:
+    """Main keeps the group it always had; a run on another ref never queues among main's.
+
+    GitHub keeps one waiting run in a group, the newest, so a dispatched run on another ref in
+    main's group could replace main's waiting run.
+    """
+    text = (WORKFLOWS / "deploy.yml").read_text(encoding="utf-8")
+    block = text.split("\nconcurrency:\n", 1)[1].split("\n\n", 1)[0]
+    main = "format('deploy-{0}', github.workflow)"
+    other = "format('deploy-{0}-{1}', github.workflow, github.run_id)"
+    group = f"  group: ${{{{ github.ref == 'refs/heads/main' && {main} || {other} }}}}\n"
+    assert block == f"{group}  cancel-in-progress: false"

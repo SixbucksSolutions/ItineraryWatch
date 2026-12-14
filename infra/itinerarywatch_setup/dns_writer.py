@@ -290,7 +290,7 @@ class CloudflareDnsWriter:
         One list call, filtered by `name` and `type=TXT` (the list page's query parameters), read
         across every page, with the setup token like every other call (D181). It changes nothing.
         Cloudflare gives a TXT record's content in quotes, and it is returned as given:
-        `dns.ensure_dmarc`, which the `clerk` and `ses` stages call, compares it unquoted.
+        `dns.ensure_dmarc`, which the `clerk` and `deploy` stages call, compares it unquoted.
 
         Raises:
             ProviderRefused: Cloudflare refused.

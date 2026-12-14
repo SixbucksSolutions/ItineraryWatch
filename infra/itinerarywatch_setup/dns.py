@@ -12,7 +12,7 @@ writer MUST keep (docs/epics/v0.10.md, "Rules for every story"):
 - **`ensure_record` is idempotent**: a record already right is left, and its id returned.
 - **`txt_records` only reads**: it returns every TXT record of a name, whoever wrote it.
 - **A zone's `_dmarc` is written only when the zone has none** (D184, `ensure_dmarc`): the
-  `clerk` stage and E0.10-T03-S01's `ses` stage both keep this one rule.
+  `clerk` stage and E0.10-T03-S01's `deploy` stage both keep this one rule.
 """
 
 from typing import TYPE_CHECKING, Protocol, cast
@@ -52,7 +52,7 @@ class DnsWriter(Protocol):
         """Return the content of every TXT record named `name` in the zone, whoever wrote it.
 
         A read, which changes nothing: `ensure_dmarc` decides by it, for the `clerk` stage and
-        E0.10-T03-S01's `ses` stage alike (D184). One list call filtered by name and type, read
+        E0.10-T03-S01's `deploy` stage alike (D184). One list call filtered by name and type, read
         across every page, answers it.
 
         Args:
@@ -134,7 +134,7 @@ def _txt_text(content: str) -> str:
 def ensure_dmarc(context: Context, name: str, value: str, *, step: str) -> None:
     """Write the zone's DMARC policy only when it has none (D184).
 
-    The `clerk` stage and E0.10-T03-S01's `ses` stage both call it. It reads the TXT records at
+    The `clerk` stage and E0.10-T03-S01's `deploy` stage both call it. It reads the TXT records at
     `name` through the DNS writer:
 
     - **One DMARC policy, a record starting `v=DMARC1`, is left as it is**, whoever wrote it.
