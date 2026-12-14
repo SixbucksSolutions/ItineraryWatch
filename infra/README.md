@@ -1257,14 +1257,18 @@ bootstrap and the deploy-role stack himself (D43, D48), as each instance's owner
   the target, DNS only (`proxied: false`,
   `ttl: 1`, Cloudflare's automatic TTL). **It MUST touch no other record**: when the name holds a
   record of another type, or more than one CNAME, it writes nothing and fails the job.
+  **The record it creates carries the setup command's mark** (D195, 1), the comment
+  `itinerarywatch <domain>`, from the instance's `domain`, so that `teardown` deletes it; a record
+  already of the wanted target, proxy and TTL that lacks the mark is given it, and nothing else of
+  it is changed.
   - **It skips with a `::notice::`, and the job succeeds**, when the stack has no custom domain (an
     `apiCertificateId` of `null`), when the secret `CLOUDFLARE_API_TOKEN` is not set, or when the
     instance's `cloudflareZoneId` is `null`, for DNS not on Cloudflare. **It fails, naming it, when
-    `ITINERARYWATCH_INSTANCE` or its `cloudflareZoneId` is missing or malformed. A failed Cloudflare
+    `ITINERARYWATCH_INSTANCE`, its `cloudflareZoneId` or its `domain` is missing or malformed. A failed Cloudflare
     call fails the job**: an HTTP error, `success` not true, an answer that is not JSON, a
     connection error or a 30-second timeout.
   - **It MUST NOT print the token or any of Cloudflare's answers**: its log names the record, its
-    target and whether it was created, updated or already right, and a failure only the call and its
+    target and whether it was created, updated, marked or already right, and a failure only the call and its
     HTTP status. The token reaches it through the step's environment only.
   - **No agent MAY hold, read, print or ask for the token, and no request to Cloudflare MAY be made
     from an agent's machine** (D116): `tests/test_api_cname.py` serves Cloudflare's answers from a
