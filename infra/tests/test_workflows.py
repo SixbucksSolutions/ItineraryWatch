@@ -402,3 +402,54 @@ def test_mains_deploys_share_one_group_and_any_other_refs_run_has_its_own() -> N
     other = "format('deploy-{0}-{1}', github.workflow, github.run_id)"
     group = f"  group: ${{{{ github.ref == 'refs/heads/main' && {main} || {other} }}}}\n"
     assert block == f"{group}  cancel-in-progress: false"
+
+
+# The message a workflow prints when a secret the setup command's `github` stage sets is missing
+# (card #102, D158 (b), D169): it names the stage and the guide's section, and no value (D92).
+MISSING_LINE = (
+    '            echo "::error::The repository secret {name} is empty or not set. The setup'
+    " command's github stage sets it (docs/setup.md 2.3).\"\n"
+)
+MISSING_LINES = {
+    "check-run.yml": ["AWS_ACCOUNT_ID", "AWS_ACCOUNT_ID"],
+    "deploy.yml": ["AWS_DEPLOY_ROLE_ARN"],
+    "history-show.yml": ["AWS_ACCOUNT_ID"],
+    "rehearsal-run.yml": ["AWS_ACCOUNT_ID"],
+    "summary-run.yml": ["AWS_ACCOUNT_ID"],
+}
+
+
+@pytest.mark.parametrize("workflow", sorted(MISSING_LINES))
+def test_a_missing_aws_secret_points_at_the_setup_commands_github_stage(workflow: str) -> None:
+    """Card #102: each of the six messages names the stage that sets the secret, and the guide.
+
+    The check is proved able to find one: a line naming the old bootstrap step is not the message.
+    """
+    lines = (WORKFLOWS / workflow).read_text(encoding="utf-8").splitlines(keepends=True)
+    pattern = re.compile(r"::error::The repository secret (\w+) is empty or not set\.")
+    old = (
+        '            echo "::error::The repository secret AWS_ACCOUNT_ID is empty or not set. Terry'
+        ' sets it in step 8 of the bootstrap in infra/README.md."\n'
+    )
+    assert pattern.search(old)
+    assert old != MISSING_LINE.format(name="AWS_ACCOUNT_ID")
+    found = [line for line in lines if pattern.search(line)]
+    assert found == [MISSING_LINE.format(name=name) for name in MISSING_LINES[workflow]]
+
+
+def test_no_workflow_names_the_old_bootstrap_step() -> None:
+    """No workflow points at "step 8 of the bootstrap", which is gone from infra/README.md.
+
+    The check is proved able to find one.
+    """
+    pattern = re.compile(r"step 8 of the bootstrap|bootstrap in infra/README\.md")
+    assert pattern.search("Terry sets it in step 8 of the bootstrap in infra/README.md.")
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        assert not pattern.search(path.read_text(encoding="utf-8")), path.name
+
+
+def test_the_secret_messages_print_no_value() -> None:
+    """D92: the message holds no expression and no variable, so it prints nothing of the run's."""
+    assert "${{" not in MISSING_LINE
+    assert "$" not in MISSING_LINE
+    assert "`" not in MISSING_LINE, "A backquote in double quotes would run a command"

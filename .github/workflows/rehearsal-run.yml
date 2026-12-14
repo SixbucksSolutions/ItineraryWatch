@@ -83,7 +83,7 @@ jobs:
           AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
         run: |
           if [ -z "$AWS_ACCOUNT_ID" ]; then
-            echo "::error::The repository secret AWS_ACCOUNT_ID is empty or not set. Terry sets it in step 8 of the bootstrap in infra/README.md."
+            echo "::error::The repository secret AWS_ACCOUNT_ID is empty or not set. The setup command's github stage sets it (docs/setup.md 2.3)."
             exit 1
           fi
           echo "::add-mask::$AWS_ACCOUNT_ID"
