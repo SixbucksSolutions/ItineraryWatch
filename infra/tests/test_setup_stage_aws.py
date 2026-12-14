@@ -114,6 +114,10 @@ CDK = ["npx", "--yes", f"aws-cdk@{CDK_CLI_VERSION}"]
 LAMBDA_NEEDED = 108
 # `sha256(b"api.example.com").hexdigest()[:32]`, written out so that the derivation is pinned.
 IDEMPOTENCY_TOKEN = "d0c43d3885064d9aeb470214a914a43b"  # noqa: S105 - A hash, no secret.
+# A replacement's: `sha256(b"api.example.com " + OTHER_CERTIFICATE_ARN).hexdigest()[:32]`, the
+# forgotten certificate's ARN taken in, so that ACM does not answer with the forgotten one for an
+# hour (https://docs.aws.amazon.com/acm/latest/APIReference/API_RequestCertificate.html).
+REPLACEMENT_TOKEN = "dfa6c0aacb20c981369ff52a2fecef3a"  # noqa: S105 - A hash, no secret.
 
 
 def policy_arn(name: str, account: str = ACCOUNT) -> str:
@@ -644,11 +648,11 @@ def certificate_tags(rig: Rig, arn: str, *, project: str | None) -> None:
     )
 
 
-def certificate_requested(rig: Rig) -> None:
+def certificate_requested(rig: Rig, token: str = IDEMPOTENCY_TOKEN) -> None:
     """Queue RequestCertificate's answer (https://docs.aws.amazon.com/acm/latest/APIReference/API_RequestCertificate.html).
 
-    Its `IdempotencyToken` is pinned: the first 32 hexadecimal characters of the API domain's
-    SHA-256, within the page's limit of 32 word characters.
+    Its `IdempotencyToken` is pinned: by default a first request's, the first 32 hexadecimal
+    characters of the API domain's SHA-256, within the page's limit of 32 word characters.
     """
     rig.stub("acm").add_response(
         "request_certificate",
@@ -656,16 +660,16 @@ def certificate_requested(rig: Rig) -> None:
         {
             "DomainName": API_DOMAIN,
             "ValidationMethod": "DNS",
-            "IdempotencyToken": IDEMPOTENCY_TOKEN,
+            "IdempotencyToken": token,
             "Tags": [PROJECT_TAG],
         },
     )
 
 
-def certificate_new_and_issued(rig: Rig) -> None:
-    """Queue a certificate found nowhere, requested, its record read, and then `ISSUED`."""
+def certificate_new_and_issued(rig: Rig, token: str = IDEMPOTENCY_TOKEN) -> None:
+    """Queue a certificate found nowhere, requested with `token`, its record read, then `ISSUED`."""
     certificate_listed(rig, [])
-    certificate_requested(rig)
+    certificate_requested(rig, token)
     certificate_described(rig, "PENDING_VALIDATION")
     certificate_described(rig, "ISSUED")
 
@@ -1917,7 +1921,7 @@ def test_a_certificate_the_record_names_that_is_gone_is_forgotten_and_searched_f
         {"CertificateArn": stale},
         status=404,
     )
-    certificate_new_and_issued(rig)
+    certificate_new_and_issued(rig, REPLACEMENT_TOKEN)
     STAGE.run(rig.context)
     rig.fake.assert_no_pending()
     assert rig.record()["certificate_arn"] == CERTIFICATE_ARN
@@ -1943,7 +1947,7 @@ def test_a_recorded_certificate_neither_pending_nor_issued_is_forgotten_and_repl
     )
     up_to_the_certificate(rig)
     certificate_described(rig, status, arn=stale)
-    certificate_new_and_issued(rig)
+    certificate_new_and_issued(rig, REPLACEMENT_TOKEN)
     STAGE.run(rig.context)
     rig.fake.assert_no_pending()
     assert rig.record()["certificate_arn"] == CERTIFICATE_ARN
@@ -1952,6 +1956,13 @@ def test_a_recorded_certificate_neither_pending_nor_issued_is_forgotten_and_repl
     assert status in line
     assert "delete" in line
     assert_lines_capitalized(rig.lines())
+
+
+def test_a_replacements_token_differs_from_a_first_requests() -> None:
+    """Both tokens are pinned, 32 hexadecimal characters, and not the same (ACM's one hour)."""
+    assert IDEMPOTENCY_TOKEN != REPLACEMENT_TOKEN
+    for token in (IDEMPOTENCY_TOKEN, REPLACEMENT_TOKEN):
+        assert re.fullmatch(r"[0-9a-f]{32}", token)
 
 
 def test_a_certificate_with_the_projects_tag_is_found_by_search_and_not_requested(

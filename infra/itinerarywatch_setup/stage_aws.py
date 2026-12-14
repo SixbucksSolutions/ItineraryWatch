@@ -190,9 +190,16 @@ def _check_role_account(context: Context, account: str, role_arn: str) -> None:
     raise CheckRefused(message)
 
 
-def _idempotency_token(domain: str) -> str:
-    # ACM takes at most 32 word characters; the same domain asks for the same certificate.
-    return hashlib.sha256(domain.encode()).hexdigest()[:_IDEMPOTENCY_TOKEN_LENGTH]
+def _idempotency_token(domain: str, forgotten: str | None = None) -> str:
+    """Return `RequestCertificate`'s token: 32 hexadecimal characters of a SHA-256.
+
+    ACM takes at most 32 word characters, and for an hour answers the same token with the same
+    certificate. A first request's token is the API domain's alone; a request that replaces a
+    certificate the stage forgot also takes in that certificate's ARN, so that ACM does not hand
+    back the one being replaced and the owner need not wait out the hour.
+    """
+    text = domain if forgotten is None else f"{domain} {forgotten}"
+    return hashlib.sha256(text.encode()).hexdigest()[:_IDEMPOTENCY_TOKEN_LENGTH]
 
 
 def _policy_arn(account: str, name: str) -> str:
@@ -716,12 +723,15 @@ class AwsStage:
         domain = _api_domain(context)
         record = context.record(STAGE_NAME)
         with _refusals(STEP_CERTIFICATE):
+            recorded = record.get(CERTIFICATE_ARN)
             arn = self._find_certificate(context, acm, record, domain)
+            # A recorded certificate that was not found again was forgotten, and is replaced.
+            forgotten = recorded if isinstance(recorded, str) and recorded else None
             if arn is None:
                 answer = acm.request_certificate(
                     DomainName=domain,
                     ValidationMethod="DNS",
-                    IdempotencyToken=_idempotency_token(domain),
+                    IdempotencyToken=_idempotency_token(domain, forgotten),
                     Tags=[{"Key": PROJECT_TAG_KEY, "Value": PROJECT_TAG_VALUE}],
                 )
                 arn = answer["CertificateArn"]
