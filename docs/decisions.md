@@ -4026,3 +4026,59 @@ Terry MAY overrule it.
   instance's resources. **`--dry-run` MUST NOT mint one**: it calls no provider (D176).
 - **`teardown` deletes this domain's lookup and setup tokens** with the instance's other tokens,
   and the owner deletes the create-tokens token after the run, as D168 says.
+
+## D182: Clerk's CLI is pinned and run through `npx`
+
+**The architect, 2026-12-13**, answering the T02 dev lead for E0.10-T02-S04. Terry MAY overrule it.
+
+- **The command runs Clerk's CLI as `npx --yes clerk@<CLERK_CLI_VERSION>`**, a constant beside
+  `CDK_CLI_VERSION`, set to `4.7.1`, the version Terry's schema came from (D180), as the CDK's CLI
+  is pinned. **`clerk` leaves the tools `check` looks for**: `npx` comes with `node`. A change of
+  the version MUST come with the schema checked again.
+- **The owner signs in with the same pin**, `npx --yes clerk@4.7.1 auth login`, and the command's
+  help and refusals MUST name that form. The sign-in is kept in the operating system's keyring,
+  so it holds across runs.
+- **E0.10-T02-S04 edits the frame's `providers.py` and `stages.py`**, names them in its PR as shared
+  files, and merges after S02 and S03.
+
+## D183: The `clerk` stage's patch, in full
+
+**The architect, 2026-12-13**, correcting D180's list, which left out the session token's claims
+that the epic's stage 5 needs; raised by the T02 dev lead. Terry MAY overrule it. **The `clerk`
+stage patches exactly these, and leaves every other key at what the instance holds**:
+
+- **`session.claims`**, which the schema holds as an object, set to exactly
+  `{"email": "{{user.primary_email_address}}", "admin": "{{user.public_metadata.admin}}"}`, as
+  `docs/setup.md` 5.5 has it (D106, D150, D154); `session.lifetime` and
+  `session.allowed_clock_skew` are not patched.
+- **`auth_access_control.sign_up_mode`**: `restricted` (D180).
+- **`auth_email`**: `used_for_sign_up`, `used_for_sign_in`, `required_for_sign_up` and
+  `verify_at_sign_up` true, and `verification_strategies` `["email_code"]`, as `docs/setup.md` 5.2
+  has it. `sign_in_strategies` is not patched: the sign-in is by password, not by an email code
+  or link.
+- **`auth_password`**: `enabled` and `required` true; every other field, `device_trust` included,
+  is left as it is.
+
+## D184: The `clerk` stage's DMARC, waits, order and ids
+
+**The architect, 2026-12-13**, answering the T02 dev lead on E0.10-T02-S04's review. Terry MAY
+overrule it.
+
+1. **`_dmarc` is written only when the zone has none.** Clerk requires a DMARC policy and accepts
+   any valid one, and its domains list gives that record no `automation_disposition`. So the stage
+   reads the zone's `_dmarc` TXT records through the DNS writer: **one that starts `v=DMARC1` is
+   left as it is**; with none, the stage writes Clerk's value, marked as the command's, so that
+   teardown removes it; any other `_dmarc` TXT stops the run with exit 5, naming it. **E0.10-T03-S01's
+   `ses` stage uses the same rule and the same helper**, which the DNS writer exposes as a read.
+2. **The stage waits until Clerk's overall `status` is `complete`**, and until `mail.status` is
+   `complete` whenever `mail.required` is true, besides DNS and the certificates: the invitation
+   and the email code at sign-up need mail verified.
+3. **The configuration is patched as soon as the instance is found or made**, before any wait, so
+   that a run stopped by a wait never leaves an instance whose sign-up is still public.
+4. **No Clerk id is printed, on the owner's terminal or anywhere** (D92): a refusal describes an
+   application by its name and creation time. **`npm notice` lines are dropped from every refusal
+   of a tool run through `npx`**, the CDK's CLI included, since they echo the whole command line.
+
+**Clerk's answer to creating an instance carries the production secret key**, and `clerk api`
+cannot ask for it to be left out. The command drops it when it parses the answer and never
+prints, records or echoes it; it passes through memory only, which D168 allows.
