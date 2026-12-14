@@ -4415,3 +4415,18 @@ and the new guide's checks of a fork's `deploy.yml` and of `gh`'s `repo` scope.
 by a dev lead on the host from [docs/briefs/v0.10-T04.md](briefs/v0.10-T04.md), as v0.9's part 1
 was: **Terry talks to the dev lead in its own session**, one step per turn, and runs every step on
 his own computer (D116). The architect reviews and merges each gap's PR and the record's.
+
+## D203: The command reads an `aws login` profile
+
+**The architect, 2026-12-14**, on the walk's first gap (E0.10-T04-S01, card #113), found at about
+10:37am EST. Terry MAY overrule it.
+
+- **`setup check` stopped with exit 6 at `identity`**: botocore refuses a profile signed in with
+  the AWS CLI's `aws login` unless AWS's CRT library is installed, and the walk's profile takes its
+  credentials from one. The CLI bundles it; `infra/`'s lock did not. `docs/setup.md` 1.6 allows any
+  signed-in profile, so the command did not do what the guide says.
+- **`infra/pyproject.toml` pins `botocore[crt]`** at the version it already pins, which adds
+  `awscrt` to `uv.lock`, with a test that botocore's CRT can be imported, naming why. **This also
+  changes what a deploy installs**, since `deploy.yml` installs from the same lock; nothing a deploy
+  runs changes.
+- **`docs/setup.md` 1.6 names `aws login` beside `aws sso login`.**
