@@ -4347,3 +4347,22 @@ Terry MAY overrule the rest.
   `docs/setup-by-hand.md`** instead of `docs/setup.md`, so that the number it cites is found where it
   points.
 - **The new guide keeps sections 1.1 to 1.5 as they are**, so that every citation of them stays true.
+
+## D199: The new guide's shape, and its citations later
+
+**The architect, 2026-12-13**, answering the T03 dev lead on E0.10-T03-S03's review. Terry MAY
+overrule it.
+
+1. **The new `docs/setup.md` has five parts**: 1 the steps by hand, 2 the command, 3 what it may
+   stop for, 4 "Once the command is done" (the redirect fallbacks, D180; the first sign-in; the
+   privacy page, D158; a first watch and scheduled check; more users; Google sign-in and Email
+   Routing), and 5 the teardown. Part 4 is added to the epic's four, since those steps follow a
+   finished `setup` and are not the command's.
+2. **A research note under `docs/research/` is a living reference**, not a record: its links are
+   kept true when what they point at moves. `docs/decisions.md` and `docs/runs/` are records, and
+   are not rewritten.
+3. **`deploy.yml`'s message for the Cloudflare secrets is repointed in E0.10-T03-S03** with the six
+   (D198), since it too would send a fork's owner to the wrong place; only its text changes.
+4. **When E0.10-T04's PR removes `docs/setup-by-hand.md`** (D161), every docstring and comment that
+   cites it drops the section number and names the step it replaces in words, so that the citation
+   test passes; T04's plan MUST carry that step.
