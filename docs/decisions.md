@@ -4188,3 +4188,26 @@ of work"**, which is T03.
   cause**.
 - **T03's three stories start at once**, E0.10-T03-S03 only after S01 and S02 are merged, as the
   epic's merge order says.
+
+## D190: Teardown's Worker, account and address
+
+**The architect, 2026-12-13**, answering the T03 dev lead on E0.10-T03-S02. Terry MAY overrule it.
+
+1. **Teardown deletes the Worker with the deploy's own `itinerarywatch-workers <domain>` token**
+   (D179, 2): it rolls the token, holds the value in memory only, deletes the Worker, and the tokens'
+   step then deletes the token. If the token is gone and the Worker is not, the token is minted anew
+   exactly as the `cloudflare` stage mints it. **The Worker is deleted only when D179 (5) says it is
+   this instance's, and never with `force`.** D181's rule that no token the command mints writes
+   beyond the zone stands for the lookup and setup tokens; the deploy's two were always the
+   exception.
+2. **A complete teardown keeps the saved file's AWS account id**, so that a teardown run again is a
+   guarded no-op; each stage's record is still removed once that stage is undone (D176). **Setting
+   the same domain up in another account is refused until the owner moves the saved file aside**,
+   and teardown's last line says so.
+3. **The `ses` stage records the address identity it created**, lower-cased, as `address_identity`
+   in the owner's saved file, beside `address_identity_created`, and **teardown deletes exactly that
+   one**; with the flag and no recorded address, it falls back to `admin_email`. An identity the
+   command did not make is never deleted.
+
+**The data table is deleted only under `--delete-data`** (the epic): without it, teardown leaves the
+retained table and its deletion protection as they are.
