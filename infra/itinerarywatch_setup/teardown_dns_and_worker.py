@@ -64,7 +64,7 @@ def not_own_worker(context: Context, session: CloudflareSession, zone: Zone) -> 
     and refuses any other, naming it and the domains it serves.
     """
     try:
-        CLOUDFLARE_STAGE._check_worker(context, session.lookup(), zone)  # noqa: SLF001 - D179, 5.
+        CLOUDFLARE_STAGE.check_worker(context, session.lookup(), zone)  # D179, 5.
     except CheckRefused as refusal:
         return str(refusal)
     return None

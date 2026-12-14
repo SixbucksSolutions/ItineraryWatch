@@ -12,21 +12,32 @@ D176 and D190 are the design. This module is not a step: `lookup.py` looks up on
   runs again to the end.
 - **A wait reads every so often up to a limit**, through `Context.sleep` and `Context.monotonic`,
   and past it stops with exit 4 and the step.
+- **A name another story uses MUST be public** (D191, 3). Until `stage_aws.guarded_account` and
+  `stage_clerk.call_clerk` are merged (E0.10-T03-S01), `guard` and `clerk_call` below are the one
+  place each is reached. What finds what setup made is the stages' own, by public names; only the
+  error plumbing here is the teardown's own.
 - **A stage's record is removed once everything that stage made is undone** (D176), so that the
   locked values (D175) are free again and no later setup reads an id of something gone. **The
   saved file's AWS account id is kept** (D190, 2).
 """
 
+import contextlib
 from typing import TYPE_CHECKING
 
+from botocore.exceptions import BotoCoreError, ClientError
+
+from itinerarywatch_setup import stage_clerk
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused, WaitingOnWorld
-from itinerarywatch_setup.stage_aws import AWS, _refusals, _stack
+from itinerarywatch_setup.stage_aws import AWS, find_stack
 from itinerarywatch_setup.stage_aws import STAGE as AWS_STAGE
 from itinerarywatch_setup.stages import StageReport, StageState
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator, Sequence
 
+    from mypy_boto3_iam import IAMClient
+
+    from itinerarywatch_setup.providers import CommandResult
     from itinerarywatch_setup.stages import Context
 
 # A stack's statuses, as CloudFormation's `DescribeStacks` gives them
@@ -60,10 +71,63 @@ def guard(context: Context) -> str:
     """
     if context.saved.account_id is None:
         raise CheckRefused(no_account_message(context))
-    # The `aws` stage's own sign-in and guard (D168, D179), reused rather than copied.
-    account = AWS_STAGE._account(context)  # noqa: SLF001 - The merged guard, reused.
+    # The `aws` stage's own sign-in and guard (D168, D179), reused rather than copied. Once
+    # E0.10-T03-S01 is merged this is `stage_aws.guarded_account(context)` (D191, 3).
+    account = AWS_STAGE._account(context)  # noqa: SLF001 - Until S01's public name is merged.
     AWS_STAGE._guard(context, account)  # noqa: SLF001 - Likewise.
     return account
+
+
+def clerk_call(context: Context, args: Sequence[str], *, step: str) -> CommandResult:
+    """Run the pinned Clerk CLI in agent mode, and return its answer once it succeeded.
+
+    It is the `clerk` stage's own call. Once E0.10-T03-S01 is merged this is
+    `stage_clerk.call_clerk` (D191, 3).
+
+    Raises:
+        WaitingOnOwner: The CLI is not signed in (exit 5).
+        ProviderRefused: Clerk refused, in its words.
+    """
+    return stage_clerk._call(context, args, step=step)  # noqa: SLF001 - Until S01's name is merged.
+
+
+def aws_code(error: ClientError) -> str:
+    """Return the code of AWS's error answer, or an empty string."""
+    return error.response.get("Error", {}).get("Code", "")
+
+
+@contextlib.contextmanager
+def aws_refusals(step: str) -> Iterator[None]:
+    """Stop with AWS's own words and the step on any refusal not handled inside (D171).
+
+    Raises:
+        ProviderRefused: AWS refused, or botocore failed; neither's words hold a credential.
+    """
+    try:
+        yield
+    except ClientError as error:
+        detail = error.response.get("Error", {})
+        code = detail.get("Code") or "an error with no code"
+        message = detail.get("Message") or "It gave no message."
+        words = f"{message} ({code}, at {error.operation_name})"
+        raise ProviderRefused(AWS, step, words) from None
+    except BotoCoreError as error:
+        raise ProviderRefused(AWS, step, f"{type(error).__name__}: {error}") from None
+
+
+def policy_exists(iam: IAMClient, arn: str) -> bool:
+    """Say whether the policy `arn` exists.
+
+    Raises:
+        ClientError: AWS refused, other than with `NoSuchEntity`.
+    """
+    try:
+        iam.get_policy(PolicyArn=arn)
+    except ClientError as error:
+        if aws_code(error) == "NoSuchEntity":
+            return False
+        raise
+    return True
 
 
 def guard_report(context: Context, name: str) -> StageReport | None:
@@ -139,8 +203,8 @@ def delete_stack(context: Context, name: str, *, step: str, limit: float) -> Non
         ProviderRefused: AWS refused, or the delete failed; CloudFormation's reason is the message.
     """
     cloudformation = context.providers.aws.cloudformation()
-    with _refusals(step):
-        stack = _stack(cloudformation, name)
+    with aws_refusals(step):
+        stack = find_stack(cloudformation, name)
         if stack is None:
             context.out.line(f"The stack {name} is already gone.")
             return
@@ -156,7 +220,7 @@ def delete_stack(context: Context, name: str, *, step: str, limit: float) -> Non
             context.out.line(f"Deleting the stack {name}.")
 
         def gone() -> bool:
-            found = _stack(cloudformation, name)
+            found = find_stack(cloudformation, name)
             if found is None:
                 return True
             if found.get("StackStatus") == DELETE_FAILED:
@@ -182,7 +246,7 @@ def stack_left(context: Context, name: str) -> str | None:
     Raises:
         ClientError: AWS refused, other than to say the stack does not exist.
     """
-    stack = _stack(context.providers.aws.cloudformation(), name)
+    stack = find_stack(context.providers.aws.cloudformation(), name)
     if stack is None:
         return None
     return f"The stack {name} is {stack.get('StackStatus', 'there')}."

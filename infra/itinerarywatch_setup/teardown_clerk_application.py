@@ -11,7 +11,8 @@ within D180, D182, D184 and D188:
   invitation go with it.
 - **No Clerk id is printed** (D184, 4): the application is named by its name.
 - **It runs after the account guard** (D168), and **is idempotent**: an application no longer
-  listed, or one the API answers 404 for, is gone. **Once it is gone, the `clerk` stage's record
+  listed is gone, and so is one whose delete Clerk refuses but that is then no longer listed,
+  such as one deleted in between. **Once it is gone, the `clerk` stage's record
   is removed** (D176), since the stage refuses a recorded application that is gone (D188).
 - **Its last line says that the saved file keeps the AWS account's id** (D190, 2), and that it is
   moved aside to set the domain up in another account.
@@ -19,33 +20,25 @@ within D180, D182, D184 and D188:
 Clerk's Platform API specification, `platform/beta.yml`
 (https://github.com/clerk/openapi-specs/blob/main/platform/beta.yml), `PlatformDeleteApplication`:
 `DELETE /platform/applications/{applicationID}`, answering 200 with `PlatformDeletedObjectResponse`
-(`deleted`, `object`, `id`), or 404 with `ClerkErrors`.
+(`deleted`, `object`, `id`), or 404 with `ClerkErrors`. The `clerk api` arguments are the api
+command's README's (clerk/cli at 6bb1add): the path, `--platform`, `--app`, `-X` and `--yes`.
 """
 
+import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from itinerarywatch_setup.errors import ProviderRefused
-from itinerarywatch_setup.providers import CLERK, CLERK_ENVIRONMENT
-from itinerarywatch_setup.stage_clerk import (
-    _AGENT_MODE,
-    RECORD_APP_ID,
-    _api_args,
-    _find_recorded,
-    _http_status,
-    _parse,
-    _refusal,
-    list_applications,
-)
+from itinerarywatch_setup.providers import CLERK
+from itinerarywatch_setup.stage_clerk import RECORD_APP_ID, find_recorded, list_applications
 from itinerarywatch_setup.stage_clerk import STAGE_NAME as CLERK_STAGE
-from itinerarywatch_setup.undo import forget_stage, guard, guard_report, report
+from itinerarywatch_setup.undo import clerk_call, forget_stage, guard, guard_report, report
 
 if TYPE_CHECKING:
     from itinerarywatch_setup.stages import Context, StageReport
 
 STEP_NAME = "clerk-application"
 CLERK_APPLICATION_STEP = "teardown-clerk-application"
-_HTTP_NOT_FOUND = 404
 
 
 def kept_account_line(context: Context) -> str:
@@ -63,21 +56,34 @@ def recorded_application(context: Context) -> str | None:
     return app_id if isinstance(app_id, str) and app_id else None
 
 
+def delete_args(app_id: str) -> list[str]:
+    """Return `clerk api`'s arguments for the application's delete on the Platform API."""
+    path = f"/v1/platform/applications/{app_id}"
+    return ["api", path, "--platform", "--app", app_id, "-X", "DELETE", "--yes"]
+
+
 def delete_application(context: Context, app_id: str) -> bool:
     """Delete the application `app_id` through the pinned CLI; say whether it was there.
+
+    A delete Clerk refuses is read again: an application no longer listed is gone.
 
     Raises:
         WaitingOnOwner: The CLI is not signed in (exit 5).
         ProviderRefused: Clerk refused, or its answer does not say the application was deleted.
     """
-    clerk = context.providers.clerk
-    args = [*_AGENT_MODE, *_api_args(app_id, "", "DELETE")]
-    result = clerk.runner.run(clerk.command(args), env=CLERK_ENVIRONMENT)
-    if result.returncode != 0:
-        if _http_status(result) == _HTTP_NOT_FOUND:
+    try:
+        result = clerk_call(context, delete_args(app_id), step=CLERK_APPLICATION_STEP)
+    except ProviderRefused:
+        listed = list_applications(context, step=CLERK_APPLICATION_STEP)
+        if find_recorded(listed, app_id) is None:
             return False
-        raise _refusal(result, CLERK_APPLICATION_STEP)
-    answer = _parse(result, step=CLERK_APPLICATION_STEP, what="the application's delete")
+        raise
+    try:
+        answer = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        # Its output is never repeated: an answer MAY hold what MUST NOT be shown.
+        message = "Its output for the application's delete is not JSON."
+        raise ProviderRefused(CLERK, CLERK_APPLICATION_STEP, message) from None
     if not isinstance(answer, dict) or answer.get("deleted") is not True:
         message = "Its answer to the application's delete does not say it was deleted."
         raise ProviderRefused(CLERK, CLERK_APPLICATION_STEP, message)
@@ -115,7 +121,7 @@ class ClerkApplicationStep:
         if app_id is None:
             context.out.line("No Clerk application is recorded, so none is deleted.")
         else:
-            app = _find_recorded(list_applications(context, step=CLERK_APPLICATION_STEP), app_id)
+            app = find_recorded(list_applications(context, step=CLERK_APPLICATION_STEP), app_id)
             if app is None or not delete_application(context, app_id):
                 context.out.line("The recorded Clerk application is already gone.")
             else:
@@ -131,7 +137,7 @@ class ClerkApplicationStep:
         app_id = recorded_application(context)
         if app_id is None:
             return report(self.name, None)
-        app = _find_recorded(list_applications(context, step=CLERK_APPLICATION_STEP), app_id)
+        app = find_recorded(list_applications(context, step=CLERK_APPLICATION_STEP), app_id)
         return report(
             self.name, None if app is None else f"The Clerk application {app.name} is still there."
         )

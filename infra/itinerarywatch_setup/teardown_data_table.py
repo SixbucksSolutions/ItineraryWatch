@@ -29,8 +29,8 @@ from botocore.exceptions import ClientError
 
 from itinerarywatch_infra.config import DATA_TABLE_NAME
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused
-from itinerarywatch_setup.stage_aws import AWS, _code, _refusals
-from itinerarywatch_setup.undo import guard, guard_report, report, wait_for
+from itinerarywatch_setup.stage_aws import AWS
+from itinerarywatch_setup.undo import aws_code, aws_refusals, guard, guard_report, report, wait_for
 
 if TYPE_CHECKING:
     from mypy_boto3_dynamodb import DynamoDBClient
@@ -59,7 +59,7 @@ def _table(dynamodb: DynamoDBClient) -> TableDescriptionTypeDef | None:
     try:
         return dynamodb.describe_table(TableName=DATA_TABLE_NAME)["Table"]
     except ClientError as error:
-        if _code(error) == _NOT_FOUND:
+        if aws_code(error) == _NOT_FOUND:
             return None
         raise
 
@@ -141,7 +141,7 @@ class DataTableStep:
         """
         guard(context)
         dynamodb = context.providers.aws.dynamodb()
-        with _refusals(DATA_TABLE_STEP):
+        with aws_refusals(DATA_TABLE_STEP):
             table = _table(dynamodb)
             if table is None:
                 context.out.line(f"The table {DATA_TABLE_NAME} is already gone.")
@@ -178,7 +178,7 @@ class DataTableStep:
         refused = guard_report(context, self.name)
         if refused is not None:
             return refused
-        with _refusals(DATA_TABLE_STEP):
+        with aws_refusals(DATA_TABLE_STEP):
             table = _table(context.providers.aws.dynamodb())
         if table is None:
             return report(self.name, None)

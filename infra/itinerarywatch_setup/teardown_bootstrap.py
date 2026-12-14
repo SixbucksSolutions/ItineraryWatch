@@ -29,8 +29,10 @@ from typing import TYPE_CHECKING
 from botocore.exceptions import ClientError
 
 from itinerarywatch_setup.errors import ProviderRefused
-from itinerarywatch_setup.stage_aws import AWS, TOOLKIT_STACK_PREFIX, _code, _refusals
+from itinerarywatch_setup.stage_aws import AWS, TOOLKIT_STACK_PREFIX
 from itinerarywatch_setup.undo import (
+    aws_code,
+    aws_refusals,
     delete_stack,
     guard,
     guard_report,
@@ -74,7 +76,7 @@ def _page(s3: S3Client, bucket: str, account: str) -> list[ObjectIdentifierTypeD
             Bucket=bucket, MaxKeys=OBJECTS_PER_CALL, ExpectedBucketOwner=account
         )
     except ClientError as error:
-        if _code(error) == _NO_BUCKET:
+        if aws_code(error) == _NO_BUCKET:
             return None
         raise
     found: list[ObjectIdentifierTypeDef] = [
@@ -155,19 +157,19 @@ class BootstrapStep:
         """
         account = guard(context)
         bucket = staging_bucket(context, account)
-        with _refusals(BUCKET_STEP):
+        with aws_refusals(BUCKET_STEP):
             exists = empty_bucket(context, bucket, account)
         delete_stack(context, toolkit_stack(context), step=BOOTSTRAP_STEP, limit=BOOTSTRAP_LIMIT)
         if not exists:
             context.out.line(f"The bucket {bucket} is already gone.")
             return
-        with _refusals(BUCKET_STEP):
+        with aws_refusals(BUCKET_STEP):
             # Nothing writes to it once Actions are off; should S3 still find it not empty, its
             # refusal stops the step, and a run again empties it first.
             try:
                 context.providers.aws.s3().delete_bucket(Bucket=bucket, ExpectedBucketOwner=account)
             except ClientError as error:
-                if _code(error) != _NO_BUCKET:
+                if aws_code(error) != _NO_BUCKET:
                     raise
         context.out.line(f"Deleted the bucket {bucket}.")
 
@@ -178,7 +180,7 @@ class BootstrapStep:
             return refused
         account = context.saved.account_id or ""
         bucket = staging_bucket(context, account)
-        with _refusals(BOOTSTRAP_STEP):
+        with aws_refusals(BOOTSTRAP_STEP):
             left = stack_left(context, toolkit_stack(context))
             if left is None and _page(context.providers.aws.s3(), bucket, account) is not None:
                 left = f"The bucket {bucket} is still there."

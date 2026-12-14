@@ -12,8 +12,15 @@ RFC 2119 keywords; the capitals are load-bearing. docs/setup.md 9.5 as calls, E0
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from itinerarywatch_setup.stage_aws import DEPLOY_ROLE_STACK_NAME, _refusals
-from itinerarywatch_setup.undo import delete_stack, guard, guard_report, report, stack_left
+from itinerarywatch_setup.stage_aws import DEPLOY_ROLE_STACK_NAME
+from itinerarywatch_setup.undo import (
+    aws_refusals,
+    delete_stack,
+    guard,
+    guard_report,
+    report,
+    stack_left,
+)
 
 if TYPE_CHECKING:
     from itinerarywatch_setup.stages import Context, StageReport
@@ -58,7 +65,7 @@ class DeployRoleStackStep:
         refused = guard_report(context, self.name)
         if refused is not None:
             return refused
-        with _refusals(DEPLOY_ROLE_STEP):
+        with aws_refusals(DEPLOY_ROLE_STEP):
             return report(self.name, stack_left(context, DEPLOY_ROLE_STACK_NAME))
 
 

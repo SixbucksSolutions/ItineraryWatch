@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from itinerarywatch_setup.fork import read_fork
 from itinerarywatch_setup.stage_github import STAGE_NAME as GITHUB_STAGE
-from itinerarywatch_setup.stage_github import _actions_enabled
+from itinerarywatch_setup.stage_github import actions_enabled
 from itinerarywatch_setup.undo import forget_stage, guard, guard_report, report
 
 if TYPE_CHECKING:
@@ -57,7 +57,7 @@ class ActionsStep:
         guard(context)
         fork = read_fork(context)
         gh = context.providers.gh
-        if _actions_enabled(gh, fork):
+        if actions_enabled(gh, fork):
             gh.api(
                 f"repos/{fork.full_name}/actions/permissions",
                 method="PUT",
@@ -75,7 +75,7 @@ class ActionsStep:
         if refused is not None:
             return refused
         fork = read_fork(context)
-        on = _actions_enabled(context.providers.gh, fork)
+        on = actions_enabled(context.providers.gh, fork)
         return report(self.name, f"Actions are on for {fork.full_name}." if on else None)
 
 

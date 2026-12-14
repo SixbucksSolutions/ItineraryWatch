@@ -27,8 +27,16 @@ from itinerarywatch_infra.config import (
     PERMISSIONS_BOUNDARY_NAME,
 )
 from itinerarywatch_setup.stage_aws import STAGE_NAME as AWS_STAGE
-from itinerarywatch_setup.stage_aws import _code, _policy_arn, _policy_exists, _refusals
-from itinerarywatch_setup.undo import forget_stage, guard, guard_report, report
+from itinerarywatch_setup.stage_aws import policy_arn
+from itinerarywatch_setup.undo import (
+    aws_code,
+    aws_refusals,
+    forget_stage,
+    guard,
+    guard_report,
+    policy_exists,
+    report,
+)
 
 if TYPE_CHECKING:
     from itinerarywatch_setup.stages import Context, StageReport
@@ -67,13 +75,13 @@ class PoliciesStep:
         """
         account = guard(context)
         iam = context.providers.aws.iam()
-        with _refusals(POLICIES_STEP):
+        with aws_refusals(POLICIES_STEP):
             for name in DELETE_ORDER:
-                arn = _policy_arn(account, name)
+                arn = policy_arn(account, name)
                 try:
                     versions = iam.list_policy_versions(PolicyArn=arn).get("Versions", [])
                 except ClientError as error:
-                    if _code(error) != _GONE:
+                    if aws_code(error) != _GONE:
                         raise
                     context.out.line(f"The policy {name} is already gone.")
                     continue
@@ -86,7 +94,7 @@ class PoliciesStep:
                 try:
                     iam.delete_policy(PolicyArn=arn)
                 except ClientError as error:
-                    if _code(error) != _GONE:
+                    if aws_code(error) != _GONE:
                         raise
                 context.out.line(f"Deleted the policy {name}.")
         forget_stage(context, AWS_STAGE)
@@ -98,10 +106,8 @@ class PoliciesStep:
             return refused
         account = context.saved.account_id or ""
         iam = context.providers.aws.iam()
-        with _refusals(POLICIES_STEP):
-            left = [
-                name for name in DELETE_ORDER if _policy_exists(iam, _policy_arn(account, name))
-            ]
+        with aws_refusals(POLICIES_STEP):
+            left = [name for name in DELETE_ORDER if policy_exists(iam, policy_arn(account, name))]
         return report(self.name, f"The policies left: {', '.join(left)}." if left else None)
 
 

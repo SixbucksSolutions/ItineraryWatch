@@ -28,9 +28,16 @@ from typing import TYPE_CHECKING
 
 from botocore.exceptions import ClientError
 
-from itinerarywatch_setup.stage_aws import CERTIFICATE_ARN, _code, _refusals
+from itinerarywatch_setup.stage_aws import CERTIFICATE_ARN
 from itinerarywatch_setup.stage_aws import STAGE_NAME as AWS_STAGE
-from itinerarywatch_setup.undo import forget_stage, guard, guard_report, report
+from itinerarywatch_setup.undo import (
+    aws_code,
+    aws_refusals,
+    forget_stage,
+    guard,
+    guard_report,
+    report,
+)
 
 if TYPE_CHECKING:
     from itinerarywatch_setup.stages import Context, StageReport
@@ -96,11 +103,11 @@ class CertificateAndAddressStep:
         if arn is None:
             context.out.line("No API certificate is recorded, so none is deleted.")
         else:
-            with _refusals(CERTIFICATE_STEP):
+            with aws_refusals(CERTIFICATE_STEP):
                 try:
                     context.providers.aws.acm().delete_certificate(CertificateArn=arn)
                 except ClientError as error:
-                    if _code(error) != _CERTIFICATE_GONE:
+                    if aws_code(error) != _CERTIFICATE_GONE:
                         raise
                     context.out.line(f"The certificate {arn} is already gone.")
                 else:
@@ -112,11 +119,11 @@ class CertificateAndAddressStep:
                 " deleted."
             )
         else:
-            with _refusals(ADDRESS_STEP):
+            with aws_refusals(ADDRESS_STEP):
                 try:
                     context.providers.aws.sesv2().delete_email_identity(EmailIdentity=address)
                 except ClientError as error:
-                    if _code(error) != _IDENTITY_GONE:
+                    if aws_code(error) != _IDENTITY_GONE:
                         raise
                     context.out.line(f"The address identity {address} is already gone.")
                 else:
@@ -130,21 +137,21 @@ class CertificateAndAddressStep:
             return refused
         arn = recorded_certificate(context)
         if arn is not None:
-            with _refusals(CERTIFICATE_STEP):
+            with aws_refusals(CERTIFICATE_STEP):
                 try:
                     context.providers.aws.acm().describe_certificate(CertificateArn=arn)
                 except ClientError as error:
-                    if _code(error) != _CERTIFICATE_GONE:
+                    if aws_code(error) != _CERTIFICATE_GONE:
                         raise
                 else:
                     return report(self.name, f"The certificate {arn} is still there.")
         address = address_to_delete(context)
         if address is not None:
-            with _refusals(ADDRESS_STEP):
+            with aws_refusals(ADDRESS_STEP):
                 try:
                     context.providers.aws.sesv2().get_email_identity(EmailIdentity=address)
                 except ClientError as error:
-                    if _code(error) != _IDENTITY_GONE:
+                    if aws_code(error) != _IDENTITY_GONE:
                         raise
                 else:
                     return report(self.name, f"The address identity {address} is still there.")

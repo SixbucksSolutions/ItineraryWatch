@@ -202,7 +202,7 @@ class CloudflareStage:
     def _reads(self, context: Context, session: CloudflareSession) -> Zone:
         self._verify(context)
         zone = session.zone()
-        self._check_worker(context, session.lookup(), zone)
+        self.check_worker(context, session.lookup(), zone)
         return zone
 
     def _verify(self, context: Context) -> None:
@@ -217,7 +217,14 @@ class CloudflareStage:
             )
             raise CheckRefused(message)
 
-    def _check_worker(self, context: Context, lookup: Cloudflare, zone: Zone) -> None:
+    def check_worker(self, context: Context, lookup: Cloudflare, zone: Zone) -> None:
+        """Refuse a Worker of the name that is not this instance's (D179, 5).
+
+        Raises:
+            CheckRefused: The Worker is there, and neither serves the domain nor was deployed by
+                this instance.
+            ProviderRefused: Cloudflare refused a read.
+        """
         # D179 (5): no Worker of the name; or the domain is its custom domain; or this instance
         # deployed it, by the `deploy` stage's record.
         worker = context.values.web_worker_name

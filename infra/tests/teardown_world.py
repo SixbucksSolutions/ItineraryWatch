@@ -519,8 +519,8 @@ class FakeFork:
 
 # Clerk: `apps list --json` (clerk/cli at 6bb1add, `commands/apps/README.md`) and the Platform API's
 # `PlatformDeleteApplication` through `clerk api` (https://github.com/clerk/openapi-specs/blob/main/
-# platform/beta.yml): 200 with `PlatformDeletedObjectResponse`, or 404 with `ClerkErrors`, its
-# status on standard error under `--include`.
+# platform/beta.yml): 200 with `PlatformDeletedObjectResponse`, or 404 with `ClerkErrors`, on which
+# the CLI exits non-zero.
 
 
 @dataclass
@@ -571,10 +571,10 @@ class FakeClerkWorkspace:
                     }
                 ]
             }
-            return CommandResult(1, json.dumps(body), "HTTP 404 Not Found\n")
+            return CommandResult(1, json.dumps(body), "Resource not found\n")
         del self.applications[app_id]
         body = {"deleted": True, "object": "application", "id": app_id}
-        return CommandResult(0, json.dumps(body), "HTTP 200 OK\n")
+        return CommandResult(0, json.dumps(body), "")
 
 
 def workers_token_body() -> dict[str, object]:

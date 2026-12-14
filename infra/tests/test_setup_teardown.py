@@ -15,6 +15,7 @@ GitHub and Clerk answer through a `FakeRunner`. The rules checked:
 - **Each step removes the record of the stage it undoes** (D176), and the account id is kept.
 """
 
+import json
 from typing import TYPE_CHECKING
 
 import pytest
@@ -665,8 +666,8 @@ def test_no_recorded_application_means_none_is_deleted(tmp_path: Path) -> None:
     assert clerk_deletes(instance) == []
 
 
-def test_an_application_clerk_answers_404_for_is_gone(tmp_path: Path) -> None:
-    """Listed, then gone before its delete: the Platform API's 404 is success."""
+def test_an_application_gone_before_its_delete_is_gone(tmp_path: Path) -> None:
+    """Listed, then gone before its delete: Clerk's 404, read again, is success."""
     instance = whole_instance()
     context = instance.context(tmp_path)
     workspace = instance.clerk
@@ -691,3 +692,17 @@ def test_the_last_line_says_the_saved_file_keeps_the_account(tmp_path: Path) -> 
     assert "keeps the AWS account's id" in last
     assert "move that file aside" in last
     assert context.saved.account_id == ACCOUNT
+
+
+def test_a_delete_clerk_refuses_while_the_application_is_listed_stops(tmp_path: Path) -> None:
+    """Refused and still listed: exit 6 with Clerk's words, and the `clerk` record kept."""
+    instance = whole_instance()
+    refusal = {"errors": [{"message": "forbidden", "long_message": "Not allowed", "code": "x"}]}
+    instance.runner.answer(
+        [*CLERK, "api"], stdout=json.dumps(refusal), stderr="Not allowed\n", returncode=1
+    )
+    context = instance.context(tmp_path)
+    with pytest.raises(ProviderRefused):
+        CLERK_APPLICATION.run(context)
+    assert instance.clerk.applications == {APP_ID: APP_NAME}
+    assert "clerk" in context.saved.stages
