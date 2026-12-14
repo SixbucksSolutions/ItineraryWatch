@@ -35,8 +35,6 @@ from itinerarywatch_setup.stages import StageReport, StageState
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
 
-    from mypy_boto3_iam import IAMClient
-
     from itinerarywatch_setup.providers import CommandResult
     from itinerarywatch_setup.stages import Context
 
@@ -45,6 +43,11 @@ if TYPE_CHECKING:
 DELETE_IN_PROGRESS = "DELETE_IN_PROGRESS"
 DELETE_FAILED = "DELETE_FAILED"
 IN_PROGRESS_SUFFIX = "_IN_PROGRESS"
+# A change set made and never executed leaves a stack `REVIEW_IN_PROGRESS`, with no resource, which
+# nothing will move on; `DeleteStack` deletes it (the Stack page: "Ongoing creation of one or more
+# stacks with an expected StackId but without any templates or resources").
+REVIEW_IN_PROGRESS = "REVIEW_IN_PROGRESS"
+DELETABLE_IN_PROGRESS = (DELETE_IN_PROGRESS, REVIEW_IN_PROGRESS)
 # How often a stack's delete is read.
 STACK_INTERVAL = 15.0
 
@@ -115,21 +118,6 @@ def aws_refusals(step: str) -> Iterator[None]:
         raise ProviderRefused(AWS, step, f"{type(error).__name__}: {error}") from None
 
 
-def policy_exists(iam: IAMClient, arn: str) -> bool:
-    """Say whether the policy `arn` exists.
-
-    Raises:
-        ClientError: AWS refused, other than with `NoSuchEntity`.
-    """
-    try:
-        iam.get_policy(PolicyArn=arn)
-    except ClientError as error:
-        if aws_code(error) == "NoSuchEntity":
-            return False
-        raise
-    return True
-
-
 def guard_report(context: Context, name: str) -> StageReport | None:
     """Return a step's report when the guard refuses, reading nothing else; `None` when it passes.
 
@@ -193,7 +181,8 @@ def delete_stack(context: Context, name: str, *, step: str, limit: float) -> Non
     """Delete the CloudFormation stack `name` and wait until it is gone; gone already is success.
 
     A stack being deleted is waited on, and one whose delete failed is deleted again, as
-    docs/setup.md 9.2 has the owner do. **A stack in any other change, such as a deploy still
+    docs/setup.md 9.2 has the owner do; so is one `REVIEW_IN_PROGRESS`, a change set never
+    executed. **A stack in any other change, such as a deploy still
     running, is not touched**: the step stops with exit 4, to be run again once it settles. There
     is no fallback for a resource that cannot be deleted (D162, D171): the step stops with
     CloudFormation's own words.
@@ -209,7 +198,7 @@ def delete_stack(context: Context, name: str, *, step: str, limit: float) -> Non
             context.out.line(f"The stack {name} is already gone.")
             return
         status = stack.get("StackStatus", "")
-        if status.endswith(IN_PROGRESS_SUFFIX) and status != DELETE_IN_PROGRESS:
+        if status.endswith(IN_PROGRESS_SUFFIX) and status not in DELETABLE_IN_PROGRESS:
             message = (
                 f"The stack {name} is {status}, which may be a deploy still running. Wait for it"
                 " to finish, then run `itinerarywatch teardown` again."

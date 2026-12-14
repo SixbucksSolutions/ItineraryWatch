@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING
 from botocore.exceptions import ClientError
 
 from itinerarywatch_setup.errors import ProviderRefused
-from itinerarywatch_setup.stage_aws import AWS, TOOLKIT_STACK_PREFIX
+from itinerarywatch_setup.stage_aws import AWS, toolkit_stack
 from itinerarywatch_setup.undo import (
     aws_code,
     aws_refusals,
@@ -56,11 +56,6 @@ OBJECTS_PER_CALL = 1000
 # Pages emptied at most, so that no bucket holds a run for ever.
 _PAGES_MAX = 10000
 _NO_BUCKET = "NoSuchBucket"
-
-
-def toolkit_stack(context: Context) -> str:
-    """Return the bootstrap's stack's name, `CDKToolkit-<qualifier>`."""
-    return f"{TOOLKIT_STACK_PREFIX}{context.values.bootstrap_qualifier}"
 
 
 def staging_bucket(context: Context, account: str) -> str:
