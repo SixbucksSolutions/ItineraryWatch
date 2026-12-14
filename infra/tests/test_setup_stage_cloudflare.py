@@ -23,7 +23,14 @@ from itinerarywatch_setup.saved import SavedState
 from itinerarywatch_setup.stage_cloudflare import STAGE
 from itinerarywatch_setup.stages import StageState
 from tests.setup_fakes import cloudflare_refusal
-from tests.setup_rig import REQUIRED_FLAGS, TOKEN, assert_lines_capitalized, invoke, make_rig
+from tests.setup_rig import (
+    REQUIRED_FLAGS,
+    TOKEN,
+    assert_lines_capitalized,
+    hide_other_stages,
+    invoke,
+    make_rig,
+)
 from tests.test_setup_cloudflare_tokens import (
     ACCOUNT_ID,
     ACCOUNT_KEY,
@@ -800,8 +807,11 @@ def test_state_changes_nothing_but_the_lookup_token(tmp_path: Path) -> None:
 # Through the command, where the frame finds the stage by its module's name.
 
 
-def test_the_command_runs_the_stage_and_saves_ids_not_values(tmp_path: Path) -> None:
+def test_the_command_runs_the_stage_and_saves_ids_not_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """`setup cloudflare` ends in exit 0, with the stage finished and nothing secret saved."""
+    hide_other_stages(monkeypatch, "cloudflare")
     rig = make_rig(tmp_path, fake_stages=False)
     account = CloudflareAccount(rig.cloudflare, owner_token=TOKEN)
     answer_github(rig.runner)
