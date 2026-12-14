@@ -229,8 +229,11 @@ def test_the_world_gives_a_stage_its_clock_and_dns_writer(tmp_path: Path) -> Non
     assert [write.step for write in rig.dns.writes] == ["dns", "dns"]
 
 
-def test_the_dns_writer_is_a_placeholder_until_e0_10_t02_s02() -> None:
+def test_the_dns_writer_is_a_placeholder_until_e0_10_t02_s02(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """S5: with no `dns_writer` module, every write stops the command, and names the story."""
+    hide_built_parts(monkeypatch)
     writer = load_dns_writer_factory()(None)  # type: ignore[arg-type]  # It reads no context.
     assert isinstance(writer, NotBuiltDnsWriter)
     with pytest.raises(NotBuilt, match=r"E0\.10-T02-S02"):

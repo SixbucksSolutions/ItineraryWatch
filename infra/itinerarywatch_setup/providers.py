@@ -436,6 +436,7 @@ class Cloudflare:
             transport: The HTTP transport; the tests give a mock one, and `None` is the network.
         """
         self._token = token
+        self._transport = transport
         self._client = httpx.Client(
             base_url=CLOUDFLARE_API_BASE,
             headers={"Authorization": f"Bearer {token}"},
@@ -446,6 +447,19 @@ class Cloudflare:
     def __repr__(self) -> str:
         """Name the API, and not the token."""
         return f"Cloudflare(base={CLOUDFLARE_API_BASE!r})"
+
+    @property
+    def transport(self) -> httpx.BaseTransport | None:
+        """The HTTP transport this client was made with; `None` is the network."""
+        return self._transport
+
+    def with_token(self, token: str) -> Cloudflare:
+        """Return a client for another token, over the same transport (E0.10-T02-S02, D181).
+
+        The command's own tokens, which it mints with the owner's, are used through it, so that
+        the tests' fake transport serves them too. The new token is held as this one is.
+        """
+        return Cloudflare(token, self._transport)
 
     def _scrubbed(self, text: str) -> str:
         # The token MUST NOT reach a message, even if an answer were to echo it.

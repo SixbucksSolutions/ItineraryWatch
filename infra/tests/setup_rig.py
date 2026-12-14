@@ -76,6 +76,23 @@ def hide_built_parts(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(dns, "optional_module", frame_only)
 
 
+def hide_other_stages(monkeypatch: pytest.MonkeyPatch, *kept: str) -> None:
+    """Make the frame see only the stages named in `kept`, of those built, and the DNS writer.
+
+    A story's test that runs `setup <stage>` through the command uses it, so that the check stage
+    does not run another built stage's real check against a provider that test does not answer.
+    """
+    kept_modules = {f"{PACKAGE}.{stages.STAGE_MODULE_PREFIX}{name}" for name in kept}
+    stage_prefix = f"{PACKAGE}.{stages.STAGE_MODULE_PREFIX}"
+
+    def only_kept(full_name: str) -> ModuleType | None:
+        if full_name.startswith(stage_prefix) and full_name not in kept_modules:
+            return None
+        return optional_module(full_name)
+
+    monkeypatch.setattr(stages, "optional_module", only_kept)
+
+
 def _no_http(request: httpx.Request) -> httpx.Response:
     message = f"A test MUST NOT reach the network: {request.method} {request.url}"
     raise AssertionError(message)
