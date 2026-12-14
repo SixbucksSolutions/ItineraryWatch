@@ -11,6 +11,21 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ## Start here
 
+**First, if you are an architect session started after 10:00am EST on 2026-12-14**, do this
+before anything below, which is history:
+
+1. **Read [AGENTS.md](../AGENTS.md), [docs/epics/v0.10.md](epics/v0.10.md) and D161 to D201 in
+   [docs/decisions.md](decisions.md).** Pull `main` first.
+2. **Where it stands**: T01 to T03 are over (D178, D189, D201). Every story but the walk is merged
+   and deployed, its card in Ready For Review; v0.9's demo is met in full, step 6 on 2026-12-14
+   (`docs/runs/v0.9-owner-and-self-hosting.md`). If T03's dev lead,
+   `local_64e14614-45eb-4119-a401-56cbad53c65b`, is not yet archived, ask Terry; once it is,
+   remove `v0.10-T03` from `scripts/milestones.json`, push, and have the keeper send `stop` and
+   release T03's lease.
+3. **Next is E0.10-T04, the walk with Terry (card #113)**, which waits on his word and on what he
+   provides: a fresh AWS member account, a throwaway domain, a fork, and a create-tokens token.
+   Write its brief and plan, D199 (4)'s step and D201's open points in them, before its lease.
+
 **First, if you are an architect session started after 11:30pm EST on 2026-12-13**, do this
 before anything below, which is history:
 

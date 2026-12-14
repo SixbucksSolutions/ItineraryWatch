@@ -4395,3 +4395,16 @@ v0.9's demo step 6 unblocked by proving D164's cause on 2026-12-14. Terry MAY ov
    address is lower-cased at sign-in from v0.10.
 5. **A v0.6 watch's `recipients` and the admins' item are out of scope**: the admins' item holds
    ids and no address (`docs/history-table.md`).
+
+## D201: T03 ends
+
+**The architect, 2026-12-14.** E0.10-T03's four stories are merged and deployed: E0.10-T03-S01
+(#116, card #111), E0.10-T03-S02 (#117, card #112), E0.10-T03-S03 (#118, card #102) and
+E0.10-T01-S04 (#119, card #103, merged as 278f84c), their calls D190 to D200. **The setup command
+is whole on `main`**: `setup` runs the seven stages, `teardown` undoes them, and `docs/setup.md` is
+the guide written around it, with `docs/setup-by-hand.md` kept until the walk. **E0.10-T04, the
+walk with Terry (card #113), is next**: it proves the command on a fresh AWS member account, a
+throwaway domain, a fork and a create-tokens token that Terry provides, and its plan MUST carry
+D199 (4)'s step. Left for the walk, from the stories' PRs: whether a dispatch answers with its run's
+id, whether Clerk lists accepted invitations, whether deleting the Worker removes its custom domain,
+and the new guide's checks of a fork's `deploy.yml` and of `gh`'s `repo` scope.
