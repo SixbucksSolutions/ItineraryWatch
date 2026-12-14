@@ -496,8 +496,8 @@ def _run(
         run_status(context, stages)
         return CommandOutcome(command, ExitCode.DONE, dry_run=dry_run)
     if command == "teardown":
-        run_teardown(context, steps, delete_data=bool(getattr(args, "delete_data", False)))
-        message = "" if dry_run else "Teardown is done."
+        last = run_teardown(context, steps, delete_data=bool(getattr(args, "delete_data", False)))
+        message = "" if dry_run else f"Teardown is done. {last}"
         return CommandOutcome(command, ExitCode.DONE, message, dry_run=dry_run)
     only: str | None = getattr(args, "stage", None)
     run_setup(context, stages, only)

@@ -14,8 +14,6 @@ within D180, D182, D184 and D188:
   listed is gone, and so is one whose delete Clerk refuses but that is then no longer listed,
   such as one deleted in between. **Once it is gone, the `clerk` stage's record
   is removed** (D176), since the stage refuses a recorded application that is gone (D188).
-- **Its last line says that the saved file keeps the AWS account's id** (D190, 2), and that it is
-  moved aside to set the domain up in another account.
 
 Clerk's Platform API specification, `platform/beta.yml`
 (https://github.com/clerk/openapi-specs/blob/main/platform/beta.yml), `PlatformDeleteApplication`:
@@ -39,15 +37,6 @@ if TYPE_CHECKING:
 
 STEP_NAME = "clerk-application"
 CLERK_APPLICATION_STEP = "teardown-clerk-application"
-
-
-def kept_account_line(context: Context) -> str:
-    """Return the teardown's last line: the saved file keeps the account's id (D190, 2)."""
-    return (
-        f"The saved file {context.saved_path} keeps the AWS account's id, so the teardown can run"
-        f" again; {context.values.domain} can be set up again only in that account. To set it up"
-        " in another account, move that file aside first."
-    )
 
 
 def recorded_application(context: Context) -> str | None:
@@ -127,7 +116,6 @@ class ClerkApplicationStep:
             else:
                 context.out.line(f"Deleted the Clerk application {app.name}.")
         forget_stage(context, CLERK_STAGE)
-        context.out.line(kept_account_line(context))
 
     def state(self, context: Context) -> StageReport:
         """Say whether the recorded application is gone, reading only."""
