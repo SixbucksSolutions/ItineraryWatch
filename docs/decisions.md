@@ -4283,3 +4283,20 @@ records `dispatched_at` before it dispatches `deploy.yml`. Terry MAY overrule it
 2. **The run is found among `workflow_dispatch` runs on `main` created at or after `dispatched_at`
    less 60 seconds**, an allowance for the owner's clock running ahead of GitHub's. A dispatch of
    someone else's on `main` in that minute would deploy the same code.
+
+## D195: The `api` record's mark, and what is already gone
+
+**The architect, 2026-12-13**, answering the T03 dev lead on E0.10-T03-S02's review. Terry MAY
+overrule it.
+
+1. **`scripts/api_cname.py` writes the command's mark**, the comment `itinerarywatch <domain>`, on
+   the `api` CNAME it writes (D116), and adds it on its next run to an existing record of exactly
+   the content it wants, so that one rule, D186's, covers every record teardown deletes. **On
+   Terry's next deploy his own `api` record gains that comment and nothing else.** It is built in
+   E0.10-T03-S02, with tests, and its PR says it changes the deploy's path.
+2. **What the owner deleted by hand between runs counts as already undone**: a fork that answers 404
+   has no Actions to switch off, and its record is forgotten; a zone that is gone holds no records,
+   and the Worker is then found through the recorded `account_id`, or skipped with a line saying so.
+   So a teardown run again, `--delete-data` included, reaches every later step.
+3. **`status` reports the stages only**, as the epic says; a teardown step's `state()` stays the
+   frame's method, unused by `status`.
