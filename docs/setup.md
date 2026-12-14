@@ -187,8 +187,8 @@ the instance's application will be made in.
 **The command uses the sign-ins you hold**, and never asks for a password or a key:
 
 1. **AWS**: the profile of section 1.2, signed in, such as with `aws sso login --profile <profile>`
-   for IAM Identity Center, or with `aws login --profile <profile>` (for a profile that assumes a
-   role, its source profile's name). Section 1.2's step 3 is the check.
+   for IAM Identity Center, or with `aws login --profile <source profile>` for the
+   `source_profile` of a profile that assumes a role. Section 1.2's step 3 is the check.
 2. **GitHub**: `gh auth login`, as the fork's owner or an administrator of it, with the `repo`
    scope. **Check**, PowerShell and bash:
 
