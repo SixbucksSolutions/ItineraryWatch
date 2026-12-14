@@ -4232,3 +4232,17 @@ table and the flag**, so that keeping the data never leaves the rest of the inst
    names to the account guard and the CLI call that `ses`, `deploy` and `teardown` use, rather than
    those stories reaching for private ones with `noqa: SLF001`. E0.10-T03-S01 adds them, and
    E0.10-T03-S02 merges after it, using them.
+
+## D192: Teardown's log groups, and its one guard
+
+**The architect, 2026-12-13**, answering the T03 dev lead on E0.10-T03-S02. Terry MAY overrule it.
+
+1. **Teardown deletes the log groups the app stack's resources leave behind** (`docs/setup.md` 9.8),
+   after the app stack, so that it removes everything the setup made (D170): only groups named for
+   the instance's own resources, `/aws/lambda/itinerarywatch-*` and `itinerarywatch-*` (D46), each
+   delete idempotent, through the owner's profile; no policy changes. The setup's account guard
+   holds one instance to an account, so those names are this instance's alone.
+2. **With no AWS account recorded, teardown refuses whole, with exit 3** (D168), even when the
+   `cloudflare` stage minted tokens before the `aws` stage recorded the account; the refusal names
+   `docs/setup.md` 9.9's step for the tokens. One guard for all of teardown is simpler, and that
+   case arises only when the `aws` stage never reached its first write.
