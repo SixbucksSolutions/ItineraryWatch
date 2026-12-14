@@ -115,6 +115,8 @@ STEP_INVITATION = "deploy-invitation"
 STEP_ADMIN = "deploy-admin"
 # The record's keys: ids, times, hashes and flags, never a secret, an address or a Clerk id.
 RECORD_RUN_ID = "run_id"
+# The run a new dispatch replaces, which the search for the new one's run MUST NOT take.
+RECORD_SUPERSEDED_RUN_ID = "superseded_run_id"
 RECORD_DISPATCHED_AT = "dispatched_at"
 RECORD_RUN_SHA256 = "run_instance_sha256"
 RECORD_RUN_SUCCEEDED = "run_succeeded"
@@ -153,6 +155,8 @@ WEB_STATUS = 200
 _COMPLETED = "completed"
 _SUCCESS = "success"
 _NOT_FOUND = "HTTP 404"
+# GitHub's answer of a client error, in `gh`'s words, such as `gh: Not Found (HTTP 404)`.
+_CLIENT_ERROR = re.compile(r"\bHTTP 4\d\d\b")
 _DISPATCH_EVENT = "workflow_dispatch"
 # SES's DKIM states (`DkimAttributes.Status`).
 _DKIM_SUCCESS = "SUCCESS"
@@ -403,12 +407,15 @@ def _parse_time(value: object) -> datetime | None:
     return moment if moment.tzinfo is not None else None
 
 
-def _list_dispatched(context: Context, fork: Fork, dispatched_at: datetime) -> int | None:
+def _list_dispatched(
+    context: Context, fork: Fork, dispatched_at: datetime, superseded: int | None
+) -> int | None:
     """Return the id of the dispatched run on `main` created first since `dispatched_at`, if any.
 
     The query's parameters go as `gh api`'s `--raw-field`s, which it adds to a GET's query, so no
     `&` is on the command line; `created_at` is compared here, less the clock's allowance (D194,
-    2).
+    2). The run the dispatch replaced, `superseded`, is never taken, though it MAY fall within the
+    allowance.
 
     Raises:
         ProviderRefused: GitHub refused.
@@ -428,6 +435,7 @@ def _list_dispatched(context: Context, fork: Fork, dispatched_at: datetime) -> i
         created = _parse_time(run.get("created_at"))
         if (
             isinstance(run_id, int)
+            and run_id != superseded
             and created is not None
             and created >= earliest
             and run.get("event") == _DISPATCH_EVENT
@@ -437,7 +445,9 @@ def _list_dispatched(context: Context, fork: Fork, dispatched_at: datetime) -> i
     return min(found)[1] if found else None
 
 
-def _find_dispatched(context: Context, fork: Fork, dispatched_at: datetime) -> int | None:
+def _find_dispatched(
+    context: Context, fork: Fork, dispatched_at: datetime, superseded: int | None
+) -> int | None:
     """Look for the dispatch's run until it is listed, or its window has passed (D194).
 
     Returns:
@@ -448,7 +458,7 @@ def _find_dispatched(context: Context, fork: Fork, dispatched_at: datetime) -> i
     """
     start = context.monotonic()
     while True:
-        run_id = _list_dispatched(context, fork, dispatched_at)
+        run_id = _list_dispatched(context, fork, dispatched_at, superseded)
         if run_id is not None:
             context.out.line(f"Found the run the deploy's dispatch started, the run {run_id}.")
             return run_id
@@ -520,7 +530,10 @@ def _take_up(context: Context, fork: Fork, record: Mapping[str, object]) -> int 
     dispatched_at = _parse_time(record.get(RECORD_DISPATCHED_AT))
     if dispatched_at is None:
         return None
-    found = _find_dispatched(context, fork, dispatched_at)
+    superseded = record.get(RECORD_SUPERSEDED_RUN_ID)
+    found = _find_dispatched(
+        context, fork, dispatched_at, superseded if isinstance(superseded, int) else None
+    )
     if found is None:
         context.out.line(
             f"GitHub lists no run of the deploy's last dispatch, {FIND_WINDOW_SECONDS // 60}"
@@ -539,20 +552,29 @@ def _start(context: Context, fork: Fork, sha256: str) -> int:
     """
     record = context.record(STAGE_NAME)
     dispatched_at = utc_now()
-    record.pop(RECORD_RUN_ID, None)
+    # The run this dispatch replaces: the recorded one, or the one an earlier dispatch replaced
+    # when that dispatch's own run was never found.
+    replaced = record.pop(RECORD_RUN_ID, None)
+    if isinstance(replaced, int):
+        record[RECORD_SUPERSEDED_RUN_ID] = replaced
+    held = record.get(RECORD_SUPERSEDED_RUN_ID)
+    superseded = held if isinstance(held, int) else None
     record[RECORD_DISPATCHED_AT] = dispatched_at.isoformat()
     record[RECORD_RUN_SHA256] = sha256
     record[RECORD_RUN_SUCCEEDED] = False
     context.save()
     try:
         run_id = _dispatch(context, fork)
-    except ProviderRefused:
-        # GitHub answered with a refusal, so it started nothing, and there is nothing to find.
-        record.pop(RECORD_DISPATCHED_AT, None)
-        context.save()
+    except ProviderRefused as refusal:
+        # GitHub's own client error started nothing, so there is nothing to find. A failure on
+        # the way, such as a timeout, MAY have started it, so `dispatched_at` is kept, and the
+        # next run looks for its run before it dispatches anew (D194, 1).
+        if _CLIENT_ERROR.search(refusal.words):
+            record.pop(RECORD_DISPATCHED_AT, None)
+            context.save()
         raise
     if run_id is None:
-        run_id = _find_dispatched(context, fork, dispatched_at)
+        run_id = _find_dispatched(context, fork, dispatched_at, superseded)
     if run_id is None:
         message = (
             f"GitHub lists no run of the deploy dispatched on {DEPLOY_BRANCH} within"
@@ -577,6 +599,7 @@ def _deploy_run(context: Context, fork: Fork, sha256: str) -> None:
     if run_id is None:
         run_id = _start(context, fork, sha256)
     record[RECORD_RUN_ID] = run_id
+    record.pop(RECORD_SUPERSEDED_RUN_ID, None)
     context.save()
     _watch(context, fork, run_id)
     record[RECORD_RUN_SUCCEEDED] = True
@@ -795,7 +818,8 @@ def _make_admin(context: Context, app_id: str, user: Mapping[str, object]) -> No
         return
     user_id = user.get("id")
     if not isinstance(user_id, str) or not _USER_ID.fullmatch(user_id):
-        message = "Its answer for the users gives the admin's user no id of the form user_<id>."
+        # The id is never repeated, whatever it holds (D92, D184, 4).
+        message = "Its answer for the users gives the admin's user no id of Clerk's own form."
         raise ProviderRefused(CLERK, STEP_ADMIN, message)
     result = stage_clerk.call_clerk(
         context,
