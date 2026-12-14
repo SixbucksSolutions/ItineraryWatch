@@ -10,6 +10,8 @@ writer keeps; this is E0.10-T02-S02's, found by `lookup.py` as `make_dns_writer(
   not write whose content is already what is wanted is left as it is, and its id returned, **and
   is never marked or recorded as the instance's** (D179, 4), so that the teardown never deletes it.
   Any other record in the way is refused with exit 3, naming it.
+- **It writes only the types that name, type and content carry whole** (`WRITABLE_TYPES`), and
+  MUST refuse any other before it sends anything, rather than send a record Cloudflare rejects.
 - **Every read and write goes through the command's own setup token** (D181), DNS Write on the
   instance's zone only, which its `CloudflareSession` mints at the first call; never through the
   owner's token, which only makes tokens.
@@ -29,7 +31,7 @@ from itinerarywatch_setup.cloudflare_tokens import (
     list_pages,
     session_for,
 )
-from itinerarywatch_setup.errors import CheckRefused, ProviderRefused
+from itinerarywatch_setup.errors import CheckRefused, CommandError, ProviderRefused
 from itinerarywatch_setup.providers import CLOUDFLARE
 
 if TYPE_CHECKING:
@@ -52,6 +54,12 @@ __all__ = [
 MARK = "itinerarywatch {domain}"
 CNAME = "CNAME"
 TXT = "TXT"
+# The types the create page describes by `content` alone, which is all the writer's interface
+# carries: A, AAAA, CNAME, OPENPGPKEY, PTR and TXT. MX and URI also need `priority`, and CAA, CERT,
+# DNSKEY, DS, HTTPS, LOC, NAPTR, SMIMEA, SRV, SSHFP, SVCB, TLSA and URI a `data` object. NS is
+# carried by its content too, but is left out: no NS record MAY share its name with another type,
+# a rule this writer does not check, and no step writes one.
+WRITABLE_TYPES = frozenset({"A", "AAAA", CNAME, "OPENPGPKEY", "PTR", TXT})
 # The automatic TTL (the create page: "Setting to 1 means 'automatic'").
 AUTOMATIC_TTL = 1
 # A page of records; the list takes far more, and a name holds few.
@@ -159,14 +167,23 @@ class CloudflareDnsWriter:
 
         Only a CNAME clashes across types (D179, 4): a CNAME wanted where a record of another
         type is, or a record wanted where a CNAME is. Otherwise only records of the wanted type
-        are compared, so a TXT the command did not write beside a wanted MX is left as it is.
+        are compared, so a TXT the command did not write beside a wanted A record is left as it
+        is.
 
         Raises:
+            CommandError: The type is not one of `WRITABLE_TYPES`; nothing was sent.
             CheckRefused: A record of that name is in the way: a CNAME clash, or one of the wanted
                 type that the instance did not write, with other content or proxied.
             ProviderRefused: Cloudflare refused.
         """
         kind = record_type.upper()
+        if kind not in WRITABLE_TYPES:
+            message = (
+                f"The DNS writer cannot write the {kind} record {name}: Cloudflare needs more than"
+                " a name, a type and content for it, such as an MX record's priority. It writes"
+                f" only {', '.join(sorted(WRITABLE_TYPES))}; nothing was sent."
+            )
+            raise CommandError(message)
         own_mark = self.mark
         records = [
             record

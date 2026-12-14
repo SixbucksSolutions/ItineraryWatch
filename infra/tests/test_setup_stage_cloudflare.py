@@ -550,26 +550,62 @@ def test_a_token_found_that_the_record_does_not_mark_set_is_rolled_then_set(
 
 
 @pytest.mark.parametrize("status", ["disabled", "expired"])
-def test_a_deploy_token_that_is_not_active_is_rolled_and_set_again(
-    tmp_path: Path, status: str
+@pytest.mark.parametrize(
+    ("name", "secret"), [(DNS_NAME, API_SECRET), (WORKERS_NAME, WORKERS_SECRET)]
+)
+def test_a_deploy_token_that_is_not_active_is_deleted_minted_anew_and_set(
+    tmp_path: Path, status: str, name: str, secret: str
 ) -> None:
-    """A token found by name, and its secret marked set, is still rolled when it is not active."""
+    """A token that is not active is deleted and minted anew, never rolled.
+
+    The old id is deleted, a token of the same name and policies is minted, the secret is set,
+    and `state` is DONE afterwards.
+    """
     account, runner, context = _first_run(tmp_path)
-    (token,) = account.named(DNS_NAME)
-    token.status = status
-    old_value = token.value
+    (old,) = account.named(name)
+    (first_body,) = account.minted(name)
+    old.status = status
     report = STAGE.state(_again(context, runner, account, tmp_path))
     assert report.state == StageState.NOT_DONE
-    assert DNS_NAME in report.detail
+    assert name in report.detail
     assert "not active" in report.detail
     before = len(_secrets(runner))
+    again = _again(context, runner, account, tmp_path)
+    STAGE.run(again)
+    assert account.requests("PUT") == []
+    # The deletes beside it are the earlier lookup tokens', which each new process deletes.
+    deleted = [request.path for request in account.requests("DELETE", "/user/tokens/")]
+    assert f"/user/tokens/{old.id}" in deleted
+    assert old.id not in account.tokens
+    assert {account.role_of(request.authorization) for request in account.requests("DELETE")} == {
+        "owner"
+    }
+    (new,) = account.named(name)
+    assert new.id != old.id
+    first, second = account.minted(name)
+    assert first == first_body
+    assert grants(second) == grants(first)
+    assert second.get("expires_on") is None
+    assert _secrets(runner)[before:] == [(secret, new.value)]
+    assert again.saved.stages["cloudflare"][f"{secret}_token_id"] == new.id
+    assert again.saved.stages["cloudflare"][f"{secret}_set"] is True
+    assert STAGE.state(_again(again, runner, account, tmp_path)).state == StageState.DONE
+    account.assert_who_asked()
+    assert_run_leaks_nothing(account, again, runner)
+
+
+def test_an_active_token_with_its_secret_set_is_left(tmp_path: Path) -> None:
+    """Today's behaviour stands for an active token: no delete, no mint, no roll, no secret."""
+    account, runner, context = _first_run(tmp_path)
+    before = len(account.fake.requests)
+    secrets = len(_secrets(runner))
     STAGE.run(_again(context, runner, account, tmp_path))
-    assert [request.path for request in account.requests("PUT")] == [
-        f"/user/tokens/{token.id}/value"
-    ]
-    assert account.tokens[token.id].value != old_value
-    assert _secrets(runner)[before] == (API_SECRET, account.tokens[token.id].value)
-    assert len(account.minted(DNS_NAME)) == 1
+    methods = {request.method for request in account.fake.requests[before:]}
+    assert "PUT" not in methods
+    deleted = [request.path for request in account.requests("DELETE")]
+    assert all(DNS_NAME not in path for path in deleted)
+    assert [body["name"] for body in account.minted()][-1] == LOOKUP_NAME
+    assert len(_secrets(runner)) == secrets
 
 
 def test_a_workers_token_found_but_not_recorded_is_rolled_too(tmp_path: Path) -> None:

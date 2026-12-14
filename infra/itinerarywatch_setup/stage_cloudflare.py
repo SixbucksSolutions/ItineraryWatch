@@ -10,8 +10,9 @@ takes in place of the owner:
 - **The deploy's two tokens are minted once, by name** (D179, 2): `itinerarywatch-dns <domain>`
   into `CLOUDFLARE_API_TOKEN` and `itinerarywatch-workers <domain>` into
   `CLOUDFLARE_WORKERS_TOKEN`, each value straight onto `gh secret set`'s standard input and never
-  shown (D168). A token found whose secret the record does not mark as set, or whose status is
-  not active, has its value rolled, then set. `CLOUDFLARE_ACCOUNT_ID` is set beside them (D92).
+  shown (D168). An active token found whose secret the record does not mark as set has its
+  value rolled, then set; one that is not active is deleted, minted anew and set.
+  `CLOUDFLARE_ACCOUNT_ID` is set beside them (D92).
 - **The record holds ids only**: the zone's, the account's, and each token's, never a value.
   **Only `run` writes it**: `check` and `state` record nothing.
 - **The owner MUST delete the "Create additional tokens" token once the whole setup is done**
@@ -37,6 +38,7 @@ from itinerarywatch_setup.cloudflare_tokens import (
     WORKERS_SCRIPTS_WRITE,
     ZONE_ID_KEY,
     account_resource,
+    delete_token,
     dns_token_name,
     find_token,
     list_of_objects,
@@ -281,7 +283,7 @@ class CloudflareStage:
         lines.extend(
             f"Mint {token.name} ({token.describe}, with no expiry) unless it exists, and put it"
             f" into the fork's secret {token.secret}; roll it first if the secret is not marked"
-            " set."
+            " set, or delete it and mint it anew if it is not active."
             for token in deploy_tokens(domain)
         )
         lines.append(f"Set the fork's secret {ACCOUNT_SECRET} to the account's id.")
@@ -325,25 +327,35 @@ class CloudflareStage:
         domain = context.values.domain
         record = context.record(STAGE_NAME)
         found = find_token(owner, token.name, step=TOKENS_STEP)
-        if found is None:
+        # The found token's id and name, while it is one to roll.
+        existing: tuple[str, str] | None = None
+        if found is not None:
+            found_id = found.get("id")
+            found_name = found.get("name")
+            if not isinstance(found_id, str) or not found_id or not isinstance(found_name, str):
+                message = f"Its answer about the token {token.name!r} lacks its id."
+                raise ProviderRefused(CLOUDFLARE, TOKENS_STEP, message)
+            if _settled(record, token, found):
+                context.out.line(
+                    f"The token {token.name} is there, and the fork's secret {token.secret} is set."
+                )
+                return
+            if found.get("status") != ACTIVE:
+                # A disabled or expired token is not brought back by a new value: it is deleted,
+                # by its own name only (the guard), and minted anew below.
+                delete_token(owner, found_id, found_name, domain=domain, step=TOKENS_STEP)
+                context.out.line(f"Deleted the token {token.name}, which was not active.")
+            else:
+                existing = (found_id, found_name)
+        if existing is None:
             ids = session.permission_ids(list(token.groups), step=TOKENS_STEP)
             token_id, value = mint_token(
                 owner, token.name, token.policies(zone, ids), expires_on=None, step=TOKENS_STEP
             )
             done = f"Made the token {token.name} and set the fork's secret {token.secret}."
         else:
-            found_id = found.get("id")
-            found_name = found.get("name")
-            if not isinstance(found_id, str) or not found_id or not isinstance(found_name, str):
-                message = f"Its answer about the token {token.name!r} lacks its id."
-                raise ProviderRefused(CLOUDFLARE, TOKENS_STEP, message)
-            token_id = found_id
-            if _settled(record, token, found):
-                context.out.line(
-                    f"The token {token.name} is there, and the fork's secret {token.secret} is set."
-                )
-                return
-            # Its secret not marked set for it, or the token not active: a new value, set again.
+            # Active, and its secret not marked set for it: a new value, set again.
+            token_id, found_name = existing
             value = roll_token(owner, token_id, found_name, domain=domain, step=TOKENS_STEP)
             done = f"Rolled the token {token.name} and set the fork's secret {token.secret}."
         # The id first, so that a run stopped before the secret is set rolls it next time.

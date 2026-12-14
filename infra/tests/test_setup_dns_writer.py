@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from itinerarywatch_setup.errors import CheckRefused, ProviderRefused
+from itinerarywatch_setup.errors import CheckRefused, CommandError, ProviderRefused
 from tests.test_setup_cloudflare_tokens import (
     DNS_PAGE,
     DOMAIN,
@@ -354,17 +354,18 @@ def test_a_record_wanted_where_a_cname_is_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_foreign_record_of_another_type_beside_a_wanted_one_is_left(tmp_path: Path) -> None:
-    """D179 (4) refuses only a CNAME clash across types: a TXT beside a wanted MX is left alone.
+    """D179 (4) refuses only a CNAME clash across types: a TXT beside a wanted A is left alone.
 
-    The MX is made with the mark, and the TXT is neither changed nor marked.
+    The A record is made with the mark, and the TXT is neither changed nor marked. The address
+    is from RFC 5737's documentation range.
     """
     account = CloudflareAccount()
     theirs = account.add_record(DOMAIN, "TXT", '"v=spf1 -all"', comment="Terry's own")
     _, writer = _writer(tmp_path, account)
-    made = writer.ensure_record(DOMAIN, "MX", "inbound.example.net", step=STEP)
+    made = writer.ensure_record(DOMAIN, "A", "192.0.2.10", step=STEP)
     (sent,) = _dns_writes(account)
     assert (sent.method, sent.path) == ("POST", DNS_RECORDS)
-    assert as_dict(sent.body)["type"] == "MX"
+    assert as_dict(sent.body)["type"] == "A"
     assert as_dict(sent.body)["comment"] == MARK
     assert made != theirs["id"]
     assert theirs["comment"] == "Terry's own"
@@ -374,14 +375,48 @@ def test_a_foreign_record_of_another_type_beside_a_wanted_one_is_left(tmp_path: 
 def test_a_second_dmarc_txt_with_other_text_is_still_refused(tmp_path: Path) -> None:
     """Of the wanted type, a record the command did not write with other content is refused."""
     account = CloudflareAccount()
-    account.add_record(DMARC, "MX", "inbound.example.net")
+    account.add_record(DMARC, "A", "192.0.2.20")
     account.add_record(DMARC, "TXT", '"v=DMARC1; p=quarantine"')
     _, writer = _writer(tmp_path, account)
     with pytest.raises(CheckRefused) as stop:
         writer.ensure_record(DMARC, "TXT", "v=DMARC1; p=none", step=STEP)
     assert "p=quarantine" in str(stop.value)
-    assert "inbound.example.net" not in str(stop.value)
+    assert "192.0.2.20" not in str(stop.value)
     assert _dns_writes(account) == []
+
+
+@pytest.mark.parametrize("record_type", ["MX", "mx", "SRV", "CAA", "URI", "NS", "HTTPS"])
+def test_a_type_the_writer_cannot_carry_is_refused_before_anything_is_sent(
+    tmp_path: Path, record_type: str
+) -> None:
+    """An MX needs a priority, others a `data` object, which name, type and content cannot carry.
+
+    https://developers.cloudflare.com/api/resources/dns/subresources/records/methods/create/
+    The writer refuses such a type by name, with nothing sent: no token minted, no record listed.
+    """
+    account = CloudflareAccount()
+    _, writer = _writer(tmp_path, account)
+    with pytest.raises(CommandError) as stop:
+        writer.ensure_record(DOMAIN, record_type, "inbound.example.net", step=STEP)
+    message = str(stop.value)
+    assert record_type.upper() in message
+    assert "nothing was sent" in message
+    assert message[:1].isupper()
+    assert not isinstance(stop.value, CheckRefused)
+    assert account.fake.requests == []
+
+
+@pytest.mark.parametrize("record_type", ["A", "AAAA", "CNAME", "OPENPGPKEY", "PTR", "TXT"])
+def test_the_types_name_type_and_content_carry_are_written(
+    tmp_path: Path, record_type: str
+) -> None:
+    """The create page's types of content alone are made, with the mark."""
+    account = CloudflareAccount()
+    _, writer = _writer(tmp_path, account)
+    writer.ensure_record(f"x.{DOMAIN}", record_type, "made-up-content", step=STEP)
+    (sent,) = _dns_writes(account)
+    assert as_dict(sent.body)["type"] == record_type
+    assert as_dict(sent.body)["comment"] == MARK
 
 
 @pytest.mark.parametrize(("comment", "words"), [(None, "did not write"), (MARK, "wrote it")])
