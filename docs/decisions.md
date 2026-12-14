@@ -4082,3 +4082,24 @@ overrule it.
 **Clerk's answer to creating an instance carries the production secret key**, and `clerk api`
 cannot ask for it to be left out. The command drops it when it parses the answer and never
 prints, records or echoes it; it passes through memory only, which D168 allows.
+
+## D185: What E0.10-T02-S01 settled
+
+**The architect, 2026-12-13**, accepting the T02 dev lead's calls in PR #113 (E0.10-T02-S01, the
+`aws` stage, card #107, merged as 51cf7fc), within D179 and D184. Terry MAY overrule any of them.
+
+- **The CDK CLI acts only as the profile's account**: with a profile, `--profile` goes on every call
+  beside `AWS_PROFILE`, so that exported keys cannot redirect it, and **a `DeployRoleArn` in another
+  account, read back or printed by the CLI, is refused with exit 3** before anything is recorded.
+- **The account is recorded just before the first write**, after the fork is read, so that a run
+  refused earlier leaves no account saved.
+- **The API's certificate is requested with an idempotency token** from the SHA-256 of the API
+  domain, and, for a replacement, of the domain and the forgotten certificate's ARN, so that a
+  replacement never waits out ACM's hour. A forgotten certificate is named for the owner to delete.
+- **The Lambda limit's check in the `aws` stage's `check` blocks every `setup`**, as the epic says.
+- **`status --dry-run` reads the saved file only and calls no stage's `state()`** (D176): each stage
+  is reported unknown, with its record's keys and never their values; a test runs every dry-run
+  command against providers that all fail.
+- **`fork.py` drops any user-info from `origin` before it names it**, so that a token in a remote
+  URL is never printed.
+- **Left for the walk**: whether `cdk bootstrap` asks a question under the command.
