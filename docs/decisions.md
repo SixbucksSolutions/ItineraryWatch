@@ -4209,5 +4209,8 @@ of work"**, which is T03.
    one**; with the flag and no recorded address, it falls back to `admin_email`. An identity the
    command did not make is never deleted.
 
-**The data table is deleted only under `--delete-data`** (the epic): without it, teardown leaves the
-retained table and its deletion protection as they are.
+**The data table is deleted only when it holds no item or `--delete-data` is given**, as the epic
+says (corrected the same evening: this line first misquoted the epic as "only under
+`--delete-data`"). **A table that holds items, without the flag, is left as it is, its deletion
+protection included; teardown carries on with every other step, and ends with exit 3 naming the
+table and the flag**, so that keeping the data never leaves the rest of the instance behind.
