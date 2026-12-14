@@ -4300,3 +4300,16 @@ overrule it.
    So a teardown run again, `--delete-data` included, reaches every later step.
 3. **`status` reports the stages only**, as the epic says; a teardown step's `state()` stays the
    frame's method, unused by `status`.
+
+## D196: A comment the owner wrote, and a Worker with no way in
+
+**The architect, 2026-12-13**, answering the T03 dev lead on E0.10-T03-S02's re-review. Terry MAY
+overrule it.
+
+1. **`scripts/api_cname.py` never replaces a comment it did not write.** An `api` CNAME whose
+   content, proxy and TTL are right and which carries no comment gains the mark (D195); one that
+   carries a comment of the owner's is left as it is, unmarked, and the deploy says so in a notice,
+   so that teardown leaves it and the guide's hand step names it.
+2. **When the zone and the deploy's `itinerarywatch-workers <domain>` token are both gone**, the
+   token cannot be minted again, since its policy names the zone, so **teardown skips the Worker**
+   with a line pointing at `docs/setup.md` 9.9, rather than minting a wider token (D190, 1).
