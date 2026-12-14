@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from datetime import datetime
 
+    from itinerarywatch_setup.dns import DnsWriterFactory
     from itinerarywatch_setup.stages import Context
 
 __all__ = [
@@ -283,6 +284,25 @@ class CloudflareDnsWriter:
         record_id = answer.get("id") if isinstance(answer, dict) else None
         return record_id if isinstance(record_id, str) and record_id else known
 
+    def txt_records(self, name: str, *, step: str) -> tuple[str, ...]:
+        """Return the content of every TXT record named `name` in the zone, whoever wrote it.
+
+        One list call, filtered by `name` and `type=TXT` (the list page's query parameters), read
+        across every page, with the setup token like every other call (D181). It changes nothing.
+        Cloudflare gives a TXT record's content in quotes, and it is returned as given:
+        `dns.ensure_dmarc`, which the `clerk` and `ses` stages call, compares it unquoted.
+
+        Raises:
+            ProviderRefused: Cloudflare refused.
+        """
+        records = self._records({"name": name, "type": TXT}, step=step)
+        return tuple(
+            _field(record, "content")
+            for record in records
+            if _host(_field(record, "name")) == _host(name)
+            and _field(record, "type").upper() == TXT
+        )
+
     def delete_own_records(self, *, step: str) -> None:
         """Delete every record whose comment is exactly the mark, and no other.
 
@@ -314,3 +334,8 @@ def make_dns_writer(
         now: The wall clock for the session's tokens' expiry; the tests fix it.
     """
     return CloudflareDnsWriter(context, CloudflareSession(context, now=now))
+
+
+# `dns.load_dns_writer_factory` casts what it loads, so mypy checks the writer against the
+# `DnsWriter` protocol here instead: a method the protocol names and the writer lacks fails it.
+_CHECKED: DnsWriterFactory = make_dns_writer
