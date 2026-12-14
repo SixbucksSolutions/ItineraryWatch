@@ -4103,3 +4103,26 @@ prints, records or echoes it; it passes through memory only, which D168 allows.
 - **`fork.py` drops any user-info from `origin` before it names it**, so that a token in a remote
   URL is never printed.
 - **Left for the walk**: whether `cdk bootstrap` asks a question under the command.
+
+## D186: What E0.10-T02-S02 settled
+
+**The architect, 2026-12-13**, accepting the T02 dev lead's calls in PR #114 (E0.10-T02-S02, the
+`cloudflare` stage and the DNS writer, card #108, merged as 49c36cc), within D179 and D181. Terry
+MAY overrule any of them.
+
+- **Every record the DNS writer writes carries the comment `itinerarywatch <domain>`**, and it
+  writes only A, AAAA, CNAME, OPENPGPKEY, PTR and TXT records, refusing any other type before
+  anything is sent: an MX needs a priority its interface cannot carry, and an NS a check it does
+  not make.
+- **A proxied record that is not the command's is refused.**
+- **A token is minted again when it has under 60 seconds left**, the old one deleted first; **a
+  deploy token that is not active is deleted and minted anew**, then set, never rolled, since
+  Cloudflare does not say whether a roll makes a disabled token active.
+- **A token name over Cloudflare's 120 characters is refused with exit 3**, before anything is sent.
+- **The `deploy` stage records `web_worker_deployed`**, which the Worker's guard reads (D179, 5).
+- **Two runs for one domain at once can delete each other's short-lived tokens**; the one refused
+  stops with exit 6, and running it again mints anew.
+- **`cloudflare_tokens.delete_tokens_named` and `own_token_names` are for E0.10-T03-S02**, which
+  MUST delete this domain's lookup, setup and deploy tokens (D181).
+- **A story's command test keeps only its own stage** (`hide_other_stages` in `tests/setup_rig.py`),
+  so that a merged stage's real check never runs in another's test.
