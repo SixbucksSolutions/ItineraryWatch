@@ -11,8 +11,8 @@ docs/research/clerk-setup.md, within D165, D168, D171, D180, D182, D183 and D184
 - **A refusal's words are Clerk's** (`providers.clerk_failure`), never `npx`'s standard error
   whole, which echoes the command line (D180). A CLI that is not signed in, or whose sign-in has
   expired or is refused, stops at once with exit 5, naming `providers.CLERK_SIGN_IN` (D182).
-- **No Clerk id is printed** (D92, D184): a refusal names an application by its name and
-  creation time.
+- **No Clerk id is printed** (D92, D184): a refusal names an application by its name and its
+  instances' environment types.
 - **The command never asks for Clerk's secret key** (D168): no `env pull`, no
   `include_secret_keys`. The one answer that holds it unasked, the production instance's
   creation, has it dropped as it is parsed, before anything else reads the answer.
@@ -62,7 +62,6 @@ The Platform API's paths and shapes are Clerk's specification, `platform/beta.ym
 
 import json
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, cast
 
 import httpx
@@ -276,18 +275,11 @@ def _platform_get(context: Context, app_id: str, path: str, *, step: str) -> Com
 
 @dataclass(frozen=True)
 class Application:
-    """One application as `apps list --json` gives it: its id, name, instances and creation time.
-
-    Attributes:
-        created: When it was made, as `creation_time` writes it, or `None` when the answer does not
-            say: Clerk's specification gives an application no `created_at`
-            (`PlatformApplicationResponse`), so it is read only if Clerk adds one.
-    """
+    """One application as `apps list --json` gives it: its id, name and instances."""
 
     app_id: str
     name: str
     instances: tuple[tuple[str, str, str | None], ...]
-    created: str | None = None
 
     def production(self) -> tuple[str, str | None] | None:
         """Return the production instance's id and publishable key, or `None`."""
@@ -313,38 +305,7 @@ def _application(value: object, *, step: str) -> Application:
             instances.append(
                 (instance_id, environment, publishable if isinstance(publishable, str) else None)
             )
-    return Application(
-        app_id,
-        name if isinstance(name, str) else "",
-        tuple(instances),
-        creation_time(document.get("created_at")),
-    )
-
-
-# A Unix time past this is in milliseconds, as Clerk's Platform API gives an instance's
-# `created_at`; one below it is in seconds.
-_MILLISECONDS_FROM = 10**11
-
-
-def creation_time(value: object) -> str | None:
-    """Write a creation time readably, in UTC, such as `2026-12-13 14:05 UTC`, or return `None`.
-
-    Args:
-        value: An ISO 8601 time, as Clerk's domains give `created_at`, or a Unix time in seconds or
-            milliseconds, as its instances do.
-    """
-    try:
-        if isinstance(value, str) and value:
-            when = datetime.fromisoformat(value)
-            when = when.replace(tzinfo=UTC) if when.tzinfo is None else when.astimezone(UTC)
-        elif isinstance(value, int | float) and not isinstance(value, bool):
-            seconds = value / 1000 if value >= _MILLISECONDS_FROM else value
-            when = datetime.fromtimestamp(seconds, UTC)
-        else:
-            return None
-    except ValueError, OverflowError, OSError:
-        return None
-    return when.strftime("%Y-%m-%d %H:%M UTC")
+    return Application(app_id, name if isinstance(name, str) else "", tuple(instances))
 
 
 def list_applications(context: Context, *, step: str = APPLICATION_STEP) -> list[Application]:
@@ -381,15 +342,32 @@ def _gone_message(context: Context) -> str:
     )
 
 
+# The environment types in the order they are named; any other follows, by name.
+_ENVIRONMENT_ORDER = ("development", PRODUCTION)
+
+
+def describe_instances(app: Application) -> str:
+    """Describe an application by its instances' environment types, never by an id (D184).
+
+    Such as "one with development and production instances", or "one with a development instance
+    only".
+    """
+    found = {environment for _, environment, _ in app.instances}
+    known = [each for each in _ENVIRONMENT_ORDER if each in found]
+    environments = known + sorted(found - set(_ENVIRONMENT_ORDER))
+    if not environments:
+        return "one with no instance"
+    if len(environments) == 1:
+        return f"one with a {environments[0]} instance only"
+    return f"one with {', '.join(environments[:-1])} and {environments[-1]} instances"
+
+
 def _duplicates_message(name: str, named: Sequence[Application]) -> str:
-    # Each is described by its creation time, never its id (D184).
-    times = "; ".join(
-        f"made {app.created}" if app.created else "made at a time Clerk does not give"
-        for app in named
-    )
+    # Each is described by its instances' environment types, never its id (D184).
+    described = ", ".join(describe_instances(app) for app in named)
     return (
-        f"{len(named)} Clerk applications are named {name!r} ({times}). Keep one in Clerk's"
-        " dashboard, deleting the others, then run the command again."
+        f"{len(named)} Clerk applications are named {name!r}: {described}. Rename all but one in"
+        " Clerk's dashboard, then run the command again."
     )
 
 

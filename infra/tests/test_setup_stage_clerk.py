@@ -58,8 +58,9 @@ from itinerarywatch_setup.stage_clerk import (
     STAGE,
     WAIT_LIMIT_SECONDS,
     WANTED_CONFIG,
+    Application,
     config_patch,
-    creation_time,
+    describe_instances,
     extra_claims,
 )
 from itinerarywatch_setup.stages import TOOLS, Context, StageState, load_stage
@@ -744,36 +745,63 @@ def test_an_application_of_the_name_is_found_not_made(tmp_path: Path) -> None:
 
 
 def test_two_applications_of_the_name_are_refused_with_no_id(tmp_path: Path) -> None:
-    """More than one application of the name: exit 3, by their name and count, never an id.
+    """More than one application of the name: exit 3, each by its instances, never an id.
 
-    D184: an application is described by its name and creation time; PAPI's
-    `PlatformApplicationResponse` gives it no creation time, so the words say so.
+    D184: the owner renames all but one in Clerk's dashboard.
     """
     world = ClerkWorld()
     world._create_app(APP_NAME)  # noqa: SLF001 - The world's own set-up.
-    world.apps.append({"application_id": "app_other", "name": APP_NAME, "instances": []})
+    world.apps[0]["instances"].append(
+        {
+            "instance_id": PROD_INSTANCE_ID,
+            "environment_type": "production",
+            "publishable_key": world.publishable,
+        }
+    )
+    world.apps.append(
+        {
+            "application_id": "app_other",
+            "name": APP_NAME,
+            "instances": [
+                {"instance_id": "ins_other", "environment_type": "development"},
+            ],
+        }
+    )
     rig = build(tmp_path, world)
     stop = _stop(rig)
     assert isinstance(stop, CheckRefused)
     assert stop.code == ExitCode.REFUSED
-    assert f"2 Clerk applications are named {APP_NAME!r}" in str(stop)
-    assert "made at a time Clerk does not give" in str(stop)
-    assert "Keep one in Clerk's dashboard" in str(stop)
+    assert str(stop) == (
+        f"2 Clerk applications are named {APP_NAME!r}: one with development and production"
+        " instances, one with a development instance only. Rename all but one in Clerk's"
+        " dashboard, then run the command again."
+    )
     assert "app_other" not in str(stop)
+    assert "ins_other" not in str(stop)
     assert "app_id" not in rig.record()
     _assert_quiet(rig, str(stop))
     assert_lines_capitalized(str(stop))
 
 
-def test_a_creation_time_is_written_readably_in_utc() -> None:
-    """D184: a time is written as a date, hours and minutes, and says UTC."""
-    assert creation_time("2026-12-13T14:05:09Z") == "2026-12-13 14:05 UTC"
-    assert creation_time("2026-12-13T09:05:00-05:00") == "2026-12-13 14:05 UTC"
-    assert creation_time(1765000000000) == creation_time(1765000000)
-    assert creation_time(1765000000) == "2025-12-06 05:46 UTC"
-    nothings: tuple[object, ...] = (None, "", "not a time", True, [])
-    for nothing in nothings:
-        assert creation_time(nothing) is None
+def test_an_application_is_described_by_its_instances_environments() -> None:
+    """D184: development first, then production, then any other; none is said too.
+
+    PAPI, `PlatformApplicationInstance`, documents only `development` and `production`; `staging`
+    is made up, to show another would still be named.
+    """
+
+    def app(*environments: str) -> Application:
+        instances = tuple((f"ins_{each}", each, None) for each in environments)
+        return Application("app_example", APP_NAME, instances)
+
+    assert describe_instances(app()) == "one with no instance"
+    assert describe_instances(app("production")) == "one with a production instance only"
+    assert describe_instances(app("production", "development")) == (
+        "one with development and production instances"
+    )
+    assert describe_instances(app("staging", "production", "development")) == (
+        "one with development, production and staging instances"
+    )
 
 
 def test_a_stopped_run_takes_up_from_the_record(tmp_path: Path) -> None:
