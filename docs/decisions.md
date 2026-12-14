@@ -4385,7 +4385,10 @@ v0.9's demo step 6 unblocked by proving D164's cause on 2026-12-14. Terry MAY ov
    sandbox, a user whose verified identity has capitals would then fail D164's way until the lower
    case form is verified, so **the PR MUST say so, and MUST NOT merge until Terry confirms that no
    other user on his instance has a stored address with a capital, or that each such user's lower
-   case form is verified in SES.** No agent can read his table (D43, D45).
+   case form is verified in SES.** No agent can read his table (D43, D45). **Terry confirmed it at
+   about 9:13am EST on 2026-12-14**: every user in his production Clerk application has a lower
+   case address, so every address his instance stored at sign-in is lower case, and the merge
+   rewrites none.
 4. **The guide's words go in both guides**: `docs/setup.md` 4.5, "More users", and
    `docs/setup-by-hand.md` 6.1 and 8.9 say to verify the lower case form in SES, since
    ItineraryWatch stores an address in lower case; `docs/history-table.md`'s user item says its
