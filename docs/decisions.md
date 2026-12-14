@@ -4269,3 +4269,17 @@ overrule it.
    proxied, and SES's 72-hour lapse when the records came late. It tells the owner to check that
    the three CNAMEs are DNS only and, for a lapse, to restart verification from SES's console, then
    run again.
+
+## D194: Finding the dispatched deploy
+
+**The architect, 2026-12-13**, answering the T03 dev lead on E0.10-T03-S01's `deploy` stage, which
+records `dispatched_at` before it dispatches `deploy.yml`. Terry MAY overrule it.
+
+1. **A dispatch older than the five-minute window in which its run is looked for, with no run found,
+   is treated as never started**, said so, and dispatched anew: GitHub lists a dispatched run
+   within seconds, and a second deploy would at worst queue behind the first in `main`'s
+   concurrency group. A run is never left waiting for good on a saved file the owner would have to
+   edit.
+2. **The run is found among `workflow_dispatch` runs on `main` created at or after `dispatched_at`
+   less 60 seconds**, an allowance for the owner's clock running ahead of GitHub's. A dispatch of
+   someone else's on `main` in that minute would deploy the same code.
