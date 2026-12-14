@@ -111,6 +111,25 @@ def test_the_cdk_clis_version_is_the_deploys() -> None:
     assert call.args == ("npx", "--yes", f"aws-cdk@{CDK_CLI_VERSION}", "--version")
 
 
+def test_a_cdk_refusal_drops_npxs_own_lines() -> None:
+    """D184: `npm notice` lines echo the command line, so no refusal through `npx` holds one."""
+    runner = FakeRunner()
+    notice = f"npm notice Running aws-cdk@{CDK_CLI_VERSION} deploy --context domain=example.com"
+    runner.answer(
+        ["npx", "--yes", f"aws-cdk@{CDK_CLI_VERSION}"],
+        stderr=f"{notice}\nThe stack failed.\n{notice}\n",
+        returncode=1,
+    )
+    with pytest.raises(ProviderRefused) as stop:
+        Cdk(runner).cdk(["deploy"])
+    assert stop.value.words == "The stack failed."
+    assert "npm notice" not in str(stop.value)
+    runner.answer(["npx", "--yes", f"aws-cdk@{CDK_CLI_VERSION}"], stderr=notice, returncode=3)
+    with pytest.raises(ProviderRefused) as quiet:
+        Cdk(runner).cdk(["deploy"])
+    assert quiet.value.words == "It exited with 3."
+
+
 def test_cloudflare_gives_the_result_and_sends_the_token_only_as_the_bearer() -> None:
     """Cloudflare's envelope's `result` comes back; the token is only in `Authorization`."""
     fake = FakeCloudflare()

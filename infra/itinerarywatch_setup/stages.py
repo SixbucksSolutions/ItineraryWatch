@@ -50,8 +50,9 @@ CHECK_STAGE_NAME = "check"
 # The record's key that says a stage's `run` returned (D175).
 FINISHED = "finished"
 # The tools `check` looks for on the `PATH` (docs/epics/v0.10.md, "The stages", 1). `npx`, which
-# runs the CDK CLI, comes with `node`.
-TOOLS = ("aws", "gh", "node", "clerk")
+# runs the pinned CDK CLI and the pinned Clerk CLI (D182), comes with `node`, so `clerk` is not
+# looked for.
+TOOLS = ("aws", "gh", "node")
 
 
 class StageState(enum.StrEnum):
@@ -264,7 +265,8 @@ class CheckStage:
     name: str = CHECK_STAGE_NAME
     summary: str = "Check the tools, the sign-ins and the accounts, changing nothing."
     description: str = (
-        "Check that the tools are installed: aws, gh, node and clerk.\n"
+        "Check that the tools are installed: aws, gh and node, whose npx runs the pinned CDK and"
+        " Clerk CLIs.\n"
         "Then run every other stage's own checks: the sign-ins, the Cloudflare token, the AWS"
         " account and what it holds.\n"
         "It changes nothing, and every other stage runs it first."

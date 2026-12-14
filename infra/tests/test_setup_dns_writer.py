@@ -19,7 +19,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from itinerarywatch_setup.errors import CheckRefused, CommandError, ProviderRefused
+from itinerarywatch_setup.dns import ensure_dmarc
+from itinerarywatch_setup.errors import (
+    CheckRefused,
+    CommandError,
+    ProviderRefused,
+    WaitingOnOwner,
+)
 from tests.test_setup_cloudflare_tokens import (
     DNS_PAGE,
     DOMAIN,
@@ -39,6 +45,7 @@ from tests.test_setup_cloudflare_tokens import (
     grants,
     make_context,
     make_runner,
+    printed,
     wanted,
 )
 
@@ -552,3 +559,101 @@ def test_a_run_of_the_writer_puts_no_token_value_in_its_bodies_or_its_records(
     for request in _dns_writes(account):
         assert_no_values(account, json.dumps(request.body))
     assert_run_leaks_nothing(account, context, make_runner())
+
+
+# `txt_records`, which `dns.ensure_dmarc` decides by (D184). The list page's `name` and `type`
+# query parameters filter it, and a TXT record's content comes quoted:
+# https://developers.cloudflare.com/api/resources/dns/subresources/records/methods/list/
+
+
+def _txt_listings(account: CloudflareAccount) -> list[CloudflareRequest]:
+    return [
+        request for request in account.requests("GET", DNS_RECORDS) if request.path == DNS_RECORDS
+    ]
+
+
+def test_txt_records_with_none_returns_none(tmp_path: Path) -> None:
+    """No TXT record of the name: an empty tuple, and nothing written."""
+    account = CloudflareAccount()
+    account.add_record(f"www.{DOMAIN}", "TXT", '"v=DMARC1; p=none"')
+    account.add_record(DMARC, "CNAME", TARGET)
+    _, writer = _writer(tmp_path, account)
+    assert writer.txt_records(DMARC, step=STEP) == ()
+    assert _dns_writes(account) == []
+
+
+def test_txt_records_asks_by_name_and_type_with_the_setup_token(tmp_path: Path) -> None:
+    """One list call, by `name` and `type=TXT`, with the setup token; the content as given."""
+    account = CloudflareAccount()
+    account.add_record(DMARC, "TXT", '"v=DMARC1; p=none"', comment=MARK)
+    _, writer = _writer(tmp_path, account)
+    assert writer.txt_records(DMARC, step=STEP) == ('"v=DMARC1; p=none"',)
+    (listing,) = _txt_listings(account)
+    assert listing.params["name"] == DMARC
+    assert listing.params["type"] == "TXT"
+    assert account.role_of(listing.authorization) == SETUP_NAME
+    assert _dns_writes(account) == []
+    account.assert_who_asked()
+
+
+def test_txt_records_reads_every_page(tmp_path: Path) -> None:
+    """More records than a page holds: each page is read, and every record returned."""
+    account = CloudflareAccount()
+    contents = [f'"made-up {number}"' for number in range(DNS_PAGE + 5)]
+    for content in contents:
+        account.add_record(DMARC, "TXT", content)
+    _, writer = _writer(tmp_path, account)
+    assert writer.txt_records(DMARC, step=STEP) == tuple(contents)
+    assert [request.params["page"] for request in _txt_listings(account)] == ["1", "2"]
+
+
+def test_txt_records_returns_a_record_the_command_did_not_write(tmp_path: Path) -> None:
+    """A read is whoever wrote it: the owner's record is returned beside the command's."""
+    account = CloudflareAccount()
+    account.add_record(DMARC, "TXT", '"v=DMARC1; p=reject"', comment="Terry's own")
+    account.add_record(DMARC, "TXT", '"v=DMARC1; p=none"', comment=MARK)
+    _, writer = _writer(tmp_path, account)
+    assert writer.txt_records(DMARC, step=STEP) == ('"v=DMARC1; p=reject"', '"v=DMARC1; p=none"')
+
+
+# `dns.ensure_dmarc` through the real writer (D184).
+
+
+def test_ensure_dmarc_writes_clerks_value_marked_when_the_zone_has_none(tmp_path: Path) -> None:
+    """No `_dmarc` TXT: the value is written with the mark, so that the teardown removes it."""
+    account = CloudflareAccount()
+    context, _ = _writer(tmp_path, account)
+    ensure_dmarc(context, DMARC, "v=DMARC1; p=none;", step=STEP)
+    (record,) = account.records[ZONE_ID]
+    assert (record["name"], record["type"], record["content"]) == (
+        DMARC,
+        "TXT",
+        "v=DMARC1; p=none;",
+    )
+    assert record["comment"] == MARK
+    assert f"DMARC policy written: TXT {DMARC}." in printed(context)
+    context.dns().delete_own_records(step=STEP)
+    assert account.records[ZONE_ID] == []
+
+
+def test_ensure_dmarc_leaves_a_quoted_policy_already_there(tmp_path: Path) -> None:
+    """Cloudflare's quoted `"v=DMARC1; p=none"`, not the command's, is left and never marked."""
+    account = CloudflareAccount()
+    theirs = account.add_record(DMARC, "TXT", '"v=DMARC1; p=none"')
+    context, _ = _writer(tmp_path, account)
+    ensure_dmarc(context, DMARC, "v=DMARC1; p=none;", step=STEP)
+    assert account.records[ZONE_ID] == [theirs]
+    assert theirs["comment"] is None
+    assert _dns_writes(account) == []
+    assert f"DMARC policy already in the zone, left as it is: {DMARC}." in printed(context)
+
+
+def test_ensure_dmarc_stops_for_another_txt_at_dmarc(tmp_path: Path) -> None:
+    """A `_dmarc` TXT that is not a policy: exit 5, naming it, and nothing written."""
+    account = CloudflareAccount()
+    account.add_record(DMARC, "TXT", '"made-up-verification=1"')
+    context, _ = _writer(tmp_path, account)
+    with pytest.raises(WaitingOnOwner) as stop:
+        ensure_dmarc(context, DMARC, "v=DMARC1; p=none;", step=STEP)
+    assert '"made-up-verification=1"' in str(stop.value)
+    assert _dns_writes(account) == []
