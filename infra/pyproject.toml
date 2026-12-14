@@ -11,7 +11,8 @@ dependencies = [
     # The setup command's (E0.10, D166): AWS's SDK, Cloudflare's API over HTTP, and the PEM of
     # Clerk's signing key (docs/research/clerk-setup.md, S11).
     "boto3==1.44.23",
-    "botocore==1.44.23",
+    # With botocore's CRT, which a profile signed in with `aws login` needs (E0.10-T04's walk).
+    "botocore[crt]==1.44.23",
     "cryptography==51.0.1",
     "httpx==0.29.0",
 ]
