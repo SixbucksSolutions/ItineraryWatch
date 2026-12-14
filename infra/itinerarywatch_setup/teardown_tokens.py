@@ -1,7 +1,7 @@
 """The teardown's `tokens` step: every Cloudflare token the command minted for this domain.
 
-RFC 2119 keywords; the capitals are load-bearing. docs/setup.md 9.9, 4 as calls, E0.10-T03-S02,
-within D168, D179 (2), D181 and D186:
+RFC 2119 keywords; the capitals are load-bearing. docs/setup-by-hand.md 9.9, 4 as calls,
+E0.10-T03-S02, within D168, D179 (2), D181 and D186:
 
 - **It deletes exactly `cloudflare_tokens.own_token_names(domain)`**, through
   `delete_tokens_named`, which deletes a token only when its name is exactly one of them: the

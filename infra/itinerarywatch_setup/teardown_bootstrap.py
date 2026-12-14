@@ -1,6 +1,6 @@
 """The teardown's `bootstrap` step: its bucket emptied, its stack deleted, then its bucket.
 
-RFC 2119 keywords; the capitals are load-bearing. docs/setup.md 9.6 as calls, E0.10-T03-S02:
+RFC 2119 keywords; the capitals are load-bearing. docs/setup-by-hand.md 9.6 as calls, E0.10-T03-S02:
 
 - **The bootstrap is the instance's own**: the stack `CDKToolkit-<bootstrap_qualifier>`, and its
   staging bucket `cdk-<qualifier>-assets-<account>-<region>`, named exactly as the bootstrap

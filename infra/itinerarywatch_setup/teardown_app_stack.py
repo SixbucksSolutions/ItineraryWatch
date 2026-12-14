@@ -1,6 +1,6 @@
 """The teardown's `app-stack` step: the application stack, deleted and waited on.
 
-RFC 2119 keywords; the capitals are load-bearing. docs/setup.md 9.2 as calls, E0.10-T03-S02:
+RFC 2119 keywords; the capitals are load-bearing. docs/setup-by-hand.md 9.2 as calls, E0.10-T03-S02:
 
 - **It deletes `itinerarywatch-app` and waits until it is gone**: the functions, the schedules,
   the queues, the API and its domain, SES's domain identity, the rehearsal's table and the log
@@ -8,10 +8,11 @@ RFC 2119 keywords; the capitals are load-bearing. docs/setup.md 9.2 as calls, E0
 - **Card #101 is applied** (D162, D178): the execution policy reads any event source mapping, so
   the delete needs no fallback, and **none is made** (D171). A resource that cannot be deleted
   stops the step with CloudFormation's own words, exit 6.
-- **Then it deletes the log groups the stack's resources leave behind** (D192, 1; docs/setup.md
-  9.8): only those named for the instance's own resources, `/aws/lambda/itinerarywatch-*` and
-  `itinerarywatch-*` (D46), found by prefix page by page; **no other log group is touched**. The
-  setup's account guard holds one instance to an account, so those names are this instance's.
+- **Then it deletes the log groups the stack's resources leave behind** (D192, 1;
+  docs/setup-by-hand.md 9.8): only those named for the instance's own resources,
+  `/aws/lambda/itinerarywatch-*` and `itinerarywatch-*` (D46), found by prefix page by page; **no
+  other log group is touched**. The setup's account guard holds one instance to an account, so
+  those names are this instance's.
 - **It runs after the account guard** (D168), and **is idempotent**: a stack already gone is
   success, one being deleted is waited on, and one whose delete failed is deleted again; a log
   group already gone is success.
@@ -101,7 +102,7 @@ def delete_log_groups(context: Context) -> None:
 
 @dataclass
 class AppStackStep:
-    """`app-stack`: delete the application stack (docs/setup.md 9.2)."""
+    """`app-stack`: delete the application stack (docs/setup-by-hand.md 9.2)."""
 
     name: str = STEP_NAME
     summary: str = "Delete the application stack."

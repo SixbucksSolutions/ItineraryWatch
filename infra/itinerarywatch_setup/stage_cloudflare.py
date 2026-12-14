@@ -1,7 +1,7 @@
 """The `cloudflare` stage: the zone, the Worker's name, and the deploy's two tokens (D167, D168).
 
 RFC 2119 keywords; the capitals are load-bearing. docs/epics/v0.10.md ("The stages", 1 and 2) is
-its design, with D168, D179 (2, 5) and D181, and docs/setup.md 4.1, 4.3 and 4.4 the steps it
+its design, with D168, D179 (2, 5) and D181, and docs/setup-by-hand.md 4.1, 4.3 and 4.4 the steps it
 takes in place of the owner:
 
 - **`check` reads, and mints only the command's read-only lookup token** (D181): the owner's token
@@ -68,7 +68,7 @@ VERIFY_STEP = "cloudflare-token"
 WORKER_STEP = "cloudflare-worker"
 TOKENS_STEP = "cloudflare-tokens"
 SECRETS_STEP = "cloudflare-secrets"
-# The fork's secrets (docs/setup.md 4.3 and 4.4).
+# The fork's secrets (docs/setup-by-hand.md 4.3 and 4.4).
 DNS_SECRET = "CLOUDFLARE_API_TOKEN"  # noqa: S105 - A secret's name, no secret.
 WORKERS_SECRET = "CLOUDFLARE_WORKERS_TOKEN"  # noqa: S105 - A secret's name, no secret.
 ACCOUNT_SECRET = "CLOUDFLARE_ACCOUNT_ID"  # noqa: S105 - A secret's name, no secret.
@@ -120,9 +120,9 @@ class DeployToken:
 def deploy_tokens(domain: str) -> tuple[DeployToken, DeployToken]:
     """Return the deploy's DNS token and Workers token for `domain`, in order (D168; D179, 2).
 
-    The DNS token holds DNS Write on the zone only (docs/setup.md 4.3). The Workers token holds
-    the Legacy Workers Scripts Write on the account and Workers Routes Write on the zone, and no
-    User Details Read and no DNS permission (docs/setup.md 4.4). Neither expires.
+    The DNS token holds DNS Write on the zone only (docs/setup-by-hand.md 4.3). The Workers token
+    holds the Legacy Workers Scripts Write on the account and Workers Routes Write on the zone, and
+    no User Details Read and no DNS permission (docs/setup-by-hand.md 4.4). Neither expires.
     """
     return (
         DeployToken(

@@ -1,7 +1,7 @@
 """The teardown's `dns-and-worker` step: the DNS records the command wrote, and the Worker.
 
-RFC 2119 keywords; the capitals are load-bearing. docs/setup.md 9.9's first two items as calls,
-E0.10-T03-S02, within D179 (5), D186 and D190 (1):
+RFC 2119 keywords; the capitals are load-bearing. docs/setup-by-hand.md 9.9's first two items as
+calls, E0.10-T03-S02, within D179 (5), D186 and D190 (1):
 
 - **Only the records the command wrote are deleted**: those whose comment is exactly the mark,
   `itinerarywatch <domain>`, through the DNS writer's `delete_own_records` (D186). A record it
@@ -204,7 +204,7 @@ class DnsAndWorkerStep:
             context.out.line(
                 f"Skipped the Worker {worker}: the zone is gone and the saved file records no"
                 " Cloudflare account to look in. Delete it by hand if it is there"
-                " (docs/setup.md 9.9)."
+                " (docs/setup.md 5.3)."
             )
             return
         lookup = session.lookup()
@@ -220,7 +220,7 @@ class DnsAndWorkerStep:
             context.out.line(
                 f"Skipped the Worker {worker}: the zone is gone, and so is the token"
                 f" {workers_token_name(context.values.domain)}, which cannot be made again"
-                " without it. Delete the Worker by hand (docs/setup.md 9.9)."
+                " without it. Delete the Worker by hand (docs/setup.md 5.3)."
             )
             return
         client = session.owner().with_token(value)

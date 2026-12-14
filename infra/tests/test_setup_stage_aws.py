@@ -735,7 +735,7 @@ def calls(rig: Rig) -> list[list[str]]:
 
 
 def expected_instance() -> dict[str, object]:
-    """Return `ITINERARYWATCH_INSTANCE` as docs/setup.md 2.1 builds it for the deploy-role stack."""
+    """Return `ITINERARYWATCH_INSTANCE` as docs/setup-by-hand.md 2.1 builds it for the role."""
     return derive_instance(
         owner_values(),
         replace(
@@ -1195,7 +1195,7 @@ def test_the_cdk_cli_is_given_no_profile_flag_when_none_is_set(tmp_path: Path) -
 
 
 def test_the_bootstrap_has_no_custom_permissions_boundary(tmp_path: Path) -> None:
-    """docs/setup.md 2.7: the boundary is on the roles the app makes, not on the bootstrap's."""
+    """docs/setup-by-hand.md 2.7: the boundary is on the app's roles, not on the bootstrap's."""
     rig = make_rig(tmp_path)
     queue_first_run(rig)
     STAGE.run(rig.context)

@@ -1,7 +1,8 @@
 """The `aws` stage: the policies, the bootstrap, the deploy role and the API's certificate (D167).
 
 RFC 2119 keywords; the capitals are load-bearing. docs/epics/v0.10.md ("The stages", 3) is its
-design, and docs/setup.md 1.2, section 2 and section 7 the steps it takes in place of the owner:
+design, and docs/setup-by-hand.md 1.2, section 2 and section 7 the steps it takes in place of the
+owner:
 
 - **Every write is preceded by the account guard** (D168, D179): the account the first run
   recorded, else an account that holds no other instance's policies, stacks or table. **An
@@ -555,8 +556,8 @@ class AwsStage:
         """Return the CDK CLI's environment: the region, the profile, and the instance's values.
 
         `ITINERARYWATCH_INSTANCE` holds the fork's real keys and placeholders for the rest, as
-        docs/setup.md 2.1 does: the deploy-role stack reads only the region, the qualifier and
-        the GitHub keys.
+        docs/setup-by-hand.md 2.1 does: the deploy-role stack reads only the region, the qualifier
+        and the GitHub keys.
         """
         values = context.values
         derived = dataclasses.replace(

@@ -1,7 +1,7 @@
 """The `deploy` stage: the variable, the deploy, SES's records, the checks and the first admin.
 
 RFC 2119 keywords; the capitals are load-bearing. E0.10-T03-S01, after docs/epics/v0.10.md ("The
-stages", 7) and docs/setup.md 6.2, 8.3 to 8.6, in this order:
+stages", 7) and docs/setup-by-hand.md 6.2, 8.3 to 8.6, in this order:
 
 1. **`ITINERARYWATCH_INSTANCE` is built from the derived values**, the 17 keys and `webWorkerName`
    (D177), **and checked by `parse_instance`, the function `instance_from_environment` wraps,
@@ -16,7 +16,7 @@ stages", 7) and docs/setup.md 6.2, 8.3 to 8.6, in this order:
    dispatch**, so that a run whose id is lost is found among the dispatched runs on `main`
    (D194); a dispatch with no run after the window is taken as never started, and made anew.
 3. **SES's three DKIM records**, the app stack's `DkimRecord<n>Name` and `DkimRecord<n>Value`
-   outputs (docs/setup.md 6.2), **and `_dmarc` only when the zone has none** (D184, 1,
+   outputs (docs/setup-by-hand.md 6.2), **and `_dmarc` only when the zone has none** (D184, 1,
    `dns.ensure_dmarc`), are written through the DNS writer, so that each carries the instance's
    mark and `teardown` removes it. SES's domain identity is then waited on.
 4. **The API answers 401 and the web app 200**, each waited on with a limit, over the plain HTTP
@@ -128,7 +128,8 @@ RECORD_WEB_WORKER_DEPLOYED = WEB_WORKER_DEPLOYED
 # The workflow and the branch a dispatch names (D50): only `main` deploys.
 DEPLOY_WORKFLOW_FILE = DEPLOY_WORKFLOW_PATH.rsplit("/", 1)[-1]
 DEPLOY_BRANCH = "main"
-# The DMARC policy docs/setup.md 6.2 gives, with no `rua` tag, which would publish an address.
+# The DMARC policy docs/setup-by-hand.md 6.2 gives, with no `rua` tag, which would publish an
+# address.
 DMARC_POLICY = "v=DMARC1; p=none"
 # The app stack's DKIM outputs (infra/itinerarywatch_infra/app_stack.py, `DKIM_RECORDS`).
 DKIM_RECORDS = 3
@@ -146,8 +147,8 @@ SES_POLL_SECONDS = 30.0
 SES_LIMIT_SECONDS = 30 * 60
 HTTP_POLL_SECONDS = 15.0
 HTTP_LIMIT_SECONDS = 10 * 60
-# The answers the checks wait for (docs/setup.md 8.4): the API refuses a call with no token, and
-# the web app serves its home page.
+# The answers the checks wait for (docs/setup-by-hand.md 8.4): the API refuses a call with no
+# token, and the web app serves its home page.
 API_PATH = "/watches"
 API_STATUS = 401
 WEB_STATUS = 200
@@ -651,7 +652,7 @@ def _dkim_failed_words(domain: str) -> str:
         " proxied, or SES stopped looking for the records 72 hours after the identity was made"
         " because they came later. In Cloudflare's dashboard, check that the zone's three"
         " _domainkey CNAMEs are DNS only, the grey cloud, and name the targets the stack"
-        f" {APP_STACK_NAME}'s DkimRecord outputs give (docs/setup.md 6.2), and fix any that is"
+        f" {APP_STACK_NAME}'s DkimRecord outputs give (docs/setup.md 3.5), and fix any that is"
         " not. If they are right, the 72 hours lapsed: restart the domain's DKIM verification"
         " from its identity's page in SES's console. Then run the command again."
     )
@@ -724,7 +725,10 @@ def _wait_for_status(context: Context, url: str, wanted: int, step: str) -> None
 
 
 def api_url(context: Context) -> str:
-    """Return the URL the API's check reads: a path that needs a token (docs/setup.md 8.4)."""
+    """Return the URL the API's check reads: a path that needs a token.
+
+    It is docs/setup-by-hand.md 8.4's check.
+    """
     return f"https://{context.values.api_subdomain}.{context.values.domain}{API_PATH}"
 
 
@@ -765,8 +769,8 @@ def _clerk_list(context: Context, app_id: str, path: str, what: str) -> list[obj
         message = (
             f"Clerk's production instance holds {_LIST_LIMIT} {what} or more, too many for the"
             " command to check for the admin's address, so it invites no one and changes no"
-            " user. An instance's Clerk application is its own and new (docs/setup.md section"
-            " 5): check that the clerk stage recorded this instance's application."
+            " user. An instance's Clerk application is its own and new (docs/setup.md"
+            " 1.4): check that the clerk stage recorded this instance's application."
         )
         raise CheckRefused(message)
     return entries

@@ -1,6 +1,6 @@
 """The teardown's `certificate-and-address` step: the API's certificate and the admin's address.
 
-RFC 2119 keywords; the capitals are load-bearing. docs/setup.md 9.4 as calls, E0.10-T03-S02,
+RFC 2119 keywords; the capitals are load-bearing. docs/setup-by-hand.md 9.4 as calls, E0.10-T03-S02,
 within D190 (3):
 
 - **The certificate is exactly the one the `aws` stage recorded** (`certificate_arn`), and no

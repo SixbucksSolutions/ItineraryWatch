@@ -168,7 +168,10 @@ def _target(
 
 
 def default_targets() -> list[dict[str, object]]:
-    """The records Clerk asks for on a production domain (docs/setup.md 5.1, PAPI `DNSStatus`)."""
+    """The records Clerk asks for on a production domain.
+
+    As docs/setup-by-hand.md 5.1 lists them, and PAPI's `DNSStatus`.
+    """
     return [
         _target(f"clerk.{DOMAIN}", "frontend-api.clerk.services", disposition="safe_to_create"),
         _target(f"accounts.{DOMAIN}", "accounts.clerk.services", disposition="safe_to_create"),

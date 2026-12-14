@@ -1,15 +1,15 @@
 """The `github` stage: the fork, its Actions, its OIDC subject and its two secrets (E0.10-T02-S03).
 
-RFC 2119 keywords; the capitals are load-bearing. docs/setup.md 1.5 and section 3 as calls:
+RFC 2119 keywords; the capitals are load-bearing. docs/setup-by-hand.md 1.5 and section 3 as calls:
 
 - **Every call names the fork by `repos/<full_name>/...` or `--repo <full_name>`**, in the case
   GitHub gives (`fork.read_fork`), never the clone's default repository: after a fork, `gh`'s
-  default is the upstream (docs/setup.md 1.5).
+  default is the upstream (docs/setup-by-hand.md 1.5).
 - **`check` only reads.** `run` is safe to run again: it reads each thing first and writes only
   what is not already right, and it sets a secret again only when the saved record does not say it
   was set to the same value, or when GitHub no longer has it.
-- **The deploy role's subject MUST equal GitHub's, case for case** (docs/setup.md 3.1), or every
-  deploy fails with `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
+- **The deploy role's subject MUST equal GitHub's, case for case** (docs/setup-by-hand.md 3.1), or
+  every deploy fails with `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
 - **A secret goes on standard input** (D168), and the saved record holds the ids that were set,
   never a secret. The two AWS values are repository secrets, never variables (D92).
 - **A refusal by `gh` stops the command with GitHub's words and the step** (D171); the one
@@ -519,7 +519,7 @@ class GithubStage:
                 step=ACTIONS_STEP,
             )
             context.out.line(f"Switched Actions on for {fork.full_name}.")
-        # A fork's workflows are off until they are enabled (docs/setup.md 1.5, 2). The
+        # A fork's workflows are off until they are enabled (docs/setup-by-hand.md 1.5, 2). The
         # documentation does not say that this call enables a `disabled_fork` one; the walk
         # proves it (E0.10-T04-S01). GitHub lists a fork's workflows only once its Actions tab's
         # button has been clicked, so none listed is the owner's step.

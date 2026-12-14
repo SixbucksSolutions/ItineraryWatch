@@ -1,6 +1,6 @@
 """The teardown's `policies` step: the three scoped policies, once nothing holds them.
 
-RFC 2119 keywords; the capitals are load-bearing. docs/setup.md 9.7 as calls, E0.10-T03-S02:
+RFC 2119 keywords; the capitals are load-bearing. docs/setup-by-hand.md 9.7 as calls, E0.10-T03-S02:
 
 - **The policies are the instance's own names** (`policies.POLICY_NAMES`), in the guarded
   account: the two execution policies first, then the boundary.

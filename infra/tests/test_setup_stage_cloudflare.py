@@ -371,7 +371,7 @@ def test_the_worker_checked_is_the_owners_own_name(tmp_path: Path) -> None:
 
 
 def test_the_first_run_makes_both_deploy_tokens_and_sets_the_three_secrets(tmp_path: Path) -> None:
-    """D168, D179 (2), docs/setup.md 4.3 and 4.4: in order, each value on standard input only."""
+    """D168, D179 (2), docs/setup-by-hand.md 4.3 and 4.4: in order, each value on standard input."""
     account, runner, context = _first_run(tmp_path)
     (dns,) = account.named(DNS_NAME)
     (workers,) = account.named(WORKERS_NAME)
@@ -400,7 +400,7 @@ def test_the_deploy_tokens_bodies(tmp_path: Path) -> None:
 
     The DNS token: DNS Write on the zone. The Workers token: Workers Scripts Write on the account
     and Workers Routes Write on the zone, and no User Details Read and no DNS permission
-    (docs/setup.md 4.4). Neither has an expiry.
+    (docs/setup-by-hand.md 4.4). Neither has an expiry.
     """
     account, _, _ = _first_run(tmp_path)
     (dns_body,) = account.minted(DNS_NAME)
