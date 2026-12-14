@@ -4078,6 +4078,7 @@ overrule it.
 4. **No Clerk id is printed, on the owner's terminal or anywhere** (D92): a refusal describes an
    application by its name and creation time. **`npm notice` lines are dropped from every refusal
    of a tool run through `npx`**, the CDK's CLI included, since they echo the whole command line.
-- **Clerk's answer to creating an instance carries the production secret key**, and `clerk api`
-  cannot ask for it to be left out. The command drops it when it parses the answer and never
-  prints, records or echoes it; it passes through memory only, which D168 allows.
+
+**Clerk's answer to creating an instance carries the production secret key**, and `clerk api`
+cannot ask for it to be left out. The command drops it when it parses the answer and never
+prints, records or echoes it; it passes through memory only, which D168 allows.
