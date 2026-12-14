@@ -4225,9 +4225,12 @@ table and the flag**, so that keeping the data never leaves the rest of the inst
    body on standard input, merging with what the metadata holds. **No invitation is sent**, and the
    stage finishes. A pending invitation to that address is not sent again. This is the epic's
    intent, that the owner's admin address is the admin, done without a step left over by hand.
-2. **Looking up the user and the invitations, the stage asks Clerk for that one address** where the
-   query needs no character a Windows `.cmd` argument refuses, and else reads the lists once, as
-   built.
+2. **Looking up the user and the invitations, the stage reads each list once, 500 at most, and
+   matches the address in code**, so that the address never goes on a command line, where the
+   owner's process list would show it (amended the same evening: this first said to ask Clerk for
+   the one address, which `clerk api` takes only in its path). **A list that comes back full stops
+   the stage with exit 3**, saying the application holds too many to check, rather than missing
+   the user.
 3. **A name another story uses MUST be public**: `stage_aws.py` and `stage_clerk.py` give public
    names to the account guard and the CLI call that `ses`, `deploy` and `teardown` use, rather than
    those stories reaching for private ones with `noqa: SLF001`. E0.10-T03-S01 adds them, and
@@ -4246,3 +4249,23 @@ table and the flag**, so that keeping the data never leaves the rest of the inst
    `cloudflare` stage minted tokens before the `aws` stage recorded the account; the refusal names
    `docs/setup.md` 9.9's step for the tokens. One guard for all of teardown is simpler, and that
    case arises only when the `aws` stage never reached its first write.
+
+## D193: Where `_dmarc` is written, the variable replaced, and DKIM's failure
+
+**The architect, 2026-12-13**, answering the T03 dev lead on E0.10-T03-S01's review. Terry MAY
+overrule it.
+
+1. **`_dmarc` is written by the `deploy` stage, after SES's DKIM records**, as the epic's stage 7
+   has it. **D184 (1) is corrected**: where it says E0.10-T03-S01's `ses` stage uses the rule, it
+   means that story's `deploy` stage; `dns.py`'s words are fixed to match.
+2. **"Set once" means the variable is written only when GitHub's value differs from the derived
+   one, and then replaced**, saying so ("replaced a variable holding other values"), since the
+   derived values are the truth and D175's locked keys stop a meaningful change. **A variable whose
+   `domain` is another domain is never replaced**: that is another instance's fork, and the stage
+   refuses with exit 3, naming both domains. **Nor is one that is not JSON or has no readable
+   `domain`**: whose it is cannot be told, so the stage refuses with exit 3 and the owner clears it
+   by hand.
+3. **SES's DKIM `FAILED` stays exit 6**, and its words name both causes: a record that is wrong or
+   proxied, and SES's 72-hour lapse when the records came late. It tells the owner to check that
+   the three CNAMEs are DNS only and, for a lapse, to restart verification from SES's console, then
+   run again.
