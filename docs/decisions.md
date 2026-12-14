@@ -4214,3 +4214,21 @@ says (corrected the same evening: this line first misquoted the epic as "only un
 `--delete-data`"). **A table that holds items, without the flag, is left as it is, its deletion
 protection included; teardown carries on with every other step, and ends with exit 3 naming the
 table and the flag**, so that keeping the data never leaves the rest of the instance behind.
+
+## D191: The first admin when the user exists, and the stages' shared names
+
+**The architect, 2026-12-13**, answering the T03 dev lead on E0.10-T03-S01. Terry MAY overrule it.
+
+1. **When Clerk already has a user with `admin_email`, the `deploy` stage makes that user the
+   admin itself**: if the user's `public_metadata.admin` is already `true`, nothing is written;
+   otherwise it sets `public_metadata.admin` to `true` through the pinned CLI's `clerk api`, its
+   body on standard input, merging with what the metadata holds. **No invitation is sent**, and the
+   stage finishes. A pending invitation to that address is not sent again. This is the epic's
+   intent, that the owner's admin address is the admin, done without a step left over by hand.
+2. **Looking up the user and the invitations, the stage asks Clerk for that one address** where the
+   query needs no character a Windows `.cmd` argument refuses, and else reads the lists once, as
+   built.
+3. **A name another story uses MUST be public**: `stage_aws.py` and `stage_clerk.py` give public
+   names to the account guard and the CLI call that `ses`, `deploy` and `teardown` use, rather than
+   those stories reaching for private ones with `noqa: SLF001`. E0.10-T03-S01 adds them, and
+   E0.10-T03-S02 merges after it, using them.
