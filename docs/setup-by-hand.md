@@ -1014,10 +1014,10 @@ aws sesv2 create-email-identity --email-identity <address> --tags "Key=project,V
   ```
 
 - **No send depends on the tag** (D102), and every resource of the project carries it (D46).
-- **Verify the address exactly as ItineraryWatch will store it**, which is in lower case: SES
-  matches it as written, so `Name@example.com` verified does not cover `name@example.com`.
-  **From v0.10 ItineraryWatch stores every address in lower case** (D164, D200), whatever case
-  Clerk gives it in, so the address verified in SES MUST be the lower-case form.
+- **Verify the address exactly as ItineraryWatch will store it**: SES matches it as written, so
+  `Name@example.com` verified does not cover `name@example.com`. **From v0.10 ItineraryWatch stores
+  a user's address in lower case from their first sign-in** (D164, D200), whatever case Clerk gives
+  it in, so the address verified MUST be the lower-case form.
 
 ### 6.2 The domain's DKIM and DMARC records, after the first deploy
 
@@ -1327,8 +1327,8 @@ day the last check did not.
 **For each user invited after you**, in this order:
 
 1. **Verify their address in SES, in lower case**, as section 6.1 does: **from v0.10 ItineraryWatch
-   stores every address in lower case** (D200), so the address verified MUST be the lower-case
-   form. Its owner clicks SES's link.
+   stores a user's address in lower case from their first sign-in** (D200), whatever case Clerk
+   gives it in, so the address verified MUST be the lower-case form. Its owner clicks SES's link.
 2. **Invite it in Clerk**: Users, then Invite. They sign up with a password, verified by Clerk's
    code, and land on the web app.
 3. **Each user sees only their own watches** (D104), and **each person MUST sign in from a browser

@@ -409,7 +409,7 @@ impl Api {
     }
 
     /// `POST /login`: the caller's user, found through its identity or made, with its address
-    /// brought up to the token's, and **marked an admin or not from the token's `admin` claim**
+    /// brought up to the token's, in lower case (D200), and **marked an admin or not from the token's `admin` claim**
     /// (E0.9-T01-S03, D147, 3), on the first login and every later one alike.
     fn login<A: AccountStore>(
         &self,

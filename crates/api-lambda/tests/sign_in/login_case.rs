@@ -32,6 +32,9 @@ struct CountingStore {
     inner: MemoryAccountStore,
     refreshes: usize,
     makes: usize,
+    /// Whether the identity read finds no user, as one made by another login a moment later does:
+    /// `make_user` then answers [`MadeUser::Existing`], as the table's store does.
+    blind: bool,
 }
 
 impl CountingStore {
@@ -41,6 +44,7 @@ impl CountingStore {
             inner,
             refreshes: 0,
             makes: 0,
+            blind: false,
         }
     }
 }
@@ -49,6 +53,9 @@ impl AccountStore for CountingStore {
     type Error = MemoryAccountError;
 
     fn user_for_identity(&self, identity: &Identity) -> Result<Option<User>, Self::Error> {
+        if self.blind {
+            return Ok(None);
+        }
         self.inner.user_for_identity(identity)
     }
 
@@ -197,6 +204,8 @@ fn a_mixed_case_claim_for_a_stored_lower_case_address_is_not_written() {
                 harness.store.refreshes, 0,
                 "{claim} wrote an address that was already right"
             );
+            assert_eq!(harness.store.makes, 0, "{claim} made a user");
+            assert_eq!(harness.store.inner.user_ids(), [id], "{claim} made a user");
             assert_eq!(stored_address(&harness, &id), lower);
         }
     }
@@ -287,7 +296,7 @@ fn a_claim_whose_lower_case_form_is_not_an_address_is_the_claims_absence() {
     );
     assert!(
         EmailAddress::new(claim.to_lowercase()).is_err(),
-        "Its lower-case form MUST not be one"
+        "Its lower-case form MUST NOT be one"
     );
 
     // No user: 401, and nothing is stored.
@@ -301,11 +310,32 @@ fn a_claim_whose_lower_case_form_is_not_an_address_is_the_claims_absence() {
     assert_eq!(harness.store.refreshes, 0);
     assert_eq!(stored_address(&harness, &id), "Alice@Example.com");
 
-    // And the same 401 as a claim that is not an address at all.
-    let other = harness.login(&Token::for_user(ALICE_SUBJECT, None));
+    // And the same 401 as a token with no `email` claim.
+    let absent = harness.login(&Token::for_user(ALICE_SUBJECT, None));
+    let lowered = harness.login(&token);
+    assert_eq!(lowered.status(), absent.status(), "The statuses differ");
     assert_eq!(
-        harness.login(&token).body(),
-        other.body(),
-        "The two 401s differ"
+        lowered.header("cache-control"),
+        absent.header("cache-control"),
+        "The cache-control headers differ"
     );
+    assert_eq!(lowered.body(), absent.body(), "The bodies differ");
+}
+
+#[test]
+fn a_user_another_login_made_first_has_its_address_rewritten_lower_case() {
+    for claim in ["Alice@Example.com", ALICE_EMAIL] {
+        let (mut harness, id) = harness_holding("Alice@Example.com");
+        harness.store.blind = true;
+
+        let reply = harness.login(&alice_claiming(claim, false));
+
+        assert_eq!(reply.status(), 200, "{claim} was refused");
+        assert_eq!(reply.user_id(), id);
+        assert_eq!(reply.json()["email"], ALICE_EMAIL);
+        assert_eq!(harness.store.makes, 1, "The login did not try to make one");
+        assert_eq!(harness.store.refreshes, 1, "The address was not written");
+        assert_eq!(stored_address(&harness, &id), ALICE_EMAIL);
+        assert_eq!(harness.store.inner.user_ids(), [id]);
+    }
 }
