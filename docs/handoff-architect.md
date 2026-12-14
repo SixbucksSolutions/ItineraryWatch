@@ -22,9 +22,13 @@ before anything below, which is history:
    `local_64e14614-45eb-4119-a401-56cbad53c65b`, is not yet archived, ask Terry; once it is,
    remove `v0.10-T03` from `scripts/milestones.json`, push, and have the keeper send `stop` and
    release T03's lease.
-3. **Next is E0.10-T04, the walk with Terry (card #113)**, which waits on his word and on what he
-   provides: a fresh AWS member account, a throwaway domain, a fork, and a create-tokens token.
-   Write its brief and plan, D199 (4)'s step and D201's open points in them, before its lease.
+3. **Terry said "Start T04" on 2026-12-14** (D202): E0.10-T04-S01, the walk (card #113), from
+   [docs/briefs/v0.10-T04.md](briefs/v0.10-T04.md). The keeper takes its plan lease (`--epic 104
+   --turn T04`); on its "GO-AHEAD", start the dev lead, titled "ItineraryWatch v0.10 T04 dev lead
+   (EC2)" (if the app refuses because a peer began the turn, propose it as a card and ask Terry to
+   start it), check its model and effort (`claude-opus-*`, `high`), add `v0.10-T04` to
+   `scripts/milestones.json` (ticket 113, cap 3 hours), push, and tell the keeper. **Terry talks
+   to the dev lead in its own session**; the architect reviews each gap's PR and the record's.
 
 **First, if you are an architect session started after 11:30pm EST on 2026-12-13**, do this
 before anything below, which is history:

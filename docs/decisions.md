@@ -4408,3 +4408,10 @@ throwaway domain, a fork and a create-tokens token that Terry provides, and its 
 D199 (4)'s step. Left for the walk, from the stories' PRs: whether a dispatch answers with its run's
 id, whether Clerk lists accepted invitations, whether deleting the Worker removes its custom domain,
 and the new guide's checks of a fork's `deploy.yml` and of `gh`'s `repo` scope.
+
+## D202: T04 starts
+
+**Terry, 2026-12-14 at about 9:55am EST: "Start T04".** E0.10-T04-S01, the walk (card #113), is run
+by a dev lead on the host from [docs/briefs/v0.10-T04.md](briefs/v0.10-T04.md), as v0.9's part 1
+was: **Terry talks to the dev lead in its own session**, one step per turn, and runs every step on
+his own computer (D116). The architect reviews and merges each gap's PR and the record's.
