@@ -4058,3 +4058,26 @@ stage patches exactly these, and leaves every other key at what the instance hol
   or link.
 - **`auth_password`**: `enabled` and `required` true; every other field, `device_trust` included,
   is left as it is.
+
+## D184: The `clerk` stage's DMARC, waits, order and ids
+
+**The architect, 2026-12-13**, answering the T02 dev lead on E0.10-T02-S04's review. Terry MAY
+overrule it.
+
+1. **`_dmarc` is written only when the zone has none.** Clerk requires a DMARC policy and accepts
+   any valid one, and its domains list gives that record no `automation_disposition`. So the stage
+   reads the zone's `_dmarc` TXT records through the DNS writer: **one that starts `v=DMARC1` is
+   left as it is**; with none, the stage writes Clerk's value, marked as the command's, so that
+   teardown removes it; any other `_dmarc` TXT stops the run with exit 5, naming it. **E0.10-T03-S01's
+   `ses` stage uses the same rule and the same helper**, which the DNS writer exposes as a read.
+2. **The stage waits until Clerk's overall `status` is `complete`**, and until `mail.status` is
+   `complete` whenever `mail.required` is true, besides DNS and the certificates: the invitation
+   and the email code at sign-up need mail verified.
+3. **The configuration is patched as soon as the instance is found or made**, before any wait, so
+   that a run stopped by a wait never leaves an instance whose sign-up is still public.
+4. **No Clerk id is printed, on the owner's terminal or anywhere** (D92): a refusal describes an
+   application by its name and creation time. **`npm notice` lines are dropped from every refusal
+   of a tool run through `npx`**, the CDK's CLI included, since they echo the whole command line.
+- **Clerk's answer to creating an instance carries the production secret key**, and `clerk api`
+  cannot ask for it to be left out. The command drops it when it parses the answer and never
+  prints, records or echoes it; it passes through memory only, which D168 allows.
