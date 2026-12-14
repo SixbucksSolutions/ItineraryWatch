@@ -1259,8 +1259,10 @@ bootstrap and the deploy-role stack himself (D43, D48), as each instance's owner
   record of another type, or more than one CNAME, it writes nothing and fails the job.
   **The record it creates carries the setup command's mark** (D195, 1), the comment
   `itinerarywatch <domain>`, from the instance's `domain`, so that `teardown` deletes it; a record
-  already of the wanted target, proxy and TTL that lacks the mark is given it, and nothing else of
-  it is changed.
+  already of the wanted target, proxy and TTL that carries no comment is given it, and nothing else
+  of it is changed. **It MUST NEVER replace a comment it did not write** (D196, 1): such a record
+  with a comment of the owner's is left unmarked, with a `::notice::` that does not repeat the
+  comment, and `teardown` leaves it.
   - **It skips with a `::notice::`, and the job succeeds**, when the stack has no custom domain (an
     `apiCertificateId` of `null`), when the secret `CLOUDFLARE_API_TOKEN` is not set, or when the
     instance's `cloudflareZoneId` is `null`, for DNS not on Cloudflare. **It fails, naming it, when
@@ -1268,8 +1270,9 @@ bootstrap and the deploy-role stack himself (D43, D48), as each instance's owner
     failed Cloudflare call fails the job**: an HTTP error, `success` not true, an answer that is
     not JSON, a connection error or a 30-second timeout.
   - **It MUST NOT print the token or any of Cloudflare's answers**: its log names the record, its
-    target and whether it was created, updated, marked or already right, and a failure only the
-    call and its HTTP status. The token reaches it through the step's environment only.
+    target and whether it was created, updated, marked, already right or left unmarked, and a
+    failure only the call and its HTTP status. The token reaches it through the step's environment
+    only.
   - **No agent MAY hold, read, print or ask for the token, and no request to Cloudflare MAY be made
     from an agent's machine** (D116): `tests/test_api_cname.py` serves Cloudflare's answers from a
     local server, and `tests/test_workflows.py` pins the step.

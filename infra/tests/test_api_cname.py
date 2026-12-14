@@ -190,11 +190,11 @@ def test_a_right_record_is_left_alone(
     assert [call[0] for call in Stub.calls] == ["GET"]
 
 
-@pytest.mark.parametrize("comment", [None, "", BODY_MARK, "itinerarywatch other.example.com"])
-def test_a_right_record_without_the_mark_gains_the_mark_and_nothing_else(
+@pytest.mark.parametrize("comment", [None, ""])
+def test_a_right_record_without_a_comment_gains_the_mark_and_nothing_else(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], api: str, comment: str | None
 ) -> None:
-    """D195 (1): a record of exactly the wanted content is patched with the comment alone."""
+    """D195 (1): a record of exactly the wanted content, uncommented, gets the comment alone."""
     Stub.replies = {
         "GET": _listed(_record(comment=comment)),
         "PATCH": (200, {"success": True, "result": _record(comment=MARK)}),
@@ -207,6 +207,37 @@ def test_a_right_record_without_the_mark_gains_the_mark_and_nothing_else(
         {"comment": MARK},
     )
     assert len(Stub.calls) == 2  # noqa: PLR2004 - The list, then the one patch.
+
+
+@pytest.mark.parametrize("comment", [BODY_MARK, "itinerarywatch other.example.com"])
+def test_a_right_record_with_an_owners_comment_is_left_unmarked_with_a_notice(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], api: str, comment: str
+) -> None:
+    """D196 (1): nothing is written, the comment survives, and the notice does not repeat it."""
+    Stub.replies = {"GET": _listed(_record(comment=comment))}
+    status, text = _run(tmp_path, capsys, api)
+    assert status == 0
+    assert [call[0] for call in Stub.calls] == ["GET"]
+    (notice, done) = text.splitlines()
+    assert notice.startswith("::notice::")
+    assert "not marked" in notice
+    assert comment not in text
+    assert done.endswith(": left unmarked.")
+
+
+def test_a_wrong_record_keeps_an_owners_comment(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], api: str
+) -> None:
+    """The update of a record of other content sends no `comment`, so the owner's survives."""
+    Stub.replies = {
+        "GET": _listed(_record(content="d-old.execute-api.eu-west-1.amazonaws.com")),
+        "PATCH": (200, {"success": True, "result": _record()}),
+    }
+    status, text = _run(tmp_path, capsys, api)
+    assert (status, text.endswith(": updated.\n")) == (0, True)
+    body = Stub.calls[1][2]
+    assert body == WANTED
+    assert "comment" not in body
 
 
 def test_the_mark_is_the_setup_commands() -> None:

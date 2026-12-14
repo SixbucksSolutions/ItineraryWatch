@@ -23,8 +23,12 @@ environment only, never from an argument. Neither the zone's id nor the domain i
 - **The record it makes carries the setup command's mark** (D195, 1), the comment `itinerarywatch
   <domain>` (`MARK`, the same as `itinerarywatch_setup.dns_writer.mark`), so that `itinerarywatch
   teardown` deletes it. **An existing record of exactly the wanted content, target, proxy and TTL,
-  whose comment is not the mark is given the mark, and nothing else is changed.** A record of other
-  content is updated as before, and gains the mark on the next run.
+  that carries no comment is given the mark, and nothing else is changed. It MUST NEVER replace a
+  comment it did not write** (D196, 1): a record of the wanted content with a comment of the
+  owner's is left as it is, unmarked, with a `::notice::` that does not repeat the comment, and
+  teardown leaves it. A record of other content is updated as before, its body holding no
+  `comment`, so that a comment of the owner's survives; one with no comment gains the mark on the
+  next run.
 - **It skips with a `::notice::` and exits 0** when the outputs name no custom domain (a `null`
   `apiCertificateId`), when the token is not set, or when the instance's `cloudflareZoneId` is
   `null`, for an instance whose DNS is not on Cloudflare.
@@ -157,8 +161,9 @@ def point(  # noqa: PLR0913, PLR0917 - Each is one part of the call.
 ) -> str:
     """Make the zone's one CNAME `domain` point at `target`, DNS only, and say what was done.
 
-    Returns `created`, `updated`, `marked` or `already right`. `mark` is the comment a new record
-    carries, and that a record already right is given when it lacks it; empty, no comment is
+    Returns `created`, `updated`, `marked`, `already right` or `left unmarked`. `mark` is the
+    comment a new record carries, and that a record already right is given when it carries no
+    comment; a record already right with another comment is `left unmarked`. Empty, no comment is
     written. Raises `RefusedError`, having written nothing, when the name holds a record of another
     type or more than one CNAME, and on any failed call.
     """
@@ -191,8 +196,12 @@ def point(  # noqa: PLR0913, PLR0917 - Each is one part of the call.
         and record.get("proxied") is False
         and record.get("ttl") == AUTOMATIC_TTL
     )
-    if right and (not mark or record.get("comment") == mark):
+    comment = record.get("comment")
+    if right and (not mark or comment == mark):
         return "already right"
+    if right and comment not in {None, ""}:
+        # A comment the command did not write is never replaced (D196, 1).
+        return UNMARKED
     record_id = record.get("id")
     if not isinstance(record_id, str) or re.fullmatch(r"[0-9a-f]{32}", record_id) is None:
         message = f"Cloudflare's record for {domain} has no id of its shape."
@@ -203,6 +212,9 @@ def point(  # noqa: PLR0913, PLR0917 - Each is one part of the call.
         return "marked"
     _call("update the record", "PATCH", f"{records_url}/{record_id}", token, wanted)
     return "updated"
+
+
+UNMARKED = "left unmarked"
 
 
 def _comment(mark: str) -> dict[str, object]:
@@ -284,6 +296,13 @@ def run(outputs_path: Path, environment: dict[str, str], api: str = CLOUDFLARE_A
     except RefusedError as refusal:
         _say(f"::error::{refusal}")
         return 1
+    if done == UNMARKED:
+        # The comment's text is the owner's, and is not printed.
+        _say(
+            f"::notice::The CNAME {domain} carries a comment the setup command did not write, so"
+            " it was not marked, and `itinerarywatch teardown` will leave it; delete it by hand"
+            " when you tear the instance down (docs/setup.md 9.9)."
+        )
     _say(f"The CNAME {domain} points at {target}, DNS only: {done}.")
     return 0
 
