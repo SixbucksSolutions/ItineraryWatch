@@ -11,26 +11,30 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ## Start here
 
-**First, if you are an architect session started after 8:20pm EST on 2026-12-13**, do this before
-anything below, which is history:
+**First, if you are an architect session started after 11:30pm EST on 2026-12-13**, do this
+before anything below, which is history:
 
-1. **Read [AGENTS.md](../AGENTS.md), [docs/epics/v0.10.md](epics/v0.10.md), D161 to D189 in
+1. **Read [AGENTS.md](../AGENTS.md), [docs/epics/v0.10.md](epics/v0.10.md), D161 to D199 in
    [docs/decisions.md](decisions.md), and [docs/briefs/v0.10-T03.md](briefs/v0.10-T03.md).** Pull
    `main` first.
-2. **Where it stands**: T01 and T02 are over (D178, D189). Their seven stories are merged and
-   deployed, cards #105, #101, #106 and #107 to #110 in Ready For Review; both dev leads are
-   archived. **Terry said to start the next piece of work**: the keeper releases T02's lease and
-   takes T03's plan lease (`--epic 104 --turn T03`).
-3. **Once the keeper sends "GO-AHEAD", start T03's dev lead** from its brief, titled
-   "ItineraryWatch v0.10 T03 dev lead (EC2)"; if the app refuses because a peer began the turn,
-   propose it as a card and ask Terry to start it. Check its model and effort (`get_session`:
-   `claude-opus-*`, `high`); then add `v0.10-T03` to `scripts/milestones.json` (tickets 111, 112 and
-   102, plus 103 when it starts; cap 4.5 hours), push it, and tell the keeper.
-4. **E0.10-T01-S04 (card #103) waits on the 2026-12-14 alert**: about 5:00 to 5:15am EST, no later
+2. **Where it stands**: T03's S01 to S03 are merged and deployed: #116 (card #111), #117 (#112)
+   and #118 (#102), their calls D190 to D199. Cards #111 and #112 are in Ready For Review; ask the
+   keeper to move #102 there once #118's deploy is green, if that is not done. **The command is
+   whole on `main`**: `docs/setup.md` is the new guide and `docs/setup-by-hand.md` the old one, kept
+   until T04's walk (D161, D199). T03's dev lead, "ItineraryWatch v0.10 T03 dev lead (EC2)",
+   `local_64e14614-45eb-4119-a401-56cbad53c65b`, has stopped with only S04 left. T03's `m` lease
+   runs to 8:20am EST on 2026-12-14, and the architect's `s` lease to 4:18pm EST: **ask the keeper
+   to renew T03's lease before 8:20am** if S04 has not finished.
+3. **E0.10-T01-S04 (card #103) waits on the 2026-12-14 alert**: about 5:00 to 5:15am EST, no later
    than 7:00am, subject "ItineraryWatch: 1 search alert on 2026-12-14", "Celebrity: started
    failing.", reason `empty_unconfirmed`. When Terry says it arrived, record it in step 6 of
    `docs/runs/v0.9-owner-and-self-hosting.md` (D164's cause proved), have him remove the throwaway
-   watch `5f96c854`, tell the dev lead S04 may start, and add 103 to `v0.10-T03`.
+   watch `5f96c854`, tell the dev lead S04 may start, add 103 to `v0.10-T03`'s tickets in
+   `scripts/milestones.json`, push it, and tell the keeper to move #103 to In Progress.
+4. **When S04 is merged and deployed, T03 ends**: record it in a D-number, archive the dev lead on
+   Terry's word, remove `v0.10-T03` from `scripts/milestones.json` before the keeper's `stop`, and
+   have the keeper release T03's lease. T04 is the walk with Terry (card #113); D199 (4) adds a step
+   to its plan.
 
 **First, if you are the architect session the keeper started after the host's restart on
 2026-12-13** (the keeper released the architect's `s` lease for T01's `m` plan lease, D80), **do
