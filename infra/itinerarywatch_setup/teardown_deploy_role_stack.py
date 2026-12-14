@@ -1,6 +1,6 @@
 """The teardown's `deploy-role-stack` step: the deploy role's stack, deleted and waited on.
 
-RFC 2119 keywords; the capitals are load-bearing. docs/setup.md 9.5 as calls, E0.10-T03-S02:
+RFC 2119 keywords; the capitals are load-bearing. docs/setup-by-hand.md 9.5 as calls, E0.10-T03-S02:
 
 - **It deletes `itinerarywatch-deploy-role` and waits until it is gone**: the role
   `itinerarywatch-github-deploy`, and GitHub's OIDC provider when the stack made it. A provider the
@@ -32,7 +32,7 @@ DEPLOY_ROLE_LIMIT = 900.0
 
 @dataclass
 class DeployRoleStackStep:
-    """`deploy-role-stack`: delete the deploy role's stack (docs/setup.md 9.5)."""
+    """`deploy-role-stack`: delete the deploy role's stack (docs/setup-by-hand.md 9.5)."""
 
     name: str = STEP_NAME
     summary: str = "Delete the deploy-role stack."

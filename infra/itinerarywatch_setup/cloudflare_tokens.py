@@ -109,12 +109,18 @@ def token_name(prefix: str, domain: str) -> str:
 
 
 def dns_token_name(domain: str) -> str:
-    """Return the deploy's DNS token's name, `CLOUDFLARE_API_TOKEN`'s (docs/setup.md 4.3)."""
+    """Return the deploy's DNS token's name, `CLOUDFLARE_API_TOKEN`'s.
+
+    It is docs/setup-by-hand.md 4.3's token.
+    """
     return token_name(DNS_TOKEN_PREFIX, domain)
 
 
 def workers_token_name(domain: str) -> str:
-    """Return the deploy's Workers token's name, `CLOUDFLARE_WORKERS_TOKEN`'s (setup.md 4.4)."""
+    """Return the deploy's Workers token's name, `CLOUDFLARE_WORKERS_TOKEN`'s.
+
+    It is docs/setup-by-hand.md 4.4's token.
+    """
     return token_name(WORKERS_TOKEN_PREFIX, domain)
 
 

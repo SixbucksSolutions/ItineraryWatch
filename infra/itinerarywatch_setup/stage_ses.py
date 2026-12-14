@@ -1,7 +1,7 @@
 """The `ses` stage: the admin's address made an SES identity, for its owner to verify.
 
 RFC 2119 keywords; the capitals are load-bearing. docs/epics/v0.10.md ("The stages", 6) is its
-design, and docs/setup.md 6.1 the step it takes in the owner's place:
+design, and docs/setup-by-hand.md 6.1 the step it takes in the owner's place:
 
 - **The address is `admin_email`, lower-cased where it enters** (D164, D175): SES matches an
   address as written, and ItineraryWatch stores it lower-cased.

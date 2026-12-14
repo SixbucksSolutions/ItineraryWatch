@@ -951,11 +951,11 @@ def test_only_dns_and_worker_asks_for_the_cloudflare_token_again(tmp_path: Path)
 
 
 def test_the_refusal_with_no_account_names_the_tokens_step_by_hand(tmp_path: Path) -> None:
-    """D192 (2): exit 3, naming docs/setup.md 9.9 for the tokens."""
+    """D192 (2): exit 3, naming docs/setup.md 5.3 for the tokens."""
     instance = whole_instance(account_id=None)
     with pytest.raises(CheckRefused) as raised:
         ACTIONS.run(instance.context(tmp_path))
-    assert "docs/setup.md 9.9" in str(raised.value)
+    assert "docs/setup.md 5.3" in str(raised.value)
     assert raised.value.code == 3  # noqa: PLR2004
 
 

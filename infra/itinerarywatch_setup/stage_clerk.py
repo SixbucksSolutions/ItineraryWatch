@@ -1,7 +1,7 @@
 """The `clerk` stage: the application, its production instance, DNS, configuration and values.
 
-RFC 2119 keywords; the capitals are load-bearing. E0.10-T02-S04, after docs/setup.md section 5 and
-docs/research/clerk-setup.md, within D165, D168, D171, D180, D182, D183 and D184:
+RFC 2119 keywords; the capitals are load-bearing. E0.10-T02-S04, after docs/setup-by-hand.md
+section 5 and docs/research/clerk-setup.md, within D165, D168, D171, D180, D182, D183 and D184:
 
 - **Every call goes through Clerk's CLI, pinned and run through `npx`** (`providers.Clerk`,
   D182), with `CLERK_TELEMETRY_DISABLED=1`, and with `--mode agent` so that it answers JSON and

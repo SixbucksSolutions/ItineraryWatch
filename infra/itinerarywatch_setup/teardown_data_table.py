@@ -1,6 +1,6 @@
 """The teardown's `data-table` step: the retained data table, only when empty or asked for.
 
-RFC 2119 keywords; the capitals are load-bearing. docs/setup.md 9.3 as calls, E0.10-T03-S02,
+RFC 2119 keywords; the capitals are load-bearing. docs/setup-by-hand.md 9.3 as calls, E0.10-T03-S02,
 within the epic's "`teardown`" and D190:
 
 - **`itinerarywatch-data` is retained by the application stack, with deletion protection on**

@@ -56,7 +56,7 @@ def no_account_message(context: Context) -> str:
         f"The saved file {context.saved_path} records no AWS account for {context.values.domain},"
         " so the teardown cannot tell whose resources it would delete, and deletes none. The"
         " account is recorded by `itinerarywatch setup aws`; anything made before it, such as"
-        " Cloudflare's tokens, is deleted by hand (docs/setup.md 9.9)."
+        " Cloudflare's tokens, is deleted by hand (docs/setup.md 5.3)."
     )
 
 
@@ -175,7 +175,7 @@ def delete_stack(context: Context, name: str, *, step: str, limit: float) -> Non
     """Delete the CloudFormation stack `name` and wait until it is gone; gone already is success.
 
     A stack being deleted is waited on, and one whose delete failed is deleted again, as
-    docs/setup.md 9.2 has the owner do; so is one `REVIEW_IN_PROGRESS`, a change set never
+    docs/setup-by-hand.md 9.2 has the owner do; so is one `REVIEW_IN_PROGRESS`, a change set never
     executed. **A stack in any other change, such as a deploy still
     running, is not touched**: the step stops with exit 4, to be run again once it settles. There
     is no fallback for a resource that cannot be deleted (D162, D171): the step stops with

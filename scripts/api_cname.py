@@ -300,7 +300,7 @@ def run(outputs_path: Path, environment: dict[str, str], api: str = CLOUDFLARE_A
         _say(
             f"::notice::The CNAME {domain} carries a comment the setup command did not write, so"
             " it was not marked, and `itinerarywatch teardown` will leave it; delete it by hand"
-            " when you tear the instance down (docs/setup.md 9.9)."
+            " when you tear the instance down (docs/setup.md 5.3)."
         )
     _say(f"The CNAME {domain} points at {target}, DNS only: {done}.")
     return 0

@@ -1,6 +1,6 @@
 """The teardown's first step: Actions off on the fork, so that nothing deploys while it runs.
 
-RFC 2119 keywords; the capitals are load-bearing. docs/setup.md 9.1 as calls, E0.10-T03-S02:
+RFC 2119 keywords; the capitals are load-bearing. docs/setup-by-hand.md 9.1 as calls, E0.10-T03-S02:
 
 - **The fork is `fork.read_fork`'s**, from the clone's `origin` and checked to be a fork and not the
   upstream (D179, 1); **`gh`'s default repository is never used**.
@@ -10,7 +10,7 @@ RFC 2119 keywords; the capitals are load-bearing. docs/setup.md 9.1 as calls, E0
   repository is no fork to switch off, and the run goes on. A refusal of its Actions' read, 404
   included, still stops the step.
 - **Once Actions are off, the `github` stage's record is removed** (D176): the fork's secrets and
-  variable go with the fork, which the owner deletes by hand (docs/setup.md 9.11).
+  variable go with the fork, which the owner deletes by hand (docs/setup-by-hand.md 9.11).
 
 GitHub's REST documentation: `GET` and `PUT repos/{owner}/{repo}/actions/permissions`, whose body
 and answer hold `enabled` (https://docs.github.com/en/rest/actions/permissions).
@@ -61,7 +61,7 @@ def fork_actions_on(context: Context, *, say: bool = True) -> str | None:
 
 @dataclass
 class ActionsStep:
-    """`actions`: switch Actions off on the fork (docs/setup.md 9.1)."""
+    """`actions`: switch Actions off on the fork (docs/setup-by-hand.md 9.1)."""
 
     name: str = STEP_NAME
     summary: str = "Switch Actions off on the fork."

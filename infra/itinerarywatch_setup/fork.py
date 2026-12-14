@@ -9,7 +9,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 - **A refusal MUST NOT print a credential from `origin`**: a URL's user-info, such as a token
   before `@`, is removed before the URL is named (D168).
 - **The keys are GitHub's, in GitHub's case**: the role's trust compares the subject case for case
-  (docs/setup.md 3.1), so the name is `full_name` as GitHub gives it, never as `origin` spells it.
+  (docs/setup-by-hand.md 3.1), so the name is `full_name` as GitHub gives it, never as `origin`
+  spells it.
 """
 
 import re

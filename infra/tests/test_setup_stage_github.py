@@ -43,7 +43,8 @@ if TYPE_CHECKING:
 
     from itinerarywatch_setup.providers import Cloudflare
 
-# The fork, in GitHub's case, which differs from the case `origin` spells (docs/setup.md 1.5).
+# The fork, in GitHub's case, which differs from the case `origin` spells
+# (docs/setup-by-hand.md 1.5).
 ORIGIN_URL = "https://github.com/example-owner/ItineraryWatch.git"
 ORIGIN_PATH = "repos/example-owner/ItineraryWatch"
 FULL_NAME = "Example-Owner/ItineraryWatch"
@@ -561,7 +562,7 @@ def test_workflows_are_read_page_by_page(tmp_path: Path) -> None:
 
 
 def test_a_subject_that_is_not_immutable_is_switched_on(tmp_path: Path) -> None:
-    """docs/setup.md 3.1: PUT `use_default` and `use_immutable_subject`, then read it again."""
+    """docs/setup-by-hand.md 3.1: PUT `use_default` and `use_immutable_subject`, then read it."""
     rig = build(tmp_path, immutable=False, secrets=set(SECRETS))
     rig.record.update(aws_account_id_set=ACCOUNT_ID, aws_deploy_role_arn_set=ROLE_ARN)
     rig.queue_role()

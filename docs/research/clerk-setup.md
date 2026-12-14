@@ -21,10 +21,10 @@ and the admin claim; this note is only about setting an instance up.
 
 ## The short answer
 
-- **Eight of the nine Clerk steps of [`docs/setup.md`](../setup.md) section 5, 8.6 and 9.10 can be
-  done without Clerk's dashboard**, through Clerk's Platform API, which its CLI and its remote MCP
-  server both call (S1, S3, S6). **The one that cannot, as documented, is the Account Portal's
-  three redirect fallbacks** (S8, S3).
+- **Eight of the nine Clerk steps of [`docs/setup-by-hand.md`](../setup-by-hand.md) section 5, 8.6
+  and 9.10 can be done without Clerk's dashboard**, through Clerk's Platform API, which its CLI and
+  its remote MCP server both call (S1, S3, S6). **The one that cannot, as documented, is the Account
+  Portal's three redirect fallbacks** (S8, S3).
 - **The command would need one credential of the owner's**: the token `clerk auth login` keeps in
   the operating system's keyring after a sign-in in the browser, or a Platform API key, `ak_` and
   the rest (S3, S4). **Signing in is a hand step**, as `gh auth login` is.

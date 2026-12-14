@@ -3,7 +3,7 @@
 RFC 2119 keywords; the capitals are load-bearing. The files in `infra/policies/` are exactly what
 is applied to the upstream instance's account (D147, 8), so they name its region, `us-east-2`, and
 its bootstrap qualifier, `itinwatch`. The `aws` stage (E0.10-T02-S01) makes each instance's
-policies from them, as docs/setup.md 2.5 made its copies by hand:
+policies from them, as docs/setup-by-hand.md 2.5 made its copies by hand:
 
 - **Every `us-east-2` becomes the instance's region and every `itinwatch` its qualifier**, in the
   whole of each file, the ARNs and the `aws:RequestedRegion` conditions alike.

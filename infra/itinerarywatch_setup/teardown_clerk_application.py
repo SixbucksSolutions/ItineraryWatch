@@ -1,7 +1,7 @@
 """The teardown's last step: the Clerk application the `clerk` stage recorded.
 
-RFC 2119 keywords; the capitals are load-bearing. docs/setup.md 9.10, 1 as a call, E0.10-T03-S02,
-within D180, D182, D184 and D188:
+RFC 2119 keywords; the capitals are load-bearing. docs/setup-by-hand.md 9.10, 1 as a call,
+E0.10-T03-S02, within D180, D182, D184 and D188:
 
 - **The application is exactly the one the `clerk` stage recorded**, found by its recorded id in
   `apps list`; **one it did not record is never deleted**, whatever its name, and with none
