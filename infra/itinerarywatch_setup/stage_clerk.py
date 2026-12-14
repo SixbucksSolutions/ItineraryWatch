@@ -341,7 +341,8 @@ def application_name(domain: str) -> str:
     return APPLICATION_NAME_PREFIX + domain
 
 
-def _find_recorded(applications: Sequence[Application], app_id: str) -> Application | None:
+def find_recorded(applications: Sequence[Application], app_id: str) -> Application | None:
+    """Return the application whose id is `app_id`, or `None` when none is listed."""
     return next((app for app in applications if app.app_id == app_id), None)
 
 
@@ -389,7 +390,7 @@ def _ensure_application(context: Context) -> Application:
     applications = list_applications(context)
     recorded = record.get(RECORD_APP_ID)
     if isinstance(recorded, str):
-        found = _find_recorded(applications, recorded)
+        found = find_recorded(applications, recorded)
         if found is None:
             raise CheckRefused(_gone_message(context))
         return found
@@ -420,7 +421,7 @@ def _create_instance(context: Context, app: Application) -> tuple[str, str | Non
         if clerk_failure(result).code != _INSTANCE_EXISTS:
             raise _refusal(result, INSTANCE_STEP)
         # Made by an earlier run whose answer was lost: the application's list names it.
-        again = _find_recorded(list_applications(context), app.app_id)
+        again = find_recorded(list_applications(context), app.app_id)
         production = again.production() if again is not None else None
         if production is None:
             message = (
@@ -998,7 +999,7 @@ class ClerkStage:
         """
         applications = list_applications(context, step=SIGN_IN_STEP)
         recorded = context.record(STAGE_NAME).get(RECORD_APP_ID)
-        if isinstance(recorded, str) and _find_recorded(applications, recorded) is None:
+        if isinstance(recorded, str) and find_recorded(applications, recorded) is None:
             raise CheckRefused(_gone_message(context))
 
     def plan(self, context: Context) -> list[str]:
@@ -1072,7 +1073,7 @@ _RECORDED_VALUES = (RECORD_FRONTEND_API_ORIGIN, RECORD_PUBLISHABLE_KEY, RECORD_P
 
 
 def _application_not_done(context: Context, app_id: str) -> str | None:
-    app = _find_recorded(list_applications(context), app_id)
+    app = find_recorded(list_applications(context), app_id)
     if app is None:
         return _gone_message(context)
     if app.production() is None:

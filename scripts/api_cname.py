@@ -9,9 +9,9 @@ run by the runner's own `python3`, which MAY be older:
     uv run --locked python -I ../scripts/api_cname.py <outputs.json>
 
 `<outputs.json>` is the file `cdk deploy --outputs-file` writes. The Cloudflare API token is read
-from `CLOUDFLARE_API_TOKEN`, and the zone's id from `cloudflareZoneId` in the instance's values,
-the JSON in `ITINERARYWATCH_INSTANCE` (D147, 6), both from the environment only, never from an
-argument. The zone's id is not secret.
+from `CLOUDFLARE_API_TOKEN`, and the zone's id and the domain from `cloudflareZoneId` and `domain`
+in the instance's values, the JSON in `ITINERARYWATCH_INSTANCE` (D147, 6), both from the
+environment only, never from an argument. Neither the zone's id nor the domain is secret.
 
 - **It MUST touch no record but the one CNAME the stack's output `ApiDomainName` names**, such as
   `api.example.com`: it lists the records of exactly that name, of every type, through
@@ -20,6 +20,15 @@ argument. The zone's id is not secret.
   type or more than one CNAME**.
 - **The record is DNS only**: `proxied: false` and `ttl: 1`, Cloudflare's automatic TTL. No CDN
   (D104).
+- **The record it makes carries the setup command's mark** (D195, 1), the comment `itinerarywatch
+  <domain>` (`MARK`, the same as `itinerarywatch_setup.dns_writer.mark`), so that `itinerarywatch
+  teardown` deletes it. **An existing record of exactly the wanted content, target, proxy and TTL,
+  that carries no comment is given the mark, and nothing else is changed. It MUST NEVER replace a
+  comment it did not write** (D196, 1): a record of the wanted content with a comment of the
+  owner's is left as it is, unmarked, with a `::notice::` that does not repeat the comment, and
+  teardown leaves it. A record of other content is updated as before, its body holding no
+  `comment`, so that a comment of the owner's survives; one with no comment gains the mark on the
+  next run.
 - **It skips with a `::notice::` and exits 0** when the outputs name no custom domain (a `null`
   `apiCertificateId`), when the token is not set, or when the instance's `cloudflareZoneId` is
   `null`, for an instance whose DNS is not on Cloudflare.
@@ -60,6 +69,13 @@ TARGET_OUTPUT = "ApiDomainTarget"
 TOKEN_VARIABLE = "CLOUDFLARE_API_TOKEN"  # noqa: S105 - The variable's name, not a token.
 INSTANCE_VARIABLE = "ITINERARYWATCH_INSTANCE"
 ZONE_KEY = "cloudflareZoneId"
+DOMAIN_KEY = "domain"
+# The setup command's mark on every DNS record it writes (D179, 3; D195, 1). It MUST stay the same
+# as `itinerarywatch_setup.dns_writer.MARK`, which a test checks: this script imports nothing of
+# infra/.
+MARK = "itinerarywatch {domain}"
+# What `point` returns for a record already right that carries a comment of the owner's (D196, 1).
+UNMARKED = "left unmarked"
 # How long one call MAY take, in seconds.
 TIMEOUT_SECONDS = 30
 # Cloudflare's automatic TTL.
@@ -137,11 +153,21 @@ def _call(
     return answer.get("result")
 
 
-def point(domain: str, target: str, zone: str, token: str, api: str = CLOUDFLARE_API) -> str:
+def point(  # noqa: PLR0913, PLR0917 - Each is one part of the call.
+    domain: str,
+    target: str,
+    zone: str,
+    token: str,
+    api: str = CLOUDFLARE_API,
+    mark: str = "",
+) -> str:
     """Make the zone's one CNAME `domain` point at `target`, DNS only, and say what was done.
 
-    Returns `created`, `updated` or `already right`. Raises `RefusedError`, having written nothing,
-    when the name holds a record of another type or more than one CNAME, and on any failed call.
+    Returns `created`, `updated`, `marked`, `already right` or `left unmarked`. `mark` is the
+    comment a new record carries, and that a record already right is given when it carries no
+    comment; a record already right with another comment is `left unmarked`. Empty, no comment is
+    written. Raises `RefusedError`, having written nothing, when the name holds a record of another
+    type or more than one CNAME, and on any failed call.
     """
     records_url = f"{api}/zones/{zone}/dns_records"
     query = urllib.parse.urlencode({"name": domain, "per_page": 100})
@@ -164,26 +190,53 @@ def point(domain: str, target: str, zone: str, token: str, api: str = CLOUDFLARE
         "ttl": AUTOMATIC_TTL,
     }
     if not named:
-        _call("create the record", "POST", records_url, token, wanted)
+        _call("create the record", "POST", records_url, token, wanted | _comment(mark))
         return "created"
     (record,) = named
-    if (
+    right = (
         str(record.get("content", "")).lower() == target
         and record.get("proxied") is False
         and record.get("ttl") == AUTOMATIC_TTL
-    ):
+    )
+    comment = record.get("comment")
+    if right and (not mark or comment == mark):
         return "already right"
+    if right and comment not in {None, ""}:
+        # A comment the command did not write is never replaced (D196, 1).
+        return UNMARKED
     record_id = record.get("id")
     if not isinstance(record_id, str) or re.fullmatch(r"[0-9a-f]{32}", record_id) is None:
         message = f"Cloudflare's record for {domain} has no id of its shape."
         raise RefusedError(message)
+    if right:
+        # Only the mark is added: the record is otherwise left exactly as it is (D195, 1).
+        _call("mark the record", "PATCH", f"{records_url}/{record_id}", token, _comment(mark))
+        return "marked"
     _call("update the record", "PATCH", f"{records_url}/{record_id}", token, wanted)
     return "updated"
+
+
+def _comment(mark: str) -> dict[str, object]:
+    """Return the body's comment, or nothing for no mark."""
+    return {"comment": mark} if mark else {}
 
 
 def _say(line: str) -> None:
     """Write one line of the step's log."""
     sys.stdout.write(line + "\n")
+
+
+def mark_of(environment: dict[str, str]) -> str:
+    """Return the mark for the instance's `domain`, or refuse one missing or not a host name.
+
+    `zone_of` has read the instance's JSON first, so it is an object here.
+    """
+    values = json.loads(environment[INSTANCE_VARIABLE])
+    domain = values.get(DOMAIN_KEY)
+    if not isinstance(domain, str) or _HOST_PATTERN.fullmatch(domain) is None:
+        message = f"{INSTANCE_VARIABLE}'s {DOMAIN_KEY} is missing, or not a lowercase host name."
+        raise RefusedError(message)
+    return MARK.format(domain=domain)
 
 
 def zone_of(environment: dict[str, str]) -> str | None:
@@ -238,10 +291,17 @@ def run(outputs_path: Path, environment: dict[str, str], api: str = CLOUDFLARE_A
                 f" Cloudflare; the CNAME {domain} was not checked."
             )
             return 0
-        done = point(domain, target, zone, token, api)
+        done = point(domain, target, zone, token, api, mark_of(environment))
     except RefusedError as refusal:
         _say(f"::error::{refusal}")
         return 1
+    if done == UNMARKED:
+        # The comment's text is the owner's, and is not printed.
+        _say(
+            f"::notice::The CNAME {domain} carries a comment the setup command did not write, so"
+            " it was not marked, and `itinerarywatch teardown` will leave it; delete it by hand"
+            " when you tear the instance down (docs/setup.md 9.9)."
+        )
     _say(f"The CNAME {domain} points at {target}, DNS only: {done}.")
     return 0
 

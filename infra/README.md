@@ -1257,15 +1257,22 @@ bootstrap and the deploy-role stack himself (D43, D48), as each instance's owner
   the target, DNS only (`proxied: false`,
   `ttl: 1`, Cloudflare's automatic TTL). **It MUST touch no other record**: when the name holds a
   record of another type, or more than one CNAME, it writes nothing and fails the job.
+  **The record it creates carries the setup command's mark** (D195, 1), the comment
+  `itinerarywatch <domain>`, from the instance's `domain`, so that `teardown` deletes it; a record
+  already of the wanted target, proxy and TTL that carries no comment is given it, and nothing else
+  of it is changed. **It MUST NEVER replace a comment it did not write** (D196, 1): such a record
+  with a comment of the owner's is left unmarked, with a `::notice::` that does not repeat the
+  comment, and `teardown` leaves it.
   - **It skips with a `::notice::`, and the job succeeds**, when the stack has no custom domain (an
     `apiCertificateId` of `null`), when the secret `CLOUDFLARE_API_TOKEN` is not set, or when the
     instance's `cloudflareZoneId` is `null`, for DNS not on Cloudflare. **It fails, naming it, when
-    `ITINERARYWATCH_INSTANCE` or its `cloudflareZoneId` is missing or malformed. A failed Cloudflare
-    call fails the job**: an HTTP error, `success` not true, an answer that is not JSON, a
-    connection error or a 30-second timeout.
+    `ITINERARYWATCH_INSTANCE`, its `cloudflareZoneId` or its `domain` is missing or malformed. A
+    failed Cloudflare call fails the job**: an HTTP error, `success` not true, an answer that is
+    not JSON, a connection error or a 30-second timeout.
   - **It MUST NOT print the token or any of Cloudflare's answers**: its log names the record, its
-    target and whether it was created, updated or already right, and a failure only the call and its
-    HTTP status. The token reaches it through the step's environment only.
+    target and whether it was created, updated, marked, already right or left unmarked, and a
+    failure only the call and its HTTP status. The token reaches it through the step's environment
+    only.
   - **No agent MAY hold, read, print or ask for the token, and no request to Cloudflare MAY be made
     from an agent's machine** (D116): `tests/test_api_cname.py` serves Cloudflare's answers from a
     local server, and `tests/test_workflows.py` pins the step.
@@ -1490,6 +1497,22 @@ is its design.
   Clerk holds one pending or accepted for the address. The users and the invitations are each read
   once, 500 at most, and a full list stops the stage with exit 3. **No Clerk id and no address is
   printed, and the address is never on a command line** (D92, D184, D191).
+- **`teardown`** (`itinerarywatch_setup/teardown_*.py`, E0.10-T03-S02) undoes the setup in
+  [docs/setup.md](../docs/setup.md) section 9's order, one module a step: Actions off on the fork;
+  the application stack, deleted and waited on with no fallback (D162), then the log groups named
+  for its resources (D192); the data table; the certificate the `aws` stage recorded and the address
+  identity the `ses` stage recorded making; the deploy-role stack; the bootstrap, its bucket
+  emptied; the three policies; the DNS records carrying the command's mark and this instance's
+  Worker (D179, 5), deleted with the deploy's own Workers token, rolled or made again (D190); this
+  domain's four tokens, which needs the "Create additional tokens" token again; and the Clerk
+  application the `clerk` stage recorded. **Every step runs the `aws` stage's account guard first,
+  and refuses a saved file with no account** (D168); every delete is idempotent, so a stopped run is
+  run again. **The data table goes when it holds no item, or with `--delete-data`**; otherwise it is
+  left as it is, the later steps run, and the teardown ends with exit 3 (D190). What the owner
+  already deleted by hand, such as the fork or the zone, counts as undone (D195). Each stage's
+  record is removed once it is undone (D176); the account's id is kept, so the domain is set up in
+  another account only once the saved file is moved aside (D190). The fork and the AWS account stay
+  by hand, as section 9's 9.11 and 9.12 have them.
 - **It MUST run on the owner's own computer only, with the owner's own sign-ins** (D116, D167).
   **No agent MAY run it against anything real**, and its tests use fakes only
   (`tests/setup_fakes.py`). CI runs its help and its skeleton, which need no value and no

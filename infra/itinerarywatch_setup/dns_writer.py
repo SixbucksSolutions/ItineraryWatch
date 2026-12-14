@@ -303,25 +303,38 @@ class CloudflareDnsWriter:
             and _field(record, "type").upper() == TXT
         )
 
-    def delete_own_records(self, *, step: str) -> None:
+    def delete_own_records(self, *, step: str) -> int:
         """Delete every record whose comment is exactly the mark, and no other.
 
         The list is asked for by `comment.exact`, and each answer's comment is checked again
-        before its delete.
+        before its delete. A delete refused for a record no longer listed is a record already
+        gone, such as one the owner deleted meanwhile (E0.10-T03-S02).
+
+        Returns:
+            How many records it deleted.
 
         Raises:
             ProviderRefused: Cloudflare refused.
         """
         own_mark = self.mark
         records = self._records({"comment.exact": own_mark}, step=step)
+        deleted = 0
         for record in records:
             if record.get("comment") != own_mark:
                 continue
             record_id = self._id(record, step=step)
-            self.session.dns().delete(f"{self._records_path()}/{record_id}", step=step)
+            try:
+                self.session.dns().delete(f"{self._records_path()}/{record_id}", step=step)
+            except ProviderRefused:
+                listed = self._records({"comment.exact": own_mark}, step=step)
+                if any(each.get("id") == record_id for each in listed):
+                    raise
+                continue
+            deleted += 1
             self._context.out.line(
                 f"Deleted the record {_field(record, 'name')} {_field(record, 'type')}."
             )
+        return deleted
 
 
 def make_dns_writer(

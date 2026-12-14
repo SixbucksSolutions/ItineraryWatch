@@ -1,7 +1,10 @@
 """Tests of `scripts/api_cname.py`, the deploy's `api` CNAME step (E0.7-T04-S02, D116).
 
 Every Cloudflare answer is served by a local HTTP server on 127.0.0.1: no test reaches Cloudflare,
-and no token is real.
+and no token is real. The answers are those of Cloudflare's DNS records API: list
+(https://developers.cloudflare.com/api/resources/dns/subresources/records/methods/list/), create
+(.../records/methods/create/) and edit (.../records/methods/edit/), whose `PATCH` body MAY hold
+the record's `comment` alone, changing nothing else.
 """
 
 import importlib.util
@@ -12,6 +15,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
+
+from itinerarywatch_setup import dns_writer
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -111,6 +116,8 @@ INSTANCE = json.dumps({"domain": "example.com", "cloudflareZoneId": ZONE})
 NULL_ZONE = json.dumps({"domain": "example.com", "cloudflareZoneId": None})
 ENVIRONMENT = {"CLOUDFLARE_API_TOKEN": TOKEN, "ITINERARYWATCH_INSTANCE": INSTANCE}
 WANTED = {"type": "CNAME", "name": DOMAIN, "content": TARGET, "proxied": False, "ttl": 1}
+# The setup command's mark for the instance's domain, `example.com` (D195, 1).
+MARK = "itinerarywatch example.com"
 
 
 def _run(
@@ -138,7 +145,11 @@ def test_no_record_is_created(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     assert listing[0] == "GET"
     assert listing[1] == f"/client/v4/zones/{ZONE}/dns_records?name={DOMAIN}&per_page=100"
     assert listing[3] == f"Bearer {TOKEN}"
-    assert creation[:3] == ("POST", f"/client/v4/zones/{ZONE}/dns_records", WANTED)
+    assert creation[:3] == (
+        "POST",
+        f"/client/v4/zones/{ZONE}/dns_records",
+        WANTED | {"comment": MARK},
+    )
 
 
 @pytest.mark.parametrize(
@@ -172,11 +183,89 @@ def test_a_wrong_record_is_updated(
 def test_a_right_record_is_left_alone(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], api: str
 ) -> None:
-    """Nothing is written when the record is already right, in any case of its target."""
-    Stub.replies = {"GET": _listed(_record(content=TARGET.upper()))}
+    """Nothing is written when the record is already right and marked, in any case of its target."""
+    Stub.replies = {"GET": _listed(_record(content=TARGET.upper(), comment=MARK))}
     status, text = _run(tmp_path, capsys, api)
     assert (status, text.endswith(": already right.\n")) == (0, True)
     assert [call[0] for call in Stub.calls] == ["GET"]
+
+
+@pytest.mark.parametrize("comment", [None, ""])
+def test_a_right_record_without_a_comment_gains_the_mark_and_nothing_else(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], api: str, comment: str | None
+) -> None:
+    """D195 (1): a record of exactly the wanted content, uncommented, gets the comment alone."""
+    Stub.replies = {
+        "GET": _listed(_record(comment=comment)),
+        "PATCH": (200, {"success": True, "result": _record(comment=MARK)}),
+    }
+    status, text = _run(tmp_path, capsys, api)
+    assert (status, text.endswith(": marked.\n")) == (0, True)
+    assert Stub.calls[1][:3] == (
+        "PATCH",
+        f"/client/v4/zones/{ZONE}/dns_records/{RECORD_ID}",
+        {"comment": MARK},
+    )
+    assert len(Stub.calls) == 2  # noqa: PLR2004 - The list, then the one patch.
+
+
+@pytest.mark.parametrize("comment", [BODY_MARK, "itinerarywatch other.example.com"])
+def test_a_right_record_with_an_owners_comment_is_left_unmarked_with_a_notice(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], api: str, comment: str
+) -> None:
+    """D196 (1): nothing is written, the comment survives, and the notice does not repeat it."""
+    Stub.replies = {"GET": _listed(_record(comment=comment))}
+    status, text = _run(tmp_path, capsys, api)
+    assert status == 0
+    assert [call[0] for call in Stub.calls] == ["GET"]
+    (notice, done) = text.splitlines()
+    assert notice.startswith("::notice::")
+    assert "not marked" in notice
+    assert comment not in text
+    assert done.endswith(": left unmarked.")
+
+
+def test_a_wrong_record_keeps_an_owners_comment(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], api: str
+) -> None:
+    """The update of a record of other content sends no `comment`, so the owner's survives."""
+    Stub.replies = {
+        "GET": _listed(_record(content="d-old.execute-api.eu-west-1.amazonaws.com")),
+        "PATCH": (200, {"success": True, "result": _record()}),
+    }
+    status, text = _run(tmp_path, capsys, api)
+    assert (status, text.endswith(": updated.\n")) == (0, True)
+    body = Stub.calls[1][2]
+    assert body == WANTED
+    assert "comment" not in body
+
+
+def test_the_mark_is_the_setup_commands() -> None:
+    """The script imports nothing of infra/, so its mark is pinned to the DNS writer's here."""
+    assert cname.MARK == dns_writer.MARK
+    assert cname.MARK.format(domain="example.com") == dns_writer.mark("example.com") == MARK
+
+
+@pytest.mark.parametrize(
+    "instance",
+    [
+        json.dumps({"cloudflareZoneId": ZONE}),
+        json.dumps({"cloudflareZoneId": ZONE, "domain": "Example.com"}),
+        json.dumps({"cloudflareZoneId": ZONE, "domain": 7}),
+    ],
+)
+def test_a_domain_missing_or_not_a_host_name_fails_before_any_call(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], api: str, instance: str
+) -> None:
+    """Without the domain there is no mark to write: refused by name, nothing called."""
+    environment = {"CLOUDFLARE_API_TOKEN": TOKEN, "ITINERARYWATCH_INSTANCE": instance}
+    status, text = _run(tmp_path, capsys, api, environment)
+    assert (status, text.startswith("::error::"), "domain" in text, Stub.calls) == (
+        1,
+        True,
+        True,
+        [],
+    )
 
 
 @pytest.mark.parametrize(

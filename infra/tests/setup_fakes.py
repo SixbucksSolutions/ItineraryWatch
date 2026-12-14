@@ -426,10 +426,12 @@ class FakeDnsWriter:
         own = self.records.get((name, "TXT"))
         return (*self.others.get(name, []), *([own[1]] if own is not None else []))
 
-    def delete_own_records(self, *, step: str) -> None:
-        """Record the delete, and forget every record."""
+    def delete_own_records(self, *, step: str) -> int:
+        """Record the delete, forget every record, and return how many there were."""
         self.deletes.append(step)
+        deleted = len(self.records)
         self.records.clear()
+        return deleted
 
     def factory(self, context: Context) -> FakeDnsWriter:
         """Return this writer, as `World.dns_writer_factory` would make one."""

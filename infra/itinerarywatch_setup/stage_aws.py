@@ -202,11 +202,13 @@ def _idempotency_token(domain: str, forgotten: str | None = None) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:_IDEMPOTENCY_TOKEN_LENGTH]
 
 
-def _policy_arn(account: str, name: str) -> str:
+def policy_arn(account: str, name: str) -> str:
+    """Return the ARN of the account's customer-managed policy `name`."""
     return f"arn:aws:iam::{account}:policy/{name}"
 
 
-def _toolkit_stack(context: Context) -> str:
+def toolkit_stack(context: Context) -> str:
+    """Return the name of the bootstrap's stack, `CDKToolkit-<qualifier>`."""
     return f"{TOOLKIT_STACK_PREFIX}{context.values.bootstrap_qualifier}"
 
 
@@ -219,7 +221,7 @@ def _profile_words(context: Context) -> str:
     return f"the profile {profile}" if profile else "the default profile"
 
 
-def _stack(cloudformation: CloudFormationClient, name: str) -> StackTypeDef | None:
+def find_stack(cloudformation: CloudFormationClient, name: str) -> StackTypeDef | None:
     """Return the stack named `name`, or `None` when there is none or it is deleted.
 
     Raises:
@@ -238,7 +240,7 @@ def _stack(cloudformation: CloudFormationClient, name: str) -> StackTypeDef | No
     return None
 
 
-def _policy_exists(iam: IAMClient, arn: str) -> bool:
+def policy_exists(iam: IAMClient, arn: str) -> bool:
     """Say whether the policy `arn` exists.
 
     Raises:
@@ -379,13 +381,13 @@ class AwsStage:
             found.extend(
                 f"the policy {name}"
                 for name in POLICY_NAMES
-                if _policy_exists(iam, _policy_arn(account, name))
+                if policy_exists(iam, policy_arn(account, name))
             )
             cloudformation = aws.cloudformation()
             found.extend(
                 f"the stack {name}"
                 for name in (DEPLOY_ROLE_STACK_NAME, APP_STACK_NAME)
-                if _stack(cloudformation, name) is not None
+                if find_stack(cloudformation, name) is not None
             )
             if _table_exists(context, DATA_TABLE_NAME):
                 found.append(f"the table {DATA_TABLE_NAME}")
@@ -451,7 +453,7 @@ class AwsStage:
     def plan(self, context: Context) -> list[str]:
         """Return what `run` would do, one line each, calling no provider."""
         values = context.values
-        toolkit = _toolkit_stack(context)
+        toolkit = toolkit_stack(context)
         profile = _profile_words(context)
         return [
             (
@@ -517,7 +519,7 @@ class AwsStage:
         iam = context.providers.aws.iam()
         with _refusals(STEP_POLICIES):
             for name, document in documents.items():
-                arn = _policy_arn(account, name)
+                arn = policy_arn(account, name)
                 try:
                     answer = iam.get_policy(PolicyArn=arn)
                 except ClientError as error:
@@ -581,11 +583,11 @@ class AwsStage:
         """
         values = context.values
         qualifier = values.bootstrap_qualifier
-        toolkit = _toolkit_stack(context)
-        execution = [_policy_arn(account, CFN_EXEC_POLICY_NAME)]
-        execution.append(_policy_arn(account, CFN_EXEC_2_POLICY_NAME))
+        toolkit = toolkit_stack(context)
+        execution = [policy_arn(account, CFN_EXEC_POLICY_NAME)]
+        execution.append(policy_arn(account, CFN_EXEC_2_POLICY_NAME))
         with _refusals(STEP_BOOTSTRAP):
-            stack = _stack(context.providers.aws.cloudformation(), toolkit)
+            stack = find_stack(context.providers.aws.cloudformation(), toolkit)
         if stack is not None:
             status = stack.get("StackStatus", "")
             parameters = _parameters(stack)
@@ -636,7 +638,7 @@ class AwsStage:
         aws = context.providers.aws
         with _refusals(STEP_OIDC_PROVIDER):
             cloudformation = aws.cloudformation()
-            if _stack(cloudformation, DEPLOY_ROLE_STACK_NAME) is not None:
+            if find_stack(cloudformation, DEPLOY_ROLE_STACK_NAME) is not None:
                 types: list[str] = []
                 token: str | None = None
                 while True:
@@ -685,7 +687,7 @@ class AwsStage:
             DEPLOY_ROLE_STACK_NAME,
             "--exclusively",
             "--toolkit-stack-name",
-            _toolkit_stack(context),
+            toolkit_stack(context),
             "--require-approval",
             "never",
         ]
@@ -699,7 +701,7 @@ class AwsStage:
         for printed in _DEPLOY_ROLE_PRINTED.finditer(f"{result.stdout}\n{result.stderr}"):
             _check_role_account(context, account, printed["arn"])
         with _refusals(STEP_DEPLOY_ROLE):
-            stack = _stack(context.providers.aws.cloudformation(), DEPLOY_ROLE_STACK_NAME)
+            stack = find_stack(context.providers.aws.cloudformation(), DEPLOY_ROLE_STACK_NAME)
         outputs = {
             output.get("OutputKey", ""): output.get("OutputValue", "")
             for output in (stack.get("Outputs", []) if stack is not None else [])
@@ -925,14 +927,14 @@ class AwsStage:
     def _missing_policy(self, context: Context, account: str) -> str | None:
         iam = context.providers.aws.iam()
         for name in POLICY_NAMES:
-            if not _policy_exists(iam, _policy_arn(account, name)):
+            if not policy_exists(iam, policy_arn(account, name)):
                 return f"The policy {name} does not exist."
         return None
 
     def _missing_stack(self, context: Context) -> str | None:
         cloudformation = context.providers.aws.cloudformation()
-        for name in (_toolkit_stack(context), DEPLOY_ROLE_STACK_NAME):
-            stack = _stack(cloudformation, name)
+        for name in (toolkit_stack(context), DEPLOY_ROLE_STACK_NAME):
+            stack = find_stack(cloudformation, name)
             if stack is None:
                 return f"The stack {name} does not exist."
             status = stack.get("StackStatus", "")

@@ -182,7 +182,12 @@ def _check_admin(context: Context) -> Fork:
 # ---- What `run` and `state` read -------------------------------------------------------------
 
 
-def _actions_enabled(gh: Gh, fork: Fork) -> bool:
+def actions_enabled(gh: Gh, fork: Fork) -> bool:
+    """Say whether Actions are on for the fork, reading `actions/permissions`.
+
+    Raises:
+        ProviderRefused: GitHub refused, or its answer lacks `enabled`.
+    """
     answer = _mapping(
         gh.api(_path(fork, "actions/permissions"), step=ACTIONS_STEP),
         ACTIONS_STEP,
@@ -490,7 +495,7 @@ class GithubStage:
     def _first_not_done(self, context: Context) -> str | None:
         gh = context.providers.gh
         fork = read_fork(context)
-        if not _actions_enabled(gh, fork):
+        if not actions_enabled(gh, fork):
             return f"Actions are off on {fork.full_name}."
         gap = _workflow_gap(_workflows(gh, fork), fork)
         if gap is not None:
@@ -506,7 +511,7 @@ class GithubStage:
 
     def _switch_actions_on(self, context: Context, fork: Fork) -> None:
         gh = context.providers.gh
-        if not _actions_enabled(gh, fork):
+        if not actions_enabled(gh, fork):
             gh.api(
                 _path(fork, "actions/permissions"),
                 method="PUT",

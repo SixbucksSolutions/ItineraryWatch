@@ -89,6 +89,8 @@ class Context:
         monotonic: The clock a stage measures its waits by, in seconds.
         dns_writer_factory: What makes the DNS writer, or `None` for `dns_writer`'s, by
             `lookup.py`'s convention.
+        deferred: The refusals a teardown step leaves for the end of the run, so that the steps
+            after it still run (D190): `run_teardown` raises the first once every step has run.
     """
 
     values: OwnerValues
@@ -101,6 +103,7 @@ class Context:
     sleep: Callable[[float], None] = time.sleep
     monotonic: Callable[[], float] = time.monotonic
     dns_writer_factory: DnsWriterFactory | None = None
+    deferred: list[CommandError] = field(default_factory=list)
     _dns_writer: DnsWriter | None = field(default=None, init=False, repr=False)
 
     def save(self) -> None:
@@ -512,21 +515,36 @@ def run_status(context: Context, stages: Sequence[Stage]) -> list[StageReport]:
     return reports
 
 
-def run_teardown(context: Context, steps: Sequence[TeardownStep], *, delete_data: bool) -> None:
+def kept_account_line(context: Context) -> str:
+    """Return the teardown's last line: the saved file keeps the account's id (D190, 2)."""
+    return (
+        f"The saved file {context.saved_path} keeps the AWS account's id, so the teardown can run"
+        f" again; {context.values.domain} can be set up again only in that account. To set it up"
+        " in another account, move that file aside first."
+    )
+
+
+def run_teardown(context: Context, steps: Sequence[TeardownStep], *, delete_data: bool) -> str:
     """Run `teardown`: each step in order, each idempotent (docs/epics/v0.10.md, "`teardown`").
 
     The account guard and each step are E0.10-T03-S02's; this frame runs the steps it is given.
-    **E0.10-T03-S02 MUST clear each stage's `finished` record as the teardown undoes it**, so
-    that the locked values (D175) are free again once the instance is gone.
+    **Each step removes a stage's record once that stage is undone** (D176, `undo.forget_stage`),
+    so that the locked values (D175) are free again once the instance is gone. **A refusal a step
+    defers** (`Context.deferred`, D190) reports that step not done, with the refusal's words, and
+    is raised once every step has run and the saved file is saved.
 
     Args:
         context: The run's context.
         steps: The steps, in order.
         delete_data: Whether the data table MAY be deleted while it holds items.
 
+    Returns:
+        The run's last line, `kept_account_line`'s (D190, 2); empty for a dry run.
+
     Raises:
         CheckRefused: A locked value changed (D175).
-        CommandError: The first error of a step, which stops the run.
+        CommandError: The first error of a step, which stops the run; else the first refusal a
+            step deferred, once every step has run.
     """
     context.delete_data = delete_data
     check_locked(context.values, context.saved)
@@ -536,11 +554,22 @@ def run_teardown(context: Context, steps: Sequence[TeardownStep], *, delete_data
             for line in step.plan(context):
                 context.out.line(f"  {line}")
         context.out.line("Dry run: nothing was changed or saved.")
-        return
+        return ""
     _record_values(context)
     try:
         for step in steps:
+            deferred = len(context.deferred)
             step.run(context)
-            context.out.stage(StageReport(step.name, StageState.DONE))
+            if len(context.deferred) > deferred:
+                # It left something on purpose: not done, with the refusal it deferred (D190).
+                left = str(context.deferred[-1])
+                context.out.stage(StageReport(step.name, StageState.NOT_DONE, left))
+            else:
+                context.out.stage(StageReport(step.name, StageState.DONE))
     finally:
         context.save()
+    if context.deferred:
+        # A step that left something on purpose, such as the data table without --delete-data,
+        # ends the run with its refusal once every later step has run (D190).
+        raise context.deferred[0]
+    return kept_account_line(context)
