@@ -89,6 +89,8 @@ class Context:
         monotonic: The clock a stage measures its waits by, in seconds.
         dns_writer_factory: What makes the DNS writer, or `None` for `dns_writer`'s, by
             `lookup.py`'s convention.
+        deferred: The refusals a teardown step leaves for the end of the run, so that the steps
+            after it still run (D190): `run_teardown` raises the first once every step has run.
     """
 
     values: OwnerValues
@@ -101,6 +103,7 @@ class Context:
     sleep: Callable[[float], None] = time.sleep
     monotonic: Callable[[], float] = time.monotonic
     dns_writer_factory: DnsWriterFactory | None = None
+    deferred: list[CommandError] = field(default_factory=list)
     _dns_writer: DnsWriter | None = field(default=None, init=False, repr=False)
 
     def save(self) -> None:
@@ -516,8 +519,9 @@ def run_teardown(context: Context, steps: Sequence[TeardownStep], *, delete_data
     """Run `teardown`: each step in order, each idempotent (docs/epics/v0.10.md, "`teardown`").
 
     The account guard and each step are E0.10-T03-S02's; this frame runs the steps it is given.
-    **E0.10-T03-S02 MUST clear each stage's `finished` record as the teardown undoes it**, so
-    that the locked values (D175) are free again once the instance is gone.
+    **Each step removes a stage's record once that stage is undone** (D176, `undo.forget_stage`),
+    so that the locked values (D175) are free again once the instance is gone. **A refusal a step
+    defers** (`Context.deferred`, D190) is raised once every step has run.
 
     Args:
         context: The run's context.
@@ -526,7 +530,8 @@ def run_teardown(context: Context, steps: Sequence[TeardownStep], *, delete_data
 
     Raises:
         CheckRefused: A locked value changed (D175).
-        CommandError: The first error of a step, which stops the run.
+        CommandError: The first error of a step, which stops the run; else the first refusal a
+            step deferred, once every step has run.
     """
     context.delete_data = delete_data
     check_locked(context.values, context.saved)
@@ -544,3 +549,7 @@ def run_teardown(context: Context, steps: Sequence[TeardownStep], *, delete_data
             context.out.stage(StageReport(step.name, StageState.DONE))
     finally:
         context.save()
+    if context.deferred:
+        # A step that left something on purpose, such as the data table without --delete-data,
+        # ends the run with its refusal once every later step has run (D190).
+        raise context.deferred[0]
