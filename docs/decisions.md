@@ -4225,9 +4225,12 @@ table and the flag**, so that keeping the data never leaves the rest of the inst
    body on standard input, merging with what the metadata holds. **No invitation is sent**, and the
    stage finishes. A pending invitation to that address is not sent again. This is the epic's
    intent, that the owner's admin address is the admin, done without a step left over by hand.
-2. **Looking up the user and the invitations, the stage asks Clerk for that one address** where the
-   query needs no character a Windows `.cmd` argument refuses, and else reads the lists once, as
-   built.
+2. **Looking up the user and the invitations, the stage reads each list once, 500 at most, and
+   matches the address in code**, so that the address never goes on a command line, where the
+   owner's process list would show it (amended the same evening: this first said to ask Clerk for
+   the one address, which `clerk api` takes only in its path). **A list that comes back full stops
+   the stage with exit 3**, saying the application holds too many to check, rather than missing
+   the user.
 3. **A name another story uses MUST be public**: `stage_aws.py` and `stage_clerk.py` give public
    names to the account guard and the CLI call that `ses`, `deploy` and `teardown` use, rather than
    those stories reaching for private ones with `noqa: SLF001`. E0.10-T03-S01 adds them, and
