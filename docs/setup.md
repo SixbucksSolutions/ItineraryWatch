@@ -1,0 +1,610 @@
+# Setting up an instance
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+**This guide sets up a new ItineraryWatch instance with one command**, `uv run itinerarywatch
+setup`, and tears it down with another, `uv run itinerarywatch teardown` (D161, D167). The command
+runs on your own computer, with your own sign-ins, and does every step a person need not do. **Its
+sections MUST be followed in order**: section 1's hand steps come first, then section 2's command;
+section 3 says what to do when it stops, section 4 what is left once it is done, and section 5 how
+to tear the instance down.
+
+- **The command is proved on Terry's accounts only** (D171): his AWS Organization and a new member
+  account of it, his Cloudflare account, his Clerk workspace on a paid plan, and his GitHub
+  account. **A fork whose accounts differ MAY need work of its own**: where a provider refuses for
+  want of a plan, a quota or an access, the command stops with the provider's own words and the
+  step it was on, and has no fallback.
+- **It needs Node on your computer** (section 1.1): its `npx` runs the pinned CDK CLI and Clerk's
+  pinned CLI.
+- **What stays by hand**, and is named where it falls: making the accounts and the domain's zone
+  (section 1); signing in to `aws`, `gh` and Clerk, as `npx --yes clerk@4.7.1 auth login` (section
+  1.6); creating Cloudflare's "Create additional tokens" token, then deleting it (sections 1.7 and
+  5.3); clicking SES's verification link (section 3.2); and setting Clerk's redirect fallbacks
+  (section 4.1).
+- **`example.com` stands for the instance's domain throughout**, `api.example.com` for its API's
+  domain, and `example-owner/ItineraryWatch` for its fork. Put the instance's own in their place.
+- **Nothing the command prints or saves MAY be committed, or pasted into an issue, a pull request
+  or a message**: account ids, ARNs, tokens and email addresses (D92). The fork is public, so its
+  commits and its Actions logs are too.
+- **[`docs/setup-by-hand.md`](setup-by-hand.md) is the step-by-step guide the command replaces**,
+  kept until E0.10-T04's walk proves the command (D161). **[`infra/README.md`](../infra/README.md)
+  says why each piece is built as it is**, and its "The setup command (E0.10)" what each stage
+  does in detail.
+
+## 1. The hand steps
+
+### 1.1 The tools on your computer
+
+**These MUST be installed before section 2.** The command's `check` stage looks for `aws`, `gh` and
+`node`, and stops with exit 3 naming any that is missing.
+
+- **The AWS CLI**, version 2.
+- **Node.js** at the version in the repository's `.nvmrc`, with its `npx`.
+- **`uv`**, which installs the pinned Python and the command's packages.
+- **`git`**, and **the `gh` CLI**.
+
+**Check**, PowerShell and bash:
+
+```bash
+aws --version
+node --version
+gh --version
+uv --version
+```
+
+**Expect** each to print its version: `aws-cli/2.` and the rest, and `v` with Node's major version
+at least the one in `.nvmrc`.
+
+### 1.2 AWS: a member account of its own
+
+**The instance MUST have an AWS account of its own**: every resource it makes is named with the
+fixed prefix `itinerarywatch`, so one account holds at most one instance. The command refuses an
+account that already holds another instance's policies, stacks or table (D168).
+
+1. **In the AWS Organizations console of your organization's management account**: AWS accounts,
+   then Add an AWS account, then Create an AWS account, with a name and a root email address that
+   no other AWS account uses. **Expect** it listed as Active within a few minutes.
+2. **Configure an administrator profile for it**, with a name no profile on your computer has yet
+   (`aws configure list-profiles` lists them), such as `itinerarywatch-demo`: `aws configure set`
+   changes a profile that exists without asking. Through IAM Identity Center, or through the
+   `OrganizationAccountAccessRole` that Organizations makes in it, with `<management profile>` a
+   profile whose credentials are in the management account, PowerShell and bash:
+
+   ```bash
+   aws configure set role_arn arn:aws:iam::<new account id>:role/OrganizationAccountAccessRole --profile <profile>
+   aws configure set source_profile <management profile> --profile <profile>
+   aws configure set region <region> --profile <profile>
+   ```
+
+   **The command uses the profile given as `aws_profile` (section 2.1), else `AWS_PROFILE`**, so
+   set one of them to it.
+3. **Check it**, PowerShell and bash:
+
+   ```bash
+   aws sts get-caller-identity --profile <profile> --query Account --output text
+   ```
+
+   **Expect** the new account's 12-digit id. The command's first run records it in the saved file
+   (section 2.5), and every later run, the teardown included, MUST refuse any other account.
+4. **Check the account's Lambda concurrency, and ask for more now if it is low.** The stack
+   reserves concurrency for four functions, and Lambda keeps 100 unreserved, so **an account whose
+   limit is below 108 fails the first deploy**. A new account's limit MAY be as low as 10, and a
+   raise MAY take hours. PowerShell and bash:
+
+   ```bash
+   aws lambda get-account-settings --profile <profile> --region <region> --query AccountLimit.ConcurrentExecutions
+   ```
+
+   **Expect a number of at least 108.** If it prints less, ask for 1,000 now, PowerShell and bash:
+
+   ```bash
+   aws service-quotas request-service-quota-increase --service-code lambda --quota-code L-B99A9384 --desired-value 1000 --profile <profile> --region <region>
+   ```
+
+   **The command checks it too**, and stops every `setup` with exit 5 and this request until the
+   limit is at least 108 (section 3.2).
+
+**A standalone AWS account MAY be used instead of a member account**, but the command is proved
+with a member account only (D171).
+
+### 1.3 Cloudflare: an account and the domain
+
+1. **A Cloudflare account**, on its Free plan, at <https://dash.cloudflare.com/sign-up>. **Its name
+   MUST NOT hold an email address**, which Cloudflare gives a new account by default: a message from
+   Cloudflare's API could print it into the fork's public deploy log
+   ([`web/README.md`](../web/README.md#how-it-deploys)). Rename it in Manage Account, then General,
+   then Account details, if it does.
+2. **The domain, as a zone in that account.** Register it with Cloudflare Registrar (Domain
+   Registration, then Register Domains), which makes the zone; or add a domain registered elsewhere
+   as a zone (Add a domain, then the Free plan), **turn DNSSEC off at its registrar if it is on,
+   and change its nameservers there to the two Cloudflare names shown**. **Expect** the zone to show
+   Active, usually within minutes and at most a day.
+3. **The zone MUST be in exactly one of your Cloudflare accounts**: the command stops with exit 3
+   when it sees the zone in none, or in more than one. A zone moved from another account SHOULD be
+   deleted there once it is Active here.
+4. **The apex MUST hold no A, AAAA or CNAME record**: the web app's Worker takes the domain itself
+   as its custom domain, and the deploy replaces such a record with no prompt
+   ([`web/README.md`](../web/README.md#a-record-already-at-the-zones-apex)). In the zone, DNS, then
+   Records: **expect no record of those types named `example.com`**; delete any, such as a parking
+   record. MX and TXT records there are not affected.
+5. **One Cloudflare account MAY hold more than one instance, each with a Worker name of its own**
+   (D169), its `web_worker_name` (section 2.1); the default is `itinerarywatch-web`. The command
+   refuses, with exit 3, a Worker of that name that is not this instance's.
+
+### 1.4 Clerk: an account
+
+**Make a Clerk account** at <https://dashboard.clerk.com/sign-up>, or use the workspace you have.
+**The command makes the instance's own Clerk application**, named `ItineraryWatch example.com`,
+and its production instance on the domain (D114, D180): **each instance MUST have a new
+application of its own**, never one another instance uses.
+
+- **The command is proved on a workspace on a paid plan** (D170). **Whether Clerk's free plan,
+  Hobby, allows invite-only sign-up is not proved**; if it does not, Pro is the fallback, and an
+  instance MUST NOT run with open sign-up instead.
+- **Clerk's Platform API, which its CLI calls, is in private beta** (D165): if it refuses the
+  workspace, the command stops with exit 6 and Clerk's words.
+- **More than one application named `ItineraryWatch example.com` stops the command with exit 3**:
+  rename all but one in Clerk's dashboard.
+
+### 1.5 GitHub: an account and the fork
+
+1. **Fork the upstream repository, `SixbucksSolutions/ItineraryWatch`**, into the account or
+   organization that will own the instance, and clone it, PowerShell and bash:
+
+   ```bash
+   gh repo fork SixbucksSolutions/ItineraryWatch --clone
+   cd ItineraryWatch
+   gh repo set-default example-owner/ItineraryWatch
+   ```
+
+   **Expect** a new public repository, `example-owner/ItineraryWatch`, a clone of it whose `origin`
+   is the fork, and `gh` saying the fork is the default repository. Add `--org <organization>` to
+   fork into an organization. **The command reads the fork from the clone's `origin`**, and
+   refuses with exit 3 an `origin` that is the upstream or is not a fork.
+2. **The fork's `main` MUST hold the `deploy.yml` that has `workflow_dispatch`**, or the command's
+   dispatch of the first deploy is refused with HTTP 422: a fork made from the upstream as it is
+   now has it. **Check**, from the clone, PowerShell and bash:
+
+   ```bash
+   git grep -c "workflow_dispatch:" origin/main -- .github/workflows/deploy.yml
+   ```
+
+   **Expect** `origin/main:.github/workflows/deploy.yml:1`. If it prints nothing, bring the fork's
+   `main` up to date with the upstream first, such as with "Sync fork" on the fork's page.
+3. **Click the button on the fork's Actions tab**, "I understand my workflows, go ahead and enable
+   them": GitHub lists a fork's workflows only once it is clicked. The command switches the
+   workflows on itself, but stops with exit 5 and says to click it when GitHub lists no
+   `deploy.yml` yet (section 3.2).
+
+### 1.6 The sign-ins
+
+**The command uses the sign-ins you hold**, and never asks for a password or a key:
+
+1. **AWS**: the profile of section 1.2, signed in, such as with `aws sso login --profile <profile>`
+   for IAM Identity Center. Section 1.2's step 3 is the check.
+2. **GitHub**: `gh auth login`, as the fork's owner or an administrator of it, with the `repo`
+   scope. **Check**, PowerShell and bash:
+
+   ```bash
+   gh auth status
+   ```
+
+   **Expect** it to say you are logged in, with `repo` among the token's scopes. If `repo` is
+   missing, `gh auth refresh --scopes repo` adds it.
+3. **Clerk**: its CLI, pinned at the version the command runs (D182), PowerShell and bash:
+
+   ```bash
+   npx --yes clerk@4.7.1 auth login
+   ```
+
+   **Expect** a browser window to sign in to Clerk; the CLI keeps the sign-in in your operating
+   system's keyring, so it holds across runs. The command's `check` stage is its check: a CLI not
+   signed in, or whose sign-in expired, stops it with exit 5 and this line.
+
+### 1.7 The Cloudflare token
+
+**The command needs one Cloudflare token, which you make by hand from the "Create additional
+tokens" template** (D168): with it, the command mints the narrow tokens it and the deploy need,
+each limited to the instance's zone or account, and puts the deploy's two into the fork's secrets,
+so that no token's value is ever shown.
+
+1. **Make it**: in Cloudflare's dashboard, My Profile, then API Tokens, then Create Token, then the
+   **Create additional tokens** template, then Continue to summary, then Create Token. **Expect**
+   its value, shown once.
+2. **Give it to the command in the environment variable `ITINERARYWATCH_CLOUDFLARE_TOKEN`, or at
+   the command's hidden prompt**, `Cloudflare token (from the dashboard's Create additional tokens
+   template):`, which it shows when the variable is not set. **It MUST NOT be given as a flag or
+   written into the values file** (D168, D175), and it MUST NOT be kept anywhere else: the command
+   holds it in memory only. To set the variable without echoing it, PowerShell:
+
+   ```powershell
+   $env:ITINERARYWATCH_CLOUDFLARE_TOKEN = Read-Host -MaskInput "Token"
+   ```
+
+   Bash:
+
+   ```bash
+   read -rsp "Token: " ITINERARYWATCH_CLOUDFLARE_TOKEN && export ITINERARYWATCH_CLOUDFLARE_TOKEN
+   ```
+
+3. **Check**: the `cloudflare` stage's own check verifies it, and stops with exit 3 if it is not
+   active.
+4. **Once the whole setup is done, you MUST delete it**, in My Profile, then API Tokens: Cloudflare
+   warns that it "can create tokens with access to any of a user's resources". The command says so
+   when its `cloudflare` stage is done. **The teardown needs one again** (section 5.1), made the same
+   way and deleted after it.
+
+### 1.8 What each account costs
+
+**AWS's figures are estimates**: an instance used by a family checks a few searches a day and serves
+a handful of visits a month (D83), and its AWS cost is expected to stay within cents a month, much
+of it inside the free tiers. [`docs/setup-by-hand.md`](setup-by-hand.md#16-what-each-account-costs)
+gives each service's price and its source.
+
+| Account | Plan | What it costs | Source |
+| --- | --- | --- | --- |
+| AWS | Pay as you go | An estimate of well under $1 a month at a family's use | <https://aws.amazon.com/lambda/pricing/> and the other services' pages |
+| Cloudflare | Free | $0 a month for the zone, its DNS and the web app's Worker, whose static assets are served free | <https://www.cloudflare.com/plans/network-cdn/>, <https://developers.cloudflare.com/workers/platform/pricing/> |
+| The domain | Cloudflare Registrar, at cost | About $10 a year, by its top-level domain | <https://www.cloudflare.com/plans/network-cdn/> |
+| Clerk | Hobby, or Pro | Hobby is $0; Pro is $25 a month, or $20 a month billed annually (section 1.4) | <https://clerk.com/pricing> |
+| GitHub | Free | $0; Actions minutes are free for public repositories, as the fork is | <https://github.com/pricing> |
+| Google Cloud | Optional | Only for Google sign-in (section 4.6); not priced here | |
+
+**Prices are the providers' as read on 2026-12-07, and change.** **The time the command aims at is
+under 30 minutes of yours for the setup and 10 for the teardown** (D170), with the command, not
+you, waiting on DNS, the certificates and Clerk; E0.10-T04's walk measures it.
+
+## 2. The command
+
+### 2.1 The values file
+
+**An instance is set up from a few values**, from flags, from a JSON file given with `--values`,
+or both (D167). Print a file to fill in, from `infra/` of the clone, PowerShell and bash:
+
+```bash
+cd infra
+uv run itinerarywatch values --skeleton
+```
+
+**Expect** this, which you save outside the clone, such as `~/itinerarywatch-values.json`, with
+the three required values filled in:
+
+```json
+{
+  "domain": "<required>",
+  "admin_email": "<required>",
+  "aws_region": "<required>",
+  "api_subdomain": "api",
+  "sender_name": "summaries",
+  "check_time": "09:00",
+  "bootstrap_qualifier": "iwatch",
+  "web_worker_name": "itinerarywatch-web",
+  "aws_profile": null
+}
+```
+
+| Key | Flag | Required | Default | Holds |
+| --- | --- | --- | --- | --- |
+| `domain` | `--domain` | Yes | | The domain the web app is served at, a zone of section 1.3 |
+| `admin_email` | `--admin-email` | Yes | | The first admin's address, lower-cased (D164): the one SES verifies and Clerk invites as an admin |
+| `aws_region` | `--aws-region` | Yes | None | The AWS Region the instance runs in, such as `eu-west-1` |
+| `api_subdomain` | `--api-subdomain` | No | `api` | The API's subdomain of the domain |
+| `sender_name` | `--sender-name` | No | `summaries` | The local part of the address the summaries come from, at the domain; it needs no mailbox |
+| `check_time` | `--check-time` | No | `09:00` | The daily check's time, `HH:MM` in UTC, 11:45 at the latest |
+| `bootstrap_qualifier` | `--bootstrap-qualifier` | No | `iwatch` | The CDK bootstrap's qualifier |
+| `web_worker_name` | `--web-worker-name` | No | `itinerarywatch-web` | The web app's Worker's name (section 1.3) |
+| `aws_profile` | `--aws-profile` | No | `AWS_PROFILE`, else boto3's own | The AWS profile the command uses (section 1.2); not a value of the instance |
+
+- **A value comes from its flag, else the `--values` file, else the saved file (section 2.5), else
+  its default.** `domain` MUST come from a flag or the `--values` file, since it names the saved
+  file.
+- **No credential MAY be a value** (D168): the Cloudflare token is given as section 1.7 says.
+- **The command derives every other value of the instance** (D167): the zone's id, the fork's
+  keys, the certificate's id and Clerk's four values, into the 17 keys of the fork's variable
+  `ITINERARYWATCH_INSTANCE`, which no one edits by hand
+  ([`infra/README.md`](../infra/README.md#the-instances-values) says what each holds).
+- **`domain`, `aws_region`, `bootstrap_qualifier`, `api_subdomain` and `web_worker_name` are
+  locked once a stage has used them** (D175): a run that changes one stops with exit 3 and names
+  it. Changing one is `teardown` with the value it was set up with, then `setup` with the new.
+- **Check the values** with `uv run itinerarywatch values --values ~/itinerarywatch-values.json`:
+  **expect** them as JSON, resolved and checked, the defaults filled in, and the address in lower
+  case. A value that is wrong stops it with exit 2, naming its key.
+
+### 2.2 Run it
+
+**From `infra/` of the fork's clone**, with the profile and the token in place (sections 1.6 and
+1.7), PowerShell and bash:
+
+```bash
+uv run itinerarywatch setup --values ~/itinerarywatch-values.json
+```
+
+- **It runs `check`, then the six other stages in order** (section 2.3), printing a line for each
+  thing it does and `Stage <name>: done.` for each stage. **Expect its last line to be `Setup is
+  done.`**, and the exit code 0.
+- **When it stops**, its last lines say why and what to do, and its exit code is one of section
+  3.1's. **Do what it says, then run the same command again**: every stage is idempotent, so a run
+  again changes nothing that is already right and takes up where the last one stopped.
+- **One stage MAY be run alone**, as `uv run itinerarywatch setup <stage> --values <file>`: `check`
+  runs first, and a stage that needs an earlier one's record stops with exit 3 and names it.
+- **Every level has its help**: `uv run itinerarywatch --help`, `uv run itinerarywatch setup
+  --help`, and a stage's, such as `uv run itinerarywatch setup clerk --help`.
+
+### 2.3 The seven stages
+
+| Stage | What it does | What it MAY ask of you |
+| --- | --- | --- |
+| `check` | Looks for `aws`, `gh` and `node`, then runs every other stage's own checks: the sign-ins, the Cloudflare token, the AWS account and its Lambda limit, the zone, the fork and the Worker's name. It changes nothing but minting a read-only Cloudflare token for 15 minutes (D181) | Any sign-in, a missing tool, the Lambda limit (section 3.2) |
+| `cloudflare` | Finds the zone by name and its account; mints the deploy's two tokens, `itinerarywatch-dns example.com` and `itinerarywatch-workers example.com`, once each, and puts them into the fork's secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_WORKERS_TOKEN`, with `CLOUDFLARE_ACCOUNT_ID` | Deleting the "Create additional tokens" token once the whole setup is done |
+| `aws` | Records the account; creates the three scoped policies from `infra/policies/`, rendered for the region and the qualifier; bootstraps the region; deploys the deploy-role stack; makes API Gateway's service-linked role; requests the API's certificate, writes its validation record and waits for it to be issued | Nothing, past the Lambda limit |
+| `github` | Switches the fork's Actions and workflows on, makes its OIDC subject the immutable one and checks that it equals the deploy role's, case for case, and sets the secrets `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` | The Actions tab's button (section 1.5) |
+| `clerk` | Makes or finds the application `ItineraryWatch example.com` and its production instance on the domain; patches its configuration at once (email and password sign-in, invite-only sign-up, the session token's claims, D183); writes Clerk's DNS records; waits up to 20 minutes for its DNS, certificates and mail; records its four values | Its sign-in, "Deploy certificates", and the redirect fallbacks (section 4.1) |
+| `ses` | Makes `admin_email`, lower-cased, an SES identity, which SES emails a link to | Clicking SES's link (section 3.2) |
+| `deploy` | Sets `ITINERARYWATCH_INSTANCE` on the fork, checked as the deploy checks it; starts `deploy.yml` on `main` and watches it, up to 45 minutes; writes SES's three DKIM records, and `_dmarc` if the zone has none, and waits up to 30 minutes for SES; waits for the API to answer 401 and the web app 200; then makes `admin_email` the first admin, inviting it in Clerk with the admin's metadata, or marking its user an admin if it has one already (D191) | Accepting the invitation (section 4.2) |
+
+**Every DNS record the command writes is DNS only and carries the comment `itinerarywatch
+example.com`**, and it never changes or deletes a record without that comment (D186). **It prints
+no Clerk id and no token** (D184), and prints the account's id and the admin's address only to your
+own terminal, where its checks need you to compare them.
+
+### 2.4 `status`, `--dry-run` and `--output json`
+
+- **`uv run itinerarywatch status --values <file>`** runs `check`, then reads every stage and says
+  of each `done`, `not done` or `unknown`, with what is left. It changes nothing.
+- **`--dry-run`**, on `setup`, `status` or `teardown`, prints what each stage or step would do and
+  changes and saves nothing; it calls no provider and mints no token (D176, D181), so it needs no
+  sign-in. **Expect its last line to be `Dry run: nothing was changed or saved.`** `status
+  --dry-run` reads the saved file only, and names what each stage recorded by its keys, never its
+  values.
+- **`--output json`** prints one JSON object on standard output, whatever the outcome, with the
+  lines a person would have read in its `lines`, for an agent or a script; the exit codes are the
+  same. An agent MAY write the values, read the help and read the output, but **running the command
+  against an instance stays its owner's**, with the owner's own sign-ins (D116, D167).
+
+### 2.5 The saved file
+
+**Every run writes `~/.itinerarywatch/example.com.json`**, outside the clone: the values it was
+given, the AWS account's id the first run recorded, and what each stage made that a later stage
+or the teardown needs (ids, never a secret).
+
+- **It is yours, and MUST NOT be committed or shared** (D92): it holds the account's id.
+- **It MUST be kept until the teardown**: every later run reads it, and the teardown deletes only
+  what it records.
+- **A run with no `--domain` and no `--values` stops with exit 2** and lists the domains it holds
+  saved files for.
+
+## 3. What it may stop for
+
+### 3.1 The exit codes
+
+| Exit | Means | What to do |
+| --- | --- | --- |
+| 0 | Done | Nothing: what was asked is done |
+| 1 | An unexpected failure | Read the message; run the command again once. If it fails the same way, it is a fault in the command, to report with the message, its ids and addresses removed |
+| 2 | The command line or the values are wrong; nothing was changed | Fix the flag or the value the message names, then run again |
+| 3 | A check refused (section 3.4) | Do what the message says, then run again |
+| 4 | It waited on the outside world up to its limit (section 3.3) | Run the same command again later; it takes up from there |
+| 5 | It waits on you (section 3.2) | Do exactly what the message says, then run again |
+| 6 | A provider refused (section 3.5) | Read the provider's words and the step; fix the cause, then run again |
+
+### 3.2 What it waits on you for: exit 5
+
+| The step | What to do |
+| --- | --- |
+| The account's Lambda concurrency limit is below 108 (`aws`, in every `check`) | Ask for more with the `aws service-quotas request-service-quota-increase` command the message gives (section 1.2, step 4), and wait for AWS to grant it, which MAY take hours |
+| Clerk's CLI is not signed in, or its sign-in expired (`clerk`, `deploy`, the teardown) | Run `npx --yes clerk@4.7.1 auth login` and sign in in the browser (section 1.6) |
+| GitHub lists no `deploy.yml` for the fork (`github`) | Open the fork's Actions tab and click "I understand my workflows, go ahead and enable them" (section 1.5), then run `setup github` again |
+| SES has emailed a verification link to `admin_email` (`ses`) | Open the email and click its link within 24 hours. A link that lapsed is sent again from the identity's page in SES's console, Send verification email |
+| Clerk marks DNS records `manual_resolution_required` (`clerk`) | A record already in the zone is in the way: resolve each record the message names in the zone's DNS by hand |
+| Clerk's DNS is complete, but its certificates have not started (`clerk`) | In Clerk's dashboard, the production instance's Domains page, choose Deploy certificates if it is offered |
+| The session token's claims hold keys besides `email` and `admin` (`clerk`) | Remove the keys the message names in Clerk's dashboard, the production instance's Sessions page, Customize session token; sign-up is already invite-only by then |
+| The zone holds a `_dmarc` TXT record that is not a DMARC policy, or more than one DMARC policy (`clerk`, `deploy`) | Keep one record, starting `v=DMARC1`, or remove the one that is not a policy |
+
+**Clerk's redirect fallbacks are not an exit**: the `clerk` stage prints them as a line starting `By
+hand:`, and goes on (section 4.1).
+
+### 3.3 What it waits on the world for: exit 4
+
+**Each wait has a limit, and past it the command stops with exit 4 and says on what**: the API's
+certificate to be validated, Clerk's domain (20 minutes), the deploy's run (45 minutes, and a run
+still going is watched again, never started twice), SES's domain (30 minutes; SES MAY take up to 72
+hours), the API's 401 and the web app's 200 (10 minutes each), a stack being deleted in the
+teardown, and a provider that has not yet listed what it made. **Run the same command again later**.
+
+### 3.4 What a check refuses: exit 3
+
+**The message names what is wrong and what to do.** The ones an owner MAY meet:
+
+- **The command is not run from `infra/` of the fork's clone**, or the clone's `origin` is the
+  upstream, not a fork, or not the fork the `github` stage recorded.
+- **A sign-in fails**: AWS cannot sign in as the profile; `gh` is not signed in, lacks the `repo`
+  scope, or is not an administrator of the fork.
+- **The AWS account is not the one the saved file records, or holds another instance's resources**
+  (section 1.2). Switch the profile, or set the domain up in a new account (section 5.4).
+- **The Cloudflare token is not active**, the zone is in none of your accounts or in more than one,
+  two tokens have one of the command's names, or a token's name would be over Cloudflare's 120
+  characters, for a long domain.
+- **A Worker of `web_worker_name` is another instance's** (section 1.3): choose another name.
+- **A DNS record the command did not write is in the way** of one it needs: remove it, or choose
+  another value, such as `api_subdomain`.
+- **The deploy role's OIDC subject differs from GitHub's**: run `setup aws` again, which
+  redeploys the role from GitHub's own keys.
+- **The fork's `ITINERARYWATCH_INSTANCE` is another domain's, or cannot be read**: the stage never
+  replaces it. Run the command from this instance's own fork, or delete the variable by hand, as the
+  message says, if it is no other instance's.
+- **Clerk**: two or more applications named `ItineraryWatch example.com`; the recorded application
+  is gone from the signed-in account; or its production instance holds 500 users or invitations
+  or more, too many to look for the admin's address in (section 1.4).
+- **A locked value changed** (section 2.1), or the saved file is not one the command wrote.
+
+### 3.5 What a provider refuses: exit 6
+
+**The message holds the provider's own words and the step** (D171), with nothing the command adds
+to get round it. The ones with a known cause:
+
+- **The deploy's run failed**: the message names its failed job and step.
+  [`infra/README.md`](../infra/README.md#what-a-failed-deploy-means) says what each failure means.
+  **The first deploy MAY fail creating the checks queue's trigger**, while IAM propagates its role:
+  run the command again once.
+- **SES's DKIM status is `FAILED`**: a DKIM record is wrong or proxied, or SES stopped looking 72
+  hours after the identity was made because the records came later. In the zone's DNS, **check
+  that the three `_domainkey` CNAMEs are DNS only, the grey cloud, and name the targets the stack
+  `itinerarywatch-app`'s `DkimRecord` outputs give**, and fix any that is not; if they are right,
+  restart the domain's DKIM verification from its identity's page in SES's console. Then run the
+  command again.
+- **The API's certificate failed validation**: a run again requests a new one, and the old one is
+  named for you to delete.
+- **Clerk refuses for want of a plan or an access** (section 1.4), or the domain's certificates
+  failed.
+
+## 4. Once the command is done
+
+### 4.1 Clerk's redirect fallbacks
+
+**The `clerk` stage prints this, and it MUST be done by hand** (D180): Clerk's configuration has no
+field for it. In Clerk's dashboard, the production instance's Account Portal, Redirects tab, **set
+the three fallbacks, after sign-up, after sign-in and after a logo click, each to
+`https://example.com/`**. **Expect** each to show that address once saved.
+
+### 4.2 The first sign-in
+
+1. **Accept the invitation** Clerk emailed to `admin_email`: it opens the Account Portal at
+   `accounts.example.com`; sign up with a password and the code Clerk emails. **Expect** to land on
+   `https://example.com/`, signed in, with "New watch" and "Settings".
+2. **Expect `https://example.com/admin` to show the admin page**: the invitation carried the public
+   metadata `{"admin": true}` (D165). Anyone else, and anyone signed out, gets "Not found" there.
+3. **If Clerk already held a user with the address**, the command marked that user an admin
+   instead (D191): sign out of the web app and sign in again, and the token carries it within about
+   a minute.
+4. **Settings MAY store your time zone**, which your emails and the web app then use.
+
+### 4.3 The instance's privacy page
+
+**`web/src/pages/Privacy.svelte` is the upstream instance's privacy policy**, approved by its owner
+for that instance alone (D132, D134), and names its domain, region, services and contact. **A fork
+MAY serve it while its owner is its only user, and MUST replace it with its own before anyone else
+is invited, and before a Google OAuth app is submitted for publishing** (D158). Write the
+instance's own text into that file on the fork's `main` and push it, which deploys it; keep the
+fork's version when a merge from upstream conflicts.
+[`web/README.md`](../web/README.md#its-pages) says what the page MUST stay.
+
+### 4.4 A first watch, and the first scheduled check
+
+1. **On `https://example.com/watches/new`**: a title, and a search URL copied from a supported
+   cruise line's own site, such as the Celebrity search in
+   [`README.md`](../README.md#what-it-does). **Expect**, within minutes, its page to show its
+   latest check (D113): a search no watch held before is checked at once, except from 23:40 UTC to
+   midnight.
+2. **The day after, past `check_time` UTC**, the watch's page and `/admin` show a check for that
+   UTC day: **the first scheduled check ran.** A summary is emailed only on a day a search's results
+   changed (D7), and an admin gets an alert when a search fails.
+
+### 4.5 More users
+
+**For each user after you**, in this order:
+
+1. **Verify their address in SES**, exactly as Clerk will give it, which is lower case for a Google
+   sign-in (D164): SES's sandbox sends only to verified addresses (D96). With the profile and
+   region, PowerShell and bash:
+
+   ```bash
+   aws sesv2 create-email-identity --email-identity <address> --tags "Key=project,Value=itinerarywatch" --profile <profile> --region <region>
+   ```
+
+   Its owner clicks SES's link. **Expect** `aws sesv2 get-email-identity --email-identity <address>
+   --profile <profile> --region <region> --query VerifiedForSendingStatus` to print `true`.
+2. **Invite it in Clerk**: the production instance, Users, then Invite. They sign up with a
+   password and land on the web app.
+3. **Each person MUST sign in from a browser window of their own**, a profile or a private window,
+   so that two sessions do not mix; Chrome's Incognito windows share one session.
+
+### 4.6 Google sign-in and Email Routing, if wanted
+
+- **Google sign-in is optional**, and the command does not set it up. Clerk's production instance
+  MUST use your own Google OAuth client, whose one authorized redirect URI is
+  `https://clerk.example.com/v1/oauth_callback`, added in Clerk's SSO connections with its id and
+  secret, the secret kept in Clerk only. While Google's app is in Testing, only its test users can
+  sign in with Google, and publishing it needs the instance's own privacy page (section 4.3).
+  [`docs/setup-by-hand.md`](setup-by-hand.md#53-google-sign-in-if-wanted) gives the steps.
+- **Cloudflare Email Routing MAY receive the privacy page's contact address**, such as
+  `privacy@example.com`, and forward it to a mailbox you choose: in the zone, Email, then Email
+  Routing, then a routing rule. **The destination address MUST NOT be written anywhere in the
+  fork.**
+
+## 5. The teardown
+
+### 5.1 Run it
+
+**`teardown` removes what `setup` made, but the fork and the AWS account**, which stay by hand
+(section 5.3). **The data table's history is deleted with it only as section 5.2 says, and cannot be
+brought back.** Make a "Create additional tokens" token again (section 1.7), and sign in to `aws`,
+`gh` and Clerk (section 1.6). Then, from `infra/` of the fork's clone, PowerShell and bash:
+
+```bash
+uv run itinerarywatch teardown --domain example.com
+```
+
+**The other values come from the saved file.** It runs these steps in order, each idempotent and
+each after the account guard, which refuses any account but the one the saved file records:
+
+| Step | What it deletes |
+| --- | --- |
+| `actions` | Switches the fork's Actions off, so that nothing deploys while the rest runs |
+| `app-stack` | The application stack, then the log groups its functions left |
+| `data-table` | The data table, as section 5.2 says |
+| `certificate-and-address` | The API's certificate, and the address identity the `ses` stage made |
+| `deploy-role-stack` | The deploy-role stack |
+| `bootstrap` | The CDK bootstrap, its bucket emptied |
+| `policies` | The three scoped policies |
+| `dns-and-worker` | Every DNS record carrying the command's comment, and the instance's Worker |
+| `tokens` | The four tokens the command minted for the domain |
+| `clerk-application` | The Clerk application the `clerk` stage recorded, with its users |
+
+- **Expect its last line to start `Teardown is done.`**, and to say that the saved file keeps the
+  AWS account's id (section 5.4). A step that stops it ends with a code of section 3.1: run the same
+  command again, and it takes up from there; what you already deleted by hand counts as done
+  (D195).
+- **With no AWS account in the saved file, it refuses whole, with exit 3**, and deletes nothing
+  (D192): anything the `cloudflare` stage made before the `aws` stage recorded the account is
+  deleted by hand (section 5.3).
+- **`--dry-run` prints each step's plan first**, and changes nothing.
+
+### 5.2 The data table and `--delete-data`
+
+**The table `itinerarywatch-data` holds the instance's history** (D190):
+
+- **A table that holds no item is deleted.**
+- **A table that holds items is kept as it is**, its deletion protection on; the teardown runs every
+  other step, then ends with exit 3, naming the table and the flag.
+- **`uv run itinerarywatch teardown --domain example.com --delete-data` deletes it whatever it
+  holds**, and its history with it, which cannot be undone.
+
+### 5.3 What stays by hand
+
+**Once the teardown is done**, these are yours:
+
+1. **Delete the "Create additional tokens" token**: My Profile, then API Tokens. The teardown's
+   `tokens` step says so; it MUST be deleted even if the Cloudflare account is.
+2. **Delete what the teardown left in Cloudflare and said so**: an `api` record it left unmarked
+   because it carried a comment of your own (D196), which the deploy named in a notice; the Worker,
+   in Workers & Pages, when the teardown skipped it because the zone and its token were gone; and
+   the tokens named `itinerarywatch-lookup`, `-setup`, `-dns` or `-workers` and the domain, in My
+   Profile, then API Tokens, when the teardown refused for want of a recorded account.
+3. **The zone and the domain, if you want them gone**: the zone's Overview, then Advanced Actions,
+   then Remove from Cloudflare; the domain's auto-renew turned off; and Email Routing's rules, if
+   section 4.6 set it up.
+4. **Delete the fork**: its Settings, then General, then Danger Zone, Delete this repository. Its
+   secrets, variable and logs go with it. **Expect** its page to answer 404.
+5. **Close the member account**: in the management account's AWS Organizations console, AWS
+   accounts, then the account, then Close. **Expect** it to read Suspended or Closed. Addresses
+   verified by hand for more users (section 4.5) go with it; in an account kept open, delete each
+   with `aws sesv2 delete-email-identity`.
+6. **Google's OAuth client**, if section 4.6 made one.
+7. **On your computer**: the values file, the AWS CLI's profile for the closed account, and the
+   clone; and the saved file, as section 5.4 says.
+
+### 5.4 Setting the domain up again
+
+**A complete teardown keeps the saved file's AWS account id** (D190), so that a teardown run again
+is a guarded no-op. **Setting the same domain up again works only in that account**; to set it up
+in another, move `~/.itinerarywatch/example.com.json` aside first, as the teardown's last line says.

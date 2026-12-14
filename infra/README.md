@@ -6,7 +6,9 @@ This is ItineraryWatch's AWS infrastructure, defined with the AWS CDK in Python 
 resource MUST be in the instance's region, `awsRegion` in its values ("The instance's values",
 below; D147 6). Terry's instance is deployed into the Sixbucks Solutions AWS account, which
 agentspace shares (D46). **A new instance is set up from [docs/setup.md](../docs/setup.md)**, the
-setup guide, from fresh accounts to the first scheduled check and the teardown (E0.9-T03-S02).
+setup guide, with the setup command ("The setup command (E0.10)", below), from fresh accounts to
+the first scheduled check and the teardown; [docs/setup-by-hand.md](../docs/setup-by-hand.md) is
+the step-by-step guide it replaces (E0.9-T03-S02), kept until the command's walk (D161).
 
 ## What is here
 
@@ -483,7 +485,8 @@ the boundary (`RolesWithBoundary`, `Roles`), all named `itinerarywatch-*`. At ru
 - **The instance's `emailDomain` is SES's domain identity**, `AWS::SES::EmailIdentity`, which the
   stack creates in the instance's region with Easy DKIM: SES makes a 2,048-bit key pair
   (`RSA_2048_BIT`), signs every email from the domain with it, and gives three CNAME records, which
-  verify the domain once they are in its DNS (`docs/setup.md`, section 6.2). **No custom MAIL FROM
+  verify the domain once they are in its DNS: the setup command's `deploy` stage writes them
+  (`docs/setup-by-hand.md`, section 6.2, by hand). **No custom MAIL FROM
   domain and no configuration set are used**, as the epic says. It carries the tag `project:
   itinerarywatch`, on the resource itself, which the execution policy requires to create it and to
   change it (D47); no send depends on it (D102).
@@ -943,9 +946,10 @@ against the statement meant to allow it:
 
 **Three customer-managed IAM policies, kept in `policies/`, hold ItineraryWatch to its own services
 and its own resources** in the account it shares with agentspace (D46). Each instance's owner
-creates all three with the AWS CLI before the bootstrap, from copies made with the instance's region
-and qualifier ([docs/setup.md](../docs/setup.md#25-make-the-instances-copies-of-the-policies),
-D157).
+creates all three before the bootstrap, rendered for the instance's region and qualifier: the
+setup command's `aws` stage does it in code (`itinerarywatch_setup/policies.py`), and
+[docs/setup-by-hand.md](../docs/setup-by-hand.md#25-make-the-instances-copies-of-the-policies)
+by hand (D157).
 
 | Policy | Attached to | Holds |
 | --- | --- | --- |
@@ -964,9 +968,9 @@ D157).
 - **The policies name the `itinwatch` qualifier and `us-east-2`**, Terry's instance's
   `bootstrapQualifier` and `awsRegion`, since the files MUST match what is applied to his account
   (D147 8). **Another instance creates its policies from copies that name its own** (D157):
-  `docs/setup.md` makes them in a scratch folder, replacing every `us-east-2` and every `itinwatch`,
-  and checks that none is left. The files in the repository MUST NOT be changed for it, and the
-  policies are not yet rendered by a script.
+  the setup command's `aws` stage renders them in code, replacing every `us-east-2` and every
+  `itinwatch`, and a test proves that none is left; `docs/setup-by-hand.md` makes them in a scratch
+  folder. The files in the repository MUST NOT be changed for it.
 - **No account id is in either file (D3).** Every ARN's account field is `*`. **A policy variable
   MUST NOT be put in an ARN's account field**: IAM substitutes a variable in a `Resource` only in
   the resource part, after the ARN's fifth colon, and a test checks it. The policy variable
@@ -1183,11 +1187,14 @@ finding behind the move, recorded 2026-11-29:
 ## Deploys
 
 **`.github/workflows/deploy.yml` deploys the application stack on each push to `main`**, and on
-nothing else: not on a pull request, and it has no manual trigger. A failed run MAY be re-run from
+`workflow_dispatch` on `main`, with no inputs, which the setup command's `deploy` stage starts
+(D197); and on nothing else, not on a pull request. Its first step fails a run on any other ref.
+A failed run MAY be re-run from
 its page on GitHub, but **only the newest run on `main` MAY be re-run**: a re-run deploys the commit
 it first ran on, so re-running an older one would deploy older code over newer. Terry runs the
-bootstrap and the deploy-role stack himself (D43, D48), as each instance's owner does
-(`docs/setup.md`, section 2); CI deploys only what is built on them.
+bootstrap and the deploy-role stack himself (D43, D48), as each instance's owner does, with the
+setup command's `aws` stage (`docs/setup.md`, section 2.3; `docs/setup-by-hand.md`, section 2, by
+hand); CI deploys only what is built on them.
 
 - **What the job does**, in order: it checks out the repository; reads the instance's region and
   bootstrap qualifier from the variable `ITINERARYWATCH_INSTANCE`, which its `env:` holds, and
@@ -1225,8 +1232,8 @@ bootstrap and the deploy-role stack himself (D43, D48), as each instance's owner
   that job. `web/README.md` says what it deploys and with which token.
 - **Only `itinerarywatch-app` is deployed.** The job MUST NOT use `--all` and MUST NOT name
   `itinerarywatch-deploy-role`: that stack holds the role the job assumes, and CI MUST NOT change
-  its own access. A change to it is the instance's owner's, as `docs/setup.md`'s "Redeploying the
-  deploy role" says.
+  its own access. A change to it is the instance's owner's: `uv run itinerarywatch setup aws`
+  again, or by hand as `docs/setup-by-hand.md`'s "Redeploying the deploy role" says.
 - **No job MAY name a GitHub environment**, because each role's trust policy accepts only the
   `sub` of a job with none (see "What is here"); `tests/test_workflows.py` checks every job. The
   AWS job holds `id-token: write` and `contents: read` and nothing else.
@@ -1299,7 +1306,8 @@ bootstrap and the deploy-role stack himself (D43, D48), as each instance's owner
   `check-run.yml`, `history-show.yml`, `rehearsal-run.yml` and `summary-run.yml`, which use it for
   nothing else. It never appears in a `run:` script. The Cloudflare zone's id is the instance's
   `cloudflareZoneId` (E0.9-T01-S01), and the variable `CLOUDFLARE_ZONE_ID` is no longer read.
-  `docs/setup.md`, sections 4.3 and 4.4, says how each is set, and `web/README.md` why the web
+  The setup command's `cloudflare` stage mints and sets each (`docs/setup.md`, section 2.3), as
+  `docs/setup-by-hand.md`, sections 4.3 and 4.4, did by hand, and `web/README.md` says why the web
   app's token holds what it holds.
 
 - **`AWS_ACCOUNT_ID` is not needed to deploy**: the role's ARN already holds the account, and the CDK
@@ -1308,7 +1316,8 @@ bootstrap and the deploy-role stack himself (D43, D48), as each instance's owner
   the logs show it only as `***`. The role is `itinerarywatch-github-history`, for
   `check-run.yml`, `rehearsal-run.yml`, `history-show.yml` and `summary-run.yml`.
   It MUST NOT be used to put an account into the CDK app's environment.
-- **The two AWS values are secrets, not variables** (`docs/setup.md`, section 3.3; D92). Neither is
+- **The two AWS values are secrets, not variables** (the setup command's `github` stage;
+  `docs/setup-by-hand.md`, section 3.3; D92). Neither is
   a credential, but the repository is public (D92), and a variable is printed in clear in every log
   that reads it, which would show the account id to anyone. An empty `AWS_DEPLOY_ROLE_ARN` fails the
   job's check step, before any AWS step, with a message that says so.
@@ -1330,20 +1339,21 @@ bootstrap and the deploy-role stack himself (D43, D48), as each instance's owner
   environment, ran on a branch other than `main`, or the repository's subject is not the one the
   trust policy names (its immutable form, or its ids; see "What is here"). The instance's owner
   checks it against the deploy-role stack and the `gh api` call there, and after a fix redeploys
-  the role as `docs/setup.md`'s "Redeploying the deploy role" says.
+  the role with `uv run itinerarywatch setup aws`, or as `docs/setup-by-hand.md`'s "Redeploying
+  the deploy role" says.
 - **The CDK CLI's warning `current credentials could not be used to assume
   'arn:aws:iam::...:role/cdk-<qualifier>-...', but are for the right account. Proceeding anyway.`**
   in the deploy step, followed by an `AccessDenied`, means the GitHub deploy role could not assume
   that bootstrap role: its inline policy or the boundary lacks it, or the bootstrap's role is
-  missing. The instance's owner checks the deploy-role stack and the bootstrap (`docs/setup.md`,
-  steps 2.7 and 2.8).
+  missing. The instance's owner checks the deploy-role stack and the bootstrap
+  (`docs/setup-by-hand.md`, steps 2.7 and 2.8).
 - **`Could not assume role` with the message that the identity provider is not found** means the
   deploy-role stack's OIDC provider is missing or not GitHub's: the instance's owner checks
-  `docs/setup.md`'s step 2.3.
+  `docs/setup-by-hand.md`'s step 2.3.
 - **A `CheckBootstrapVersion` rule failure, or `This CDK deployment requires bootstrap stack
   version '6', found ...`**, means the `CDKToolkit-<qualifier>` stack is older than the version the
   template requires (6 today). The instance's owner runs `cdk bootstrap` again, with both execution
-  policies, as `docs/setup.md`'s step 2.7 does.
+  policies, as `docs/setup-by-hand.md`'s step 2.7 does.
 - **`itinerarywatch-app: stack has no resources, skipping deployment.`** was the warning of every
   deploy before E0.2-T04-S01: while the stack was empty the CDK CLI made no CloudFormation stack,
   so those deploys proved the OIDC login and the role chain, and not the execution policy. **The
@@ -1407,7 +1417,7 @@ Remove-Item Env:AWS_EC2_METADATA_DISABLED, Env:ITINERARYWATCH_INSTANCE
 **`itinerarywatch_setup` is the setup command's package** (D161, D166, D167): from a few values
 and the owner's own sign-ins, `uv run itinerarywatch setup` sets an instance up, `status` says
 which of its stages are done, and `teardown` undoes it. [docs/epics/v0.10.md](../docs/epics/v0.10.md)
-is its design.
+is its design, and [docs/setup.md](../docs/setup.md) the owner's guide to running it.
 
 - **It is run from `infra/`**, as `uv run itinerarywatch`, which installs the project with its
   script and both packages, `itinerarywatch_setup` and `itinerarywatch_infra`. It checks the
@@ -1420,20 +1430,20 @@ is its design.
 - **A stage or a step of `teardown` whose module is not there yet** stops with exit code 1 and
   names the story that builds it (E0.10-T01-S01).
 - **The `aws` stage** (`itinerarywatch_setup/stage_aws.py`) does docs/setup.md 1.2's Lambda check,
-  section 2 and section 7, the API's certificate, in the owner's place, and MUST be run from
-  `infra/` of the fork's clone. Its check signs in as the profile, refuses an account other than
-  the one the saved file records or, before one is recorded, an account holding another instance's
-  policies, stacks or table (D168, D179), and stops with exit code 5 and the exact quota request
-  when the account's Lambda concurrency limit is below 108. It then creates the three policies from
-  `policies/`, rendered in code for the region and qualifier (`itinerarywatch_setup/policies.py`,
-  D157), or brings each to the file's document; bootstraps with both execution policies; deploys
-  the deploy-role stack with `--exclusively` and the fork's keys (D179, 1), giving the CDK CLI
-  `--profile` when a profile is set and refusing a role in another account than the guarded one;
-  makes API Gateway's service-linked role (D160); and finds or requests the API's certificate,
-  writes its validation record through the DNS writer and waits for it to be issued, stopping with
-  exit code 4 past its limit. Run again, it finds what an earlier run made, and a policy already
-  right is left alone; a recorded certificate whose validation failed or timed out is replaced,
-  and left for the owner to delete.
+  and docs/setup-by-hand.md's section 2 and section 7, the API's certificate, in the owner's place,
+  and MUST be run from `infra/` of the fork's clone. Its check signs in as the profile, refuses an
+  account other than the one the saved file records or, before one is recorded, an account holding
+  another instance's policies, stacks or table (D168, D179), and stops with exit code 5 and the
+  exact quota request when the account's Lambda concurrency limit is below 108. It then creates the
+  three policies from `policies/`, rendered in code for the region and qualifier
+  (`itinerarywatch_setup/policies.py`, D157), or brings each to the file's document; bootstraps with
+  both execution policies; deploys the deploy-role stack with `--exclusively` and the fork's keys
+  (D179, 1), giving the CDK CLI `--profile` when a profile is set and refusing a role in another
+  account than the guarded one; makes API Gateway's service-linked role (D160); and finds or
+  requests the API's certificate, writes its validation record through the DNS writer and waits for
+  it to be issued, stopping with exit code 4 past its limit. Run again, it finds what an earlier run
+  made, and a policy already right is left alone; a recorded certificate whose validation failed or
+  timed out is replaced, and left for the owner to delete.
 - **A later story adds its part as a module of its own, found by its name**
   (`itinerarywatch_setup/lookup.py`), and MUST NOT need to edit `stages.py` or `cli.py`:
   - The stage `<name>` is `itinerarywatch_setup/stage_<name>.py`, exposing `STAGE`.
@@ -1457,62 +1467,61 @@ is its design.
   **The owner signs in first with `npx --yes clerk@4.7.1 auth login`**; a CLI not signed in, or
   whose sign-in expired, stops the stage with exit 5.
 - **The `github` stage** (`itinerarywatch_setup/stage_github.py`, E0.10-T02-S03) is
-  [docs/setup.md](../docs/setup.md)'s 1.5 and section 3 as calls through `gh`, each naming the fork
-  by `repos/<owner>/<name>` or `--repo`, never `gh`'s default repository. Its check reads `gh`'s
-  sign-in, its `repo` scope and its admin right on the fork. Its run first reads the account and
-  the deploy role's ARN that `aws` recorded, then records the fork's three keys (`fork.py`),
-  switches Actions on, enables each `disabled_fork` workflow and `deploy.yml` from any `disabled_*`
-  state (a workflow the owner switched off stays off), makes the OIDC subject the immutable default
-  one, **refuses with exit 3 unless GitHub's subject equals the deploy role's, case for case**, and
-  sets `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` as secrets, on standard input, unless the saved
-  record says they were set to the same values and GitHub still has them. **GitHub lists a fork's
-  workflows only once the owner has clicked the button on its Actions tab**, so with no
-  `deploy.yml` listed the stage exits 5 and says what to click.
-  `set_instance_variable` is for the `deploy` stage (E0.10-T03-S01), which sets
-  `ITINERARYWATCH_INSTANCE` once.
+  [docs/setup-by-hand.md](../docs/setup-by-hand.md)'s 1.5 and section 3 as calls through `gh`, each
+  naming the fork by `repos/<owner>/<name>` or `--repo`, never `gh`'s default repository. Its check
+  reads `gh`'s sign-in, its `repo` scope and its admin right on the fork. Its run first reads the
+  account and the deploy role's ARN that `aws` recorded, then records the fork's three keys
+  (`fork.py`), switches Actions on, enables each `disabled_fork` workflow and `deploy.yml` from any
+  `disabled_*` state (a workflow the owner switched off stays off), makes the OIDC subject the
+  immutable default one, **refuses with exit 3 unless GitHub's subject equals the deploy role's,
+  case for case**, and sets `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` as secrets, on standard
+  input, unless the saved record says they were set to the same values and GitHub still has them.
+  **GitHub lists a fork's workflows only once the owner has clicked the button on its Actions tab**,
+  so with no `deploy.yml` listed the stage exits 5 and says what to click. `set_instance_variable`
+  is for the `deploy` stage (E0.10-T03-S01), which sets `ITINERARYWATCH_INSTANCE` once.
 - **The `ses` stage** (`itinerarywatch_setup/stage_ses.py`, E0.10-T03-S01) is
-  [docs/setup.md](../docs/setup.md)'s 6.1 as a call. After the `aws` stage's own account guard,
-  which refuses any account but the recorded one, it makes `admin_email`, lower-cased, an SES
-  identity tagged `project: itinerarywatch`, unless it already is one, and **records
-  `address_identity_created` and `address_identity` only when it made it** (D190), so that
+  [docs/setup-by-hand.md](../docs/setup-by-hand.md)'s 6.1 as a call. After the `aws` stage's own
+  account guard, which refuses any account but the recorded one, it makes `admin_email`,
+  lower-cased, an SES identity tagged `project: itinerarywatch`, unless it already is one, and
+  **records `address_identity_created` and `address_identity` only when it made it** (D190), so that
   `teardown` deletes only that one. **Until the owner clicks SES's link it stops with exit 5** and
   says what to do. No message names the address.
 - **The `deploy` stage** (`itinerarywatch_setup/stage_deploy.py`, E0.10-T03-S01) is
-  [docs/setup.md](../docs/setup.md)'s 6.2 and 8.3 to 8.6 as calls, after the same account guard.
-  It builds `ITINERARYWATCH_INSTANCE` from what the other stages recorded, checks it with
-  `parse_instance`, and sets it with `set_instance_variable` only when GitHub's value differs,
+  [docs/setup-by-hand.md](../docs/setup-by-hand.md)'s 6.2 and 8.3 to 8.6 as calls, after the same
+  account guard. It builds `ITINERARYWATCH_INSTANCE` from what the other stages recorded, checks it
+  with `parse_instance`, and sets it with `set_instance_variable` only when GitHub's value differs,
   saying when it replaces one; **a variable for another domain, or one whose `domain` cannot be
   read, is never replaced**, and the stage stops with exit 3 (D193). It starts `deploy.yml` with
   `workflow_dispatch` on `main` and watches the run to its end, stopping with exit 6 and the failed
-  job and step; **run again, it takes up a run started for the same variable that is still going
-  or succeeded**, rather than start a second. It saves `dispatched_at` before the dispatch, so
-  that a run whose id is lost is found among the dispatched runs on `main` (D194). It writes SES's
-  three DKIM records, from the app stack's `DkimRecord<n>` outputs, and `_dmarc` only when the
-  zone has none (D184, D193), through the DNS writer; waits for SES to verify the domain, the API
-  to answer 401 and the web app 200, each stopping with exit 4 past its limit; and records
+  job and step; **run again, it takes up a run started for the same variable that is still going or
+  succeeded**, rather than start a second. It saves `dispatched_at` before the dispatch, so that a
+  run whose id is lost is found among the dispatched runs on `main` (D194). It writes SES's three
+  DKIM records, from the app stack's `DkimRecord<n>` outputs, and `_dmarc` only when the zone has
+  none (D184, D193), through the DNS writer; waits for SES to verify the domain, the API to answer
+  401 and the web app 200, each stopping with exit 4 past its limit; and records
   `web_worker_deployed` (D186). **It then makes `admin_email` the first admin** through Clerk's
   pinned CLI, each body on standard input (D191): a user that already holds the address gets
   `{"admin": true}` merged into its public metadata, unless it holds it already; otherwise an
-  invitation with that metadata and the web app as its redirect is sent **once**, and not when
-  Clerk holds one pending or accepted for the address. The users and the invitations are each read
-  once, 500 at most, and a full list stops the stage with exit 3. **No Clerk id and no address is
-  printed, and the address is never on a command line** (D92, D184, D191).
+  invitation with that metadata and the web app as its redirect is sent **once**, and not when Clerk
+  holds one pending or accepted for the address. The users and the invitations are each read once,
+  500 at most, and a full list stops the stage with exit 3. **No Clerk id and no address is printed,
+  and the address is never on a command line** (D92, D184, D191).
 - **`teardown`** (`itinerarywatch_setup/teardown_*.py`, E0.10-T03-S02) undoes the setup in
-  [docs/setup.md](../docs/setup.md) section 9's order, one module a step: Actions off on the fork;
-  the application stack, deleted and waited on with no fallback (D162), then the log groups named
-  for its resources (D192); the data table; the certificate the `aws` stage recorded and the address
-  identity the `ses` stage recorded making; the deploy-role stack; the bootstrap, its bucket
-  emptied; the three policies; the DNS records carrying the command's mark and this instance's
-  Worker (D179, 5), deleted with the deploy's own Workers token, rolled or made again (D190); this
-  domain's four tokens, which needs the "Create additional tokens" token again; and the Clerk
-  application the `clerk` stage recorded. **Every step runs the `aws` stage's account guard first,
-  and refuses a saved file with no account** (D168); every delete is idempotent, so a stopped run is
-  run again. **The data table goes when it holds no item, or with `--delete-data`**; otherwise it is
-  left as it is, the later steps run, and the teardown ends with exit 3 (D190). What the owner
-  already deleted by hand, such as the fork or the zone, counts as undone (D195). Each stage's
-  record is removed once it is undone (D176); the account's id is kept, so the domain is set up in
-  another account only once the saved file is moved aside (D190). The fork and the AWS account stay
-  by hand, as section 9's 9.11 and 9.12 have them.
+  [docs/setup-by-hand.md](../docs/setup-by-hand.md) section 9's order, one module a step: Actions
+  off on the fork; the application stack, deleted and waited on with no fallback (D162), then the
+  log groups named for its resources (D192); the data table; the certificate the `aws` stage
+  recorded and the address identity the `ses` stage recorded making; the deploy-role stack; the
+  bootstrap, its bucket emptied; the three policies; the DNS records carrying the command's mark and
+  this instance's Worker (D179, 5), deleted with the deploy's own Workers token, rolled or made
+  again (D190); this domain's four tokens, which needs the "Create additional tokens" token again;
+  and the Clerk application the `clerk` stage recorded. **Every step runs the `aws` stage's account
+  guard first, and refuses a saved file with no account** (D168); every delete is idempotent, so a
+  stopped run is run again. **The data table goes when it holds no item, or with `--delete-data`**;
+  otherwise it is left as it is, the later steps run, and the teardown ends with exit 3 (D190). What
+  the owner already deleted by hand, such as the fork or the zone, counts as undone (D195). Each
+  stage's record is removed once it is undone (D176); the account's id is kept, so the domain is set
+  up in another account only once the saved file is moved aside (D190). The fork and the AWS account
+  stay by hand, as [docs/setup.md](../docs/setup.md) 5.3 has them.
 - **It MUST run on the owner's own computer only, with the owner's own sign-ins** (D116, D167).
   **No agent MAY run it against anything real**, and its tests use fakes only
   (`tests/setup_fakes.py`). CI runs its help and its skeleton, which need no value and no
@@ -1536,26 +1545,30 @@ is its design.
 
 ## The one-time bootstrap
 
-**The bootstrap's steps are in [docs/setup.md](../docs/setup.md), section 2, and the repository's
-secrets and variable in its section 3** (E0.9-T03-S02). Each instance's owner MUST run them
-themselves, from their own computer with their own AWS CLI (D43), and never on an agent's machine:
-Terry ran them for his instance on 2026-11-29 (D48). After them, every deploy goes through GitHub's
-OIDC to the deploy role, and no AWS key is stored anywhere (D44).
+**The setup command's `aws` stage makes the scoped policies, the bootstrap and the deploy-role
+stack, and its `github` stage sets the repository's two AWS secrets**
+([docs/setup.md](../docs/setup.md#23-the-seven-stages), section 2.3); the `deploy` stage sets the
+instance's variable. By hand, the steps are in
+[docs/setup-by-hand.md](../docs/setup-by-hand.md), section 2, and the secrets and variable in its
+section 3 (E0.9-T03-S02). Each instance's owner MUST run them themselves, from their own computer
+with their own AWS credentials (D43), and never on an agent's machine: Terry ran them for his
+instance on 2026-11-29 (D48). After them, every deploy goes through GitHub's OIDC to the deploy
+role, and no AWS key is stored anywhere (D44).
 
-**The steps this section held, by their old numbers**, which the workflows' error messages still
-name ("step 8 of the bootstrap"):
+**The steps this section held, by their old numbers**, which the workflows' messages named until
+card #102 pointed them at the setup command's `github` stage:
 
-| Old step | Now in `docs/setup.md` |
+| Old step | By hand, in `docs/setup-by-hand.md` |
 | --- | --- |
-| 1. Check the identity and read the instance's values | [2.2](../docs/setup.md#22-check-the-identity-and-read-the-instances-values) |
-| 2. Check for GitHub's OIDC provider | [2.3](../docs/setup.md#23-check-for-githubs-oidc-provider) |
-| 3. Install the dependencies | [2.4](../docs/setup.md#24-install-the-cdk-apps-dependencies) |
-| 4. Create the three policies | [2.5](../docs/setup.md#25-make-the-instances-copies-of-the-policies), which makes the instance's copies of the files (D157), and [2.6](../docs/setup.md#26-create-the-three-policies) |
-| 5. Bootstrap the account and region | [2.7](../docs/setup.md#27-bootstrap-the-account-and-region) |
-| 6. Deploy the deploy-role stack | [2.8](../docs/setup.md#28-deploy-the-deploy-role-stack) |
-| Redeploying the deploy role | ["Redeploying the deploy role"](../docs/setup.md#redeploying-the-deploy-role) |
-| 7. Read the role ARN | [2.9](../docs/setup.md#29-read-the-roles-arn) |
-| 8. Set the two repository secrets and the instance's variable | [3.3](../docs/setup.md#33-set-the-two-aws-secrets-and-the-variable) |
+| 1. Check the identity and read the instance's values | [2.2](../docs/setup-by-hand.md#22-check-the-identity-and-read-the-instances-values) |
+| 2. Check for GitHub's OIDC provider | [2.3](../docs/setup-by-hand.md#23-check-for-githubs-oidc-provider) |
+| 3. Install the dependencies | [2.4](../docs/setup-by-hand.md#24-install-the-cdk-apps-dependencies) |
+| 4. Create the three policies | [2.5](../docs/setup-by-hand.md#25-make-the-instances-copies-of-the-policies), which makes the instance's copies of the files (D157), and [2.6](../docs/setup-by-hand.md#26-create-the-three-policies) |
+| 5. Bootstrap the account and region | [2.7](../docs/setup-by-hand.md#27-bootstrap-the-account-and-region) |
+| 6. Deploy the deploy-role stack | [2.8](../docs/setup-by-hand.md#28-deploy-the-deploy-role-stack) |
+| Redeploying the deploy role | ["Redeploying the deploy role"](../docs/setup-by-hand.md#redeploying-the-deploy-role) |
+| 7. Read the role ARN | [2.9](../docs/setup-by-hand.md#29-read-the-roles-arn) |
+| 8. Set the two repository secrets and the instance's variable | [3.3](../docs/setup-by-hand.md#33-set-the-two-aws-secrets-and-the-variable) |
 
 **What the bootstrap makes, and why it is given what it is given:**
 
@@ -1577,9 +1590,11 @@ name ("step 8 of the bootstrap"):
 
 ## After the notifier's first deploy
 
-**SES's DKIM records, the DMARC record and the sandbox's verified addresses are in
-[docs/setup.md](../docs/setup.md), section 6** (E0.9-T03-S02). Terry ran them for his instance in
-v0.6 (`docs/runs/v0.6-summaries.md`).
+**The setup command's `ses` stage verifies the first admin's address, and its `deploy` stage writes
+SES's DKIM records and the DMARC record** ([docs/setup.md](../docs/setup.md), section 2.3); each
+further user's address is verified by hand (its section 4.5). By hand, they are in
+[docs/setup-by-hand.md](../docs/setup-by-hand.md), section 6 (E0.9-T03-S02). Terry ran them for his
+instance in v0.6 (`docs/runs/v0.6-summaries.md`).
 
 - **SES stays in its sandbox** (D96), at least until v1.0 (D119), so every address the instance
   emails MUST be verified first: each user's, and each admin's, whose send otherwise fails, and
@@ -1602,8 +1617,10 @@ v0.6 (`docs/runs/v0.6-summaries.md`).
 
 ## Before and after the API's first deploy
 
-**The API's certificate, the Cloudflare token for its CNAME and the first sign-in are in
-[docs/setup.md](../docs/setup.md), sections 7, 4.3 and 8.6** (E0.9-T03-S02). Terry ran them for
+**The setup command's `aws` stage makes the API's certificate and its `cloudflare` stage the
+Cloudflare token for its CNAME, and the first sign-in is [docs/setup.md](../docs/setup.md)'s
+4.2**; by hand, they are [docs/setup-by-hand.md](../docs/setup-by-hand.md)'s sections 7, 4.3 and
+8.6 (E0.9-T03-S02). Terry ran them for
 his instance on 2026-12-04 and 2026-12-05 (D114 to D117, `docs/runs/v0.7-accounts.md`): the
 certificate was issued at 9:02pm EST on 2026-12-04, and its id is `apiCertificateId` in his
 instance's values.
@@ -1618,7 +1635,7 @@ instance's values.
 ## After the API's first deploy: the second user and the v0.6 watch's move
 
 **Inviting each further user, with their address verified in SES first, is in
-[docs/setup.md](../docs/setup.md), section 8.9** (E0.9-T03-S02). **Moving the v0.6 watch** to
+[docs/setup.md](../docs/setup.md), section 4.5** (E0.9-T03-S02). **Moving the v0.6 watch** to
 Terry's user was done once, on 2026-12-05, and is recorded in `docs/runs/v0.7-accounts.md`: no
 instance set up since v0.7 has a v0.6 watch to move.
 
@@ -1626,8 +1643,10 @@ instance set up since v0.7 has a v0.6 watch to move.
 
 **A later epic that adds a service MUST widen the execution policy and the boundary in the same
 change (D47)**, in `policies/`, with its tests. **Each instance's owner applies the new version
-themselves, from their own computer**, as [docs/setup.md](../docs/setup.md#changing-a-policy-later)
-says, from copies made with the instance's region and qualifier (D157): no agent MAY (D43, D45).
+themselves, from their own computer**: `uv run itinerarywatch setup aws` brings each policy to
+the file's document, rendered for the instance's region and qualifier, or by hand as
+[docs/setup-by-hand.md](../docs/setup-by-hand.md#changing-a-policy-later) says, from copies made
+with them (D157); no agent MAY (D43, D45).
 The ARNs do not change, so the bootstrap does not need running again.
 
 - **Each policy that changed MUST be updated; one that did not MUST be left alone**, so that its
@@ -1644,7 +1663,8 @@ The ARNs do not change, so the bootstrap does not need running again.
 repository variable `ITINERARYWATCH_INSTANCE`** (D147 6, E0.9-T01-S01). `deploy.yml`'s AWS job and
 its `web` job read it, and the by-hand workflows that invoke a function read its region; the CDK app
 reads it from its environment, `web/`'s build and deploy read the same variable (`web/README.md`),
-and on the owner's computer it is read from a file (`docs/setup.md`, step 2.2). **No file in the
+and on the owner's computer the setup command derives it (`docs/setup.md`, section 2.1), or by
+hand it is read from a file (`docs/setup-by-hand.md`, step 2.2). **No file in the
 repository holds an instance's values, and the code has no default for any of them.**
 `instance.example.json`, at the repository's root, holds `example.com` values, a made-up key and
 made-up ids: CI's checks build and synthesize with it, the tests read it, and a new instance starts
@@ -1659,11 +1679,11 @@ from a copy of it.
 | `clerkPublicKey` | The instance's Clerk public key, as PEM text with its newlines (D111), which the JSON string writes as `\n` | A made-up key's PEM |
 | `clerkPublishableKey` | Clerk's publishable key, `pk_live_` or `pk_test_` and the base64 of the Frontend API's host and `$`, which the web app loads Clerk with; it MUST name `clerkFrontendApiOrigin` | `pk_test_Y2xlcmsuZXhhbXBsZS5jb20k` |
 | `clerkFrontendApiOrigin` | Clerk's Frontend API origin, `https://` and a lowercase host, which the web app's Content Security Policy allows | `https://clerk.example.com` |
-| `emailDomain` | The domain the instance sends email from, which the stack makes SES's identity; its owner adds the DKIM records in its DNS (`docs/setup.md`, section 6.2) | `example.com` |
+| `emailDomain` | The domain the instance sends email from, which the stack makes SES's identity; the setup command's `deploy` stage writes the DKIM records in its DNS (`docs/setup-by-hand.md`, section 6.2, by hand) | `example.com` |
 | `emailSender` | The address every email is sent from, a plain lowercase address at `emailDomain` | `summaries@example.com` |
 | `awsRegion` | The AWS region every resource is in, such as `eu-west-1` | `eu-west-1` |
 | `checkerScheduleTime` | The UTC time of day the dispatcher queues the day's checks, as `HH:MM`, at 11:45 or earlier, so that it is at least 15 minutes before the notifier's 12:00 UTC backstop (D101, "The day's times") | `09:30` |
-| `apiCertificateId` | The id, a lowercase UUID, of the instance's ACM certificate for `apiDomainName` in `awsRegion`, never its ARN; `null` for no custom domain (`docs/setup.md`, section 7) | `00000000-0000-4000-8000-000000000001` |
+| `apiCertificateId` | The id, a lowercase UUID, of the instance's ACM certificate for `apiDomainName` in `awsRegion`, never its ARN; `null` for no custom domain (`docs/setup-by-hand.md`, section 7) | `00000000-0000-4000-8000-000000000001` |
 | `cloudflareZoneId` | The id of the Cloudflare zone that holds `apiDomainName`, 32 lowercase hexadecimal characters, which the CNAME step writes in ("Deploys"); `null` when the instance's DNS is not on Cloudflare, and the step then skips with a notice | `0123456789abcdef0123456789abcdef` |
 | `githubRepository` | The `owner/name` of the instance's repository, which the deploy role trusts and the bootstrap's `gh` commands name | `example-owner/itinerarywatch` |
 | `githubOwnerId` | GitHub's numeric id of the repository's owner, from the `gh api` call in "What is here", as a string or a number | `"999999990001"` |
@@ -1710,7 +1730,7 @@ stack's, which CI deploys, so a self-hoster who needs it sets it in `cdk.json`'s
 | Context key | Default | Change it to |
 | --- | --- | --- |
 | `githubBranch` | `main` | The one branch allowed to deploy |
-| `githubOidcProviderExists` | `false` | `true` if the account already has GitHub's OIDC provider: an account holds one provider per URL, so the stack then uses it instead of creating a second (`docs/setup.md`, step 2.3) |
+| `githubOidcProviderExists` | `false` | `true` if the account already has GitHub's OIDC provider: an account holds one provider per URL, so the stack then uses it instead of creating a second (`docs/setup-by-hand.md`, step 2.3) |
 | `clerkAuthorizedParties` | `["<webOrigin>"]` | A non-empty JSON list of the origins a session token's `azp` MAY name; the default follows `webOrigin`, and a list given here replaces it whole |
 
 - **The self-hoster's repository MUST have GitHub's immutable OIDC subject switched on**
@@ -1724,8 +1744,8 @@ stack's, which CI deploys, so a self-hoster who needs it sets it in `cdk.json`'s
 - **The policies in `policies/` name Terry's qualifier, `itinwatch`, and region, `us-east-2`**
   (D147 8): an instance with another qualifier or region MUST create its policies from copies that
   replace every one of them, since the policies name the bootstrap's bucket, parameter and roles
-  and every resource's region. `docs/setup.md`, step 2.5, makes the copies and checks that none is
-  left (D157).
+  and every resource's region. The setup command's `aws` stage renders them in code, and
+  `docs/setup-by-hand.md`, step 2.5, makes the copies by hand and checks that none is left (D157).
 - **A self-hoster's own repository holds its own `CLOUDFLARE_API_TOKEN`**, or none, when its DNS
   is not on Cloudflare: its `cloudflareZoneId` is then `null`, the CNAME step skips with a notice,
   and its owner points the CNAME at `ApiDomainTarget` by hand.

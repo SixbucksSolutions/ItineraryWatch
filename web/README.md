@@ -496,12 +496,15 @@ in any case.
 
 ### Making the token and the secrets, once
 
-**Each instance's owner makes the token and stores the two secrets once**, as
-[docs/setup.md](../docs/setup.md#44-the-workers-token-cloudflare_workers_token-and-cloudflare_account_id)
-says, after checking that the Cloudflare account's name holds no email address (its section 4.2):
+**The setup command's `cloudflare` stage mints the token and stores the two secrets once**
+([docs/setup.md](../docs/setup.md#23-the-seven-stages)), as `itinerarywatch-workers <domain>` with
+the two permissions above; by hand, it is
+[docs/setup-by-hand.md](../docs/setup-by-hand.md#44-the-workers-token-cloudflare_workers_token-and-cloudflare_account_id)'s
+4.4. **The Cloudflare account's name MUST hold no email address**
+([docs/setup.md](../docs/setup.md#13-cloudflare-an-account-and-the-domain), step 1):
 Cloudflare names a new account after its owner's address by default, and the name could reach the
 public log in a message from Cloudflare's API that wrangler prints, beyond what `redact` catches.
-Terry made his instance's on 2026-12-05.
+Terry made his own instance's by hand on 2026-12-05.
 
 ### A record already at the zone's apex
 
@@ -577,7 +580,7 @@ instance's values ("The instance's values"); no file in `web/` holds an instance
   policy** before anyone but its owner is invited, and, if they publish a Google OAuth app, before
   they submit it; until then, the page their instance serves is Terry's text, which is not true of
   it. How a fork replaces it without conflicting with upstream is not yet settled
-  ([docs/setup.md](../docs/setup.md#82-the-instances-privacy-page)).
+  ([docs/setup.md](../docs/setup.md#43-the-instances-privacy-page)).
 - **A self-hoster's repository holds its own `CLOUDFLARE_WORKERS_TOKEN` and
   `CLOUDFLARE_ACCOUNT_ID`**, with the same two permissions on its own account and zone, or neither:
   the deploy step then skips with a notice, and `dist/` MAY be served some other way, so long as
