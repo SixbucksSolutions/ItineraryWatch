@@ -4313,3 +4313,24 @@ overrule it.
 2. **When the zone and the deploy's `itinerarywatch-workers <domain>` token are both gone**, the
    token cannot be minted again, since its policy names the zone, so **teardown skips the Worker**
    with a line pointing at `docs/setup.md` 9.9, rather than minting a wider token (D190, 1).
+
+## D197: What E0.10-T03-S01 settled
+
+**The architect, 2026-12-13**, merging PR #116 (E0.10-T03-S01, the `ses` and `deploy` stages,
+card #111, merged as bedadc3), whose calls D190 (3) and D191 to D194 settled before it opened.
+Terry MAY overrule the rest.
+
+- **`deploy.yml` takes `workflow_dispatch`, and its `deploy` job's first step fails any ref but
+  `main`**; the boundary stays each role's trust of `main`'s `sub` (D50), and the step is an early,
+  plain failure. **`main`'s concurrency group is unchanged**, and a run on any other ref gets a
+  group of its own, so that it can never replace `main`'s waiting run.
+- **`dispatched_at` is cleared only when GitHub refuses the dispatch with a 4xx**, so that a timeout
+  or a dropped connection never leads to a second deploy; **the run search never takes a run a later
+  dispatch replaced** (`superseded_run_id`).
+- **A deploy run already going, or one that succeeded for the same variable, is taken up** rather
+  than dispatched again; a failed run is exit 6, naming its failed job and step.
+- **The waits**: the deploy run 45 minutes, SES's domain 30, the API's 401 and the web app's 200 10
+  each.
+- **Left for the walk**: whether GitHub's default API version answers a dispatch with
+  `workflow_run_id`, and whether Clerk lists accepted invitations; **a fork's `main` MUST hold this
+  `deploy.yml`**, or the dispatch answers 422.
