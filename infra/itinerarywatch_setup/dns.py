@@ -64,8 +64,8 @@ class DnsWriter(Protocol):
         """
         ...
 
-    def delete_own_records(self, *, step: str) -> None:
-        """Delete every record the instance wrote, and no other."""
+    def delete_own_records(self, *, step: str) -> int:
+        """Delete every record the instance wrote, and no other; return how many it deleted."""
         ...
 
 
@@ -95,7 +95,7 @@ class NotBuiltDnsWriter:
         message = f"The DNS writer is not built yet ({DNS_WRITER_STORY}), at the step {step}."
         raise NotBuilt(message)
 
-    def delete_own_records(self, *, step: str) -> None:
+    def delete_own_records(self, *, step: str) -> int:
         """Stop the command: the writer is not built yet.
 
         Raises:
