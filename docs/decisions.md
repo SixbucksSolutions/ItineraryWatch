@@ -4521,3 +4521,30 @@ etc".
   styles from the app's own origin only, with nothing inline (`web/README.md`), so Inter MUST be
   served by the app itself, never from a font host.
 - **Its stories, demo and cap are not laid out**, and it MUST NOT start, until Terry says so (D42).
+
+## D208: v0.12's mock is designed twice, and the architect breaks ties
+
+**Terry, 2026-12-15**, asked for sites whose look they like: "You're my design expert. It's going to
+a small audience and anything that's modern with UI/UX modern best practices is plenty for this epic".
+To the architect's proposal of one look built by a dev lead, they answered: "Fire up one opus/high and
+one fable/medium design agent. Let both work cleanroom and come up with a design set. When they are
+done, three of you talk and you are tie breaker". They then added: "all I know is I like Inter and a
+lot of whitespace. Rest is up to all yall", and "Use WCAG AAA contrast and big typeface as dad is
+87", by which they mean big text.
+
+- **The text MUST be big and its contrast MUST be WCAG AAA**, in light and in dark, in the mock and
+  in what v0.12 builds from it. The brief's numbers are the architect's: body text of at least 20px,
+  nothing read under 18px, and controls at least 48px tall.
+- **Two designers work from one brief, [docs/briefs/v0.12-mock.md](briefs/v0.12-mock.md)**, one at
+  Opus/high and one at Fable/medium. **Neither MAY see the other's work, or the architect's own ideas,
+  until both have handed over a whole clickable mock.**
+- **Then the two designers and the architect compare the designs, and the architect decides what they
+  do not agree on.** One mock comes out of it, which Terry clicks through (D207).
+- **The designers are the architect's subagents, not dev leads**: the mock is not the app's code, is
+  not committed, and never reaches the live site. D118 still holds for everything that is.
+- **It has no turn, milestone or plan lease** (the architect's call, which Terry MAY overrule): it
+  comes before v0.12 is laid out, and runs on the architect's own lease.
+- **The sign-in pages keep Clerk's look in the mock.** Clerk says of its Account Portal that "These
+  pages cannot be customized beyond the options provided in the Clerk Dashboard"
+  (<https://clerk.com/docs/guides/account-portal/overview>, read on 2026-12-15), and does not list the
+  options there. What they are is to be read in the dashboard when the stories are laid out.
