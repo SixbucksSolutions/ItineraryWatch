@@ -64,11 +64,11 @@ The providers' documentation, for each call used (read 2026-12-13):
   6bb1add, `commands/api/README.md`); `GET /invitations` with `limit`, at most 500, a plain list
   of those that are not revoked, each with `email_address` and `status`; `POST /invitations` with
   `email_address`, `public_metadata` and `ignore_existing`, which makes the invitation even where
-  the address already has one; `GET /users` with `limit`, a plain list, each with `id`,
-  `public_metadata` and `email_addresses[].email_address`; and `PATCH /users/{user_id}/metadata`,
-  which deep-merges `public_metadata` into the user's and answers the user (Clerk's Backend API
-  specification, `bapi/2026-08-20.yml` at `b6cf4ee`, `ListInvitations`, `CreateInvitation`,
-  `GetUserList` and `UpdateUserMetadata`).
+  the address already has one or is a user's; `GET /users` with `limit`, a plain list, each with
+  `id`, `public_metadata` and `email_addresses[].email_address`; and `PATCH
+  /users/{user_id}/metadata`, which deep-merges `public_metadata` into the user's and answers the
+  user (Clerk's Backend API specification, `bapi/2026-08-20.yml` at `b6cf4ee`,
+  `ListInvitations`, `CreateInvitation`, `GetUserList` and `UpdateUserMetadata`).
 - An invitation's link, which opens the Account Portal's sign-up page when the invitation has no
   `redirect_url`, and an invitation's expiry after a month (read 2026-12-15):
   https://clerk.com/docs/guides/users/inviting
@@ -760,7 +760,7 @@ def _clerk_json(result: CommandResult, what: str, step: str) -> object:
 
 
 def _clerk_list(context: Context, app_id: str, path: str, what: str) -> list[object]:
-    """Read one of Clerk's lists, 500 entries at most (D191, 2); one that full MAY hide the address.
+    """Read one of Clerk's lists, 500 entries at most (D191, 2); a full one MAY hide the address.
 
     Raises:
         WaitingOnOwner: Clerk's CLI is not signed in (exit 5).

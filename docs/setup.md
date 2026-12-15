@@ -497,7 +497,10 @@ sign-up Clerk does not bring you from there to the web app.
    page at `accounts.example.com`, with the address already verified; sign up with a password, and
    the code Clerk emails if it asks for one. **Expect** to land on `https://example.com/`, signed
    in, with "New watch" and "Settings". **If the invitation expired**, which it does after a month,
-   **or was revoked**, run `setup` again (section 2.2): the command sends a new one.
+   **or was revoked**, run `setup` again (section 2.2): the command sends a new one. **The command
+   sends none while one is pending**: if a pending one's email never came, or its link does not open
+   the sign-up page, revoke it in Clerk's dashboard, the production instance's Users, Invitations,
+   then run `setup` again.
 2. **Expect `https://example.com/admin` to show the admin page**: the invitation carried the public
    metadata `{"admin": true}` (D165). Anyone else, and anyone signed out, gets "Not found" there.
 3. **If Clerk already held a user with the address**, the command marked that user an admin
