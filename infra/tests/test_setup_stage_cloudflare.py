@@ -556,7 +556,9 @@ def test_a_token_found_that_the_record_does_not_mark_set_is_rolled_then_set(
     account.assert_who_asked()
 
 
-@pytest.mark.parametrize("status", ["disabled", "expired"])
+# `expired` is not tried: Cloudflare's list leaves an expired token out unless asked with
+# `include_expired`, which `find_token` does not (D205), so it is not found, and not "not active".
+@pytest.mark.parametrize("status", ["disabled"])
 @pytest.mark.parametrize(
     ("name", "secret"), [(DNS_NAME, API_SECRET), (WORKERS_NAME, WORKERS_SECRET)]
 )

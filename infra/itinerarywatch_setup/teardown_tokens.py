@@ -7,8 +7,11 @@ E0.10-T03-S02, within D168, D179 (2), D181 and D186:
   `delete_tokens_named`, which deletes a token only when its name is exactly one of them: the
   deploy's `itinerarywatch-dns <domain>` and `itinerarywatch-workers <domain>` first, then the
   command's own `itinerarywatch-setup <domain>` and `itinerarywatch-lookup <domain>`, which this
-  very teardown MAY have minted, last. **No other token is ever deleted**, Terry's own bare names
-  and another domain's included.
+  very teardown MAY have minted, last. **A token of one of those names that has expired is
+  deleted too**, since Cloudflare's list leaves it out unless asked with `include_expired` true
+  (D205). **If Cloudflare refuses to delete one that has already expired, the step says so in a
+  line naming it, and carries on**, and `state()` counts only live tokens as left. **No other
+  token is ever deleted**, Terry's own bare names and another domain's included.
 - **It needs the owner's "Create additional tokens" token again** (D168), which only makes and
   deletes tokens; **the owner MUST delete that token once the teardown is done**, and the step
   says so.
@@ -22,6 +25,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from itinerarywatch_setup.cloudflare_tokens import (
+    TokensDeleted,
     delete_tokens_named,
     dns_token_name,
     lookup_token_name,
@@ -53,6 +57,15 @@ def names_in_order(domain: str) -> tuple[str, ...]:
     )
 
 
+def _deleted(name: str, result: TokensDeleted) -> str | None:
+    """Say what was deleted of `name`, or `None` when only an expired token was left, said so."""
+    if result.deleted == 1:
+        return f"Deleted the token {name}."
+    if result.deleted > 1:
+        return f"Deleted the {result.deleted} tokens {name}."
+    return None if result.kept else f"There is no token named {name}."
+
+
 @dataclass
 class TokensStep:
     """`tokens`: delete this domain's four tokens, and no other."""
@@ -81,15 +94,17 @@ class TokensStep:
         owner = context.providers.cloudflare()
         domain = context.values.domain
         for name in names_in_order(domain):
-            count = delete_tokens_named(owner, name, domain=domain, step=TOKENS_STEP)
-            context.out.line(
-                f"Deleted the token {name}." if count else f"There is no token named {name}."
+            result = delete_tokens_named(
+                owner, name, domain=domain, step=TOKENS_STEP, say=context.out.line
             )
+            line = _deleted(name, result)
+            if line is not None:
+                context.out.line(line)
         forget_stage(context, CLOUDFLARE_STAGE)
         context.out.line(LAST_WORD)
 
     def state(self, context: Context) -> StageReport:
-        """Say whether any of the domain's own tokens is left, reading only."""
+        """Say whether any of the domain's own live tokens is left, reading only (D205)."""
         refused = guard_report(context, self.name)
         if refused is not None:
             return refused
@@ -97,7 +112,7 @@ class TokensStep:
         left = [
             name
             for name in names_in_order(context.values.domain)
-            if tokens_named(owner, name, step=TOKENS_STEP)
+            if tokens_named(owner, name, step=TOKENS_STEP, include_expired=False)
         ]
         return report(self.name, f"The tokens left: {', '.join(left)}." if left else None)
 
