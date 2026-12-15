@@ -3,25 +3,27 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 > **Written 2026-11-29 by ItineraryWatch's first architect on the host, and kept up to date by each
-> architect since; last on 2026-12-13 at about 3:20pm EST, before Terry's `/clear` to lay out v0.10
-> with fresh context.** One architect session works a full day (D64), and Terry runs `/clear` on it
-> between epics (D65), so this file is how the architect starts each epic, in the same session or a
-> new one. It assumes you have read [AGENTS.md](../AGENTS.md). Where this file and AGENTS.md or
-> `docs/decisions.md` disagree, those win, and the disagreement is a bug to fix here.
+> architect since; last on 2026-12-15 at about 3:30pm EST, before Terry's `/clear` to work v0.12's
+> clickable mock with fresh context.** One architect session works a full day (D64), and Terry runs
+> `/clear` on it between epics (D65), so this file is how the architect starts each epic, in the
+> same session or a new one. It assumes you have read [AGENTS.md](../AGENTS.md). Where this file
+> and AGENTS.md or `docs/decisions.md` disagree, those win, and the disagreement is a bug to fix
+> here.
 
 ## Start here
 
-**First, if you are an architect session started after 10:00am EST on 2026-12-14**, do this
-before anything below, which is history:
+**First, if you are an architect session started or cleared after 3:30pm EST on 2026-12-15**, do
+this before anything below, which is history:
 
-1. **Read [AGENTS.md](../AGENTS.md), [docs/epics/v0.10.md](epics/v0.10.md) and D161 to D201 in
-   [docs/decisions.md](decisions.md).** Pull `main` first.
+1. **Pull `main`, then read [AGENTS.md](../AGENTS.md), this block, and
+   [docs/handoff-v0.10-to-v0.12.md](handoff-v0.10-to-v0.12.md)**, which says what to do first: **the
+   clickable mock of v0.12, with Terry.** v0.10's walk finishes beside it on 2026-12-16, and v0.11
+   is parked. For the walk, read [docs/epics/v0.10.md](epics/v0.10.md) and D161 to D205 in
+   [docs/decisions.md](decisions.md).
 2. **Where it stands**: T01 to T03 are over (D178, D189, D201). Every story but the walk is merged
    and deployed, its card in Ready For Review; v0.9's demo is met in full, step 6 on 2026-12-14
-   (`docs/runs/v0.9-owner-and-self-hosting.md`). If T03's dev lead,
-   `local_64e14614-45eb-4119-a401-56cbad53c65b`, is not yet archived, ask Terry; once it is,
-   remove `v0.10-T03` from `scripts/milestones.json`, push, and have the keeper send `stop` and
-   release T03's lease.
+   (`docs/runs/v0.9-owner-and-self-hosting.md`). T03 is closed: its dev
+   lead is archived and its milestone stopped.
 3. **T04, the walk (card #113): `setup` finished, exit 0, at about 6:50pm EST on 2026-12-14**, in
    three runs (an exit 4 on Clerk's certificates after its 20-minute wait, an exit 5 at SES's link
    as designed, then `ses` and `deploy` to the end), and the deploy was green. Its dev lead is
