@@ -620,7 +620,9 @@ each after the account guard, which refuses any account but the one the saved fi
    because it carried a comment of your own (D196), which the deploy named in a notice; the Worker,
    in Workers & Pages, when the teardown skipped it because the zone and its token were gone; and
    the tokens named `itinerarywatch-lookup`, `-setup`, `-dns` or `-workers` and the domain, in My
-   Profile, then API Tokens, when the teardown refused for want of a recorded account.
+   Profile, then API Tokens, when the teardown refused for want of a recorded account; and an
+   expired one of those tokens that Cloudflare would not delete, which the teardown names in a line
+   with Cloudflare's answer (D205).
 3. **The zone and the domain, if you want them gone**: the zone's Overview, then Advanced Actions,
    then Remove from Cloudflare; the domain's auto-renew turned off; and Email Routing's rules, if
    section 4.6 set it up.

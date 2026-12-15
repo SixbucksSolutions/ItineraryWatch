@@ -197,6 +197,7 @@ class CloudflareAccount:
         scripts: The names of the Workers in the account.
         domains: The account's Workers custom domains.
         records: The DNS records, by zone id.
+        undeletable: The ids of tokens whose `DELETE` Cloudflare refuses, as a test makes it.
         sloppy_comment_filter: Whether a listing by comment returns every record whose comment
             contains the words asked for, so that a writer's second look at the comment is tried.
     """
@@ -210,6 +211,7 @@ class CloudflareAccount:
     scripts: list[str] = field(default_factory=list)
     domains: list[dict[str, str]] = field(default_factory=list)
     records: dict[str, list[dict[str, object]]] = field(default_factory=dict)
+    undeletable: set[str] = field(default_factory=set)
     sloppy_comment_filter: bool = False
     _live: dict[str, str] = field(default_factory=dict)
     _serial: itertools.count[int] = field(default_factory=lambda: itertools.count(1))
@@ -278,13 +280,18 @@ class CloudflareAccount:
     # The tokens.
 
     def add_token(
-        self, name: str, *, body: dict[str, object] | None = None, value: str | None = None
+        self,
+        name: str,
+        *,
+        body: dict[str, object] | None = None,
+        value: str | None = None,
+        status: str = "active",
     ) -> TokenRecord:
         """Make the account hold a token named `name`, as an earlier run or the owner made it."""
         number = next(self._serial)
         token_id = f"{0x1000 + number:032x}"
         secret = value or f"not-a-real-value-{number:04d}"
-        record = TokenRecord(token_id, name, secret, body)
+        record = TokenRecord(token_id, name, secret, body, status)
         self.tokens[token_id] = record
         self.issued[secret] = name
         self._live[secret] = token_id
@@ -312,9 +319,13 @@ class CloudflareAccount:
         params = request.url.params
         page = int(params.get("page", "1"))
         per_page = int(params.get("per_page", "20"))
+        # A recently expired token is listed only when asked for, as Cloudflare does: "When true,
+        # includes recently-expired tokens in the response. default: false".
+        with_expired = params.get("include_expired") == "true"
         listed = [
             {"id": token.id, "name": token.name, "status": token.status, "expires_on": None}
             for token in self.tokens.values()
+            if with_expired or token.status != "expired"
         ]
         chunk = listed[(page - 1) * per_page : page * per_page]
         info = {"page": page, "per_page": per_page, "count": len(chunk), "total_count": len(listed)}
@@ -335,6 +346,8 @@ class CloudflareAccount:
                 return self._denied()
             if token_id not in self.tokens:
                 return self._missing(f"token {token_id}")
+            if token_id in self.undeletable:
+                return cloudflare_refusal([(1000, "This token cannot be deleted")])
             record = self.tokens.pop(token_id)
             self._live.pop(record.value, None)
             return cloudflare_success({"id": token_id})
@@ -640,7 +653,7 @@ def test_list_tokens_reads_every_page_of_fifty() -> None:
     """
     account = CloudflareAccount()
     _crowd(account, 60)
-    listed = list_tokens(cloudflare_client(account), step=STEP)
+    listed = list_tokens(cloudflare_client(account), step=STEP, include_expired=False)
     assert len(listed) == 60  # noqa: PLR2004
     asked = account.requests("GET", "/user/tokens")
     asked = [request for request in asked if request.path == "/user/tokens"]
@@ -770,7 +783,7 @@ def test_a_list_that_never_ends_is_refused_rather_than_cut_short() -> None:
 
     account.fake.route("GET", "/user/tokens", endless)
     with pytest.raises(ProviderRefused) as stop:
-        list_tokens(cloudflare_client(account), step=STEP)
+        list_tokens(cloudflare_client(account), step=STEP, include_expired=False)
     assert "did not end within 1000 pages" in str(stop.value)
 
 
@@ -942,7 +955,7 @@ def test_the_fake_account_refuses_a_token_that_is_not_the_owners_for_tokens() ->
     account = CloudflareAccount()
     holder = account.add_token("some other token")
     with pytest.raises(ProviderRefused):
-        list_tokens(cloudflare_client(account, holder.value), step=STEP)
+        list_tokens(cloudflare_client(account, holder.value), step=STEP, include_expired=False)
 
 
 def test_the_answers_are_cloudflares_envelope() -> None:
@@ -1055,3 +1068,149 @@ def test_the_setup_token_is_minted_again_when_its_two_hours_run_out(tmp_path: Pa
     assert len(account.named(SETUP_NAME)) == 1
     (latest,) = account.named(SETUP_NAME)
     assert grants(latest.body) == wanted((ZONE_KEY, "DNS Write"))
+
+
+# The expired tokens (D181, D205).
+
+
+def _session_tokens(tmp_path: Path, account: CloudflareAccount) -> CloudflareSession:
+    return CloudflareSession(make_context(tmp_path, account), now=_Clock())
+
+
+def test_list_tokens_sends_include_expired_true_on_every_page_or_none() -> None:
+    """The parameter is the literal `true` on each page when asked for, and absent when not."""
+    account = CloudflareAccount()
+    _crowd(account, 60)
+    account.add_token("one that expired", status="expired")
+    listed = list_tokens(cloudflare_client(account), step=STEP, include_expired=True)
+    assert len(listed) == 61  # noqa: PLR2004
+    asked = [r for r in account.requests("GET", "/user/tokens") if r.path == "/user/tokens"]
+    assert [request.params["page"] for request in asked] == ["1", "2"]
+    assert all(request.params["include_expired"] == "true" for request in asked)
+    account.fake.requests.clear()
+    assert len(list_tokens(cloudflare_client(account), step=STEP, include_expired=False)) == 60  # noqa: PLR2004
+    asked = account.requests("GET", "/user/tokens")
+    assert asked
+    assert all("include_expired" not in request.params for request in asked)
+
+
+def test_find_token_does_not_ask_for_expired_tokens() -> None:
+    """The deploy's two tokens are read as before: an expired one is not listed, nor refused."""
+    account = CloudflareAccount()
+    account.add_token(DNS_NAME, status="expired")
+    assert find_token(cloudflare_client(account), DNS_NAME, step=STEP) is None
+    asked = [r for r in account.requests("GET", "/user/tokens") if r.path == "/user/tokens"]
+    assert asked
+    assert all("include_expired" not in request.params for request in asked)
+    live = account.add_token(DNS_NAME)
+    found = find_token(cloudflare_client(account), DNS_NAME, step=STEP)
+    assert found is not None
+    assert found["id"] == live.id
+
+
+@pytest.mark.parametrize("name", [LOOKUP_NAME, SETUP_NAME])
+def test_minting_deletes_an_expired_token_of_the_name_and_no_other(
+    tmp_path: Path, name: str
+) -> None:
+    """The earlier run's expired lookup or setup token goes; another domain's expired one stays."""
+    account = CloudflareAccount()
+    expired = account.add_token(name, status="expired")
+    prefix = name.removesuffix(f" {DOMAIN}")
+    other = account.add_token(f"{prefix} {OTHER_DOMAIN}", status="expired")
+    bare = account.add_token(prefix, status="expired")
+    session = _session_tokens(tmp_path, account)
+    if name == LOOKUP_NAME:
+        session.lookup()
+    else:
+        session.dns()
+    assert expired.id not in account.tokens
+    assert {other.id, bare.id} <= set(account.tokens)
+    assert len(account.named(name)) == 1
+    deleted = [r.path for r in account.requests("DELETE")]
+    assert deleted == [f"/user/tokens/{expired.id}"]
+
+
+@pytest.mark.parametrize("name", [LOOKUP_NAME, SETUP_NAME])
+def test_minting_goes_on_when_cloudflare_will_not_delete_an_expired_token(
+    tmp_path: Path, name: str
+) -> None:
+    """D205: a line names the token, nothing raises, and the new token is still minted."""
+    account = CloudflareAccount()
+    expired = account.add_token(name, status="expired")
+    account.undeletable.add(expired.id)
+    context = make_context(tmp_path, account)
+    session = CloudflareSession(context, now=_Clock())
+    if name == LOOKUP_NAME:
+        session.lookup()
+    else:
+        session.dns()
+    assert len(account.minted(name)) == 1
+    assert expired.id in account.tokens
+    text = printed(context)
+    assert f"An expired token named {name} was not deleted." in text
+    assert "Cloudflare answered HTTP 400: This token cannot be deleted." in text
+    assert "Run the command again, or delete it by hand" in text
+    assert_no_values(account, text)
+    assert expired.id not in text
+
+
+def test_minting_stops_when_cloudflare_will_not_delete_a_live_token(tmp_path: Path) -> None:
+    """A refusal for a token that has not expired stops the command, as before."""
+    account = CloudflareAccount()
+    live = account.add_token(LOOKUP_NAME)
+    account.undeletable.add(live.id)
+    session = _session_tokens(tmp_path, account)
+    with pytest.raises(ProviderRefused):
+        session.lookup()
+    assert account.minted(LOOKUP_NAME) == []
+
+
+def test_a_failed_list_still_stops_the_minting(tmp_path: Path) -> None:
+    """Only the refusal of the one delete is tolerated, not the list's."""
+    account = CloudflareAccount()
+    account.fake.route(
+        "GET", "/user/tokens", lambda _request: cloudflare_refusal([(1000, "No")], status=500)
+    )
+    session = _session_tokens(tmp_path, account)
+    with pytest.raises(ProviderRefused):
+        session.lookup()
+
+
+def test_a_refused_delete_of_an_expired_token_says_the_status_alone_when_not_json(
+    tmp_path: Path,
+) -> None:
+    """An answer that is not Cloudflare's envelope holds the request's path, and so the id."""
+    account = CloudflareAccount()
+    expired = account.add_token(LOOKUP_NAME, status="expired")
+    account.fake.route(
+        "DELETE",
+        f"/user/tokens/{expired.id}",
+        lambda _request: httpx.Response(502, text="Bad gateway"),
+    )
+    context = make_context(tmp_path, account)
+    CloudflareSession(context, now=_Clock()).lookup()
+    text = printed(context)
+    assert (
+        f"An expired token named {LOOKUP_NAME} was not deleted. Cloudflare answered HTTP 502."
+        in text
+    )
+    assert expired.id not in text
+    assert "/user/tokens" not in text
+    assert len(account.minted(LOOKUP_NAME)) == 1
+
+
+def test_no_answer_to_the_delete_of_an_expired_token_still_stops(tmp_path: Path) -> None:
+    """Only Cloudflare's refusal is tolerated: a timeout is a `CommandError` and stops it."""
+    account = CloudflareAccount()
+    expired = account.add_token(LOOKUP_NAME, status="expired")
+
+    def _timeout(request: httpx.Request) -> httpx.Response:
+        message = "timed out"
+        raise httpx.ReadTimeout(message, request=request)
+
+    account.fake.route("DELETE", f"/user/tokens/{expired.id}", _timeout)
+    session = _session_tokens(tmp_path, account)
+    with pytest.raises(CommandError) as stop:
+        session.lookup()
+    assert not isinstance(stop.value, ProviderRefused)
+    assert account.minted(LOOKUP_NAME) == []

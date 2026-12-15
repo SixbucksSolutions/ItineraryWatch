@@ -556,7 +556,9 @@ def test_a_token_found_that_the_record_does_not_mark_set_is_rolled_then_set(
     account.assert_who_asked()
 
 
-@pytest.mark.parametrize("status", ["disabled", "expired"])
+# `expired` is not tried: Cloudflare's list leaves an expired token out unless asked with
+# `include_expired`, which `find_token` does not (D205), so it is not found, and not "not active".
+@pytest.mark.parametrize("status", ["disabled"])
 @pytest.mark.parametrize(
     ("name", "secret"), [(DNS_NAME, API_SECRET), (WORKERS_NAME, WORKERS_SECRET)]
 )
@@ -864,3 +866,25 @@ def test_the_stage_and_the_dns_writer_share_one_session(tmp_path: Path) -> None:
     assert len(account.minted(LOOKUP_NAME)) == 1
     assert len(account.minted(SETUP_NAME)) == 1
     account.assert_who_asked()
+
+
+@pytest.mark.parametrize(
+    ("name", "secret"), [(DNS_NAME, API_SECRET), (WORKERS_NAME, WORKERS_SECRET)]
+)
+def test_an_expired_deploy_token_is_not_found_and_a_new_one_is_minted_and_set(
+    tmp_path: Path, name: str, secret: str
+) -> None:
+    """D205: `find_token` does not see an expired token; the stage mints a new one, ends done."""
+    account, runner, context = _first_run(tmp_path)
+    (old,) = account.named(name)
+    old.status = "expired"
+    assert STAGE.state(_again(context, runner, account, tmp_path)).state == StageState.NOT_DONE
+    before = len(_secrets(runner))
+    again = _again(context, runner, account, tmp_path)
+    STAGE.run(again)
+    assert len(account.minted(name)) == 2  # noqa: PLR2004
+    (new,) = [token for token in account.named(name) if token.status == "active"]
+    assert new.id != old.id
+    assert _secrets(runner)[before:] == [(secret, new.value)]
+    assert again.saved.stages["cloudflare"][f"{secret}_set"] is True
+    assert STAGE.state(_again(again, runner, account, tmp_path)).state == StageState.DONE

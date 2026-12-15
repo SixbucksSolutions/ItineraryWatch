@@ -348,8 +348,10 @@ class CloudflareStage:
                 )
                 return
             if found.get("status") != ACTIVE:
-                # A disabled or expired token is not brought back by a new value: it is deleted,
-                # by its own name only (the guard), and minted anew below.
+                # A disabled token is not brought back by a new value: it is deleted, by its own
+                # name only (the guard), and minted anew below. An expired one is not listed
+                # here, since `find_token` does not ask for it (D205), and the deploy's tokens
+                # carry no expiry; it is not found, and a new one is minted below.
                 delete_token(owner, found_id, found_name, domain=domain, step=TOKENS_STEP)
                 context.out.line(f"Deleted the token {token.name}, which was not active.")
             else:

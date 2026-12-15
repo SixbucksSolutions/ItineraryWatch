@@ -15,7 +15,9 @@ RFC 2119 keywords; the capitals are load-bearing. D168, D179 (2, 3) and D181 are
   minutes ahead, at the first call that needs a zone, an account or a Worker, in any stage,
   `check` included; and the setup token, DNS Write on the instance's zone only and expiring two
   hours ahead, at the DNS writer's first call. Each is minted after this domain's earlier ones of
-  its name are deleted, and minted again when less than a minute of its life is left.
+  its name, the expired ones too (D205), are deleted, and minted again when less than a minute of
+  its life is left. **Cloudflare refusing to delete a token that has already expired MUST NOT stop
+  the command**: it says so in a line naming the token, and carries on (D205).
   **`--dry-run` MUST NOT mint one** (D176).
 - **No token's value MAY reach an output, a message, a log, a repr or the saved file** (D168).
   Only a token's id is recorded; a value goes from Cloudflare's answer straight into a client's
@@ -39,7 +41,7 @@ Cloudflare's pages, read 2026-12-13:
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from itinerarywatch_setup.errors import CheckRefused, CommandError, ProviderRefused
 from itinerarywatch_setup.providers import CLOUDFLARE
@@ -229,23 +231,45 @@ def list_pages(
     raise ProviderRefused(CLOUDFLARE, step, message)
 
 
-def list_tokens(cloudflare: Cloudflare, *, step: str) -> list[dict[str, object]]:
-    """Return every token the owner's user holds, every page of `GET /user/tokens`."""
-    return list_pages(cloudflare, "/user/tokens", step=step, per_page=TOKENS_PER_PAGE)
+def list_tokens(
+    cloudflare: Cloudflare, *, step: str, include_expired: bool
+) -> list[dict[str, object]]:
+    """Return every token the owner's user holds, every page of `GET /user/tokens`.
+
+    `include_expired` has no default, so that every caller chooses. Cloudflare's list leaves out
+    a recently expired token unless the query says `include_expired=true` ("When true, includes
+    recently-expired tokens in the response. default: false",
+    https://developers.cloudflare.com/api/resources/user/subresources/tokens/methods/list/).
+    **It is sent as the literal `true`, on every page, and not sent at all when it is false.**
+    """
+    params = {"include_expired": "true"} if include_expired else None
+    return list_pages(
+        cloudflare, "/user/tokens", step=step, per_page=TOKENS_PER_PAGE, params=params
+    )
 
 
-def tokens_named(cloudflare: Cloudflare, name: str, *, step: str) -> list[dict[str, object]]:
-    """Return every token whose `name` is exactly `name`."""
-    return [token for token in list_tokens(cloudflare, step=step) if token.get("name") == name]
+def tokens_named(
+    cloudflare: Cloudflare, name: str, *, step: str, include_expired: bool
+) -> list[dict[str, object]]:
+    """Return every token whose `name` is exactly `name`, the expired ones too if asked.
+
+    `include_expired` is `list_tokens`'s: the command's own tokens expire in 15 minutes and two
+    hours, and only a list that asks for expired tokens still shows them.
+    """
+    listed = list_tokens(cloudflare, step=step, include_expired=include_expired)
+    return [token for token in listed if token.get("name") == name]
 
 
 def find_token(cloudflare: Cloudflare, name: str, *, step: str) -> dict[str, object] | None:
-    """Return the one token whose `name` is exactly `name`, or `None`.
+    """Return the one live token whose `name` is exactly `name`, or `None`.
+
+    It lists without `include_expired`, so a token that has expired is not found: the deploy's two
+    tokens do not expire, and the read that finds them is unchanged (D205).
 
     Raises:
         CheckRefused: More than one token has that name.
     """
-    found = tokens_named(cloudflare, name, step=step)
+    found = tokens_named(cloudflare, name, step=step, include_expired=False)
     if len(found) > 1:
         message = (
             f"Cloudflare holds {len(found)} tokens named {name!r}. Delete the extras in the"
@@ -398,25 +422,76 @@ def delete_token(
     cloudflare.delete(f"/user/tokens/{token_id}", step=step)
 
 
-def delete_tokens_named(cloudflare: Cloudflare, name: str, *, domain: str, step: str) -> int:
+class TokensDeleted(NamedTuple):
+    """What `delete_tokens_named` did.
+
+    Attributes:
+        deleted: How many tokens it deleted.
+        kept: How many tokens that had expired Cloudflare refused to delete; it said so in a line.
+    """
+
+    deleted: int
+    kept: int
+
+
+def _expired_kept_line(name: str, refusal: ProviderRefused) -> str:
+    """Say that an expired token was not deleted, and why: the HTTP status and Cloudflare's words.
+
+    **The token's id and the request's path MUST NOT reach it**: an answer that is not
+    Cloudflare's JSON envelope holds the path in its `words`, so only its status is told.
+    """
+    because = ""
+    if refusal.status is not None:
+        because = f" Cloudflare answered HTTP {refusal.status}"
+        because += f": {refusal.said.rstrip('.')}." if refusal.said else "."
+    return (
+        f"An expired token named {name} was not deleted.{because} Run the command again, or"
+        " delete it by hand in the dashboard (My Profile, then API Tokens)."
+    )
+
+
+def delete_tokens_named(
+    cloudflare: Cloudflare,
+    name: str,
+    *,
+    domain: str,
+    step: str,
+    say: Callable[[str], None],
+) -> TokensDeleted:
     """Delete every token named exactly `name`, one of the domain's own; return how many.
 
+    **It lists with `include_expired` true** (D205), so that a token of that name which has
+    expired is deleted too, as D181 asks: the command's lookup and setup tokens expire in 15
+    minutes and two hours, and Cloudflare's list leaves an expired token out unless it is asked
+    for. **If Cloudflare refuses to delete a token that has already expired**, which its list
+    shows by the token's own `status` being `expired`, it `say`s one line naming the token and why
+    (the HTTP status and Cloudflare's words), and carries on, since such a token can do nothing;
+    the token is counted as kept, never as deleted. A refusal for any other token, a failed list
+    and no answer at all stop it.
+
     Raises:
-        CommandError: `name` is not one of the domain's own; nothing was sent.
-        ProviderRefused: Cloudflare refused, or a token lacks its id.
+        CommandError: `name` is not one of the domain's own, or Cloudflare could not be reached;
+            nothing was sent in the first case.
+        ProviderRefused: Cloudflare refused the list, or the delete of a token that had not
+            expired, or a token lacks its id.
     """
     _guard(name, domain, "delete")
-    found = tokens_named(cloudflare, name, step=step)
+    found = tokens_named(cloudflare, name, step=step, include_expired=True)
+    deleted = 0
+    kept = 0
     for token in found:
         token_id = _text(token, "id", f"the token {name!r}", step=step)
-        delete_token(
-            cloudflare,
-            token_id,
-            _text(token, "name", "a token", step=step),
-            domain=domain,
-            step=step,
-        )
-    return len(found)
+        token_name = _text(token, "name", "a token", step=step)
+        try:
+            delete_token(cloudflare, token_id, token_name, domain=domain, step=step)
+        except ProviderRefused as refusal:
+            if token.get("status") != "expired":
+                raise
+            kept += 1
+            say(_expired_kept_line(name, refusal))
+        else:
+            deleted += 1
+    return TokensDeleted(deleted, kept)
 
 
 @dataclass(frozen=True)
@@ -496,12 +571,13 @@ class CloudflareSession:
     ) -> tuple[Cloudflare, datetime]:
         """Mint one of the command's own tokens, and return its client and when it expires.
 
-        Every token of its name is deleted first, this session's own earlier one included, so that
-        one of each is live at a time. **A second process for the same domain, such as `status`
-        during a `setup`, deletes the first process's live lookup or setup token when it mints its
-        own**; the first's next call with it is then refused by Cloudflare, and it stops with
-        exit 6. Run the command again: it mints its own anew. The tokens are not minted again
-        on such a refusal, which would have two processes take turns deleting each other's.
+        Every token of its name is deleted first, this session's own earlier one and an expired
+        one included (D205), so that one of each is live at a time. **A second process for the
+        same domain, such as `status` during a `setup`, deletes the first process's live lookup or
+        setup token when it mints its own**; the first's next call with it is then refused by
+        Cloudflare, and it stops with exit 6. Run the command again: it mints its own anew. The
+        tokens are not minted again on such a refusal, which would have two processes take turns
+        deleting each other's.
 
         Raises:
             CommandError: This is a dry run, which MUST NOT mint (D181).
@@ -509,7 +585,7 @@ class CloudflareSession:
         """
         self._refuse_dry_run(name)
         owner = self.owner()
-        delete_tokens_named(owner, name, domain=self.domain, step=step)
+        delete_tokens_named(owner, name, domain=self.domain, step=step, say=self._context.out.line)
         moment = self._moment()
         _, value = mint_token(
             owner, name, policies, expires_on=expires_on(moment, lifetime), step=step

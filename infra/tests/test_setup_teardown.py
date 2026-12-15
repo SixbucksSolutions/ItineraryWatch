@@ -644,6 +644,90 @@ def test_the_domains_four_tokens_go_and_no_other(tmp_path: Path) -> None:
     assert "Create additional tokens" in printed(context)
 
 
+def _expired_instance() -> Instance:
+    """Return a whole instance that also holds an expired setup and an expired lookup token."""
+    instance = whole_instance()
+    instance.cloudflare.add_token(SETUP_NAME, status="expired")
+    instance.cloudflare.add_token(LOOKUP_NAME, status="expired")
+    return instance
+
+
+def test_expired_tokens_of_the_domains_own_names_go_too_and_no_other(tmp_path: Path) -> None:
+    """D205: Cloudflare lists them only when asked; another domain's expired token stays."""
+    instance = _expired_instance()
+    cloudflare = instance.cloudflare
+    foreign = cloudflare.add_token(f"itinerarywatch-setup other.{DOMAIN}", status="expired")
+    context = instance.context(tmp_path)
+    TOKENS.run(context)
+    assert not cloudflare.named(SETUP_NAME)
+    assert not cloudflare.named(LOOKUP_NAME)
+    assert foreign.id in cloudflare.tokens
+    assert f"Deleted the token {SETUP_NAME}." in printed(context)
+    assert f"Deleted the token {LOOKUP_NAME}." in printed(context)
+
+
+def test_several_tokens_of_one_name_are_counted_in_the_line(tmp_path: Path) -> None:
+    """A live and an expired token of one name: the line says how many, and stays true."""
+    instance = whole_instance()
+    instance.cloudflare.add_token(SETUP_NAME)
+    instance.cloudflare.add_token(SETUP_NAME, status="expired")
+    context = instance.context(tmp_path)
+    TOKENS.run(context)
+    assert not instance.cloudflare.named(SETUP_NAME)
+    assert f"Deleted the 2 tokens {SETUP_NAME}." in printed(context)
+
+
+def test_the_tokens_state_counts_only_live_tokens_as_left(tmp_path: Path) -> None:
+    """D205: expired tokens alone are done, and named; a live one is left, not the expired one."""
+    instance = whole_instance()
+    context = instance.context(tmp_path)
+    TOKENS.run(context)
+    instance.cloudflare.add_token(SETUP_NAME, status="expired")
+    only_expired = TOKENS.state(instance.context(tmp_path))
+    assert only_expired.state == StageState.DONE
+    assert SETUP_NAME in only_expired.detail
+    instance.cloudflare.add_token(LOOKUP_NAME)
+    found = TOKENS.state(instance.context(tmp_path))
+    assert found.state != StageState.DONE
+    assert LOOKUP_NAME in str(found.detail)
+    assert SETUP_NAME not in str(found.detail)
+
+
+def test_a_refused_delete_of_an_expired_token_is_said_and_the_teardown_goes_on(
+    tmp_path: Path,
+) -> None:
+    """D205: a line names it, nothing raises, the others go, and it is not said deleted."""
+    instance = _expired_instance()
+    cloudflare = instance.cloudflare
+    (stuck,) = cloudflare.named(SETUP_NAME)
+    cloudflare.undeletable.add(stuck.id)
+    context = instance.context(tmp_path)
+    TOKENS.run(context)
+    text = printed(context)
+    assert stuck.id in cloudflare.tokens
+    assert not cloudflare.named(LOOKUP_NAME)
+    assert f"An expired token named {SETUP_NAME} was not deleted." in text
+    assert "Cloudflare answered HTTP 400" in text
+    assert f"Deleted the token {SETUP_NAME}" not in text
+    assert f"There is no token named {SETUP_NAME}" not in text
+    assert f"Deleted the token {LOOKUP_NAME}." in text
+    assert "cloudflare" not in context.saved.stages
+    assert_no_values(cloudflare, text)
+    assert stuck.id not in text
+
+
+def test_a_refused_delete_of_a_live_token_still_stops_the_teardown(tmp_path: Path) -> None:
+    """A refusal for a token that has not expired stops the step with Cloudflare's words."""
+    instance = whole_instance()
+    cloudflare = instance.cloudflare
+    live = cloudflare.add_token(SETUP_NAME)
+    cloudflare.undeletable.add(live.id)
+    context = instance.context(tmp_path)
+    with pytest.raises(ProviderRefused):
+        TOKENS.run(context)
+    assert live.id in cloudflare.tokens
+
+
 # The Clerk application (D184, D188).
 
 
