@@ -4497,3 +4497,18 @@ document that names card #55 or #100 means that item of #114.**
 **#114 also holds two points from PR #121's review** (Terry, 2026-12-15: "yes, add them to #114"):
 the command does not notice a changed `admin_email` once the first admin exists, and `status`
 reports `deploy` as done after the first admin's invitation is revoked or expires (D204).
+
+## D207: v0.12, "Beautification", is added before v1.0
+
+**Terry, 2026-12-15**: "add a v0.12 which is beauticiation. Need a version where we get all modern
+UI/UX stuff taken care of. Clean transitions, no pop/flicker, CSS, using Inter font, fast web load,
+etc".
+
+- **v0.12 "Beautification" follows v0.11 and comes before v1.0**, so that the family's first sight
+  of the web app is the finished look. Its epic card is in Backlog (D206).
+- **It covers what Terry named**: a modern design in CSS, the Inter font, clean transitions, no pop
+  or flicker, and a fast load. His "etc" leaves the rest of the list open until it is laid out.
+- **Already settled, and it holds here**: the web app's Content Security Policy allows fonts and
+  styles from the app's own origin only, with nothing inline (`web/README.md`), so Inter MUST be
+  served by the app itself, never from a font host.
+- **Its stories, demo and cap are not laid out**, and it MUST NOT start, until Terry says so (D42).
