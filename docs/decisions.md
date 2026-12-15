@@ -4487,3 +4487,9 @@ then answered "Yes, use it" to this grouping:
   description was corrected in PR #81.
 
 **v0.11's stories, demo and cap are not laid out**, and it MUST NOT start, until Terry says so (D42).
+
+**Backlog holds epics only** (Terry, later on 2026-12-15: "fold stories into epic cards, backlog
+should be epics only"). **A ticket for later MUST be written into its epic card's description, not
+made a card of its own in Backlog**; its card is made when the epic's stories are laid out. So the
+text of #55 and #100 moves whole into #114, and the two cards are archived, not deleted. **A
+document that names card #55 or #100 means that item of #114.**
