@@ -678,12 +678,14 @@ def test_several_tokens_of_one_name_are_counted_in_the_line(tmp_path: Path) -> N
 
 
 def test_the_tokens_state_counts_only_live_tokens_as_left(tmp_path: Path) -> None:
-    """D205: expired tokens alone are done; a live one is left, and an expired one beside it too."""
+    """D205: expired tokens alone are done, and named; a live one is left, not the expired one."""
     instance = whole_instance()
     context = instance.context(tmp_path)
     TOKENS.run(context)
     instance.cloudflare.add_token(SETUP_NAME, status="expired")
-    assert TOKENS.state(instance.context(tmp_path)).state == StageState.DONE
+    only_expired = TOKENS.state(instance.context(tmp_path))
+    assert only_expired.state == StageState.DONE
+    assert SETUP_NAME in only_expired.detail
     instance.cloudflare.add_token(LOOKUP_NAME)
     found = TOKENS.state(instance.context(tmp_path))
     assert found.state != StageState.DONE
@@ -704,7 +706,8 @@ def test_a_refused_delete_of_an_expired_token_is_said_and_the_teardown_goes_on(
     text = printed(context)
     assert stuck.id in cloudflare.tokens
     assert not cloudflare.named(LOOKUP_NAME)
-    assert f"The token {SETUP_NAME} has expired" in text
+    assert f"An expired token named {SETUP_NAME} was not deleted." in text
+    assert "Cloudflare answered HTTP 400" in text
     assert f"Deleted the token {SETUP_NAME}" not in text
     assert f"There is no token named {SETUP_NAME}" not in text
     assert f"Deleted the token {LOOKUP_NAME}." in text

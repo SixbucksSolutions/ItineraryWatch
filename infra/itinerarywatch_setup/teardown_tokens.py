@@ -10,8 +10,9 @@ E0.10-T03-S02, within D168, D179 (2), D181 and D186:
   very teardown MAY have minted, last. **A token of one of those names that has expired is
   deleted too**, since Cloudflare's list leaves it out unless asked with `include_expired` true
   (D205). **If Cloudflare refuses to delete one that has already expired, the step says so in a
-  line naming it, and carries on**, and `state()` counts only live tokens as left. **No other
-  token is ever deleted**, Terry's own bare names and another domain's included.
+  line naming it and why, and carries on**; `state()` lists expired tokens too, counts only live
+  ones as left, and names an expired one it still sees. **No other token is ever deleted**,
+  Terry's own bare names and another domain's included.
 - **It needs the owner's "Create additional tokens" token again** (D168), which only makes and
   deletes tokens; **the owner MUST delete that token once the teardown is done**, and the step
   says so.
@@ -34,10 +35,11 @@ from itinerarywatch_setup.cloudflare_tokens import (
     workers_token_name,
 )
 from itinerarywatch_setup.stage_cloudflare import STAGE_NAME as CLOUDFLARE_STAGE
+from itinerarywatch_setup.stages import StageReport, StageState
 from itinerarywatch_setup.undo import forget_stage, guard, guard_report, report
 
 if TYPE_CHECKING:
-    from itinerarywatch_setup.stages import Context, StageReport
+    from itinerarywatch_setup.stages import Context
 
 STEP_NAME = "tokens"
 TOKENS_STEP = "teardown-tokens"
@@ -104,17 +106,30 @@ class TokensStep:
         context.out.line(LAST_WORD)
 
     def state(self, context: Context) -> StageReport:
-        """Say whether any of the domain's own live tokens is left, reading only (D205)."""
+        """Say whether any of the domain's own tokens is left, reading only (D205).
+
+        It lists with `include_expired` true, and counts a token as left unless its `status` is
+        `expired`: an expired token alone leaves the step done, and is only named in the detail.
+        """
         refused = guard_report(context, self.name)
         if refused is not None:
             return refused
         owner = context.providers.cloudflare()
-        left = [
-            name
-            for name in names_in_order(context.values.domain)
-            if tokens_named(owner, name, step=TOKENS_STEP, include_expired=False)
-        ]
-        return report(self.name, f"The tokens left: {', '.join(left)}." if left else None)
+        left: list[str] = []
+        expired: list[str] = []
+        for name in names_in_order(context.values.domain):
+            found = tokens_named(owner, name, step=TOKENS_STEP, include_expired=True)
+            if any(token.get("status") != "expired" for token in found):
+                left.append(name)
+            elif found:
+                expired.append(name)
+        if left:
+            return report(self.name, f"The tokens left: {', '.join(left)}.")
+        if expired:
+            # An expired token can do nothing, so the step is done; the detail only names it.
+            detail = f"An expired token is still listed: {', '.join(expired)}."
+            return StageReport(self.name, StageState.DONE, detail)
+        return report(self.name, None)
 
 
 STEP = TokensStep()

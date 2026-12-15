@@ -70,15 +70,28 @@ class ProviderRefused(CommandError):
 
     code: ClassVar[ExitCode] = ExitCode.PROVIDER_REFUSED
 
-    def __init__(self, provider: str, step: str, words: str) -> None:
+    def __init__(
+        self,
+        provider: str,
+        step: str,
+        words: str,
+        *,
+        status: int | None = None,
+        said: str | None = None,
+    ) -> None:
         """Hold the provider, the step and the provider's own words, verbatim.
 
         Args:
             provider: The provider's name, such as `Cloudflare`, starting with a capital.
             step: The step the command was on.
             words: What the provider said, verbatim. It MUST NOT hold a secret.
+            status: The HTTP status of the answer, when there was one.
+            said: The provider's own error messages from its JSON envelope, when it gave some;
+                unlike `words`, it never holds the request's path.
         """
         super().__init__(f"{provider} refused the step {step}: {words}")
         self.provider = provider
         self.step = step
         self.words = words
+        self.status = status
+        self.said = said

@@ -434,6 +434,22 @@ class TokensDeleted(NamedTuple):
     kept: int
 
 
+def _expired_kept_line(name: str, refusal: ProviderRefused) -> str:
+    """Say that an expired token was not deleted, and why: the HTTP status and Cloudflare's words.
+
+    **The token's id and the request's path MUST NOT reach it**: an answer that is not
+    Cloudflare's JSON envelope holds the path in its `words`, so only its status is told.
+    """
+    because = ""
+    if refusal.status is not None:
+        because = f" Cloudflare answered HTTP {refusal.status}"
+        because += f": {refusal.said.rstrip('.')}." if refusal.said else "."
+    return (
+        f"An expired token named {name} was not deleted.{because} Run the command again, or"
+        " delete it by hand in the dashboard (My Profile, then API Tokens)."
+    )
+
+
 def delete_tokens_named(
     cloudflare: Cloudflare,
     name: str,
@@ -448,9 +464,10 @@ def delete_tokens_named(
     expired is deleted too, as D181 asks: the command's lookup and setup tokens expire in 15
     minutes and two hours, and Cloudflare's list leaves an expired token out unless it is asked
     for. **If Cloudflare refuses to delete a token that has already expired**, which its list
-    shows by the token's own `status` being `expired`, it `say`s one line naming the token, and
-    carries on, since such a token can do nothing; the token is counted as kept, never as
-    deleted. A refusal for any other token, a failed list and no answer at all stop it.
+    shows by the token's own `status` being `expired`, it `say`s one line naming the token and why
+    (the HTTP status and Cloudflare's words), and carries on, since such a token can do nothing;
+    the token is counted as kept, never as deleted. A refusal for any other token, a failed list
+    and no answer at all stop it.
 
     Raises:
         CommandError: `name` is not one of the domain's own, or Cloudflare could not be reached;
@@ -467,14 +484,11 @@ def delete_tokens_named(
         token_name = _text(token, "name", "a token", step=step)
         try:
             delete_token(cloudflare, token_id, token_name, domain=domain, step=step)
-        except ProviderRefused:
+        except ProviderRefused as refusal:
             if token.get("status") != "expired":
                 raise
             kept += 1
-            say(
-                f"The token {name} has expired and Cloudflare would not delete it: delete it by"
-                " hand if you want it gone, in the dashboard (My Profile, then API Tokens)."
-            )
+            say(_expired_kept_line(name, refusal))
         else:
             deleted += 1
     return TokensDeleted(deleted, kept)

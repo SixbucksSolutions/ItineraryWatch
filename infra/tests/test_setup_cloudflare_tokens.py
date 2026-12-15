@@ -1147,8 +1147,9 @@ def test_minting_goes_on_when_cloudflare_will_not_delete_an_expired_token(
     assert len(account.minted(name)) == 1
     assert expired.id in account.tokens
     text = printed(context)
-    assert f"The token {name} has expired" in text
-    assert "by hand" in text
+    assert f"An expired token named {name} was not deleted." in text
+    assert "Cloudflare answered HTTP 400: This token cannot be deleted." in text
+    assert "Run the command again, or delete it by hand" in text
     assert_no_values(account, text)
     assert expired.id not in text
 
@@ -1173,3 +1174,43 @@ def test_a_failed_list_still_stops_the_minting(tmp_path: Path) -> None:
     session = _session_tokens(tmp_path, account)
     with pytest.raises(ProviderRefused):
         session.lookup()
+
+
+def test_a_refused_delete_of_an_expired_token_says_the_status_alone_when_not_json(
+    tmp_path: Path,
+) -> None:
+    """An answer that is not Cloudflare's envelope holds the request's path, and so the id."""
+    account = CloudflareAccount()
+    expired = account.add_token(LOOKUP_NAME, status="expired")
+    account.fake.route(
+        "DELETE",
+        f"/user/tokens/{expired.id}",
+        lambda _request: httpx.Response(502, text="Bad gateway"),
+    )
+    context = make_context(tmp_path, account)
+    CloudflareSession(context, now=_Clock()).lookup()
+    text = printed(context)
+    assert (
+        f"An expired token named {LOOKUP_NAME} was not deleted. Cloudflare answered HTTP 502."
+        in text
+    )
+    assert expired.id not in text
+    assert "/user/tokens" not in text
+    assert len(account.minted(LOOKUP_NAME)) == 1
+
+
+def test_no_answer_to_the_delete_of_an_expired_token_still_stops(tmp_path: Path) -> None:
+    """Only Cloudflare's refusal is tolerated: a timeout is a `CommandError` and stops it."""
+    account = CloudflareAccount()
+    expired = account.add_token(LOOKUP_NAME, status="expired")
+
+    def _timeout(request: httpx.Request) -> httpx.Response:
+        message = "timed out"
+        raise httpx.ReadTimeout(message, request=request)
+
+    account.fake.route("DELETE", f"/user/tokens/{expired.id}", _timeout)
+    session = _session_tokens(tmp_path, account)
+    with pytest.raises(CommandError) as stop:
+        session.lookup()
+    assert not isinstance(stop.value, ProviderRefused)
+    assert account.minted(LOOKUP_NAME) == []

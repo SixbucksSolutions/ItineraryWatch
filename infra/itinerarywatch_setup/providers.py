@@ -612,11 +612,18 @@ class Cloudflare:
         if not isinstance(document, dict):
             status = response.status_code
             words = f"Its answer to {method} {path} is not its JSON envelope (HTTP {status})."
-            raise ProviderRefused(CLOUDFLARE, step, words)
+            raise ProviderRefused(CLOUDFLARE, step, words, status=status)
         ok = _HTTP_OK_MIN <= response.status_code <= _HTTP_OK_MAX
         if not ok or document.get("success") is not True:
+            said = _cloudflare_messages(document)
             words = self._scrubbed(_cloudflare_words(document, response))
-            raise ProviderRefused(CLOUDFLARE, step, words)
+            raise ProviderRefused(
+                CLOUDFLARE,
+                step,
+                words,
+                status=response.status_code,
+                said=self._scrubbed(said) if said else None,
+            )
         return cast("dict[str, object]", document)
 
     def request(
@@ -658,8 +665,8 @@ class Cloudflare:
         self._client.close()
 
 
-def _cloudflare_words(document: Mapping[str, object], response: httpx.Response) -> str:
-    # The errors' messages, joined, as Cloudflare wrote them; else the HTTP status.
+def _cloudflare_messages(document: Mapping[str, object]) -> str:
+    # The errors' messages, joined, as Cloudflare wrote them; empty when it gave none.
     errors = document.get("errors")
     messages: list[str] = []
     if isinstance(errors, list):
@@ -668,8 +675,14 @@ def _cloudflare_words(document: Mapping[str, object], response: httpx.Response) 
             for error in errors
             if isinstance(error, dict) and isinstance(error.get("message"), str)
         ]
+    return "; ".join(messages)
+
+
+def _cloudflare_words(document: Mapping[str, object], response: httpx.Response) -> str:
+    # The errors' messages, joined, as Cloudflare wrote them; else the HTTP status.
+    messages = _cloudflare_messages(document)
     if messages:
-        return "; ".join(messages)
+        return messages
     return f"HTTP {response.status_code} {response.reason_phrase}, with no error message."
 
 
