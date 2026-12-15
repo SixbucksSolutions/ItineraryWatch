@@ -4506,6 +4506,9 @@ etc".
 
 - **v0.12 "Beautification" follows v0.11 and comes before v1.0**, so that the family's first sight
   of the web app is the finished look. Its epic card is in Backlog (D206).
+- **It is a heavy pass over the whole customer experience, not a polish of today's pages** (Terry,
+  later the same day: "this is a heavy pass to make it a good CX rather than a 1995 MySpace
+  experiene"). Its plan MUST be sized for a redesign.
 - **It covers what Terry named**: a modern design in CSS, the Inter font, clean transitions, no pop
   or flicker, and a fast load. His "etc" leaves the rest of the list open until it is laid out.
 - **Already settled, and it holds here**: the web app's Content Security Policy allows fonts and
