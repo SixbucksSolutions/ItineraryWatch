@@ -4505,7 +4505,8 @@ UI/UX stuff taken care of. Clean transitions, no pop/flicker, CSS, using Inter f
 etc".
 
 - **v0.12 "Beautification" follows v0.11 and comes before v1.0**, so that the family's first sight
-  of the web app is the finished look. Its epic card is in Backlog (D206).
+  of the web app is the finished look. Its epic card is #115, in
+  Backlog (D206).
 - **It is a heavy pass over the whole customer experience, not a polish of today's pages** (Terry,
   later the same day: "this is a heavy pass to make it a good CX rather than a 1995 MySpace
   experiene"). Its plan MUST be sized for a redesign.
