@@ -4430,3 +4430,29 @@ his own computer (D116). The architect reviews and merges each gap's PR and the 
   changes what a deploy installs**, since `deploy.yml` installs from the same lock; nothing a deploy
   runs changes.
 - **`docs/setup.md` 1.6 names `aws login` beside `aws sso login`.**
+
+## D204: The first admin's invitation leads to Clerk's own sign-up page
+
+**The architect, 2026-12-15**, on the walk's second gap (E0.10-T04-S01, card #113), found at about
+11:20am EST. Terry MAY overrule it. **It corrects the epic's stage 7 and D165**, which gave the
+invitation the web app as its redirect.
+
+- **The invitation the command sent could not be accepted.** Clerk's guide says that with a
+  `redirect_url` "you must handle the sign-up flow in your code for that page"
+  (<https://clerk.com/docs/guides/users/inviting>), and the web app has no sign-up of its own: it
+  only sends a visitor to the Account Portal's sign-in, which answered "Couldn't find your account."
+- **The invitation carries no `redirect_url`**, so its link opens the Account Portal's sign-up page
+  with the address already verified, as that guide says and as v0.9's dashboard invitation did.
+  **The redirect fallbacks bring the user to the web app after sign-up, so `docs/setup.md` 4.1 MUST
+  be done before 4.2**; the stage's message, its plan's line, 4.2 and
+  `docs/research/clerk-setup.md`, whose inference was wrong, say so.
+- **Clerk's lists, not the saved `invitation_sent`, decide whether one is sent**: a user with the
+  address is made the admin (D191), a pending or accepted invitation means none is sent, and
+  otherwise one is, so that a revoked or lapsed one can be replaced. **Where `invitation_sent` is
+  saved and a list comes back full, the stage says the invitation was already sent and finishes**,
+  rather than refusing (D191, 2), so that an instance with many users can still be set up again.
+- **The invitation is sent with `ignore_existing` true**, since the command has just checked both
+  lists itself, and Clerk's documentation does not say whether a revoked invitation counts as an
+  existing one.
+- **Not chosen**: the web app handling the invitation's ticket, which would add a sign-up form to an
+  app that has none on purpose.
