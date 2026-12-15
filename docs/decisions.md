@@ -4548,3 +4548,30 @@ lot of whitespace. Rest is up to all yall", and "Use WCAG AAA contrast and big t
   pages cannot be customized beyond the options provided in the Clerk Dashboard"
   (<https://clerk.com/docs/guides/account-portal/overview>, read on 2026-12-15), and does not list the
   options there. What they are is to be read in the dashboard when the stories are laid out.
+
+## D209: The merged mock, round 1, awaits Terry
+
+**The architect, 2026-12-15**, as the tie-breaker D208 makes it. Each call below is the architect's,
+and **Terry has not yet clicked through the mock or chosen the look** (D207).
+
+- **The base is the Opus/high designer's mock**: both designers named it, since it answers "what
+  changed" on home, on a watch and on a sailing. The Fable/medium designer's whole-row links, form
+  summary of errors, bold times, one-line day headings and safer removal are merged into it.
+- **Yellow is the one color that carries meaning: this is news from the last 7 days**, whether
+  changed, new or no longer listed, each told apart by its word and icon. Red is for what the reader
+  can fix, and for the admin page.
+- **A change is shown as "Was" and "Now"**, first on a sailing's page, and whole on a phone's first
+  screen.
+- **A page that could not check MUST say so where the answer would be, and MUST NOT say "Nothing
+  changed" beside it.** Checks that have stopped are said first on home and on every watch. This came
+  from swimcoach's architect, whom Terry asked the architect to talk with: "We did a lot of work on
+  show actionable stuff, filter 'whatever' info".
+- **What is not news folds away**: a watch's full lists, a sailing's earlier changes and its listing
+  details. The order of watches never moves with the news.
+- **Two things the mock shows that today's API does not give users**: the day each listed sailing
+  last changed, and the last day a failing search was read. v0.12's stories MUST add them or drop
+  what needs them.
+- **Where it is**: a private artifact on Terry's claude.ai account, titled "ItineraryWatch, a
+  clickable mock". Its source, notes, rulings and checks are on the host, in
+  `/home/ubuntu/.cache/itinerarywatch-mock/` (`final/`, `rulings.md`), and are not committed (D208).
+- **Untested**: real phones, screen readers, and any browser but Chromium.
