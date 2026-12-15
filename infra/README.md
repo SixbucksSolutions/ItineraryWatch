@@ -1501,10 +1501,13 @@ is its design, and [docs/setup.md](../docs/setup.md) the owner's guide to runnin
   `web_worker_deployed` (D186). **It then makes `admin_email` the first admin** through Clerk's
   pinned CLI, each body on standard input (D191): a user that already holds the address gets
   `{"admin": true}` merged into its public metadata, unless it holds it already; otherwise an
-  invitation with that metadata and the web app as its redirect is sent **once**, and not when Clerk
-  holds one pending or accepted for the address. The users and the invitations are each read once,
-  500 at most, and a full list stops the stage with exit 3. **No Clerk id and no address is printed,
-  and the address is never on a command line** (D92, D184, D191).
+  invitation with that metadata is sent, unless Clerk holds one pending or accepted for the address.
+  **The invitation carries no `redirect_url`**, so its link opens the Account Portal's sign-up page,
+  and the redirect fallbacks bring the user to the web app after it (D204). **Clerk's lists, not the
+  saved `invitation_sent`, decide whether one is sent**, so one revoked or expired is replaced. The
+  users and the invitations are each read once, 500 at most; a full list stops the stage with exit
+  3, unless `invitation_sent` is saved, when the stage says so and finishes (D204). **No Clerk id
+  and no address is printed, and the address is never on a command line** (D92, D184, D191).
 - **`teardown`** (`itinerarywatch_setup/teardown_*.py`, E0.10-T03-S02) undoes the setup in
   [docs/setup-by-hand.md](../docs/setup-by-hand.md) section 9's order, one module a step: Actions
   off on the fork; the application stack, deleted and waited on with no fallback (D162), then the

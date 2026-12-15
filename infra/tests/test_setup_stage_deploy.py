@@ -116,6 +116,13 @@ PROD = ("--app", APP_ID, "--instance", "prod")
 INVITATIONS_GET = (*PINNED, "api", "/invitations?limit=500", *PROD, "--include")
 USERS_GET = (*PINNED, "api", "/users?limit=500", *PROD, "--include")
 INVITATIONS_POST = (*PINNED, "api", "/invitations", *PROD, "-X", "POST", "--yes", "--include")
+# `CreateInvitation`'s body, whole (bapi/2026-08-20.yml at b6cf4ee). **It MUST NOT hold a
+# `redirect_url`** (D204): the page one names must handle the sign-up, and the web app has none.
+INVITATION_BODY = {
+    "email_address": ADDRESS,
+    "public_metadata": {"admin": True},
+    "ignore_existing": True,
+}
 # A plainly false Clerk user id: it MUST NOT reach the output either.
 USER_ID = "user_example000000000000000000"
 USER_PATCH = (
@@ -669,10 +676,8 @@ def test_a_first_run_does_every_step_in_order(tmp_path: Path) -> None:
     assert rig.dns.reads == [(f"_dmarc.{DOMAIN}", "deploy-dmarc")]
     # The API's 401, then the web app's 200.
     assert rig.web.requests == [API_URL, WEB_URL]
-    # Clerk's invitation: the address, the admin's metadata and the web app as the redirect.
-    assert rig.world.invitation_bodies == [
-        {"email_address": ADDRESS, "public_metadata": {"admin": True}, "redirect_url": WEB_URL}
-    ]
+    # Clerk's invitation: the address, the admin's metadata, and no `redirect_url` (D204).
+    assert rig.world.invitation_bodies == [INVITATION_BODY]
     record = rig.record
     assert record[RECORD_RUN_ID] == RUN_ID
     assert record[RECORD_RUN_SUCCEEDED] is True
@@ -721,7 +726,9 @@ def test_a_run_again_once_finished_changes_nothing(tmp_path: Path) -> None:
     assert len(rig.dispatches()) == 1
     assert len(rig.world.invitation_bodies) == 1
     later = rig.runner.calls[calls:]
-    assert not any(call.args[:2] == ("npx", "--yes") for call in later), "Clerk is not asked"
+    # Clerk's two lists are read, which decide (D204), and nothing is written.
+    asked = [call.args for call in later if call.args[:2] == ("npx", "--yes")]
+    assert asked == [INVITATIONS_GET, USERS_GET]
     # The writer leaves a record already right: the same calls return the same ids.
     assert [write.name for write in rig.dns.writes[writes:]] == [name for name, _ in DKIM]
     assert "DMARC policy already in the zone" in rig.output()
@@ -1439,6 +1446,105 @@ def test_a_list_that_comes_back_full_stops_before_any_write(tmp_path: Path, full
     assert RECORD_ADMIN_ON_EXISTING_USER not in rig.record
 
 
+def _already_invited() -> dict[str, dict[str, str | int | bool | None]]:
+    # The records of an instance whose invitation an earlier run sent.
+    return {**stage_records(), "deploy": {RECORD_INVITATION_SENT: True}}
+
+
+def test_the_sent_line_tells_the_owner_the_fallbacks_come_first(tmp_path: Path) -> None:
+    """D204: the fallbacks before accepting, then the password; no line leads to the web app."""
+    rig = build(tmp_path)
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    (line,) = [line for line in rig.output().splitlines() if "an invitation, as an admin" in line]
+    assert "three redirect fallbacks" in line
+    assert "docs/setup.md 4.1" in line
+    assert line.index("fallbacks") < line.index("Then accept it, and sign up with a password")
+    assert WEB_URL not in line
+
+
+@pytest.mark.parametrize("status", ["pending", "accepted"])
+def test_an_invitation_saved_as_sent_and_still_held_is_not_sent_again(
+    tmp_path: Path, status: str
+) -> None:
+    """D204: Clerk's list says it stands, so none is sent."""
+    held = {"email_address": "Admin@Example.com", "status": status}
+    rig = build(tmp_path, records=_already_invited(), invitations=[held])
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert rig.world.invitation_bodies == []
+    assert rig.record[RECORD_INVITATION_SENT] is True
+    assert f"that is {status}; no other is sent" in rig.output()
+    assert_nothing_private(rig.output())
+
+
+@pytest.mark.parametrize(
+    "invitations",
+    [
+        # `ListInvitations` lists no revoked one, so a revoked one is most likely just missing.
+        pytest.param([], id="revoked-and-not-listed"),
+        pytest.param([{"email_address": ADDRESS, "status": "revoked"}], id="revoked"),
+        pytest.param([{"email_address": ADDRESS, "status": "expired"}], id="expired"),
+    ],
+)
+def test_an_invitation_saved_as_sent_but_revoked_or_expired_is_replaced(
+    tmp_path: Path, invitations: list[dict[str, object]]
+) -> None:
+    """D204: the saved flag does not stop a new one."""
+    rig = build(tmp_path, records=_already_invited(), invitations=invitations)
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert rig.world.invitation_bodies == [INVITATION_BODY]
+    assert rig.record[RECORD_INVITATION_SENT] is True
+    for call in rig.runner.calls:
+        assert not any(ADDRESS in argument.lower() for argument in call.args), call.args
+    assert_nothing_private(rig.output())
+    assert_lines_capitalized(rig.output())
+
+
+@pytest.mark.parametrize("admin", [True, False])
+def test_an_invitation_saved_as_sent_and_a_user_with_the_address_makes_it_the_admin(
+    tmp_path: Path, *, admin: bool
+) -> None:
+    """D204, D191, 1: the user decides; it is merged into only when it is no admin yet."""
+    accepted = {"email_address": ADDRESS, "status": "accepted"}
+    user = _user({"admin": True} if admin else None)
+    rig = build(tmp_path, records=_already_invited(), invitations=[accepted], users=[user])
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert rig.world.invitation_bodies == []
+    assert len(rig.runner.calls_to(*USER_PATCH)) == (0 if admin else 1)
+    assert rig.record[RECORD_ADMIN_ON_EXISTING_USER] is True
+    assert_nothing_private(rig.output())
+
+
+@pytest.mark.parametrize("full", ["invitations", "users"])
+def test_a_full_list_finishes_once_the_invitation_is_saved_as_sent(
+    tmp_path: Path, full: str
+) -> None:
+    """D204: either list full, whatever the other holds, says it was sent; no exit 3, no write."""
+    filler: list[dict[str, object]] = [
+        {"email_address": f"someone{number}@example.com", "status": "pending"}
+        for number in range(500)
+    ]
+    world: dict[str, Any] = (
+        {"invitations": filler, "users": [_user()]}
+        if full == "invitations"
+        else {"users": filler, "invitations": [{"email_address": ADDRESS, "status": "expired"}]}
+    )
+    rig = build(tmp_path, records=_already_invited(), **world)
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert rig.world.invitation_bodies == []
+    assert rig.runner.calls_to(*USER_PATCH) == []
+    assert rig.record[RECORD_INVITATION_SENT] is True
+    assert RECORD_ADMIN_ON_EXISTING_USER not in rig.record
+    assert "The first admin's invitation was already sent" in rig.output()
+    assert f"500 {full} or more" in rig.output()
+    assert_nothing_private(rig.output())
+    assert_lines_capitalized(rig.output())
+
+
 def test_the_address_is_never_put_on_the_command_line(tmp_path: Path) -> None:
     """D168, D92: it goes on standard input only, and the lists are matched in the command."""
     rig = build(tmp_path)
@@ -1534,6 +1640,7 @@ def test_the_plan_calls_nothing_and_every_line_starts_with_a_capital(tmp_path: P
     assert rig.runner.calls == []
     assert rig.web.requests == []
     assert_lines_capitalized("\n".join([*lines, STAGE.summary, STAGE.description]))
+    assert not any("redirected" in line for line in lines), "The invitation has no redirect (D204)"
     assert_nothing_private("\n".join(lines))
 
 
@@ -1603,11 +1710,7 @@ def test_setup_deploy_through_the_command_finishes(
     assert record["finished"] is True
     assert record[RECORD_WEB_WORKER_DEPLOYED] is True
     assert record[RECORD_INVITATION_SENT] is True
-    assert deploy_world.invitation_bodies[0] == {
-        "email_address": ADDRESS,
-        "public_metadata": {"admin": True},
-        "redirect_url": WEB_URL,
-    }
+    assert deploy_world.invitation_bodies == [INVITATION_BODY]
     assert_nothing_private(rig.output())
     assert_lines_capitalized(rig.output())
     fake_aws.assert_no_pending()

@@ -56,7 +56,7 @@ Backend API, with an instance's secret key (S2).
 | 5. The session token's claims | Yes, documented exactly (S15) | `clerk config patch --json '{"session":{"claims":{...}}}'`, or the same PAPI PATCH | PAPI | Custom session tokens are in Hobby (S12) |
 | 6. The Account Portal's redirect fallbacks | **Not documented** (S8, S3) | The dashboard's Account Portal, Redirects tab, only. Neither API specification has the fields to set them, and the CLI's FAQ names Account Portal customization as dashboard-only | None | |
 | 7. The four values | Yes, or derived (S1, S9, S10, S11) | PAPI `GET /platform/applications/{app}` gives each instance's `publishable_key`, and the domain its `frontend_api_url`; or derived with no credential, below | PAPI, or none | |
-| 8. Invite the first admin | Yes, in one call (S2) | BAPI `POST /v1/invitations` with `email_address`, `public_metadata` `{"admin": true}`, and a `redirect_url`; through the CLI, `clerk api /invitations --app <app> --instance prod`, which fetches the instance's secret key itself | The production secret key, which the CLI holds and the command never sees | 100 invitations an hour (S16) |
+| 8. Invite the first admin | Yes, in one call (S2) | BAPI `POST /v1/invitations` with `email_address`, `public_metadata` `{"admin": true}`, **and no `redirect_url`**: with one, "you must handle the sign-up flow in your code for that page"; without it, the link opens the Account Portal's sign-up page (S21, D204); through the CLI, `clerk api /invitations --app <app> --instance prod`, which fetches the instance's secret key itself | The production secret key, which the CLI holds and the command never sees | 100 invitations an hour (S16) |
 | 9. Delete the application | Yes (S1, S4) | PAPI `DELETE /platform/applications/{app}`, or `clerk api --platform /v1/platform/applications/{app} -X DELETE`; there is no `clerk apps delete` and no MCP tool for it | PAPI | |
 
 ## Clerk's CLI
@@ -147,9 +147,13 @@ for a setting the plan lacks (S1), so a command would fail loudly rather than le
 
 - **Signing in to Clerk once**, `clerk auth login` in the browser, as for `gh` and `aws`.
 - **The Account Portal's three redirect fallbacks**, unless `clerk config schema` shows a field for
-  them. **Inferred**: the invitation's `redirect_url` makes the fallback unneeded for the first
-  admin's invitation, and the web app sends its own redirect on every sign-in; the logo click keeps
-  it.
+  them. **The fallback after sign-up is needed for the first admin's invitation**: it carries no
+  `redirect_url`, since the page one names must handle the sign-up itself and the web app has no
+  sign-up, so its link opens the Account Portal's sign-up page (S21,
+  <https://clerk.com/docs/guides/users/inviting>), and the fallback brings the user to the web app
+  from there (D204). **This corrects this note's earlier inference**, that the invitation's
+  `redirect_url` made the fallback unneeded, which v0.10's walk proved wrong on 2026-12-15. The web
+  app sends its own redirect on every sign-in; the logo click uses its own fallback.
 - **Possibly the dashboard's "Deploy certificates"**, if Clerk's certificates do not start on their
   own once DNS verifies: no API for it is documented, and the CLI only waits on the status.
 
@@ -228,3 +232,4 @@ above, and part of 1.
 | S18 | Clerk, "Deploy to production" | <https://clerk.com/docs/guides/development/deployment/production> |
 | S19 | The npm registry, the package `@clerk/clerk-mcp`, 0.0.13 | <https://www.npmjs.com/package/@clerk/clerk-mcp> |
 | S20 | Clerk changelog, "Restricted sign-up mode" (2024-09-30) | <https://clerk.com/changelog/2024-09-30-restricted-sign-up-mode> |
+| S21 | Clerk, "Invite users to your application", read 2026-12-15 | <https://clerk.com/docs/guides/users/inviting> |
