@@ -4472,6 +4472,8 @@ invitation the web app as its redirect.
   nothing. `state()` MUST NOT report the step as not done for such a token alone. A refusal for a
   live token stops the command as before. Cloudflare's documentation does not say whether an expired
   token can be deleted, nor how long one stays listed; the walk's teardown shows it.
+- **"Refusing" covers any answer that is not a delete**, a 429 or a 502 included, when the token has
+  already expired. No answer at all still stops the command. Merged as 08c6bae (PR #122).
 
 ## D206: v0.11, "Loose ends", is added before v1.0
 

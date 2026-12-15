@@ -34,7 +34,10 @@ before anything below, which is history:
    every pass check but one passed**: the password sign-in, an admin from the first sign-in, and a
    watch checked at once, at 12:07pm EST. **Still to come**: the first scheduled check, about
    4:00am EST on 2026-12-16, looked at about 5:00am, then `teardown --delete-data` and the record.
-   The throwaway instance is live in his accounts until then.
+   The throwaway instance is live in his accounts until then. **Gap 3 is merged** (PR #122,
+   08c6bae, D205): the command deletes its own expired tokens. **Before the teardown, Terry MUST
+   sync the fork and pull the clone to hold it, and make a new create-tokens token**; the two
+   expired `itinerarywatch-` tokens are left in place on purpose, for the teardown to remove.
 4. **On resume**: Terry has the keeper take the leases and resumes the dev lead's session, which
    keeps its timeline at `/home/ubuntu/.cache/itinerarywatch-t04-walk/timeline.md` on the host,
    uncommitted. Check the dev lead's model and effort again (`claude-opus-*`, `high`): this
