@@ -348,7 +348,7 @@ uv run itinerarywatch setup --values ~/itinerarywatch-values.json
 | `github` | Switches the fork's Actions and workflows on, makes its OIDC subject the immutable one and checks that it equals the deploy role's, case for case, and sets the secrets `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` | The Actions tab's button (section 1.5) |
 | `clerk` | Makes or finds the application `ItineraryWatch example.com` and its production instance on the domain; patches its configuration at once (email and password sign-in, invite-only sign-up, the session token's claims, D183); writes Clerk's DNS records; waits up to 20 minutes for its DNS, certificates and mail; records its four values | Its sign-in, "Deploy certificates", and the redirect fallbacks (section 4.1) |
 | `ses` | Makes `admin_email`, lower-cased, an SES identity, which SES emails a link to | Clicking SES's link (section 3.2) |
-| `deploy` | Sets `ITINERARYWATCH_INSTANCE` on the fork, checked as the deploy checks it; starts `deploy.yml` on `main` and watches it, up to 45 minutes; writes SES's three DKIM records, and `_dmarc` if the zone has none, and waits up to 30 minutes for SES; waits for the API to answer 401 and the web app 200; then makes `admin_email` the first admin, inviting it in Clerk with the admin's metadata, or marking its user an admin if it has one already (D191) | Accepting the invitation (section 4.2) |
+| `deploy` | Sets `ITINERARYWATCH_INSTANCE` on the fork, checked as the deploy checks it; starts `deploy.yml` on `main` and watches it, up to 45 minutes; writes SES's three DKIM records, and `_dmarc` if the zone has none, and waits up to 30 minutes for SES; waits for the API to answer 401 and the web app 200; then makes `admin_email` the first admin, inviting it in Clerk with the admin's metadata, or marking its user an admin if it has one already (D191) | Setting the redirect fallbacks, then accepting the invitation (sections 4.1 and 4.2) |
 
 **Every DNS record the command writes is DNS only and carries the comment `itinerarywatch
 example.com`**, and it never changes or deletes a record without that comment (D186). **It prints
@@ -453,7 +453,8 @@ provider that has not yet listed what it made. **Run the same command again late
 - **Clerk**: two or more applications named `ItineraryWatch example.com`; the recorded application
   is gone from the signed-in account; the application's production instance is on another domain,
   for which a new application is needed (section 1.4); or its production instance holds 500 users or
-  invitations or more, too many to look for the admin's address in (section 1.4).
+  invitations or more, too many to look for the admin's address in (section 1.4), and the command
+  has not invited the admin yet.
 - **A locked value changed** (section 2.1).
 
 ### 3.5 What a provider refuses: exit 6
@@ -483,13 +484,23 @@ to get round it. The ones with a known cause:
 **The `clerk` stage prints this, and it MUST be done by hand** (D180): Clerk's configuration has no
 field for it. In Clerk's dashboard, the production instance's Account Portal, Redirects tab, **set
 the three fallbacks, after sign-up, after sign-in and after a logo click, each to
-`https://example.com/`**. **Expect** each to show that address once saved.
+`https://example.com/`**. **Expect** each to show that address once saved. **It MUST be done before
+section 4.2**: the invitation opens Clerk's own sign-up page, and the fallback after sign-up is what
+brings you from there to the web app (D204).
 
 ### 4.2 The first sign-in
 
-1. **Accept the invitation** Clerk emailed to `admin_email`: it opens the Account Portal at
-   `accounts.example.com`; sign up with a password and the code Clerk emails. **Expect** to land on
-   `https://example.com/`, signed in, with "New watch" and "Settings".
+**Section 4.1 MUST be done first**: you sign up on Clerk's own page, and without the fallback after
+sign-up Clerk does not bring you from there to the web app.
+
+1. **Accept the invitation** Clerk emailed to `admin_email`: it opens the Account Portal's sign-up
+   page at `accounts.example.com`, with the address already verified; sign up with a password, and
+   the code Clerk emails if it asks for one. **Expect** to land on `https://example.com/`, signed
+   in, with "New watch" and "Settings". **If the invitation expired**, which it does after a month,
+   **or was revoked**, run `setup` again (section 2.2): the command sends a new one. **The command
+   sends none while one is pending**: if a pending one's email never came, or its link does not open
+   the sign-up page, revoke it in Clerk's dashboard, the production instance's Users, Invitations,
+   then run `setup` again.
 2. **Expect `https://example.com/admin` to show the admin page**: the invitation carried the public
    metadata `{"admin": true}` (D165). Anyone else, and anyone signed out, gets "Not found" there.
 3. **If Clerk already held a user with the address**, the command marked that user an admin

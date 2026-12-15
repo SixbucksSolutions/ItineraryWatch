@@ -22,14 +22,17 @@ stages", 7) and docs/setup-by-hand.md 6.2, 8.3 to 8.6, in this order:
 4. **The API answers 401 and the web app 200**, each waited on with a limit, over the plain HTTP
    client, which follows no redirect and holds no credential. The web app's 200 records
    `web_worker_deployed` (D179, 5; D186).
-5. **The first admin** (D165, D191), through the pinned CLI (D182), each body on standard input.
-   **A user that already holds `admin_email` is made an admin**, its public metadata merged with
-   `{"admin": true}` unless it already holds it, and is not invited. **Otherwise Clerk's
-   invitation to the address**, with that metadata and the web app as its redirect, **is sent
-   once**: not when the record says it was sent, nor when Clerk holds one pending or accepted for
-   the address. **The users and the invitations are each read once, 500 at most, and matched
-   here**, so that the address never goes on a command line; a list that comes back full stops
-   the stage with exit 3 before any write (D191, 2).
+5. **The first admin** (D165, D191, D204), through the pinned CLI (D182), each body on standard
+   input. **A user that already holds `admin_email` is made an admin**, its public metadata merged
+   with `{"admin": true}` unless it already holds it, and is not invited. **Otherwise Clerk's
+   invitation to the address is sent**, with that metadata, unless Clerk holds one pending or
+   accepted for the address: **Clerk's lists decide, not the record**, so that one revoked or
+   expired is replaced. **It carries no `redirect_url`**, so its link opens the Account Portal's
+   sign-up page: with one, the page it names MUST handle the sign-up, and the web app has none.
+   **The users and the invitations are each read once, 500 at most, and matched here**, so that
+   the address never goes on a command line. A list that comes back full stops the stage with exit
+   3 before any write (D191, 2), **unless the record says the invitation was sent**: the stage
+   then says so and finishes (D204).
 
 - **Every write is preceded by the account guard** (D168): `stage_aws.guarded_account`, the
   `aws` stage's own (D191, 3), before the variable is set, since the DKIM records are read from
@@ -60,11 +63,15 @@ The providers' documentation, for each call used (read 2026-12-13):
   instance's secret key itself, with `-X`, `--yes` and a body on standard input (clerk/cli at
   6bb1add, `commands/api/README.md`); `GET /invitations` with `limit`, at most 500, a plain list
   of those that are not revoked, each with `email_address` and `status`; `POST /invitations` with
-  `email_address`, `public_metadata` and `redirect_url`; `GET /users` with `limit`, a plain list,
-  each with `id`, `public_metadata` and `email_addresses[].email_address`; and `PATCH
+  `email_address`, `public_metadata` and `ignore_existing`, which makes the invitation even where
+  the address already has one or is a user's; `GET /users` with `limit`, a plain list, each with
+  `id`, `public_metadata` and `email_addresses[].email_address`; and `PATCH
   /users/{user_id}/metadata`, which deep-merges `public_metadata` into the user's and answers the
   user (Clerk's Backend API specification, `bapi/2026-08-20.yml` at `b6cf4ee`,
   `ListInvitations`, `CreateInvitation`, `GetUserList` and `UpdateUserMetadata`).
+- An invitation's link, which opens the Account Portal's sign-up page when the invitation has no
+  `redirect_url`, and an invitation's expiry after a month (read 2026-12-15):
+  https://clerk.com/docs/guides/users/inviting
 """
 
 import hashlib
@@ -120,6 +127,8 @@ RECORD_SUPERSEDED_RUN_ID = "superseded_run_id"
 RECORD_DISPATCHED_AT = "dispatched_at"
 RECORD_RUN_SHA256 = "run_instance_sha256"
 RECORD_RUN_SUCCEEDED = "run_succeeded"
+# An invitation was sent, or found; Clerk's lists, not this, decide whether one is sent, but where
+# a list comes back full (D204).
 RECORD_INVITATION_SENT = "invitation_sent"
 # An existing user that holds `admin_email` is an admin, by this command's merge or already
 # (D191, 1).
@@ -166,7 +175,8 @@ _DKIM_FAILED = "FAILED"
 _INVITATION_HELD = ("pending", "accepted")
 _PRODUCTION = ("--instance", "prod")
 # Each list answers 10 by default and 500 at most; a new application holds a few, and a full one
-# MAY hide the address, so it stops the stage (D191, 2). Neither path holds `&` or `%`, which a
+# MAY hide the address, so it stops the stage (D191, 2), unless the invitation was already sent
+# (D204). Neither path holds `&` or `%`, which a
 # `.cmd` argument MUST NOT carry on Windows (`providers.SubprocessRunner`).
 _LIST_LIMIT = 500
 _INVITATIONS_PATH = f"/invitations?limit={_LIST_LIMIT}"
@@ -733,7 +743,7 @@ def api_url(context: Context) -> str:
 
 
 def web_url(context: Context) -> str:
-    """Return the web app's address, which is also the invitation's redirect."""
+    """Return the web app's address."""
     return f"https://{context.values.domain}"
 
 
@@ -750,10 +760,9 @@ def _clerk_json(result: CommandResult, what: str, step: str) -> object:
 
 
 def _clerk_list(context: Context, app_id: str, path: str, what: str) -> list[object]:
-    """Read one of Clerk's lists whole, 500 at most (D191, 2).
+    """Read one of Clerk's lists, 500 entries at most (D191, 2); a full one MAY hide the address.
 
     Raises:
-        CheckRefused: The list came back full, so it MAY hide the address.
         WaitingOnOwner: Clerk's CLI is not signed in (exit 5).
         ProviderRefused: Clerk refused, or its answer is not a JSON list.
     """
@@ -764,16 +773,7 @@ def _clerk_list(context: Context, app_id: str, path: str, what: str) -> list[obj
     if not isinstance(answer, list):
         message = f"Its answer for the {what} is not a JSON list."
         raise ProviderRefused(CLERK, STEP_INVITATION, message)
-    entries = cast("list[object]", answer)
-    if len(entries) >= _LIST_LIMIT:
-        message = (
-            f"Clerk's production instance holds {_LIST_LIMIT} {what} or more, too many for the"
-            " command to check for the admin's address, so it invites no one and changes no"
-            " user. An instance's Clerk application is its own and new (docs/setup.md"
-            " 1.4): check that the clerk stage recorded this instance's application."
-        )
-        raise CheckRefused(message)
-    return entries
+    return cast("list[object]", answer)
 
 
 def _held_invitation(invitations: list[object], address: str) -> str | None:
@@ -852,19 +852,20 @@ def _make_admin(context: Context, app_id: str, user: Mapping[str, object]) -> No
 
 
 def _first_admin(context: Context) -> None:
-    """Make `admin_email` the first admin: its user made one, or an invitation sent once.
+    """Make `admin_email` the first admin: its user made one, or an invitation sent.
+
+    Clerk's lists decide, not the saved `invitation_sent`, so that an invitation revoked or
+    expired is replaced (D204). The saved flag counts only where a list comes back full.
 
     Raises:
-        CheckRefused: The `clerk` stage has recorded no application, or a list came back full.
+        CheckRefused: The `clerk` stage has recorded no application, or a list came back full
+            with no invitation recorded as sent.
         WaitingOnOwner: Clerk's CLI is not signed in (exit 5).
         ProviderRefused: Clerk refused.
     """
     record = context.record(STAGE_NAME)
     if record.get(RECORD_ADMIN_ON_EXISTING_USER) is True:
         context.out.line("The admin's user was already made an admin; nothing is changed.")
-        return
-    if record.get(RECORD_INVITATION_SENT) is True:
-        context.out.line("The first admin's invitation was already sent; it is not sent again.")
         return
     app_id = _recorded(context, "clerk", stage_clerk.RECORD_APP_ID)
     if app_id is None:
@@ -877,6 +878,23 @@ def _first_admin(context: Context) -> None:
     # Both lists are read, and checked for being full, before anything is written (D191, 2).
     invitations = _clerk_list(context, app_id, _INVITATIONS_PATH, "invitations")
     users = _clerk_list(context, app_id, _USERS_PATH, "users")
+    for entries, what in ((invitations, "invitations"), (users, "users")):
+        if len(entries) < _LIST_LIMIT:
+            continue
+        if record.get(RECORD_INVITATION_SENT) is True:
+            context.out.line(
+                "The first admin's invitation was already sent; Clerk's production instance holds"
+                f" {_LIST_LIMIT} {what} or more, too many to check it against, so it is not sent"
+                " again."
+            )
+            return
+        message = (
+            f"Clerk's production instance holds {_LIST_LIMIT} {what} or more, too many for the"
+            " command to check for the admin's address, so it invites no one and changes no"
+            " user. An instance's Clerk application is its own and new (docs/setup.md"
+            " 1.4): check that the clerk stage recorded this instance's application."
+        )
+        raise CheckRefused(message)
     user = _user_with(users, address)
     if user is not None:
         _make_admin(context, app_id, user)
@@ -892,10 +910,13 @@ def _first_admin(context: Context) -> None:
             " is sent."
         )
         return
+    # No `redirect_url`: the page it names would have to handle the sign-up, and the web app has
+    # none. `ignore_existing`: both lists were just checked here, and Clerk's documentation does
+    # not say whether a revoked invitation counts as an existing one (D204).
     body = {
         "email_address": address,
         "public_metadata": {"admin": True},
-        "redirect_url": web_url(context),
+        "ignore_existing": True,
     }
     stage_clerk.call_clerk(
         context,
@@ -906,8 +927,9 @@ def _first_admin(context: Context) -> None:
     record[RECORD_INVITATION_SENT] = True
     context.save()
     context.out.line(
-        "Clerk has sent the admin's address an invitation, as an admin, which leads to"
-        f" {web_url(context)}. Accept it, and sign up with a password."
+        "Clerk has sent the admin's address an invitation, as an admin. Before accepting it, set"
+        " Clerk's three redirect fallbacks by hand (docs/setup.md 4.1), which bring you to the web"
+        " app after sign-up. Then accept it, and sign up with a password."
     )
 
 
@@ -971,7 +993,7 @@ class DeployStage:
         " and wait for SES to verify the domain.\n"
         "Wait for the API to answer 401 and the web app 200.\n"
         "Make admin_email the first admin: its Clerk user made an admin if it has one, else"
-        " invited once.\n"
+        " invited, unless Clerk holds an invitation for it that is pending or accepted.\n"
         "It needs every other stage done, and acts only as the AWS account the aws stage recorded."
     )
 
@@ -1008,8 +1030,8 @@ class DeployStage:
             ),
             (
                 "Make admin_email's Clerk user an admin if Clerk holds one, else invite"
-                f" admin_email as an admin, redirected to {web_url(context)}, unless Clerk holds"
-                " an invitation for it already."
+                " admin_email as an admin, to sign up on Clerk's Account Portal, unless Clerk"
+                " holds an invitation for it that is pending or accepted."
             ),
         ]
 
