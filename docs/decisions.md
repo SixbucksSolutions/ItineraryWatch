@@ -4505,13 +4505,16 @@ UI/UX stuff taken care of. Clean transitions, no pop/flicker, CSS, using Inter f
 etc".
 
 - **v0.12 "Beautification" follows v0.11 and comes before v1.0**, so that the family's first sight
-  of the web app is the finished look. Its epic card is #115, in
-  Backlog (D206).
+  of the web app is the finished look. Its epic card is #115, in Backlog
+  (D206).
 - **It is a heavy pass over the whole customer experience, not a polish of today's pages** (Terry,
   later the same day: "this is a heavy pass to make it a good CX rather than a 1995 MySpace
   experiene"). Its plan MUST be sized for a redesign.
 - **It covers what Terry named**: a modern design in CSS, the Inter font, clean transitions, no pop
   or flicker, and a fast load. His "etc" leaves the rest of the list open until it is laid out.
+- **Its first step is a clickable mock of the app's real pages, with made-up data** (the architect's
+  proposal of design mockups; Terry: "agreed clicakble mock"). **No story that changes the web app
+  MAY start until Terry has clicked through the mock and chosen the look.**
 - **Already settled, and it holds here**: the web app's Content Security Policy allows fonts and
   styles from the app's own origin only, with nothing inline (`web/README.md`), so Inter MUST be
   served by the app itself, never from a font host.
