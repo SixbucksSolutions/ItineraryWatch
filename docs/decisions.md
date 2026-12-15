@@ -4479,8 +4479,8 @@ invitation the web app as its redirect.
 "Create numbered version epics for all tickets with sane grouping and put them all in backlog." He
 then answered "Yes, use it" to this grouping:
 
-- **A new epic, v0.11 "Loose ends"**, in Backlog, holds cards #55 (what v0.2 left on the host) and
-  #100 (the Workers token's Legacy permission, D169).
+- **A new epic, v0.11 "Loose ends"**, card #114, in Backlog, holds cards #55 (what v0.2 left on the
+  host) and #100 (the Workers token's Legacy permission, D169).
 - **Card #32, "v1.0 Family launch"**, moves to Backlog as it is.
 - **Cards #30, #74 and #75 look done**, and completing them is Terry's: #30 is v0.8's placeholder,
   and v0.8 was delivered under epic card #76 (D146); #74 is the API's warming (D129); #75's input
