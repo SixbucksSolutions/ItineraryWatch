@@ -11,8 +11,8 @@ D37 to D40). D18's shape stands: one epic per version, each ending with a demo, 
 
 - **Each epic MUST end with a demo Terry can watch**, and the epic is done when he has seen it.
 - **Each epic builds on the ones before it**, in the order given. Changing the order is Terry's call.
-- **v0.1 keeps its number and is not reused** (D36). The epics run v0.2 to v0.10, then v1.0 (D19,
-  D161).
+- **v0.1 keeps its number and is not reused** (D36). The epics run v0.2 to v0.11, then v1.0 (D19,
+  D161, D206).
 - **The platform:** the backend in Rust on AWS Lambda in `us-east-2`, DynamoDB, a daily schedule,
   SES, and the infrastructure in CDK in Python (D34, D35, D37 to D39); the Svelte frontend built and
   served by Cloudflare (D40); DNS on Cloudflare; sign-in through Clerk (D17).
@@ -33,6 +33,7 @@ D37 to D40). D18's shape stands: one epic per version, each ending with a demo, 
 | v0.8 | Web app | The Svelte frontend on Cloudflare at `itinerarywatch.com` (D40): sign-in, watches, and each sailing's history page, linked from the summaries | Terry signs in on the web, makes "Jan 2028 (Caribbean)" with both lines' searches, and opens a sailing's history from a link in his summary |
 | v0.9 | Owner and self-hosting | The owner's views and settings (failing searches, how often the owner is alerted, the checker's limits on the cruise lines), everything an instance needs as configuration (D3), and setup documentation for a fresh AWS, Cloudflare and Clerk account | Terry sees a broken search on his owner page and changes his alerts; then a new instance is set up from nothing by following the documentation alone |
 | v0.10 | Setup in one command | One values file and one command, `uv run itinerarywatch setup`, that sets an instance up with the owner's own sign-ins, and `teardown` that removes it, best effort and proved on Terry's accounts (D161, D171) | Terry sets a throwaway instance up with the command in under 30 minutes of his time, signs in as its admin, sees its first scheduled check, and tears it down with one command |
+| v0.11 | Loose ends | The small cards left over from earlier epics: what v0.2 left on the host (card #55) and the Cloudflare Workers token's permission, now labeled Legacy (card #100) (D206) | Set when its stories are laid out |
 | v1.0 | Family launch | Terry's instance in production, his family invited, and real searches checked daily | A week of real daily summaries reaches Terry's family, and his dad signs in with his password |
 
 ## What Terry provides first

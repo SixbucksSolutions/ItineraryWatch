@@ -4472,3 +4472,18 @@ invitation the web app as its redirect.
   nothing. `state()` MUST NOT report the step as not done for such a token alone. A refusal for a
   live token stops the command as before. Cloudflare's documentation does not say whether an expired
   token can be deleted, nor how long one stays listed; the walk's teardown shows it.
+
+## D206: v0.11, "Loose ends", is added before v1.0
+
+**Terry, 2026-12-15 at about 12:15pm EST**, to T04's dev lead, which passed it to the architect:
+"Create numbered version epics for all tickets with sane grouping and put them all in backlog." He
+then answered "Yes, use it" to this grouping:
+
+- **A new epic, v0.11 "Loose ends"**, in Backlog, holds cards #55 (what v0.2 left on the host) and
+  #100 (the Workers token's Legacy permission, D169).
+- **Card #32, "v1.0 Family launch"**, moves to Backlog as it is.
+- **Cards #30, #74 and #75 look done**, and completing them is Terry's: #30 is v0.8's placeholder,
+  and v0.8 was delivered under epic card #76 (D146); #74 is the API's warming (D129); #75's input
+  description was corrected in PR #81.
+
+**v0.11's stories, demo and cap are not laid out**, and it MUST NOT start, until Terry says so (D42).
