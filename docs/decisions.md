@@ -4493,3 +4493,7 @@ should be epics only"). **A ticket for later MUST be written into its epic card'
 made a card of its own in Backlog**; its card is made when the epic's stories are laid out. So the
 text of #55 and #100 moves whole into #114, and the two cards are archived, not deleted. **A
 document that names card #55 or #100 means that item of #114.**
+
+**#114 also holds two points from PR #121's review** (Terry, 2026-12-15: "yes, add them to #114"):
+the command does not notice a changed `admin_email` once the first admin exists, and `status`
+reports `deploy` as done after the first admin's invitation is revoked or expires (D204).
