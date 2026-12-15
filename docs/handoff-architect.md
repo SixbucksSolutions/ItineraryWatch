@@ -22,15 +22,16 @@ before anything below, which is history:
    `local_64e14614-45eb-4119-a401-56cbad53c65b`, is not yet archived, ask Terry; once it is,
    remove `v0.10-T03` from `scripts/milestones.json`, push, and have the keeper send `stop` and
    release T03's lease.
-3. **T04, the walk (card #113): `setup` finished, exit 0, at about 6:50pm EST on 2026-12-14**,
-   in three runs (an exit 4 on Clerk's certificates after its 20-minute wait, an exit 5 at SES's
-   link as designed, then `ses` and `deploy` to the end), and the deploy was green. Its dev lead
-   is "ItineraryWatch v0.10 T04 dev lead (EC2)", `local_4cb158aa-4b4a-4604-9378-e92161bb8f29`,
-   from [docs/briefs/v0.10-T04.md](briefs/v0.10-T04.md); Terry talks to it in its own session.
-   **The only gap so far is #120** (D203, merged and deployed). **Terry stopped for the night
-   before step 26**: still to come are the first sign-in as an admin, a watch checked at once, the
-   first scheduled check at about 4:00am EST on 2026-12-15 (`check_time` 09:00 UTC), then
-   `teardown` and the record. The throwaway instance is live in his accounts until then.
+3. **T04, the walk (card #113): `setup` finished, exit 0, at about 6:50pm EST on 2026-12-14**, in
+   three runs (an exit 4 on Clerk's certificates after its 20-minute wait, an exit 5 at SES's link
+   as designed, then `ses` and `deploy` to the end), and the deploy was green. Its dev lead is
+   "ItineraryWatch v0.10 T04 dev lead (EC2)", `local_4cb158aa-4b4a-4604-9378-e92161bb8f29`, from
+   [docs/briefs/v0.10-T04.md](briefs/v0.10-T04.md); Terry talks to it in its own session. **The
+   only gap so far is #120** (D203, merged and deployed). **Terry stopped for the night before step
+   26**: still to come are the first sign-in as an admin, a watch checked at once, the first
+   scheduled check that can read that watch, at about 4:00am EST on 2026-12-16 since Terry resumes
+   on 2026-12-15 (`check_time` 09:00 UTC), then `teardown --delete-data` and the record. The
+   throwaway instance is live in his accounts until then.
 4. **On resume**: Terry has the keeper take the leases and resumes the dev lead's session, which
    keeps its timeline at `/home/ubuntu/.cache/itinerarywatch-t04-walk/timeline.md` on the host,
    uncommitted. Check the dev lead's model and effort again (`claude-opus-*`, `high`): this
