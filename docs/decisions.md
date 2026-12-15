@@ -4456,3 +4456,19 @@ invitation the web app as its redirect.
   existing one.
 - **Not chosen**: the web app handling the invitation's ticket, which would add a sign-up form to an
   app that has none on purpose.
+
+## D205: The command deletes its own expired tokens
+
+**The architect, 2026-12-15**, on the walk's third gap (E0.10-T04-S01, card #113), found at about
+12:10pm EST. Terry MAY overrule it.
+
+- **Cloudflare's token list leaves out expired tokens unless asked**, with `include_expired`, so
+  the lookup and setup tokens of an earlier run (D181) stayed behind, dead but listed, and a
+  teardown would have left them too, against D170.
+- **Wherever the command deletes its own tokens by name, and in the teardown step's `state()`, it
+  asks for expired ones as well.** The read that finds the deploy's two tokens is unchanged.
+- **Cloudflare refusing to delete a token that has already expired MUST NOT stop a setup or a
+  teardown**: the command says so in a line naming the token, and carries on, since the token can do
+  nothing. `state()` MUST NOT report the step as not done for such a token alone. A refusal for a
+  live token stops the command as before. Cloudflare's documentation does not say whether an expired
+  token can be deleted, nor how long one stays listed; the walk's teardown shows it.
