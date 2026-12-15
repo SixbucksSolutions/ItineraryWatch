@@ -28,13 +28,13 @@ before anything below, which is history:
    "ItineraryWatch v0.10 T04 dev lead (EC2)", `local_4cb158aa-4b4a-4604-9378-e92161bb8f29`, from
    [docs/briefs/v0.10-T04.md](briefs/v0.10-T04.md); Terry talks to it in its own session. **Two
    gaps so far, both merged**: #120 (D203), and #121 (D204, 20e5689), since the invitation could
-   not be accepted at step 26 on 2026-12-15. **Two points from #121's review wait until after the
-   walk**: a changed `admin_email` is not noticed once the first admin exists, and `status` reports
-   `deploy` as done after the invitation is revoked or expires. **On 2026-12-15 every pass check
-   but one passed**: the password sign-in, an admin from the first sign-in, and a watch checked at
-   once, at 12:07pm EST. **Still to come**: the first scheduled check, about 4:00am EST on
-   2026-12-16, looked at about 5:00am, then `teardown --delete-data` and the record. The throwaway
-   instance is live in his accounts until then.
+   not be accepted at step 26 on 2026-12-15. **Two points from #121's review are in v0.11's epic
+   card, #114** (D206): a changed `admin_email` is not noticed once the first admin exists, and
+   `status` reports `deploy` as done after the invitation is revoked or expires. **On 2026-12-15
+   every pass check but one passed**: the password sign-in, an admin from the first sign-in, and a
+   watch checked at once, at 12:07pm EST. **Still to come**: the first scheduled check, about
+   4:00am EST on 2026-12-16, looked at about 5:00am, then `teardown --delete-data` and the record.
+   The throwaway instance is live in his accounts until then.
 4. **On resume**: Terry has the keeper take the leases and resumes the dev lead's session, which
    keeps its timeline at `/home/ubuntu/.cache/itinerarywatch-t04-walk/timeline.md` on the host,
    uncommitted. Check the dev lead's model and effort again (`claude-opus-*`, `high`): this

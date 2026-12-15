@@ -4456,3 +4456,59 @@ invitation the web app as its redirect.
   existing one.
 - **Not chosen**: the web app handling the invitation's ticket, which would add a sign-up form to an
   app that has none on purpose.
+
+## D205: The command deletes its own expired tokens
+
+**The architect, 2026-12-15**, on the walk's third gap (E0.10-T04-S01, card #113), found at about
+12:10pm EST. Terry MAY overrule it.
+
+- **Cloudflare's token list leaves out expired tokens unless asked**, with `include_expired`, so
+  the lookup and setup tokens of an earlier run (D181) stayed behind, dead but listed, and a
+  teardown would have left them too, against D170.
+- **Wherever the command deletes its own tokens by name, and in the teardown step's `state()`, it
+  asks for expired ones as well.** The read that finds the deploy's two tokens is unchanged.
+- **Cloudflare refusing to delete a token that has already expired MUST NOT stop a setup or a
+  teardown**: the command says so in a line naming the token, and carries on, since the token can do
+  nothing. `state()` MUST NOT report the step as not done for such a token alone. A refusal for a
+  live token stops the command as before. Cloudflare's documentation does not say whether an expired
+  token can be deleted, nor how long one stays listed; the walk's teardown shows it.
+
+## D206: v0.11, "Loose ends", is added before v1.0
+
+**Terry, 2026-12-15 at about 12:15pm EST**, to T04's dev lead, which passed it to the architect:
+"Create numbered version epics for all tickets with sane grouping and put them all in backlog." He
+then answered "Yes, use it" to this grouping:
+
+- **A new epic, v0.11 "Loose ends"**, card #114, in Backlog, holds cards #55 (what v0.2 left on the
+  host) and #100 (the Workers token's Legacy permission, D169).
+- **Card #32, "v1.0 Family launch"**, moves to Backlog as it is.
+- **Cards #30, #74 and #75 look done**, and completing them is Terry's: #30 is v0.8's placeholder,
+  and v0.8 was delivered under epic card #76 (D146); #74 is the API's warming (D129); #75's input
+  description was corrected in PR #81.
+
+**v0.11's stories, demo and cap are not laid out**, and it MUST NOT start, until Terry says so (D42).
+
+**Backlog holds epics only** (Terry, later on 2026-12-15: "fold stories into epic cards, backlog
+should be epics only"). **A ticket for later MUST be written into its epic card's description, not
+made a card of its own in Backlog**; its card is made when the epic's stories are laid out. So the
+text of #55 and #100 moves whole into #114, and the two cards are archived, not deleted. **A
+document that names card #55 or #100 means that item of #114.**
+
+**#114 also holds two points from PR #121's review** (Terry, 2026-12-15: "yes, add them to #114"):
+the command does not notice a changed `admin_email` once the first admin exists, and `status`
+reports `deploy` as done after the first admin's invitation is revoked or expires (D204).
+
+## D207: v0.12, "Beautification", is added before v1.0
+
+**Terry, 2026-12-15**: "add a v0.12 which is beauticiation. Need a version where we get all modern
+UI/UX stuff taken care of. Clean transitions, no pop/flicker, CSS, using Inter font, fast web load,
+etc".
+
+- **v0.12 "Beautification" follows v0.11 and comes before v1.0**, so that the family's first sight
+  of the web app is the finished look. Its epic card is in Backlog (D206).
+- **It covers what Terry named**: a modern design in CSS, the Inter font, clean transitions, no pop
+  or flicker, and a fast load. His "etc" leaves the rest of the list open until it is laid out.
+- **Already settled, and it holds here**: the web app's Content Security Policy allows fonts and
+  styles from the app's own origin only, with nothing inline (`web/README.md`), so Inter MUST be
+  served by the app itself, never from a font host.
+- **Its stories, demo and cap are not laid out**, and it MUST NOT start, until Terry says so (D42).
