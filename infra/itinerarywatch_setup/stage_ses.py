@@ -4,14 +4,22 @@ RFC 2119 keywords; the capitals are load-bearing. docs/epics/v0.10.md ("The stag
 design, and docs/setup-by-hand.md 6.1 the step it takes in the owner's place:
 
 - **The address is `admin_email`, lower-cased where it enters** (D164, D175): SES matches an
-  address as written, and ItineraryWatch stores it lower-cased.
+  address as written, and ItineraryWatch stores it lower-cased. **When `admin_email` changes, the
+  new address is made an identity as well**: the command makes identities and removes none, and the
+  teardown deletes every one it made (E0.11-T01-S02).
 - **Every write is preceded by the account guard** (D168): the account the `aws` stage recorded,
   and no other. With no account recorded yet, the stage stops before any AWS call, as the
   `github` stage does (D187). `stage_aws.guarded_account` is the guard (D191, 3).
 - **The identity is made once**: one that is already there is left as it is. **The record holds
   `address_identity_created` only when this command made it**, so that `teardown` deletes only
-  an identity the command made (E0.10-T03-S02), and `address_identity`, the lower-cased address it
-  made, beside it (D190, 3), in the owner's saved file only.
+  an identity the command made (E0.10-T03-S02), and **`address_identities`, every lower-cased
+  address it made, in the order made and with none twice**, beside it (D190, 3; E0.11-T01-S02), in
+  the owner's saved file only. A record is a flat object of scalars (`saved.StageRecord`), so the
+  addresses are one string joined by spaces; `recorded_identities` is the one reader of it, for
+  this stage and for the teardown. **A record from before E0.11-T01-S02 holds one `address_identity`
+  instead, or only the flag**: `recorded_identities` reads those as before, and the next identity
+  made carries the old `address_identity` into `address_identities`. **The flag alone names no
+  address**, so one made for an earlier `admin_email` under it is not known, and is not carried.
 - **Clicking SES's link is the owner's step**: while the address is not verified, the stage exits
   at once with the "owner" code (5) and says exactly what to do (D167).
 - **No message names the address** (D92): it is the owner's own `admin_email`.
@@ -37,7 +45,7 @@ from itinerarywatch_setup.stage_aws import guarded_account
 from itinerarywatch_setup.stages import StageReport, StageState
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from mypy_boto3_sesv2 import SESV2Client
     from mypy_boto3_sesv2.type_defs import GetEmailIdentityResponseTypeDef
@@ -49,10 +57,15 @@ AWS = "AWS"
 # The record's key that says this command made the admin's address identity; `teardown` deletes
 # the identity only when it is true (E0.10-T03-S02).
 ADDRESS_IDENTITY_CREATED = "address_identity_created"
-# The record's key that holds the address identity this command made, lower-cased, beside the flag
-# (D190, 3); `teardown` deletes exactly that one. It is in the owner's saved file only, and MUST
-# NOT be printed.
+# The record's key that held the one address identity this command made, lower-cased, beside the
+# flag (D190, 3). A record written before E0.11-T01-S02 still has it, and `recorded_identities`
+# still reads it; nothing writes it now.
 ADDRESS_IDENTITY = "address_identity"
+# The record's key that holds every address identity this command made, lower-cased, in the order
+# made and with none twice, joined by one space: a record's values are scalars. No address SES
+# takes unquoted holds a space, so the join loses none. `teardown` deletes exactly these. They are
+# in the owner's saved file only, and MUST NOT be printed outside the owner's own terminal.
+ADDRESS_IDENTITIES = "address_identities"
 # The steps a refusal or a wait names.
 STEP_GUARD = "ses-account-guard"
 STEP_IDENTITY = "ses-address-identity"
@@ -97,6 +110,32 @@ def read_identity(sesv2: SESV2Client, identity: str) -> GetEmailIdentityResponse
         if error_code(error) == _NOT_FOUND:
             return None
         raise
+
+
+def recorded_identities(record: Mapping[str, object], fallback: str | None) -> list[str]:
+    """Return the address identities the command made, lower-cased, in the order made.
+
+    The one reader of the record's identities, for the stage and the teardown. `address_identities`
+    is read first-to-last; a record from before E0.11-T01-S02 holds `address_identity` (placed
+    first, as it was made first) or only the flag, whose address is `fallback`, `admin_email` as
+    the teardown's old rule had it (D190, 3). **None is returned unless the record says the
+    command made one**; an identity the command did not make is never listed.
+
+    Args:
+        record: The `ses` stage's record.
+        fallback: The address a record with only the flag stands for, or `None` for none.
+    """
+    names: list[str] = []
+    made = record.get(ADDRESS_IDENTITY_CREATED) is True
+    legacy = record.get(ADDRESS_IDENTITY)
+    if made and isinstance(legacy, str) and legacy:
+        names.append(legacy.lower())
+    listed = record.get(ADDRESS_IDENTITIES)
+    if isinstance(listed, str):
+        names.extend(name.lower() for name in listed.split())
+    if made and not names and fallback:
+        names.append(fallback.lower())
+    return list(dict.fromkeys(names))
 
 
 def _link_message() -> str:
@@ -182,8 +221,12 @@ class SesStage:
                 raise
             identity = read_identity(sesv2, address)
             return identity is not None and identity.get("VerifiedForSendingStatus") is True
+        # Every one made before is kept, an old record's `address_identity` among them, so that
+        # a changed `admin_email` never makes the teardown forget the earlier one.
+        made = [*recorded_identities(record, None), address.lower()]
         record[ADDRESS_IDENTITY_CREATED] = True
-        record[ADDRESS_IDENTITY] = address
+        record[ADDRESS_IDENTITIES] = " ".join(dict.fromkeys(made))
+        record.pop(ADDRESS_IDENTITY, None)
         context.save()
         context.out.line("Made the admin's address an SES identity; SES has emailed it a link.")
         return answer.get("VerifiedForSendingStatus") is True

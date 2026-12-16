@@ -766,7 +766,7 @@ def saved_whole(account_id: str | None = ACCOUNT) -> SavedState:
             "ses": {
                 "finished": True,
                 "address_identity_created": True,
-                "address_identity": ADDRESS,
+                "address_identities": ADDRESS,
             },
             "deploy": {"finished": True, "web_worker_deployed": True},
         },

@@ -6,11 +6,13 @@ within D190 (3):
 - **The certificate is exactly the one the `aws` stage recorded** (`certificate_arn`), and no
   other; with none recorded there is nothing to delete. ACM refuses while the API's domain still
   uses it, which the application stack's step deleted.
-- **The address identity is deleted only when the `ses` stage made it**: its record holds
-  `address_identity_created: True`. **The one deleted is the record's `address_identity`**, and
-  `admin_email` only when the flag is there and no address is recorded (D190, 3). **An identity
-  the command did not make is never deleted.** SES's domain identity went with the application
-  stack.
+- **Every address identity the `ses` stage made is deleted**, and only those: the record's
+  `address_identities`, in the order made, the earlier address of a changed `admin_email` among
+  them (E0.11-T01-S02). A record from before it holds one `address_identity`, or only
+  `address_identity_created: True`, whose address is then `admin_email` (D190, 3);
+  `stage_ses.recorded_identities` reads all three. **An identity the command did not make is never
+  deleted.** Each is named in a line of its own, on the owner's own terminal. SES's domain identity
+  went with the application stack.
 - **It runs after the account guard** (D168), and **is idempotent**: a certificate or an identity
   already gone is success. **Once the address is undone, the `ses` stage's record is removed**
   (D176); the `aws` stage's is removed by the policies' step, its last.
@@ -30,8 +32,8 @@ from botocore.exceptions import ClientError
 
 from itinerarywatch_setup.stage_aws import CERTIFICATE_ARN
 from itinerarywatch_setup.stage_aws import STAGE_NAME as AWS_STAGE
-from itinerarywatch_setup.stage_ses import ADDRESS_IDENTITY, ADDRESS_IDENTITY_CREATED
 from itinerarywatch_setup.stage_ses import STAGE_NAME as SES_STAGE
+from itinerarywatch_setup.stage_ses import recorded_identities
 from itinerarywatch_setup.undo import (
     aws_code,
     aws_refusals,
@@ -57,23 +59,18 @@ def recorded_certificate(context: Context) -> str | None:
     return arn if isinstance(arn, str) and arn else None
 
 
-def address_to_delete(context: Context) -> str | None:
-    """Return the address identity the `ses` stage made, lower-cased, or `None` (D190, 3).
+def addresses_to_delete(context: Context) -> list[str]:
+    """Return the address identities the `ses` stage made, lower-cased, in the order made.
 
-    The record's `address_identity`; `admin_email` only when the record says one was made and
-    names none; `None` when the record does not say the command made one.
+    Empty when the record does not say the command made one (D190, 3; E0.11-T01-S02).
     """
     record = context.saved.stages.get(SES_STAGE, {})
-    if record.get(ADDRESS_IDENTITY_CREATED) is not True:
-        return None
-    recorded = record.get(ADDRESS_IDENTITY)
-    address = recorded if isinstance(recorded, str) and recorded else context.values.admin_email
-    return address.lower()
+    return recorded_identities(record, context.values.admin_email)
 
 
 @dataclass
 class CertificateAndAddressStep:
-    """`certificate-and-address`: the recorded certificate and the address SES verified."""
+    """`certificate-and-address`: the recorded certificate and the addresses SES verified."""
 
     name: str = STEP_NAME
     summary: str = "Delete the API's certificate and the verified address."
@@ -84,8 +81,8 @@ class CertificateAndAddressStep:
             "Check that the AWS account is the one the saved file records.",
             "Delete the API's certificate the aws stage recorded, if it recorded one.",
             (
-                "Delete the address identity the ses stage made, only if its record says it made"
-                " one; then remove the ses stage's record from the saved file."
+                "Delete every address identity the ses stage made, only if its record says it made"
+                " any; then remove the ses stage's record from the saved file."
             ),
         ]
 
@@ -110,13 +107,13 @@ class CertificateAndAddressStep:
                     context.out.line(f"The certificate {arn} is already gone.")
                 else:
                     context.out.line(f"Deleted the certificate {arn}.")
-        address = address_to_delete(context)
-        if address is None:
+        addresses = addresses_to_delete(context)
+        if not addresses:
             context.out.line(
                 "The ses stage's record does not say it made an address identity, so none is"
                 " deleted."
             )
-        else:
+        for address in addresses:
             with aws_refusals(ADDRESS_STEP):
                 try:
                     context.providers.aws.sesv2().delete_email_identity(EmailIdentity=address)
@@ -129,7 +126,7 @@ class CertificateAndAddressStep:
         forget_stage(context, SES_STAGE)
 
     def state(self, context: Context) -> StageReport:
-        """Say whether the recorded certificate and the address the command made are gone."""
+        """Say whether the recorded certificate and the addresses the command made are gone."""
         refused = guard_report(context, self.name)
         if refused is not None:
             return refused
@@ -143,8 +140,7 @@ class CertificateAndAddressStep:
                         raise
                 else:
                     return report(self.name, f"The certificate {arn} is still there.")
-        address = address_to_delete(context)
-        if address is not None:
+        for address in addresses_to_delete(context):
             with aws_refusals(ADDRESS_STEP):
                 try:
                     context.providers.aws.sesv2().get_email_identity(EmailIdentity=address)

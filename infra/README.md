@@ -1482,9 +1482,13 @@ is its design, and [docs/setup.md](../docs/setup.md) the owner's guide to runnin
   [docs/setup-by-hand.md](../docs/setup-by-hand.md)'s 6.1 as a call. After the `aws` stage's own
   account guard, which refuses any account but the recorded one, it makes `admin_email`,
   lower-cased, an SES identity tagged `project: itinerarywatch`, unless it already is one, and
-  **records `address_identity_created` and `address_identity` only when it made it** (D190), so that
-  `teardown` deletes only that one. **Until the owner clicks SES's link it stops with exit 5** and
-  says what to do. No message names the address.
+  **records `address_identity_created` and `address_identities` only when it made it** (D190),
+  so that `teardown` deletes only those. **A changed `admin_email` adds its identity**: the list is
+  every address the command made, lower-cased, in the order made, joined by a space (a record's
+  values are scalars; no address SES takes unquoted holds one), and `recorded_identities` is the one
+  reader of it, for the stage and the teardown. A saved file from before E0.11-T01-S02 holds one
+  `address_identity` instead, or only the flag, and is read as before. **Until the owner clicks
+  SES's link it stops with exit 5** and says what to do. No message names the address.
 - **The `deploy` stage** (`itinerarywatch_setup/stage_deploy.py`, E0.10-T03-S01) is
   [docs/setup-by-hand.md](../docs/setup-by-hand.md)'s 6.2 and 8.3 to 8.6 as calls, after the same
   account guard. It builds `ITINERARYWATCH_INSTANCE` from what the other stages recorded, checks it
@@ -1499,20 +1503,30 @@ is its design, and [docs/setup.md](../docs/setup.md) the owner's guide to runnin
   none (D184, D193), through the DNS writer; waits for SES to verify the domain, the API to answer
   401 and the web app 200, each stopping with exit 4 past its limit; and records
   `web_worker_deployed` (D186). **It then makes `admin_email` the first admin** through Clerk's
-  pinned CLI, each body on standard input (D191): a user that already holds the address gets
-  `{"admin": true}` merged into its public metadata, unless it holds it already; otherwise an
-  invitation with that metadata is sent, unless Clerk holds one pending or accepted for the address.
-  **The invitation carries no `redirect_url`**, so its link opens the Account Portal's sign-up page,
-  and the redirect fallbacks bring the user to the web app after it (D204). **Clerk's lists, not the
-  saved `invitation_sent`, decide whether one is sent**, so one revoked or expired is replaced. The
-  users and the invitations are each read once, 500 at most; a full list stops the stage with exit
-  3, unless `invitation_sent` is saved, when the stage says so and finishes (D204). **No Clerk id
-  and no address is printed, and the address is never on a command line** (D92, D184, D191).
+  pinned CLI, each body on standard input (D191): a user that already holds the address,
+  **verified** (an address whose own `verification.status` is `verified`, D225), gets `{"admin":
+  true}` merged into its public metadata, unless it holds it already; otherwise an invitation with
+  that metadata is sent, unless Clerk holds one pending or accepted for the address (one accepted
+  while no user holds the address is said so in words; a user that holds it only unverified is not
+  made an admin, and a line says so and what to do, in `run` and in `status`, and says if that user
+  is an admin already). **The invitation carries no
+  `redirect_url`**, so its link opens the Account Portal's sign-up page, and the redirect fallbacks
+  bring the user to the web app after it (D204). **Clerk's lists decide on every run, and in
+  `status`, never a saved flag alone** (D204, D223): `read_first_admin` is the one reading, shared
+  by `run` and `state`, and `state` makes only its two `GET`s, saves nothing and says which is true
+  of the `admin_email` given now. The users and the invitations are each read once, 500 at most; a
+  full list stops the stage with exit 3, unless a saved flag speaks for the address:
+  `invitation_sent` or `admin_set_on_existing_user`, which speak **only for the recorded
+  `admin_address`**, the lower-cased address the stage settled (a record with flags and no address
+  keeps D204's answer). Both flags are written anew with the address, in one save. **When
+  `admin_email` changes, an earlier admin address keeps what it holds**: the command makes admins
+  and removes none, and a line says so, from the lists, naming no address. **No Clerk id and no
+  address is printed, and the address is never on a command line** (D92, D184, D191).
 - **`teardown`** (`itinerarywatch_setup/teardown_*.py`, E0.10-T03-S02) undoes the setup in
   [docs/setup-by-hand.md](../docs/setup-by-hand.md) section 9's order, one module a step: Actions
   off on the fork; the application stack, deleted and waited on with no fallback (D162), then the
   log groups named for its resources (D192); the data table; the certificate the `aws` stage
-  recorded and the address identity the `ses` stage recorded making; the deploy-role stack; the
+  recorded and every address identity the `ses` stage recorded making; the deploy-role stack; the
   bootstrap, its bucket emptied; the three policies; the DNS records carrying the command's mark and
   this instance's Worker (D179, 5), deleted with the deploy's own Workers token, rolled or made
   again (D190); this domain's four tokens, which needs the "Create additional tokens" token again;
