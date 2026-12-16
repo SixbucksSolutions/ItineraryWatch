@@ -18,11 +18,15 @@ RFC 2119 keywords; the capitals are load-bearing.
 **It is prepared, 2026-12-16** (D228): the brief is
 [briefs/v0.11-T02.md](briefs/v0.11-T02.md). What is left before it starts:
 
-1. **The architect walks Terry through [setup.md](setup.md) 1.2**: the new AWS member account, its
-   administrator profile, and the request to raise its Lambda limit. Each step's times are kept in
-   `/home/ubuntu/.cache/itinerarywatch-t02/timeline.md` on the host, with no value of the account's,
-   and given to the dev lead at its start.
-2. **AWS raises the limit**, which took 6 hours 13 minutes in v0.10's walk, and Terry says so.
+1. **Done, 2026-12-16 from 5:06pm to 5:17pm EST: [setup.md](setup.md) 1.2**, which the architect
+   walked with Terry. The member account is Active, its profile works, and the raise of its Lambda
+   limit from 10 to 1,000 is asked for. **The times are in
+   `/home/ubuntu/.cache/itinerarywatch-t02/timeline.md` on the host**, with no value of the
+   account's, and MUST be given to the dev lead at its start. **One wording gap is for the dev lead
+   to fix**: 1.2's example `$ManagementProfile = "management"` reads as a real profile's name, and
+   pasted as it was it failed.
+2. **AWS raises the limit**, which took 6 hours 13 minutes in v0.10's walk. Terry reads it with 1.2
+   step 4's command, and says so once it prints at least 108.
 3. **Terry says to start T02.**
 4. **The leases, in the order agreed with the keeper on 2026-12-16** (D80), since it expects T02's
    plan to need size `m`, which is refused while the architect's `s` lease is live:
