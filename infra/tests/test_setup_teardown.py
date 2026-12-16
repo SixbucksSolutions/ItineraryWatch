@@ -25,6 +25,7 @@ from itinerarywatch_setup import stages
 from itinerarywatch_setup.cloudflare_tokens import own_token_names
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused, WaitingOnWorld
 from itinerarywatch_setup.saved import SavedState
+from itinerarywatch_setup.stage_cloudflare import STAGE as CLOUDFLARE_STAGE
 from itinerarywatch_setup.stages import (
     NotBuiltTeardownStep,
     StageState,
@@ -77,8 +78,10 @@ from tests.test_setup_cloudflare_tokens import (
     FOREIGN_NAMES,
     LOOKUP_NAME,
     SETUP_NAME,
+    TOKENS_PATH,
     WORKERS_NAME,
     ZONE_ID,
+    answer_github,
     assert_no_values,
     printed,
 )
@@ -149,7 +152,7 @@ def nothing_changed(instance: Instance) -> None:
     assert gh_writes(instance) == []
     assert clerk_deletes(instance) == []
     changes = [r for r in instance.cloudflare.fake.requests if r.method != "GET"]
-    assert all(r.path.startswith("/user/tokens") for r in changes)
+    assert all(r.path.startswith(TOKENS_PATH) for r in changes)
     assert all(body["name"] == LOOKUP_NAME for body in instance.cloudflare.minted())
 
 
@@ -247,7 +250,7 @@ def test_every_step_succeeds_when_what_it_deletes_is_already_gone(
     assert clerk_deletes(instance) == []
     deletes = [r for r in instance.cloudflare.fake.requests if r.method == "DELETE"]
     # The only deletes are of the command's own short-lived tokens, before it mints them anew.
-    assert all(r.path.startswith("/user/tokens/") for r in deletes)
+    assert all(r.path.startswith(f"{TOKENS_PATH}/") for r in deletes)
     assert context.deferred == []
     assert_lines_capitalized(printed(context))
 
@@ -720,6 +723,39 @@ def test_this_instances_worker_is_deleted_with_the_rolled_workers_token(tmp_path
     assert_no_values(cloudflare, printed(context))
 
 
+def test_a_setup_after_a_teardown_stopped_at_the_worker_sets_the_rolled_tokens_secret_again(
+    tmp_path: Path,
+) -> None:
+    """The roll ends the value the fork's secret holds, so the saved record says it is not set.
+
+    The Worker's delete is refused, with a made-up 500, and the owner sets the instance up again:
+    the `cloudflare` stage MUST NOT take the secret as set, since its token's value has changed.
+    """
+    instance = whole_instance()
+    cloudflare = instance.cloudflare
+    (token,) = cloudflare.named(WORKERS_NAME)
+    old = token.value
+    record = instance.saved.stages["cloudflare"]
+    record["CLOUDFLARE_WORKERS_TOKEN_token_id"] = token.id
+    record["CLOUDFLARE_WORKERS_TOKEN_set"] = True
+    path = f"/accounts/{ACCOUNT_ID}/workers/scripts/{WORKER}"
+    cloudflare.fake.refuse("DELETE", path, [(10013, "Made up: an internal error")], status=500)
+    context = instance.context(tmp_path)
+    with pytest.raises(ProviderRefused, match="Made up"):
+        DNS_AND_WORKER.run(context)
+    assert token.value != old
+    saved = json.loads(context.saved_path.read_text(encoding="utf-8"))
+    assert saved["stages"]["cloudflare"]["CLOUDFLARE_WORKERS_TOKEN_set"] is False
+    answer_github(instance.runner)
+    CLOUDFLARE_STAGE.run(instance.context(tmp_path))
+    secrets = [
+        call.stdin
+        for call in instance.runner.calls_to("gh", "secret", "set")
+        if "CLOUDFLARE_WORKERS_TOKEN" in call.args
+    ]
+    assert secrets == [token.value]
+
+
 def test_a_worker_whose_token_is_gone_is_deleted_with_one_minted_anew(tmp_path: Path) -> None:
     """With no Workers token left, one is minted exactly as the `cloudflare` stage mints it."""
     instance = whole_instance()
@@ -779,7 +815,8 @@ def test_the_domains_four_tokens_go_and_no_other(tmp_path: Path) -> None:
     for request in cloudflare.fake.requests:
         assert cloudflare.role_of(request.authorization) == "owner"
     assert "cloudflare" not in context.saved.stages
-    assert "Create additional tokens" in printed(context)
+    assert "Account API tokens" in printed(context)
+    assert "Create additional tokens" not in printed(context)
 
 
 def _expired_instance() -> Instance:

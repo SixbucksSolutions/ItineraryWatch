@@ -645,7 +645,7 @@ def workers_token_body() -> dict[str, object]:
             {
                 "effect": "allow",
                 "resources": {account_resource(ACCOUNT_ID): "*"},
-                "permission_groups": [{"id": GROUP_IDS["Workers Scripts Write"]}],
+                "permission_groups": [{"id": GROUP_IDS["Workers Admin"]}],
             },
             {
                 "effect": "allow",
@@ -657,14 +657,16 @@ def workers_token_body() -> dict[str, object]:
 
 
 def add_worker_routes(cloudflare: CloudflareAccount) -> None:
-    """Answer the Worker's delete, for a token holding Workers Scripts Write on the account.
+    """Answer the Worker's delete, for a token holding Workers Admin on the account.
 
     https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/delete/:
-    `DELETE /accounts/{account_id}/workers/scripts/{script_name}`, its `result` null.
+    `DELETE /accounts/{account_id}/workers/scripts/{script_name}`, its `result` null. The roles
+    page (https://developers.cloudflare.com/workers/authorization/workers/) has Workers Admin, at
+    the Workers product's scope, create and delete a Worker, which Workers Editor cannot (D220).
     """
 
     def delete(request: httpx.Request) -> httpx.Response:
-        if not cloudflare._granted(request, account_resource(ACCOUNT_ID), "Workers Scripts Write"):  # noqa: SLF001
+        if not cloudflare._granted(request, account_resource(ACCOUNT_ID), "Workers Admin"):  # noqa: SLF001
             return cloudflare._denied()  # noqa: SLF001 - The account's own refusal.
         name = request.url.path.rsplit("/", 1)[-1]
         if name not in cloudflare.scripts:
