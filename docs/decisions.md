@@ -4646,3 +4646,20 @@ people with their watches inside `/admin`, and the marking of each page, are dro
   and change your watches and settings.
 - **How the API is told whom the admin acts as, and how long acting lasts, are for the stories'
   design**, when v0.12 is laid out.
+
+## D213: v0.12's look is chosen
+
+**Terry, 2026-12-15**, at the end of the walk through the mock (D210): "this is great for v1.0. I'll
+likely have feelings after using it awhile, but plenty godo to send to the presses".
+
+- **The look of v0.12 is the mock's, at its round 2** (D209, as D210 changes it), in light and in
+  dark. D207's condition is met: Terry has clicked through the mock and chosen the look.
+- **Checks that have stopped are said as the mock says them**: Terry, on whether their dad would
+  understand that notice without worrying: "Yes, he'd understand it".
+- **Acting as another user (D212) is added to the mock next**, and Terry is to click through that one
+  part before its stories are final. Its bar was asked for in their words: "flag on the top that I'm
+  acting as another user and let me pop out of that".
+- **Terry expects to have changes after using the real app for a while.** Those are work for after
+  v0.12, not a reason to hold it.
+- **This is the look, not the plan**: v0.12's stories, demo and cap are still to be laid out, and
+  MUST NOT start until Terry approves them (D42, D207).

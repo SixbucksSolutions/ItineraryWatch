@@ -19,11 +19,11 @@ RFC 2119 keywords; the capitals are load-bearing.
    `web/README.md`'s sections on sign-in and the Content Security Policy.
 5. **Then do "The mock: what to do first", below.**
 
-> **Update, 2026-12-15 at about 5:00pm EST**: the mock is built and published to Terry as a private
-> artifact, "ItineraryWatch, a clickable mock" (D208, D209). **What is next is Terry's verdict on it**:
-> what to change, then their word that the look is chosen, recorded as a D-number, and only then
-> v0.12's stories. "The mock: what to do first", below, is done up to its step 3. Terry had the host
-> kept awake until midnight that day.
+> **Update, 2026-12-15 at about 8:45pm EST**: **Terry has chosen the look** (D213), after clicking
+> through the mock, a private artifact titled "ItineraryWatch, a clickable mock" (D208 to D210).
+> "The mock: what to do first", below, is done. **What is next**: the mock gains acting as another
+> user (D212), which Terry clicks through; then v0.12's stories are laid out on Terry's word. Terry
+> had the host kept awake until midnight that day.
 
 ## The mock: what Terry has said
 
