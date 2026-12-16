@@ -8,6 +8,8 @@ line**, so that a count of tokens made and a count of tokens gone can be read fr
   it, before the line that says the new one is made: in `setup`, in `status` and in the teardown,
   which all go through `CloudflareSession`.
 - **A token that expired and could not be deleted is not said twice**: it has its own line (D205).
+- **A line is printed as its token goes**: a later delete that is refused leaves it printed, and
+  the refused token has none.
 - **The deploy's Workers token that the teardown deletes because it is not active** is said too.
 """
 
@@ -17,10 +19,13 @@ from typing import TYPE_CHECKING
 import pytest
 
 from itinerarywatch_setup.cloudflare_tokens import CloudflareSession
+from itinerarywatch_setup.errors import ProviderRefused
 from itinerarywatch_setup.teardown_dns_and_worker import STEP as DNS_AND_WORKER
+from itinerarywatch_setup.teardown_tokens import STEP as TOKENS
 from tests.setup_rig import REQUIRED_FLAGS, TOKEN, hide_other_stages, invoke, make_rig
 from tests.teardown_world import whole_instance
 from tests.test_setup_cloudflare_tokens import (
+    ACCOUNT_ID,
     LOOKUP_NAME,
     SETUP_NAME,
     WORKERS_NAME,
@@ -85,6 +90,37 @@ def test_an_expired_token_cloudflare_will_not_delete_is_not_said_twice(tmp_path:
     text = printed(context)
     assert text.count(DELETED.format(name=LOOKUP_NAME)) == 1
     assert text.count(f"An expired token named {LOOKUP_NAME} was not deleted.") == 1
+
+
+def test_a_token_deleted_before_a_refused_delete_is_said_and_the_refused_one_is_not(
+    tmp_path: Path,
+) -> None:
+    """The run stops at the second delete, and the first token's line is already printed."""
+    account = CloudflareAccount()
+    account.add_token(LOOKUP_NAME)
+    stuck = account.add_token(LOOKUP_NAME)
+    account.undeletable.add(stuck.id)
+    context = make_context(tmp_path, account)
+    with pytest.raises(ProviderRefused):
+        CloudflareSession(context).lookup()
+    assert [record.id for record in account.named(LOOKUP_NAME)] == [stuck.id]
+    assert _lines(printed(context)) == [DELETED.format(name=LOOKUP_NAME)]
+
+
+def test_the_teardown_says_each_token_gone_before_a_refused_delete(tmp_path: Path) -> None:
+    """The `tokens` step stops half-way: the first of two tokens of a name is said, once."""
+    instance = whole_instance()
+    instance.cloudflare.add_token(SETUP_NAME)
+    stuck = instance.cloudflare.add_token(SETUP_NAME)
+    instance.cloudflare.undeletable.add(stuck.id)
+    context = instance.context(tmp_path)
+    with pytest.raises(ProviderRefused):
+        TOKENS.run(context)
+    lines = _lines(printed(context))
+    assert lines.count(f"Deleted the token {SETUP_NAME}.") == 1
+    assert not any(LOOKUP_NAME in line for line in lines)
+    for token_id in (*instance.cloudflare.tokens, ACCOUNT_ID):
+        assert token_id not in printed(context)
 
 
 def test_status_through_the_command_says_the_earlier_lookup_tokens_it_deleted(

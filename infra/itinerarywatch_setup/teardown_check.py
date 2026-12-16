@@ -17,14 +17,16 @@ RFC 2119 keywords; the capitals are load-bearing. D223 (4), within D168, D192 an
   the prompt is shown once in a run and the account is read once.
 - **`--dry-run` asks for nothing**: the frame calls no step's `run` then, and `plan` calls no
   provider.
-- **Every later step keeps its own guard** (D168), since a step MAY be run alone and a teardown
-  MAY stop half-way and be run again.
+- **It says only what it checked**: with no Cloudflare account recorded, as after a complete
+  teardown, there is none to compare the token's with (D223, 1), and the line it ends with says so.
+- **Every later step keeps its own guard** (D168): the profile's sign-in MAY change or expire while
+  a teardown runs.
 """
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from itinerarywatch_setup.cloudflare_tokens import session_for
+from itinerarywatch_setup.cloudflare_tokens import ACCOUNT_ID_KEY, STAGE_RECORD, session_for
 from itinerarywatch_setup.providers import CLOUDFLARE_OWNER_TOKEN
 from itinerarywatch_setup.undo import guard, guard_report, report
 
@@ -32,9 +34,16 @@ if TYPE_CHECKING:
     from itinerarywatch_setup.stages import Context, StageReport
 
 STEP_NAME = "check"
+# What `run` says once both passed. A teardown run again MAY follow one that deleted, so each speaks
+# of this run only.
 PASSED = (
-    "Checked the AWS account and the Cloudflare token: both are the ones this instance's teardown"
-    " needs, and nothing has been deleted yet."
+    "Checked the AWS account and the Cloudflare token: each is for the account the saved file"
+    " records. This run has deleted nothing yet."
+)
+PASSED_WITH_NO_ACCOUNT = (
+    "Checked the AWS account, which is the one the saved file records, and the Cloudflare token,"
+    " which is active; the saved file records no Cloudflare account to compare the token's with."
+    " This run has deleted nothing yet."
 )
 
 
@@ -52,8 +61,8 @@ class CheckStep:
             (
                 "Ask for a Cloudflare token from the dashboard,"
                 f" {CLOUDFLARE_OWNER_TOKEN}, and check that it is active and for the account the"
-                " saved file records, so that a wrong one stops the teardown before anything is"
-                " deleted."
+                " saved file records, if it records one, so that a wrong one stops the teardown"
+                " before anything is deleted."
             ),
             "Delete and change nothing.",
         ]
@@ -67,7 +76,8 @@ class CheckStep:
         """
         guard(context)
         session_for(context).account_id()
-        context.out.line(PASSED)
+        recorded = context.saved.stages.get(STAGE_RECORD, {}).get(ACCOUNT_ID_KEY)
+        context.out.line(PASSED if recorded else PASSED_WITH_NO_ACCOUNT)
 
     def state(self, context: Context) -> StageReport:
         """Say whether the account guard passes: the step leaves nothing behind to read."""

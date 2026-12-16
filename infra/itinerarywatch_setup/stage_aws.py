@@ -335,7 +335,7 @@ class AwsStage:
             CheckRefused: The profile cannot sign in.
         """
         profile = context.values.aws_profile
-        login = f"aws sso login --profile {profile}" if profile else "aws sso login"
+        login = f"aws sso login --profile {suggest.quoted(profile)}" if profile else "aws sso login"
         try:
             answer = context.providers.aws.sts().get_caller_identity()
         except _SIGN_IN_ERRORS as error:
@@ -417,7 +417,7 @@ class AwsStage:
             setup_aws = suggest.command("setup", "aws", domain=context.values.domain)
             message = (
                 f"The aws stage has not recorded the AWS account yet. Run `{setup_aws}` first,"
-                " then run this stage again."
+                " then run the command again."
             )
             raise CheckRefused(message)
         account = self._account(context)

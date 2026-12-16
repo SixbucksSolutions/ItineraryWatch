@@ -26,7 +26,7 @@ import pytest
 from itinerarywatch_setup.cli import World, main
 from itinerarywatch_setup.saved import saved_path
 from itinerarywatch_setup.stages import CheckStage, default_stages, default_teardown_steps
-from itinerarywatch_setup.teardown_check import PASSED
+from itinerarywatch_setup.teardown_check import PASSED, PASSED_WITH_NO_ACCOUNT
 from itinerarywatch_setup.teardown_check import STEP as CHECK
 from tests.setup_rig import REQUIRED_FLAGS, hide_other_stages
 from tests.teardown_world import OTHER_ACCOUNT, Instance, whole_instance
@@ -181,6 +181,24 @@ def test_a_wrong_token_is_a_refusal_of_the_check_step_not_of_a_later_one(tmp_pat
     assert changes(instance) == []
 
 
+def test_a_passing_check_mints_deletes_and_saves_nothing(tmp_path: Path) -> None:
+    """With the right token too: two reads of Cloudflare, one of AWS, and the saved file as it was.
+
+    The lookup token is minted by the first step that needs it, so a check that passed leaves
+    nothing behind when the next step stops.
+    """
+    instance = whole_instance()
+    context = instance.context(tmp_path)
+    stages = json.dumps(context.saved.stages)
+    CHECK.run(context)
+    assert changes(instance) == []
+    assert instance.aws.operations() == ["GetCallerIdentity"]
+    assert [r.path for r in instance.cloudflare.fake.requests] == ["/accounts", VERIFY_PATH]
+    assert instance.runner.calls == []
+    assert json.dumps(context.saved.stages) == stages
+    assert not context.saved_path.exists()
+
+
 # A teardown refused whole asks for nothing (D192).
 
 
@@ -288,6 +306,10 @@ def test_a_teardown_run_again_after_a_complete_one_ends_well(tmp_path: Path) -> 
     assert second.code == 0, second.result()
     assert second.calls == 1
     assert second.steps()[0] == "check"
+    # Nothing is recorded to compare the token's account with any more, and it does not say it was.
+    assert PASSED in first.lines()
+    assert PASSED not in second.lines()
+    assert second.lines().count(PASSED_WITH_NO_ACCOUNT) == 1
     assert saved(tmp_path).stages == {}
     all_gone(instance)
 
@@ -302,5 +324,4 @@ def test_the_teardown_check_is_a_step_and_not_setups_check_stage() -> None:
     assert first.name == default_stages()[0].name == "check"
     assert isinstance(default_stages()[0], CheckStage)
     assert not isinstance(first, CheckStage)
-    assert "teardown" in PASSED
     assert "Check" in CHECK.summary

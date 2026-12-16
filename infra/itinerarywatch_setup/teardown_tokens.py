@@ -15,9 +15,9 @@ E0.10-T03-S02, within D168, D179 (2), D181 and D186:
   Terry's own bare names and another domain's included.
 - **It needs the owner's token** (D168, D220), which only makes and deletes tokens. The teardown's
   first step, `check` (D223, 4), asked for it and verified it; this step takes it from the run's
-  `CloudflareSession`, which refuses one for another account than the recorded one (D223, 1) even
-  when this step is run alone: that account holds none of these tokens, and the step would forget
-  them. **Every token it deletes is named in a line** (`_deleted`).
+  `CloudflareSession`, which refuses one for another account than the recorded one (D223, 1): that
+  account holds none of these tokens, and the step would forget them. **Every token it deletes is
+  named in a line of its own, as it goes**, so that the line stands when a later delete is refused.
   **The owner MUST delete that token once the teardown is done**, and the step says so.
 - **It runs after the account guard** (D168), and **is idempotent**: no token of a name is
   success. **Once they are gone, the `cloudflare` stage's record is removed** (D176).
@@ -29,7 +29,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from itinerarywatch_setup.cloudflare_tokens import (
-    TokensDeleted,
     delete_tokens_named,
     dns_token_name,
     lookup_token_name,
@@ -64,15 +63,6 @@ def names_in_order(domain: str) -> tuple[str, ...]:
     )
 
 
-def _deleted(name: str, result: TokensDeleted) -> str | None:
-    """Say what was deleted of `name`, or `None` when only an expired token was left, said so."""
-    if result.deleted == 1:
-        return f"Deleted the token {name}."
-    if result.deleted > 1:
-        return f"Deleted the {result.deleted} tokens {name}."
-    return None if result.kept else f"There is no token named {name}."
-
-
 @dataclass
 class TokensStep:
     """`tokens`: delete this domain's four tokens, and no other."""
@@ -104,11 +94,17 @@ class TokensStep:
         domain = context.values.domain
         for name in names_in_order(domain):
             result = delete_tokens_named(
-                owner, account_id, name, domain=domain, step=TOKENS_STEP, say=context.out.line
+                owner,
+                account_id,
+                name,
+                domain=domain,
+                step=TOKENS_STEP,
+                say=context.out.line,
+                deleted_line=f"Deleted the token {name}.",
             )
-            line = _deleted(name, result)
-            if line is not None:
-                context.out.line(line)
+            # An expired one that Cloudflare would not delete has its own line already (D205).
+            if not result.deleted and not result.kept:
+                context.out.line(f"There is no token named {name}.")
         forget_stage(context, CLOUDFLARE_STAGE)
         context.out.line(LAST_WORD)
 

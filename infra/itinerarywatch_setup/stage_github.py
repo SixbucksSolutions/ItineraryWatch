@@ -350,7 +350,7 @@ def _role_subject(context: Context) -> str:
             setup_aws = _setup_aws(context)
             message = (
                 f"The deploy role {DEPLOY_ROLE_NAME} does not exist yet. Run `{setup_aws}` first,"
-                " then run this stage again."
+                f" then `{_setup_github(context)}`."
             )
             raise CheckRefused(message) from None
         words = error.response.get("Error", {}).get("Message", "") or str(code)
@@ -370,6 +370,11 @@ def _role_subject(context: Context) -> str:
 def _setup_aws(context: Context) -> str:
     # The command that redeploys the deploy role, whole, for a message to suggest.
     return suggest.command("setup", "aws", domain=context.values.domain)
+
+
+def _setup_github(context: Context) -> str:
+    # The command that runs this stage again, whole, for a message to suggest.
+    return suggest.command("setup", "github", domain=context.values.domain)
 
 
 def _compare_subjects(context: Context, role_subject: str, github: str) -> None:
@@ -410,7 +415,7 @@ def _aws_values(context: Context) -> tuple[str, str]:
     if not account_id or not isinstance(role_arn, str) or not role_arn:
         message = (
             "The aws stage has not recorded the account or the deploy role's ARN. Run"
-            f" `{_setup_aws(context)}` first, then run this stage again."
+            f" `{_setup_aws(context)}` first, then `{_setup_github(context)}`."
         )
         raise CheckRefused(message)
     return account_id, role_arn

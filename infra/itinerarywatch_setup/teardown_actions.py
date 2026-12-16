@@ -1,4 +1,4 @@
-"""The teardown's first step: Actions off on the fork, so that nothing deploys while it runs.
+"""The teardown's `actions` step: Actions off on the fork, so that nothing deploys while it runs.
 
 RFC 2119 keywords; the capitals are load-bearing. docs/setup-by-hand.md 9.1 as calls, E0.10-T03-S02:
 

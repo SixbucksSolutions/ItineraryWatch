@@ -846,7 +846,7 @@ def test_check_passes_from_a_directory_holding_cdk_json_and_policies(
     rig.fake.assert_no_pending()
 
 
-@pytest.mark.parametrize("profile", [None, PROFILE])
+@pytest.mark.parametrize("profile", [None, PROFILE, "my profile"])
 @pytest.mark.parametrize(
     "error",
     [
@@ -878,7 +878,9 @@ def test_check_refuses_a_sign_in_that_fails_naming_the_profile_with_exit_3(
     if profile is None:
         assert "default profile" in message
     else:
-        assert f"aws sso login --profile {profile}" in message
+        # Quoted where a shell would split it, so that the line can be pasted.
+        shown = f"'{profile}'" if " " in profile else profile
+        assert f"`aws sso login --profile {shown}`" in message
     assert "again" in message
 
 

@@ -118,6 +118,7 @@ from itinerarywatch_setup.stage_ses import (
     read_identity,
 )
 from itinerarywatch_setup.stages import StageReport, StageState
+from itinerarywatch_setup.values import unsaved_address, unsaved_values
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -223,6 +224,13 @@ def _recorded(context: Context, stage: str, key: str) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _setup_deploy(context: Context) -> str:
+    # The command that runs this stage again, whole, for a message to suggest. `status` saves
+    # nothing, so a value given to it that the saved file lacks is in the command.
+    unsaved = unsaved_values(context.values, context.saved)
+    return suggest.command("setup", STAGE_NAME, domain=context.values.domain, values=unsaved)
+
+
 def derived_values(context: Context, fork: Fork) -> DerivedValues:
     """Return what the earlier stages found or made, as `derive.DerivedValues`.
 
@@ -247,8 +255,8 @@ def derived_values(context: Context, fork: Fork) -> DerivedValues:
         stages = ", ".join(missing)
         setup = suggest.command("setup", domain=context.values.domain)
         message = (
-            f"These stages have not recorded what the deploy needs: {stages}. Run `{setup}` to"
-            " run every stage in order, then run this stage again."
+            f"These stages have not recorded what the deploy needs: {stages}. Run `{setup}`,"
+            " which runs every stage in order, this one last."
         )
         raise CheckRefused(message)
     recorded_fork = (
@@ -260,8 +268,8 @@ def derived_values(context: Context, fork: Fork) -> DerivedValues:
         setup_github = suggest.command("setup", "github", domain=context.values.domain)
         message = (
             f"The clone's origin is {fork.full_name}, which is not the fork the github stage"
-            f" recorded. Run the command from infra/ of the fork's clone, or run `{setup_github}`"
-            " again, then run this stage again."
+            f" recorded. Run the command from infra/ of the fork's clone; or, to use this fork, run"
+            f" `{setup_github}` again, then `{_setup_deploy(context)}`."
         )
         raise CheckRefused(message)
     return DerivedValues(
@@ -325,8 +333,8 @@ def _variable_holds(context: Context, fork: Fork, instance: Mapping[str, object]
         message = (
             f"The repository variable {INSTANCE_VARIABLE} on {fork.full_name} is for the domain"
             f" {domain}, not {context.values.domain}: the fork is another instance's, and its"
-            " variable is not replaced. Run the command from a clone of this instance's own"
-            " fork, then run this stage again."
+            " variable is not replaced. Run the command from infra/ of a clone of this"
+            " instance's own fork."
         )
         raise CheckRefused(message)
     if held == dict(instance):
@@ -918,7 +926,7 @@ def _clerk_app_id(context: Context) -> str:
         setup_clerk = suggest.command("setup", "clerk", domain=context.values.domain)
         message = (
             f"The clerk stage has not recorded its application. Run `{setup_clerk}` first, then"
-            " run this stage again."
+            f" `{_setup_deploy(context)}`."
         )
         raise CheckRefused(message)
     return app_id
@@ -1105,8 +1113,7 @@ def _first_admin(context: Context) -> None:
     _earlier_line(context, found)
 
 
-# What `status` says of each state; none names an address or a Clerk id (D92, D184, 4). The command
-# lines it could suggest are E0.11-T01-S03's, so these say "run the command again".
+# What `status` says of each state; none names an address or a Clerk id (D92, D184, 4).
 _ADMIN_WORDS = {
     AdminState.ADMIN: "The first admin is an admin in Clerk.",
     AdminState.PENDING: "The first admin is invited, and the invitation is pending.",
@@ -1114,15 +1121,29 @@ _ADMIN_WORDS = {
         "The first admin is invited, and the invitation was accepted, but no user holds that"
         " address now."
     ),
-    AdminState.USER: (
-        "A Clerk user holds the admin_email given now, but is no admin yet. Run the command again"
-        " to make it one."
-    ),
-    AdminState.NEITHER: (
-        "The admin_email given now is neither an admin nor invited in Clerk. Run the command"
-        " again to invite it."
-    ),
+    AdminState.USER: "A Clerk user holds the admin_email given now, but is no admin yet.",
+    AdminState.NEITHER: "The admin_email given now is neither an admin nor invited in Clerk.",
 }
+# What the command `status` suggests for a state that is not done would do.
+_ADMIN_WOULD = {
+    AdminState.USER: "make it one",
+    AdminState.NEITHER: "invite it",
+}
+
+
+def _admin_words(context: Context, state: AdminState) -> str:
+    """Return what `status` says of `state`, with the command that settles one not done.
+
+    The command is the whole `setup`, since a changed address is SES's to verify too. Run again,
+    `status` would change nothing, and it saved nothing: what it was given is in the command.
+    """
+    words = _ADMIN_WORDS[state]
+    would = _ADMIN_WOULD.get(state)
+    if would is None:
+        return words
+    values, saved = context.values, context.saved
+    setup = suggest.command("setup", domain=values.domain, values=unsaved_values(values, saved))
+    return f"{words} Run `{setup}`{unsaved_address(values, saved)} to {would}."
 
 
 def _admin_report(context: Context, record: Mapping[str, object]) -> tuple[bool, str]:
@@ -1145,7 +1166,7 @@ def _admin_report(context: Context, record: Mapping[str, object]) -> tuple[bool,
             f"The first admin is {did}, which rests on the saved record: Clerk holds"
             f" {_LIST_LIMIT} {found.full} or more, too many to check."
         )
-    return found.done, _ADMIN_WORDS[found.state]
+    return found.done, _admin_words(context, found.state)
 
 
 def _run_not_done(context: Context, record: Mapping[str, object]) -> str | None:
@@ -1158,8 +1179,8 @@ def _run_not_done(context: Context, record: Mapping[str, object]) -> str | None:
     instance = derive_instance(context.values, derived_values(context, fork))
     if record.get(RECORD_RUN_SHA256) != instance_sha256(instance):
         return (
-            f"The deploy ran for other values than the {INSTANCE_VARIABLE} derived now; run the"
-            " stage again to deploy them."
+            f"The deploy ran for other values than the {INSTANCE_VARIABLE} derived now. Run"
+            f" `{_setup_deploy(context)}` to deploy them."
         )
     return None
 

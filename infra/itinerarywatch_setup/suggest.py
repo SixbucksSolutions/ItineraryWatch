@@ -10,16 +10,19 @@ program suggests is complete", D220).
   (`tests/test_setup_suggestions.py`).
 - **The other values come from the saved file**, which every `setup` and `teardown` writes before
   its first stage runs (D175), so a command needs `--domain`, which names that file, and a value
-  only where the saved file does not hold what the command needs.
+  only where the saved file does not hold what the command needs: after a run that saved nothing,
+  which is `status` and one a locked value refused, `values.unsaved_values` gives them.
 - **No domain is known** for `values --skeleton` and for help, so those are complete without one.
-- **A value is quoted when a shell would split or expand it**, with single quotes, which
-  PowerShell and bash both read as they are. The owner's values are checked already, and none of
-  them holds a quote, so this is for a value that is odd and never for a quote inside one.
+- **A value is quoted when a shell MAY split or expand it**, with single quotes, which PowerShell
+  and bash both read as they are: a comma or a leading `@` too, which bash passes and PowerShell
+  does not. A single quote inside a value is escaped as bash reads it, not PowerShell; only an AWS
+  profile's name could hold one.
 - **The grammar's words are not quoted**: a subcommand, a stage and a placeholder such as
   `<command>` are the program's own, and a placeholder is written as it is for the owner to
   replace.
 """
 
+import re
 import shlex
 from typing import TYPE_CHECKING
 
@@ -33,6 +36,8 @@ DOMAIN_FLAG = "--domain"
 HELP_FLAG = "--help"
 # The teardown's flag that deletes the data table whatever it holds (D190).
 DELETE_DATA_FLAG = "--delete-data"
+# What PowerShell and bash both pass as it is, unquoted.
+_PLAIN = re.compile(r"[A-Za-z0-9_./:+-]+")
 
 
 def value_flag(key: str) -> str:
@@ -42,7 +47,11 @@ def value_flag(key: str) -> str:
 
 def quoted(word: str) -> str:
     """Return `word` as one shell word, in single quotes only when it needs them."""
-    return shlex.quote(word)
+    if _PLAIN.fullmatch(word):
+        return word
+    quoted_word = shlex.quote(word)
+    # `shlex` leaves what bash alone passes as it is, such as a comma, unquoted.
+    return quoted_word if quoted_word != word else f"'{word}'"
 
 
 def command(

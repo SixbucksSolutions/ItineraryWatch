@@ -10,14 +10,20 @@ a test run happens to print, so that a message on a path no test takes is read t
   literals, an f-string and a sum of literals each joined into one string, so that a command split
   over two literals is read whole. A module's, class's or function's docstring is left out, since
   it describes the design for a maintainer and suggests nothing to the owner.
-- **A suggested command is found in two ways**: a mention of `itinerarywatch` followed by a
-  subcommand, a flag or a placeholder (`itinerarywatch setup aws`), and a backticked span that
-  starts with a subcommand's name (`setup aws`, or `teardown` after "Run"), which names a command
-  without its program. A subcommand's name alone elsewhere, such as `status` of a run's JSON, is a
-  field's name and no command.
+- **A suggested command is found in these ways**: a mention of `itinerarywatch` followed by a
+  subcommand, a flag or a placeholder (`itinerarywatch setup aws`), and a subcommand's name
+  without its program: in backticks (`setup aws`, or `teardown` alone) or after "run" (run setup
+  github). `status` and `values` alone in backticks, not after "run", are names of a run's JSON
+  fields and no command.
+- **A constant that holds the program's name is read as the name** (`CONSTANTS`), so that
+  `{PROGRAM} setup aws` in an f-string is found as the command it prints.
+- **"Run this stage again" is a suggestion with no command**, and is found: the owner MAY have run
+  `setup` whole or `status`, so no command they can paste is named.
 - **A mention is complete when** it starts with `uv run `; and, unless it is only help (`--help`),
   or `values --skeleton`, which no domain is known for, it holds `--domain` with the domain's
-  value after it.
+  value after it, which is no placeholder.
+- **A call of `suggest.command` is held to the same**: one that names a subcommand and gives no
+  `domain` is found, unless its flags are help's or the skeleton's.
 - **The grammar is exempt by an explicit, narrow list**, `GRAMMAR_EXEMPT`: a string that is a line
   of `Usage:` is a grammar of the command line, which the owner reads and never pastes.
 
@@ -43,7 +49,17 @@ _SPAN = re.compile(r"`([^`\n]*)`")
 # "Run " or "run " just before a span: the span is then a command to run.
 _RUN = re.compile(r"\b[Rr]un $")
 # `--domain` followed by its value: a word or an f-string's `{...}` field.
-_DOMAIN_FLAG = re.compile(r"(?:^|\s)--domain(?:\s+|=)\S")
+_DOMAIN_FLAG = re.compile(r"(?:^|\s)--domain(?:\s+|=)(?![<-])\S")
+# A command named in words: "run setup aws", or "run the stage again", which names none at all.
+_RUN_WORDS = re.compile(
+    r"\b[Rr]un (?:(?:setup|teardown)\b[^`.;,\n]*|(?:this|that|the) (?:stage|step)\b(?: again)?)"
+)
+# The package's own constants that hold the program's name, by the last part of their name, and
+# what each prints: `suggest.PROGRAM`, `cli.PROGRAM` and `suggest.RUN`.
+CONSTANTS = {"PROGRAM": "itinerarywatch", "RUN": "uv run itinerarywatch"}
+# What a call of `suggest.command` is named, and the flags that need no domain.
+_HELPERS = ("command", "suggest.command")
+_NO_DOMAIN_FLAGS = ("--help", "HELP_FLAG", "--skeleton")
 
 
 @dataclass(frozen=True)
@@ -62,8 +78,10 @@ class Exemption:
 
 
 # The command line's grammar, which no one pastes (docs/setup.md's `Usage:` lines are the same).
-# Empty while `cli.py` builds every `Usage:` line from its `PROGRAM`, which no literal holds.
-GRAMMAR_EXEMPT: tuple[Exemption, ...] = ()
+GRAMMAR_EXEMPT: tuple[Exemption, ...] = (
+    Exemption("cli.py", "itinerarywatch {name} {usage}", "A subcommand's `Usage:` line."),
+    Exemption("cli.py", "itinerarywatch setup {stage.name} {_COMMON", "A stage's `Usage:` line."),
+)
 
 
 @dataclass(frozen=True)
@@ -84,15 +102,20 @@ class Offender:
 
 
 def _field(expression: ast.expr) -> str:
-    return "{" + ast.unparse(expression) + "}"
+    source = ast.unparse(expression)
+    known = CONSTANTS.get(source.rpartition(".")[2])
+    return known if known is not None else "{" + source + "}"
 
 
 def joined(node: ast.expr) -> str | None:
     """Return the one string a literal, an f-string or a sum of them gives, else `None`.
 
     An f-string's fields are written as `{source}`, so that `--domain {domain}` reads as a flag
-    with a value.
+    with a value, but one of `CONSTANTS` as what it holds.
     """
+    if isinstance(node, ast.Name | ast.Attribute):
+        # A constant in a sum: `"Run " + PROGRAM + " setup"`.
+        return CONSTANTS.get(ast.unparse(node).rpartition(".")[2])
     if isinstance(node, ast.Constant):
         return node.value if isinstance(node.value, str) else None
     if isinstance(node, ast.JoinedStr):
@@ -148,7 +171,11 @@ def strings(source: str) -> list[tuple[int, str]]:
 def _problem(words: list[str], rest: str, *, with_uv: bool) -> str | None:
     first = words[0] if words else ""
     looks_like_command = (
-        first in SUBCOMMANDS or first.startswith("--") or bool(PLACEHOLDER.fullmatch(first))
+        first in SUBCOMMANDS
+        or first.startswith("--")
+        or bool(PLACEHOLDER.fullmatch(first))
+        # A field where the subcommand goes, but for the DNS comment's `itinerarywatch {domain}`.
+        or (first.startswith("{") and "domain" not in first)
     )
     if not looks_like_command:
         return None  # Not a command: `itinerarywatch example.com`, the DNS comment's marker.
@@ -178,12 +205,32 @@ def find_in_text(text: str) -> list[tuple[str, str]]:
             found.append((mention.group(0).strip(), problem))
     for span in _SPAN.finditer(text):
         words = span[1].split()
-        # A span that starts with the program's own name or `uv` was read above. A subcommand's
-        # name alone is a command only after "Run": `status` of a run's JSON is a field's name.
+        # A span that starts with the program's own name or `uv` was read above. `status` or
+        # `values` alone is a command only after "Run": `status` of a run's JSON is a field's name.
         before = text[: span.start()]
-        if words and words[0] in SUBCOMMANDS and (len(words) > 1 or _RUN.search(before)):
+        alone = words[:1] in (["status"], ["values"]) and len(words) == 1
+        if words and words[0] in SUBCOMMANDS and (not alone or _RUN.search(before)):
             found.append((span[1], "names a subcommand without `uv run itinerarywatch`"))
+    found.extend(
+        (words.group(0), "names no command to paste") for words in _RUN_WORDS.finditer(text)
+    )
     return found
+
+
+def _calls_without_domain(source: str, file: str) -> list[Offender]:
+    """Return each call of `suggest.command` for a subcommand that gives it no domain."""
+    offenders: list[Offender] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call) or ast.unparse(node.func) not in _HELPERS:
+            continue
+        first = node.args[0] if node.args else None
+        if not isinstance(first, ast.Constant) or first.value not in SUBCOMMANDS:
+            continue
+        text = ast.unparse(node)
+        given = any(keyword.arg == "domain" for keyword in node.keywords)
+        if not given and not any(flag in text for flag in _NO_DOMAIN_FLAGS):
+            offenders.append(Offender(file, node.lineno, text, "gives `command` no `domain`"))
+    return offenders
 
 
 def find_in_source(source: str, file: str) -> list[Offender]:
@@ -193,6 +240,7 @@ def find_in_source(source: str, file: str) -> list[Offender]:
         if any(e.file == file and text.startswith(e.starts) for e in GRAMMAR_EXEMPT):
             continue
         offenders.extend(Offender(file, line, command, why) for command, why in find_in_text(text))
+    offenders.extend(_calls_without_domain(source, file))
     return offenders
 
 

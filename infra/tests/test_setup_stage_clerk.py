@@ -705,7 +705,7 @@ def test_the_redirect_fallbacks_are_printed_as_the_owners_step(tmp_path: Path) -
     rig = build(tmp_path)
     STAGE.run(rig.context)
     (line,) = [line for line in rig.output().splitlines() if line.startswith("By hand:")]
-    assert "Account Portal" in line
+    assert "Customization, then Account Portal, Redirects tab" in line
     assert "Redirects" in line
     for fallback in ("after sign-up", "after sign-in", "after a logo click"):
         assert fallback in line

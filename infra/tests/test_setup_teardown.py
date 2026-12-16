@@ -215,8 +215,9 @@ def test_every_step_refuses_a_saved_file_that_records_no_account(
 ) -> None:
     """With no recorded account the teardown cannot tell whose resources it deletes (D168)."""
     instance = whole_instance(account_id=None)
-    with pytest.raises(CheckRefused, match="records no AWS account"):
+    with pytest.raises(CheckRefused, match="records no AWS account") as stop:
         step.run(instance.context(tmp_path))
+    assert f"recorded by `uv run itinerarywatch setup aws --domain {DOMAIN}`" in str(stop.value)
     assert instance.aws.calls == []
     assert instance.runner.calls == []
     assert instance.cloudflare.fake.requests == []
@@ -849,15 +850,15 @@ def test_expired_tokens_of_the_domains_own_names_go_too_and_no_other(tmp_path: P
     assert f"Deleted the token {LOOKUP_NAME}." in printed(context)
 
 
-def test_several_tokens_of_one_name_are_counted_in_the_line(tmp_path: Path) -> None:
-    """A live and an expired token of one name: the line says how many, and stays true."""
+def test_several_tokens_of_one_name_are_each_said(tmp_path: Path) -> None:
+    """A live and an expired token of one name: a line for each."""
     instance = whole_instance()
     instance.cloudflare.add_token(SETUP_NAME)
     instance.cloudflare.add_token(SETUP_NAME, status="expired")
     context = instance.context(tmp_path)
     TOKENS.run(context)
     assert not instance.cloudflare.named(SETUP_NAME)
-    assert f"Deleted the 2 tokens {SETUP_NAME}." in printed(context)
+    assert printed(context).splitlines().count(f"Deleted the token {SETUP_NAME}.") == 2  # noqa: PLR2004
 
 
 def test_the_tokens_state_counts_only_live_tokens_as_left(tmp_path: Path) -> None:

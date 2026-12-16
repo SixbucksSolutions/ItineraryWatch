@@ -302,32 +302,61 @@ def check_locked(values: OwnerValues, saved: SavedState) -> None:
     if not any(stage.get("finished") is True for stage in saved.stages.values()):
         return
     current = values.to_json()
-    for key in LOCKED_KEYS:
-        recorded = saved.values.get(key)
-        if recorded is not None and current[key] != recorded:
-            message = (
-                f"The value {key} is {current[key]!r}, but this instance was set up with"
-                f" {recorded!r}, and a finished stage depends on it. Changing {key} means"
-                f" `{_teardown_with(values, key, recorded)}`, then"
-                f" `{_setup_with(values, key, current[key])}`."
-            )
-            raise CheckRefused(message)
+    old = {
+        key: recorded
+        for key in LOCKED_KEYS
+        if (recorded := saved.values.get(key)) is not None and current[key] != recorded
+    }
+    if not old:
+        return
+    # Every locked value that changed, since a teardown and a setup with only the first would set
+    # the instance up with the others' old values.
+    differ = " ".join(
+        f"The value {key} is {current[key]!r}, but this instance was set up with {recorded!r}, and"
+        " a finished stage depends on it."
+        for key, recorded in old.items()
+    )
+    # The teardown takes the values as they were set up: a flag beats a `--values` file that holds
+    # the new ones, and the saved file holds the rest. For `domain` the old one names the file.
+    teardown = command(
+        "teardown",
+        domain=old.get("domain", values.domain),
+        values={key: recorded for key, recorded in old.items() if key != "domain"},
+    )
+    # The teardown saves the values it ran with, the old ones, so the setup is given the new.
+    setup = command("setup", domain=values.domain, values=unsaved_values(values, saved))
+    message = (
+        f"{differ} Changing {' and '.join(old)} means `{teardown}`, then `{setup}`"
+        f"{unsaved_address(values, saved)}."
+    )
+    raise CheckRefused(message)
 
 
-def _teardown_with(values: OwnerValues, key: str, recorded: str) -> str:
-    # The teardown with the value as it was set up: its flag beats a `--values` file that holds
-    # the new one, and the saved file holds the rest. For `domain` the old one names the file.
-    if key == "domain":
-        return command("teardown", domain=recorded)
-    return command("teardown", domain=values.domain, values={key: recorded})
+def unsaved_values(values: OwnerValues, saved: SavedState) -> dict[str, str]:
+    """Return the values given now that the saved file does not hold, for a suggested command.
+
+    A run that saves nothing, which is `status` and one `check_locked` refused, leaves the saved
+    file with the earlier ones, so a command it suggests MUST give these as flags. `domain` is
+    every command's own flag, and `admin_email` is not among them: `unsaved_address` has its words.
+    """
+    return {
+        key: value
+        for key, value in values.to_json().items()
+        if key not in ("domain", "admin_email")
+        and value is not None
+        and value != saved.values.get(key)
+    }
 
 
-def _setup_with(values: OwnerValues, key: str, new: str | None) -> str:
-    # The setup with the new value, which a teardown leaves the saved file without (it keeps the
-    # old one, which a flag beats).
-    if key == "domain" or new is None:
-        return command("setup", domain=values.domain)
-    return command("setup", domain=values.domain, values={key: new})
+def unsaved_address(values: OwnerValues, saved: SavedState) -> str:
+    """Return what to say after a suggested `setup` when the saved file holds another address.
+
+    It is empty when the saved file holds the `admin_email` given now. The address itself is not
+    written out (D92, D184, 4).
+    """
+    if saved.values.get("admin_email") == values.admin_email:
+        return ""
+    return f" with {flag_name('admin_email')} and the address given now"
 
 
 def skeleton() -> dict[str, object]:

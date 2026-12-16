@@ -1431,8 +1431,10 @@ is its design, and [docs/setup.md](../docs/setup.md) the owner's guide to runnin
   or, for a locked value that changed, the value's flag, so that the owner can paste it as printed.
   `itinerarywatch_setup/suggest.py` builds each one, and **no message MAY write one out**:
   `tests/test_setup_suggestions.py` reads every string of the package's source and fails on an
-  incomplete one, whether or not a test run prints it. Where no domain is known (`values
-  --skeleton` and help) the command is complete without one.
+  incomplete one, whether or not a test run prints it. **After a run that saves nothing**, `status`
+  or one a locked value refused, the command also carries each value given that the saved file lacks
+  (`values.unsaved_values`), but for `admin_email`, which the message names and does not print (D92).
+  Where no domain is known (`values --skeleton` and help) the command is complete without one.
 - **A stage or a step of `teardown` whose module is not there yet** stops with exit code 1 and
   names the story that builds it (E0.10-T01-S01).
 - **The `aws` stage** (`itinerarywatch_setup/stage_aws.py`) does docs/setup.md 1.2's Lambda check,
@@ -1531,7 +1533,8 @@ is its design, and [docs/setup.md](../docs/setup.md) the owner's guide to runnin
   all. **The first, `check` (D223, 4), changes nothing**: it runs the `aws` stage's account guard,
   then asks for the owner's Cloudflare token and verifies it through the run's one
   `CloudflareSession`, so that a wrong token stops the teardown with nothing gone, a teardown
-  refused whole asks for none, and the later steps use that token and do not ask again. It is the
+  refused whole asks for none, and the later steps use that token and do not ask again. With no
+  Cloudflare account recorded, as after a complete teardown, it says that it compared none. It is the
   teardown's own step, and not `setup`'s `check` stage. Then: Actions off on the fork; the
   application stack, deleted and waited on with no fallback (D162), then the log groups named for
   its resources (D192); the data table; the certificate the `aws` stage recorded and every address

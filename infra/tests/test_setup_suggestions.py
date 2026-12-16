@@ -17,6 +17,7 @@ instance's domain, and any flag it needs. The rules checked:
   run, and never deletes it (D160).
 """
 
+import ast
 import io
 import json
 import shlex
@@ -44,6 +45,8 @@ from itinerarywatch_setup.values import (
 )
 from tests.setup_rig import DOMAIN, REQUIRED_FLAGS, hide_other_stages, owner_values
 from tests.suggestion_finder import (
+    GRAMMAR_EXEMPT,
+    SUBCOMMANDS,
     find_in_package,
     find_in_source,
     find_in_text,
@@ -57,7 +60,7 @@ PREFIX = suggest.RUN.split()
 
 # ---- The finder, tried on planted strings -----------------------------------------------------
 
-# Bad: each lacks something. The last four are the code's own, as it stood before this story
+# Bad: each lacks something. The last five are the code's own, as it stood before this story
 # (`infra/itinerarywatch_setup/` at 8bae0d9 and 9599d3d).
 BAD_PLANTED = [
     ("Run `itinerarywatch setup aws` again.", "a plain one"),
@@ -68,6 +71,11 @@ BAD_PLANTED = [
     ("Run `uv run itinerarywatch status`.", "no `--domain`"),
     ("Run `uv run itinerarywatch values`.", "values asks for a domain too"),
     ("Run `uv run itinerarywatch --domain example.com`.", "no subcommand"),
+    ("Run `uv run itinerarywatch setup --domain <domain>`.", "a placeholder for the domain"),
+    ("Changing it means `teardown` with the old value.", "a bare name, not after Run"),
+    ("Delete it, then run setup github again.", "no backticks"),
+    ("Fix the fork, then run this stage again.", "this stage, and no command"),
+    ("Its values changed; run the stage again to deploy them.", "the stage, and no command"),
     ("Run `itinerarywatch values --skeleton` for a file.", "`uv run` missing from a skeleton"),
     (
         (
@@ -90,6 +98,10 @@ BAD_PLANTED = [
     (
         "Run `itinerarywatch teardown --delete-data` to delete it and the history with it.",
         "before: teardown_data_table.py",
+    ),
+    (
+        "The deploy ran for other values than the one derived now; run the stage again.",
+        "before: stage_deploy.py",
     ),
 ]
 GOOD_PLANTED = [
@@ -136,6 +148,24 @@ def test_the_finder_finds_a_command_in_an_f_string() -> None:
     assert _findings(unprefixed) == ["lacks `--domain` with the domain"]
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        'MESSAGE = f"Run `{PROGRAM} setup aws` again."\n',
+        'MESSAGE = f"Run `{suggest.RUN} setup` again."\n',
+        'MESSAGE = "Run `" + PROGRAM + " setup aws` again."\n',
+        'MESSAGE = "Run `" + suggest.RUN + " setup " + stage + "` again."\n',
+        'MESSAGE = "Run `itinerarywatch {} aws` again.".format(command)\n',
+        'MESSAGE = "Run `itinerarywatch setup %s` again." % stage\n',
+        'MESSAGE = suggest.command("setup", "aws")\n',
+        'MESSAGE = suggest.command("teardown", flags=(DELETE_DATA_FLAG,))\n',
+    ],
+)
+def test_the_finder_finds_a_command_built_from_a_constant_or_by_the_helper(source: str) -> None:
+    """The program's name by its constant, a field for a word, and the helper with no domain."""
+    assert _findings(source), source
+
+
 def test_the_finder_finds_a_command_with_uv_run_and_no_domain() -> None:
     """`uv run` alone is not complete: the domain names the saved file."""
     source = 'MESSAGE = "Run `uv run itinerarywatch teardown` again later."\n'
@@ -172,11 +202,16 @@ def test_the_finder_leaves_a_docstring_out_and_reads_a_message_in_it_not() -> No
 
 
 def test_the_finder_exempts_only_what_the_list_names() -> None:
-    """The grammar's exemption is explicit, by file and by start, and is empty today."""
-    # `cli.py` builds every `Usage:` line from `PROGRAM`, which no literal holds, so nothing is
-    # exempt; a literal grammar line is therefore found, which the list MUST name to pass.
+    """The grammar's exemption is explicit, by file and by start: `cli.py`'s two `Usage:` lines."""
     grammar = 'USAGE = "itinerarywatch setup [<stage>] [value flags]"\n'
     assert find_in_source(grammar, "cli.py")
+    usage = 'USAGE = f"{PROGRAM} {name} {usage}"\n'
+    assert find_in_source(usage, "cli.py") == []
+    assert find_in_source(usage, "stage_aws.py")
+    cli = (PACKAGE / "cli.py").read_text(encoding="utf-8")
+    texts = [text for _, text in strings(cli)]
+    for exemption in GRAMMAR_EXEMPT:
+        assert sum(text.startswith(exemption.starts) for text in texts) == 1, exemption
 
 
 # ---- The package's source ---------------------------------------------------------------------
@@ -188,6 +223,25 @@ def test_no_message_in_the_package_suggests_an_incomplete_command() -> None:
     assert len(modules) > 20  # noqa: PLR2004 - The finder is pointed at the package.
     found = find_in_package(PACKAGE)
     assert found == [], "\n".join(f"{o.file}:{o.line}: {o.command!r} {o.problem}" for o in found)
+
+
+def test_every_command_the_package_builds_names_a_real_subcommand_and_stage() -> None:
+    """A misspelt stage in a call of the helper would be a complete command that does not parse."""
+    stages = {stage.name for stage in default_stages()}
+    seen = 0
+    for path in sorted(PACKAGE.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call) or ast.unparse(node.func) not in {
+                "command",
+                "suggest.command",
+            }:
+                continue
+            words = [a.value for a in node.args if isinstance(a, ast.Constant)]
+            if words:
+                seen += 1
+                assert words[0] in SUBCOMMANDS, f"{path.name}:{node.lineno}"
+                assert set(words[1:]) <= stages, f"{path.name}:{node.lineno}"
+    assert seen > 10  # noqa: PLR2004 - It is pointed at the package.
 
 
 def test_the_finder_finds_what_the_package_held_before_this_story() -> None:
@@ -273,6 +327,9 @@ def test_a_value_a_shell_would_split_is_quoted_and_comes_back_whole() -> None:
     command = suggest.command("setup", domain=DOMAIN, values={"aws_profile": odd})
     assert command == f"uv run itinerarywatch setup --domain {DOMAIN} --aws-profile '{odd}'"
     assert shlex.split(command)[-1] == odd
+    # PowerShell reads a bare comma as a list and a bare `@` as a splat, where bash reads neither.
+    for word in ("one,two", "@name"):
+        assert suggest.quoted(word) == f"'{word}'"
     assert "'" not in suggest.command("setup", domain=DOMAIN)
 
 
@@ -338,6 +395,36 @@ def test_the_locked_refusal_gives_a_teardown_with_the_old_value_and_a_setup_with
     assert getattr(new, key) == other
     for kept in set(VALUE_KEYS) - {key, "domain"}:
         assert getattr(new, kept) == saved.values[kept]
+
+
+def test_the_locked_refusal_names_every_locked_value_that_changed() -> None:
+    """Two changed: one teardown with both old values and one setup with both new."""
+    saved = _saved_with_a_finished_stage()
+    with pytest.raises(CheckRefused) as stop:
+        check_locked(owner_values(aws_region="eu-west-2", bootstrap_qualifier="other"), saved)
+    message = str(stop.value)
+    assert "Changing aws_region and bootstrap_qualifier means" in message
+    teardown, setup = _commands_in(message)
+    torn = _resolved(_parse(teardown)[1], saved.values)
+    assert (torn.aws_region, torn.bootstrap_qualifier) == ("eu-west-1", "iwatch")
+    new = _resolved(_parse(setup)[1], torn.to_json())
+    assert (new.aws_region, new.bootstrap_qualifier) == ("eu-west-2", "other")
+
+
+def test_the_locked_refusals_setup_carries_what_the_refused_run_did_not_save() -> None:
+    """A value that is not locked, given with it, is in the setup; a new address is only named."""
+    saved = _saved_with_a_finished_stage()
+    given = owner_values(
+        aws_region="eu-west-2", sender_name="digest", admin_email="new-admin@example.com"
+    )
+    with pytest.raises(CheckRefused) as stop:
+        check_locked(given, saved)
+    message = str(stop.value)
+    teardown, setup = _commands_in(message)
+    assert "--sender-name" not in teardown
+    assert _resolved(_parse(setup)[1], saved.values).sender_name == "digest"
+    assert message.endswith(" with --admin-email and the address given now.")
+    assert "new-admin@example.com" not in message
 
 
 def test_the_locked_refusal_commands_run_as_printed(

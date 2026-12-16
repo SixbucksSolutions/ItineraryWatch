@@ -230,11 +230,12 @@ the instance's application will be made in.
    ```
 
    **Expect** a browser window to sign in to Clerk; the CLI keeps the sign-in in your operating
-   system's keyring, so it holds across runs. **If the CLI is already signed in, it shows a prompt
-   of its own instead of a browser window**: read it before you answer. In v0.10's walk it was
-   answered No, and the sign-in held (its check passed); the walk's record does not hold the
-   prompt's words. The command's `check` stage is its check: a CLI not signed in, or whose sign-in
-   expired, stops it with exit 5 and this line.
+   system's keyring, so it holds across runs. **If the CLI is already signed in, it asks first**,
+   `You're already logged in as <address>. Re-authenticate?`, by its source at 4.7.1
+   (<https://github.com/clerk/cli/blob/v4.7.1/packages/cli-core/src/commands/auth/login.ts>, read
+   2026-12-16). **Answer No to keep that sign-in**, as v0.10's walk did, if the address is the right
+   one; Yes signs in anew in the browser. The command's `check` stage is its check: a CLI not signed
+   in, or whose sign-in expired, stops it with exit 5 and this line.
 
 ### 1.7 The Cloudflare token
 
@@ -259,9 +260,9 @@ value is ever shown.
    - **You need the right to make it**: Cloudflare's page says that making an Account API token
      takes "API Token Provisioning capabilities or Super Administrator status" in the account, and
      that a member may grant only what they hold themselves.
-   - **An earlier token of yours MAY be rolled in the dashboard instead of made anew**, where its
-     expiry still covers the run: a roll gives it a new value, and Cloudflare stops the old value
-     working (the probe saw the old one refused 5 seconds later,
+   - **An earlier token made as above MAY be rolled in the dashboard instead of made anew**, where
+     its expiry still covers the run: a roll gives it a new value, and Cloudflare stops the old
+     value working (the probe saw the old one refused 5 seconds later,
      [`docs/research/cloudflare-tokens.md`](research/cloudflare-tokens.md)). v0.10's walk found
      rolling quicker than deleting the token and making another. Find it in the same Account API
      tokens list as above.
@@ -274,6 +275,9 @@ value is ever shown.
    ```powershell
    $env:ITINERARYWATCH_CLOUDFLARE_TOKEN = Read-Host -MaskInput "Token"
    ```
+
+   **Windows PowerShell 5.1 has no `-MaskInput`**: there, leave the variable unset and use the
+   command's hidden prompt.
 
    Bash:
 
@@ -412,8 +416,9 @@ uv run itinerarywatch setup --values ~/itinerarywatch-values.json
   runs first, and a stage that needs an earlier one's record stops with exit 3 and names it.
 - **Every command a message suggests is whole**: `uv run itinerarywatch`, the subcommand, `--domain`
   with the instance's domain, and any flag it needs, such as `--delete-data`, so that you can
-  paste it as it is printed. Where no domain is known, for help and `values --skeleton`, it has
-  none.
+  paste it as it is printed. **The one thing left for you to add is a new `admin_email` that no run
+  has saved yet**: the message says to give `--admin-email`, and does not print the address. Where
+  no domain is known, for help and `values --skeleton`, it has none.
 - **Every level has its help**: `uv run itinerarywatch --help`, `uv run itinerarywatch setup
   --help`, and a stage's, such as `uv run itinerarywatch setup clerk --help`.
 
@@ -449,7 +454,7 @@ own terminal, where its checks need you to compare them.
   of its name, each said in a line (section 2.3), and saves nothing. **For `deploy` it reads
   Clerk's users and invitations**, and says which is true of the `admin_email` given now: an admin,
   invited with the invitation pending or accepted, a user that is no admin yet, or none of these.
-  In the last two, run the command again.
+  In the last two it gives the `setup` command to run: `status` itself changes nothing.
   **An invitation that was revoked or expired is `not done`**, though the saved file says it was
   sent (E0.11-T01-S02). **Where Clerk's list is full**, `deploy` is `done` only on the saved record,
   and says so (section 3.4).
@@ -580,10 +585,9 @@ to get round it. The ones with a known cause:
 **The `clerk` stage prints this, and it MUST be done by hand** (D180): Clerk's configuration has no
 field for it. In Clerk's dashboard, the production instance's Customization, then Account Portal,
 Redirects tab, **set the three fallbacks, after sign-up, after sign-in and after a logo click, each
-to `https://example.com/`**: the Account Portal is under Customization in Clerk's dashboard.
-**Expect** each to show that address once saved. **It MUST be done before section 4.2**: the
-invitation opens Clerk's own sign-up page, and the fallback after sign-up is what brings you from
-there to the web app (D204).
+to `https://example.com/`**. **Expect** each to show that address once saved. **It MUST be done
+before section 4.2**: the invitation opens Clerk's own sign-up page, and the fallback after sign-up
+is what brings you from there to the web app (D204).
 
 ### 4.2 The first sign-in
 
@@ -699,7 +703,7 @@ application stack with exit 4, or races the deploy. From the clone, PowerShell a
 gh run list --workflow deploy.yml --limit 5 --json "status,conclusion,event,createdAt"
 ```
 
-**Expect** each run listed with `"status":"completed"`, or no run at all. A run with another
+**Expect** every run's `status` to be `completed`, or an empty list, `[]`. A run with another
 status, such as `queued`, `in_progress` or `waiting`, is a deploy still going: wait until it
 finishes, then run the check again. (`gh run list --help` gives the fields and the statuses.)
 
@@ -735,9 +739,11 @@ and each after the account guard, which refuses any account but the one the save
   deleted by hand (section 5.3).
 - **The Cloudflare token is asked for first, by `check`**, at the hidden prompt or in
   `ITINERARYWATCH_CLOUDFLARE_TOKEN` (section 1.7), and verified there: **a wrong one stops the
-  teardown with exit 3 and nothing deleted or switched off**, in any of the ways section 1.7's
-  table gives. The later steps use that one token and do not ask again. **A teardown refused for
-  want of a recorded AWS account asks for none.**
+  teardown with nothing deleted or switched off**, in any of the ways section 1.7's table gives, and
+  with the exit code given there. **Where the saved file records no Cloudflare account**, as after a
+  complete teardown, there is none to compare the token's with, and the step says so. The later
+  steps use that one token and do not ask again. **A teardown refused for want of a recorded AWS
+  account asks for none.**
 - **It names every token it deletes**: each of the domain's four, and the Workers token it deletes
   because it is not active. An earlier token of the command's own that it deletes while it makes
   another is named in a line too (section 2.3).
@@ -751,7 +757,8 @@ and each after the account guard, which refuses any account but the one the save
 - **A table that holds items is kept as it is**, its deletion protection on; the teardown runs every
   other step, then ends with exit 3, naming the table and the flag.
 - **`uv run itinerarywatch teardown --domain example.com --delete-data` deletes it whatever it
-  holds**, and its history with it, which cannot be undone.
+  holds**, and its history with it, which cannot be undone. **Run after a teardown that kept the
+  table, it is a teardown like any other, and asks for the Cloudflare token again** (section 1.7).
 - **Deleting the table leaves one DynamoDB backup of type `SYSTEM`, which the command does not
   delete.** The table has point-in-time recovery on, and AWS's page says: "When you delete a
   table that has point-in-time recovery enabled, DynamoDB automatically creates a backup snapshot
