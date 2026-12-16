@@ -38,12 +38,12 @@ not approval to build.
   contrast, targets and overflow), `walk.mjs` (the click-through) and `zoom.mjs`. Run each as
   `sh ../tools/run.sh <file>`. `../rulings.md` holds the tie-breaks behind it.
 - **The look is chosen** (D213): what was published on 2026-12-15 as "Larger text on big screens".
-- **Acting as another user (D212) is being added to the mock** by a designer working under the
-  architect's session that wrote this. **If `mock.html` offers it on its Admin page, check it, publish
-  it to the same artifact if that is not done, and have Terry click through it** before its stories
-  are final. If not, have it finished from D212, by a new design agent at Opus/high if need be. A
-  republish needs the artifact's live version first, and a copy of the file in the session's own
-  scratchpad.
+- **Acting as another user (D212) is in the mock**, published at about 8:42pm EST on 2026-12-15:
+  "Act as someone else" on Admin, and a teal bar with the person's address and Stop on every page.
+  Its checks pass. **Unless this file says below that Terry has clicked through it, ask them to**
+  before its stories are final. The mock's privacy page still has today's words (D212).
+- **To change the mock**, have a design agent at Opus/high do it. A republish needs the artifact's live
+  version first, and a copy of the file in the session's own scratchpad.
 - **The mock is the look's reference for the dev leads, not code to copy in**: the app is Svelte under
   a strict Content Security Policy, and the mock is one file with everything inline.
 
