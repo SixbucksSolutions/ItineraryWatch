@@ -3,8 +3,8 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 > **Written 2026-11-29 by ItineraryWatch's first architect on the host, and kept up to date by each
-> architect since; last on 2026-12-15 at about 3:30pm EST, before Terry's `/clear` to work v0.12's
-> clickable mock with fresh context.** One architect session works a full day (D64), and Terry runs
+> architect since; last on 2026-12-15 at about 8:35pm EST, before Terry's `/clear` to lay out
+> v0.12's stories with fresh context.** One architect session works a full day (D64), and Terry runs
 > `/clear` on it between epics (D65), so this file is how the architect starts each epic, in the
 > same session or a new one. It assumes you have read [AGENTS.md](../AGENTS.md). Where this file
 > and AGENTS.md or `docs/decisions.md` disagree, those win, and the disagreement is a bug to fix
@@ -12,8 +12,14 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ## Start here
 
-**First, if you are an architect session started or cleared after 3:30pm EST on 2026-12-15**, do
-this before anything below, which is history:
+**First, if you are an architect session started or cleared after 8:35pm EST on 2026-12-15**: pull
+`main`, read [AGENTS.md](../AGENTS.md), this block and the next, then
+[docs/handoff-v0.12-stories.md](handoff-v0.12-stories.md), and follow its "Start here": **lay out
+v0.12's stories with Terry.** The mock's look is chosen (D213). The next block's items 2 to 4 still
+say where v0.10's walk stands; its item 1 is done.
+
+**If you were an architect session started or cleared after 3:30pm EST on 2026-12-15**, this was
+first; everything below it is history:
 
 1. **Pull `main`, then read [AGENTS.md](../AGENTS.md), this block, and
    [docs/handoff-v0.10-to-v0.12.md](handoff-v0.10-to-v0.12.md)**, which says what to do first: **the
