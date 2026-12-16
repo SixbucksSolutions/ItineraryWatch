@@ -4829,3 +4829,25 @@ addition. Terry MAY overrule any of them.
    exit 3, as on a first run.
 4. **The teardown gains a first step, `check`**: the AWS account guard, then the Cloudflare token
    asked for and verified, changing nothing. It then has eleven steps.
+
+## D224: Three more calls for v0.11's T01, and what the live site's token falls back to
+
+**The architect, 2026-12-16**, on three calls from S01's review, each accepted as the T01 dev lead
+proposed, and on what that review found for E0.11-T02-S02. Terry MAY overrule any of them.
+
+1. **`status` reports a refusal in words and exits 0**, as it does for every stage's error, so D223
+   (1)'s exit 3 is `setup`'s and `teardown`'s.
+2. **A 401 at `GET /accounts` is refused with exit 3**, saying that Cloudflare does not accept the
+   token and which one to make: the probe saw 401 for a rolled and for a deleted token. Any other
+   refusal there keeps D221's words and exit 6.
+3. **A known gap**: `setup aws` run alone before the `cloudflare` stage ever ran writes the
+   certificate's DNS record with no Cloudflare account recorded, so that a teardown given another
+   account's token leaves that one record behind. A whole `setup` always records the account first.
+4. **Workers Editor MAY not be enough for the live site's deploy.** Cloudflare's reference lists only
+   Workers Admin and Workers Scripts Write for starting the assets' upload, which each deploy calls,
+   though it lists Editor for the Worker's upload, its `workers.dev` address and its custom domain,
+   and its Workers pages say Editor deploys an existing Worker:
+   <https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/assets/subresources/upload/methods/create/>
+   (read 2026-12-16). **So E0.11-T02-S02 tries Editor first, and if that call refuses it, Terry
+   changes the same token to Workers Admin** and the deploy is run again. The old token is rolled
+   and the Legacy permission kept, as the epic says, only if Admin fails too.
