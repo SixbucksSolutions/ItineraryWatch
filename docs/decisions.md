@@ -4807,3 +4807,25 @@ running without its own lease?".
   stories are merged**, and which the keeper renews before 12:44pm EST on 2026-12-17 if it is still
   needed. **This is for T01 only**: T02 takes a plan lease (AGENTS.md), and no dev lead starts
   before its GO-AHEAD.
+
+## D223: Four calls for v0.11's T01
+
+**The architect, 2026-12-16**, on the T01 dev lead's four proposals, each accepted, two with an
+addition. Terry MAY overrule any of them.
+
+1. **A Cloudflare token for another account than the recorded one is refused, with exit 3**, in
+   `setup`, `status` and `teardown`, without printing an id. An account-owned token sees one account
+   only, so a teardown given the wrong one would find no zone and no token, forget its records and
+   leave everything behind. With no account recorded there is nothing to compare.
+2. **Where a Clerk user holds `admin_email`, the user decides**: an admin is done, and one who is not
+   is not done, and `run` makes it one (D191). **The invitation decides only where there is no such
+   user.** An accepted invitation with no user still counts as done, and `run` and `status` MUST say
+   that no user holds the address now.
+3. **The deploy stage records the address it last settled, `admin_address`**, in the owner's saved
+   file and never printed. A run with another address says that the earlier one keeps its admin rights
+   or its invitation. **`invitation_sent` and `admin_set_on_existing_user` speak only for that
+   address**, and are written anew for a new one. Where a list comes back full, D204's answer holds
+   only when the address is the recorded one, or none is recorded; otherwise the stage refuses with
+   exit 3, as on a first run.
+4. **The teardown gains a first step, `check`**: the AWS account guard, then the Cloudflare token
+   asked for and verified, changing nothing. It then has eleven steps.
