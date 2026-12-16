@@ -4663,3 +4663,15 @@ likely have feelings after using it awhile, but plenty godo to send to the press
   v0.12, not a reason to hold it.
 - **This is the look, not the plan**: v0.12's stories, demo and cap are still to be laid out, and
   MUST NOT start until Terry approves them (D42, D207).
+
+## D214: The person to act as is chosen from a dropdown, searched by substring
+
+**Terry, 2026-12-15**, on trying the switch in the mock (D213): "almost. The act as should be a
+dropdown that is searchable by substring". **This changes how D212's `/admin` offers the users, and
+nothing else in D212.**
+
+- **`/admin` MUST offer the users who are not admins in one dropdown, not a list with a button on
+  each row.** Typing in it MUST narrow it to the addresses that hold what was typed anywhere in
+  them, whatever the case.
+- **Choosing a person MUST NOT switch to them by itself**: a button beside the dropdown does, so a
+  wrong click costs nothing. This part is the architect's, not Terry's words.

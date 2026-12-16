@@ -38,10 +38,12 @@ not approval to build.
   contrast, targets and overflow), `walk.mjs` (the click-through) and `zoom.mjs`. Run each as
   `sh ../tools/run.sh <file>`. `../rulings.md` holds the tie-breaks behind it.
 - **The look is chosen** (D213): what was published on 2026-12-15 as "Larger text on big screens".
-- **Acting as another user (D212) is in the mock**, published at about 8:42pm EST on 2026-12-15:
-  "Act as someone else" on Admin, and a teal bar with the person's address and Stop on every page.
-  Its checks pass. **Unless this file says below that Terry has clicked through it, ask them to**
-  before its stories are final. The mock's privacy page still has today's words (D212).
+- **Acting as another user (D212, D214) is in the mock**, published again at 11:21pm EST on
+  2026-12-15: on Admin, "Act as someone else" is a dropdown searched by substring, with an "Act as
+  this person" button; a teal bar with the person's address and Stop is on every page. Its checks
+  pass. Terry tried the switch before the dropdown and said "almost", asking only for the dropdown.
+  **Unless this file says below that Terry has tried the dropdown, ask them to** before its stories
+  are final. The mock's privacy page still has today's words (D212).
 - **To change the mock**, have a design agent at Opus/high do it. A republish needs the artifact's live
   version first, and a copy of the file in the session's own scratchpad.
 - **The mock is the look's reference for the dev leads, not code to copy in**: the app is Svelte under
@@ -65,10 +67,10 @@ Each item is agreed unless it says otherwise; the split into stories is yours.
    and the last day a failing search was read.
 5. **A third, to design**: whether the API gives a page enough to say that checks have stopped was
    not looked up.
-6. **Acting as another user** (D212): the API, its checks and its log line, the list on `/admin`, and
-   the bar. **The table has no list of users**: only admins have one (`ADMINS`), and this project
-   makes no scan of the users (D147's epic). A new item would be needed, and users from before it get
-   one at their next login unless a story adds them.
+6. **Acting as another user** (D212, D214): the API, its checks and its log line, the searchable
+   dropdown on `/admin`, and the bar. **The table has no list of users**: only admins have one
+   (`ADMINS`), and this project makes no scan of the users (D147's epic). A new item would be needed,
+   and users from before it get one at their next login unless a story adds them.
 7. **The privacy policy** (D212): that admins can act as you. It MUST ship with the feature or before
    it, with its effective date changed.
 8. **The daily emails are not in the mock.** Whether they get the new look is question 3.
