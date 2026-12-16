@@ -4851,3 +4851,18 @@ proposed, and on what that review found for E0.11-T02-S02. Terry MAY overrule an
    (read 2026-12-16). **So E0.11-T02-S02 tries Editor first, and if that call refuses it, Terry
    changes the same token to Workers Admin** and the deploy is run again. The old token is rolled
    and the Legacy permission kept, as the epic says, only if Admin fails too.
+
+## D225: Only a verified address makes a Clerk user the first admin
+
+**The architect, 2026-12-16**, on an open point from E0.11-T01-S02's review (PR #125), older than
+that story. Terry MAY overrule it.
+
+- **The setup command counts a Clerk user as holding `admin_email` only where that address's own
+  `verification.status` is `verified`**, and the same for the earlier recorded address (D191, D223).
+  The command read the address alone, so anyone with an account who added the owner's address to it,
+  unverified, would have been made an admin by the next `setup`. This is read from Clerk's
+  specification, not shown against Clerk.
+- **A user who holds it unverified is no such user**: the invitation decides, and `run` and `status`
+  SHOULD say that a user holds the address unverified.
+- **An invitation made by hand without the admin's metadata still counts** (D204): once its user
+  signs up, `status` says that they are no admin yet, and the next run makes them one.
