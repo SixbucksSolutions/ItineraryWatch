@@ -8,12 +8,27 @@ RFC 2119 keywords; the capitals are load-bearing.
 > Where this file and those or [decisions.md](decisions.md) disagree, they win, and the
 > disagreement is a bug to fix here.
 >
-> **Done up to step 5, 2026-12-16**: the questions are settled (D218),
-> [epics/v0.11.md](epics/v0.11.md) is approved (D220), and the probe is done (D221). **T01 runs**:
-> its dev lead, "ItineraryWatch v0.11 T01 dev lead (EC2)",
-> `local_0f30a39e-9f31-42c3-99c5-d7dcf92d0259`, started at 2:30pm EST on 2026-12-16 from
-> [briefs/v0.11-T01.md](briefs/v0.11-T01.md), checked at Opus/high. The architect reviews and merges
-> its PRs: S02, then S01, then S03. **T02 waits for Terry's word.** The rest of this file is history.
+> **T01 is done, 2026-12-16** (D227): the questions are settled (D218),
+> [epics/v0.11.md](epics/v0.11.md) is approved (D220), the probe is done (D221), and T01's three
+> stories are merged and deployed. **T02 waits for Terry's word**; "T02, when Terry says so", below,
+> is what to do then. The rest of this file is history.
+
+## T02, when Terry says so
+
+1. **The day before the walk, Terry makes the new AWS member account and asks for its Lambda
+   limit**, as the epic's "What Terry provides" says. The raise MAY take hours.
+2. **Write `docs/briefs/v0.11-T02.md`** from the epic and D218 to D227, in the shape of
+   [briefs/v0.11-T01.md](briefs/v0.11-T01.md).
+3. **Ask the keeper for T02's plan lease, and wait for its go-ahead** before starting the dev lead
+   (D222, D227). Then check the dev lead's model and effort (D94).
+4. **What T01's dev lead left for the brief:**
+   - **On the walk, check first what only reading has confirmed**: the guide's PowerShell blocks in
+     1.2, 4.5 and 5.1; Clerk's "already logged in" prompt; and what Clerk returns as `verification`
+     for a real user's address (D225).
+   - **A squash merge makes false conflicts in a branch stacked on it.** Compare the trees
+     (`git rev-parse '<commit>^{tree}'`) before resolving one by hand.
+   - **`git worktree move` breaks `infra/.venv`**, which MUST then be made again.
+5. **E0.11-T02-S03 also holds D226's two small changes**, in a pull request of their own.
 
 ## Start here
 

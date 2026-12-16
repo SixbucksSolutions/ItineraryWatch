@@ -158,6 +158,8 @@ and the guide disagree about compute, the guide wins**, and this section MUST be
   The main checkout uses `/home/ubuntu/.cache/itinerarywatch-target`.
 - **A dev lead MUST clear its stories' build output and scratch once their PRs are merged**: the
   host's disk is shared by every turn.
+- **An agent MUST delete scratch by its exact path, and only what it made** (D227). It MUST NOT use
+  a pattern that reaches into another session's folder, and a brief for a subagent MUST say so.
 - **No document MAY hold the host's public address**; write "the host's address" instead.
 - **Every commit on the host MUST carry Terry's identity** (D54), from the checkout's git config;
   an agent MUST NOT commit without it.

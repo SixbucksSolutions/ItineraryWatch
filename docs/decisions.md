@@ -4883,3 +4883,23 @@ to add it to T02's cleanup story. The second is the architect's call.
   done**, not "now": the `clerk-application` step runs after it, and if it fails, the next run asks
   for a token again (PR #126, call 8).
 - Both are E0.11-T02-S03's, in one small pull request, apart from its deletes.
+
+## D227: v0.11's T01 is done
+
+**The architect, 2026-12-16.** All three stories are merged and deployed, in the order D220 set:
+
+| Story | Pull request | On `main` |
+| --- | --- | --- |
+| E0.11-T01-S02, the first admin read from Clerk (#117) | #125 | 11374e3 |
+| E0.11-T01-S01, account-owned Cloudflare tokens (#116) | #124 | 4a99640 |
+| E0.11-T01-S03, the teardown's words and the guide's gaps (#118) | #126 | 4847c23 |
+
+- **It ran from 2:30pm to 4:45pm EST**, 2 hours 15 minutes against the plan's 150 minutes. The
+  `infra` suite holds 2,997 tests.
+- **Nothing in it has run against AWS, Cloudflare or Clerk** but the token calls the probe proved
+  (D221). The second walk, E0.11-T02-S01, is that proof.
+- **One reviewer subagent deleted `rev*` in every session's scratch folder**, not only its own. The
+  dev lead found no other session's folder changed, so nothing was lost. **An agent MUST delete
+  scratch by its exact path**, which AGENTS.md now says.
+- **D222's exception ends with T01**: T02 MUST have its own plan lease, and the architect MUST wait
+  for the keeper's go-ahead before starting its dev lead.

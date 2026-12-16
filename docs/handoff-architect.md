@@ -3,8 +3,8 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 > **Written 2026-11-29 by ItineraryWatch's first architect on the host, and kept up to date by each
-> architect since; last on 2026-12-16 at about 2:00pm EST, before Terry's `/clear` to lay out
-> v0.11's stories with fresh context.** One architect session works a full day (D64), and Terry runs
+> architect since; last on 2026-12-16 at about 5:15pm EST, when v0.11's T01 was
+> done.** One architect session works a full day (D64), and Terry runs
 > `/clear` on it between epics (D65), so this file is how the architect starts each epic, in the
 > same session or a new one. It assumes you have read [AGENTS.md](../AGENTS.md). Where this file
 > and AGENTS.md or `docs/decisions.md` disagree, those win, and the disagreement is a bug to fix
@@ -16,8 +16,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 order is v0.10, then v0.11, then v0.12 (D215).
 
 1. **v0.10 is accepted and closed** (D216, D217). Nothing of it is left to do.
-2. **Lay out v0.11 with Terry**: follow [handoff-v0.11-stories.md](handoff-v0.11-stories.md)'s
-   "Start here" in order.
+2. **v0.11 is laid out and its T01 is done** (D220, D227). **T02 waits for Terry's word**: then
+   follow [handoff-v0.11-stories.md](handoff-v0.11-stories.md)'s "T02, when Terry says so".
 3. **Follow the next block only after v0.11.**
 
 **If you were an architect session started or cleared after 8:35pm EST on 2026-12-15**: pull
