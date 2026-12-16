@@ -9,10 +9,11 @@ RFC 2119 keywords; the capitals are load-bearing.
 > disagreement is a bug to fix here.
 >
 > **Done up to step 5, 2026-12-16**: the questions are settled (D218),
-> [epics/v0.11.md](epics/v0.11.md) is approved (D220), and the probe is done (D221). **Terry said to
-> start T01**: once its plan lease is `ready`, its dev lead starts from
-> [briefs/v0.11-T01.md](briefs/v0.11-T01.md), if no session of its name runs yet. The rest of this
-> file is history.
+> [epics/v0.11.md](epics/v0.11.md) is approved (D220), and the probe is done (D221). **T01 runs**:
+> its dev lead, "ItineraryWatch v0.11 T01 dev lead (EC2)",
+> `local_0f30a39e-9f31-42c3-99c5-d7dcf92d0259`, started at 2:30pm EST on 2026-12-16 from
+> [briefs/v0.11-T01.md](briefs/v0.11-T01.md), checked at Opus/high. The architect reviews and merges
+> its PRs: S02, then S01, then S03. **T02 waits for Terry's word.** The rest of this file is history.
 
 ## Start here
 
