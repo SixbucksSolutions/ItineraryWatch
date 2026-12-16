@@ -1352,18 +1352,50 @@ def test_an_expired_invitation_does_not_count(tmp_path: Path) -> None:
     assert len(rig.world.invitation_bodies) == 1
 
 
+# An email address's `verification` as `GetUserList` gives it: null or an object whose `status` is
+# `unverified`, `verified`, `failed`, `expired` or `transferable` (Clerk's Backend API
+# specification, the `EmailAddress` schema and its `verification_*` variants, read 2026-12-16:
+# https://github.com/clerk/openapi-specs/blob/b6cf4ee/bapi/2026-08-20.yml).
+VERIFIED: dict[str, object] = {
+    "object": "verification_otp",
+    "status": "verified",
+    "strategy": "email_code",
+    "attempts": None,
+    "expire_at": None,
+}
+# `verification_admin` has the one status, `verified`: an address an admin made verified.
+VERIFIED_BY_ADMIN: dict[str, object] = {
+    "object": "verification_admin",
+    "status": "verified",
+    "strategy": "admin",
+}
+UNVERIFIED: dict[str, object] = {**VERIFIED, "status": "unverified"}
+# A `verification` left out of the address, where `None` is Clerk's null.
+MISSING = object()
+
+
+def _address(address: str, verification: object = VERIFIED) -> dict[str, object]:
+    # An `EmailAddress` as the users' list holds it; `MISSING` leaves `verification` out.
+    entry: dict[str, object] = {"id": "idn_example0000", "email_address": address}
+    if verification is not MISSING:
+        entry["verification"] = verification
+    return entry
+
+
 def _user(
     metadata: dict[str, object] | None = None,
     *,
     address: str = "ADMIN@example.com",
     user_id: str = USER_ID,
+    verification: object = VERIFIED,
 ) -> dict[str, object]:
-    # A user as `GetUserList` lists it, with the admin's address in another case.
+    # A user as `GetUserList` lists it, with the admin's address in another case, verified unless
+    # `verification` says otherwise (D225).
     return {
         "object": "user",
         "id": user_id,
         "public_metadata": metadata if metadata is not None else {},
-        "email_addresses": [{"id": "idn_example0000", "email_address": address}],
+        "email_addresses": [_address(address, verification)],
     }
 
 
@@ -1760,7 +1792,7 @@ def test_one_user_that_holds_both_addresses_is_not_called_an_earlier_admin(tmp_p
     entries = both["email_addresses"]
     assert isinstance(entries, list)
     # A user's `email_addresses` is a list (`User`, bapi/2026-08-20.yml at b6cf4ee).
-    entries.append({"id": "idn_example0001", "email_address": NEW})
+    entries.append(_address(NEW))
     _given(rig, NEW)
     _again(rig)
     assert rig.world.invitation_bodies == []
@@ -1833,6 +1865,7 @@ def test_an_accepted_invitation_with_no_user_is_done_and_says_so(tmp_path: Path)
     _again(rig)
     assert len(rig.world.invitation_bodies) == 1
     assert "was accepted, and no user holds that address now" in rig.output()
+    assert UNVERIFIED_LINE not in rig.output()
     _private(rig.output())
 
 
@@ -2200,6 +2233,291 @@ def test_an_old_saved_record_works_through_run_and_status(tmp_path: Path) -> Non
     assert rig.record[RECORD_ADMIN_ADDRESS] == ADDRESS
     assert rig.record[RECORD_ADMIN_ON_EXISTING_USER] is True
     assert _status(rig).state is StageState.DONE
+
+
+# ---- An address counts as held only once it is verified (D225) ---------------------------------
+
+UNVERIFIED_LINE = "holds the admin_email address unverified, so that user does not count"
+ALREADY_ADMIN = "unverified is already an admin in Clerk"
+# Every shape of `verification` that is not a verified one: Clerk's other statuses, null, none and
+# what the specification says it never is, which the reader still MUST NOT trust.
+NOT_VERIFIED = [
+    pytest.param(UNVERIFIED, id="unverified"),
+    pytest.param({**VERIFIED, "status": "failed"}, id="failed"),
+    pytest.param({**VERIFIED, "status": "expired"}, id="expired"),
+    pytest.param(
+        {**VERIFIED, "object": "verification_saml", "status": "transferable"}, id="transferable"
+    ),
+    pytest.param(None, id="null"),
+    pytest.param(MISSING, id="missing"),
+    pytest.param("verified", id="not-an-object"),
+    pytest.param({"object": "verification_otp"}, id="no-status"),
+    pytest.param({**VERIFIED, "status": "Verified"}, id="other-case"),
+]
+
+
+def _lines(rig: Rig, words: str) -> list[str]:
+    return [line for line in rig.output().splitlines() if words in line]
+
+
+@pytest.mark.parametrize("verification", [VERIFIED, VERIFIED_BY_ADMIN])
+def test_a_user_holding_the_address_verified_is_made_an_admin_with_no_unverified_line(
+    tmp_path: Path, verification: dict[str, object]
+) -> None:
+    """Either verification variant with `verified` counts, and nothing is said of unverified."""
+    rig = build(tmp_path, users=[_user(verification=verification)])
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert len(rig.runner.calls_to(*USER_PATCH)) == 1
+    assert rig.world.invitation_bodies == []
+    assert UNVERIFIED_LINE not in rig.output()
+
+
+@pytest.mark.parametrize("verification", NOT_VERIFIED)
+def test_a_user_holding_the_address_unverified_is_not_made_an_admin_and_the_address_is_invited(
+    tmp_path: Path, verification: object
+) -> None:
+    """D225: no verified user, so the invitation decides, and one line says what was left."""
+    rig = build(tmp_path, users=[_user(verification=verification)])
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert rig.runner.calls_to(*USER_PATCH) == []
+    assert rig.world.users[0]["public_metadata"] == {}
+    assert rig.world.invitation_bodies == [INVITATION_BODY]
+    assert rig.record[RECORD_INVITATION_SENT] is True
+    assert RECORD_ADMIN_ON_EXISTING_USER not in rig.record
+    (line,) = _lines(rig, UNVERIFIED_LINE)
+    assert line.startswith("A Clerk user holds the admin_email address")
+    setup = "`uv run itinerarywatch setup --domain example.com`"
+    assert f"verify the address on it, then run {setup}, which" in line
+    assert ALREADY_ADMIN not in line
+    _private(rig.output())
+    assert_lines_capitalized(rig.output())
+
+
+@pytest.mark.parametrize("status", ["pending", "accepted"])
+def test_an_invitation_decides_beside_an_unverified_user_and_the_line_is_said(
+    tmp_path: Path, status: str
+) -> None:
+    """D225: a pending or accepted invitation is the first admin; no invitation is sent."""
+    rig = build(
+        tmp_path,
+        users=[_user(verification=UNVERIFIED)],
+        invitations=[_held(ADDRESS, status)],
+    )
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert rig.world.invitation_bodies == []
+    assert rig.runner.calls_to(*USER_PATCH) == []
+    assert rig.record[RECORD_INVITATION_SENT] is True
+    assert len(_lines(rig, UNVERIFIED_LINE)) == 1
+    if status == "accepted":
+        # "No user holds that address now" would be false beside an unverified holder.
+        assert "no user holds that address now" not in rig.output()
+        assert "no user holds that address verified now; no other is sent" in rig.output()
+    _private(rig.output())
+
+
+@pytest.mark.parametrize("unverified_first", [True, False])
+def test_a_verified_user_decides_beside_an_unverified_one_in_either_order(
+    tmp_path: Path, *, unverified_first: bool
+) -> None:
+    """D225: the user that holds the address verified is made the admin, whatever the order."""
+    unverified = _user(user_id=NEW_ID, verification=UNVERIFIED)
+    verified = _user()
+    rig = build(
+        tmp_path, users=[unverified, verified] if unverified_first else [verified, unverified]
+    )
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    (patch,) = rig.runner.calls_to(*USER_PATCH)
+    assert patch.args[patch.args.index("api") + 1] == f"/users/{USER_ID}/metadata"
+    assert verified["public_metadata"] == {"admin": True}
+    assert unverified["public_metadata"] == {}
+    assert rig.world.invitation_bodies == []
+    assert UNVERIFIED_LINE not in rig.output(), "Said only where no user holds it verified"
+    _private(rig.output())
+
+
+def test_a_user_holding_the_address_unverified_and_another_address_verified_is_no_holder(
+    tmp_path: Path,
+) -> None:
+    """The verification is the address's own: a user's other verified address does not count."""
+    user = _user()
+    user["email_addresses"] = [
+        _address("ADMIN@example.com", UNVERIFIED),
+        _address("another@example.com", VERIFIED),
+    ]
+    rig = build(tmp_path, users=[user])
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert rig.runner.calls_to(*USER_PATCH) == []
+    assert rig.world.invitation_bodies == [INVITATION_BODY]
+    assert len(_lines(rig, UNVERIFIED_LINE)) == 1
+
+
+def test_the_same_address_unverified_and_verified_on_one_user_is_held(tmp_path: Path) -> None:
+    """A user with the address twice holds it where one of them is verified."""
+    user = _user()
+    user["email_addresses"] = [
+        _address("ADMIN@example.com", None),
+        _address("ADMIN@example.com", VERIFIED),
+    ]
+    rig = build(tmp_path, users=[user])
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert len(rig.runner.calls_to(*USER_PATCH)) == 1
+    assert UNVERIFIED_LINE not in rig.output()
+
+
+def test_an_earlier_address_held_only_unverified_is_no_earlier_admin(tmp_path: Path) -> None:
+    """D225, D223: no earlier-admin line when the earlier address is not verified on its user."""
+    earlier = _user({"admin": True}, user_id=EARLIER_ID)
+    rig = _settled(tmp_path, users=[earlier])
+    _given(rig, NEW)
+    rig.stream.truncate(0)
+    rig.stream.seek(0)
+    rig.world.invitations.clear()
+    earlier["email_addresses"] = [_address("ADMIN@example.com", UNVERIFIED)]
+    _again(rig)
+    assert "admin_email changed" not in rig.output()
+    assert rig.record[RECORD_ADMIN_ADDRESS] == NEW
+
+
+def test_an_unverified_holder_that_verifies_is_made_the_admin_and_the_flags_are_swapped(
+    tmp_path: Path,
+) -> None:
+    """D225, D223: first the invitation is recorded, then the user, each flag for its own run."""
+    rig = build(tmp_path, users=[_user(verification=UNVERIFIED)])
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert rig.record[RECORD_ADMIN_ADDRESS] == ADDRESS
+    assert rig.record[RECORD_INVITATION_SENT] is True
+    rig.world.users[0]["email_addresses"] = [_address(ADDRESS)]
+    assert _status(rig).state is StageState.NOT_DONE, "The user decides, and is no admin yet"
+    _again(rig)
+    assert rig.world.users[0]["public_metadata"] == {"admin": True}
+    assert rig.world.invitation_bodies == [INVITATION_BODY], "Only the first run's"
+    assert rig.record[RECORD_ADMIN_ADDRESS] == ADDRESS
+    assert rig.record[RECORD_ADMIN_ON_EXISTING_USER] is True
+    assert RECORD_INVITATION_SENT not in rig.record
+
+
+def test_an_unverified_holder_that_is_an_admin_already_is_said_to_be_one(tmp_path: Path) -> None:
+    """One marked before D225 keeps its rights, and the owner is told, by `run` and `status`."""
+    marked = _user({"admin": True}, verification=UNVERIFIED)
+    rig = build(tmp_path, users=[marked])
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert marked["public_metadata"] == {"admin": True}, "The command takes no rights away"
+    assert rig.world.invitation_bodies == [INVITATION_BODY]
+    (line,) = _lines(rig, ALREADY_ADMIN)
+    assert "if it is not yours, take that away in Clerk's dashboard" in line
+    _private(rig.output())
+    assert ALREADY_ADMIN in _status(rig).detail
+
+
+@pytest.mark.parametrize("new_is_verified", [False, True])
+def test_one_user_with_only_one_of_the_two_addresses_verified(
+    tmp_path: Path, *, new_is_verified: bool
+) -> None:
+    """D225: verified for the earlier address it is the earlier admin; for the new, the first."""
+    user = _user({"admin": True})
+    rig = _settled(tmp_path, users=[user])
+    user["email_addresses"] = [
+        _address(ADDRESS, UNVERIFIED if new_is_verified else VERIFIED),
+        _address(NEW, VERIFIED if new_is_verified else UNVERIFIED),
+    ]
+    _given(rig, NEW)
+    _again(rig)
+    assert rig.record[RECORD_ADMIN_ADDRESS] == NEW
+    invited = [{**INVITATION_BODY, "email_address": NEW}]
+    assert rig.world.invitation_bodies == ([] if new_is_verified else invited)
+    assert ("keeps its admin rights" in rig.output()) is not new_is_verified
+    assert (UNVERIFIED_LINE in rig.output()) is not new_is_verified
+    _private(rig.output())
+
+
+def test_a_full_list_changes_nothing_for_an_unverified_holder(tmp_path: Path) -> None:
+    """D204: with a list full no address is looked for in it, so no unverified line is said."""
+    users = _full_users()
+    users[0] = _user(verification=UNVERIFIED)
+    rig = build(tmp_path, records=_already_invited(), users=users)
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert UNVERIFIED_LINE not in rig.output()
+    assert "invitation was already sent" in rig.output()
+
+
+# `status` says it too, and still reads and changes nothing.
+
+
+def test_status_says_an_unverified_holder_beside_a_pending_invitation(tmp_path: Path) -> None:
+    """Done by the invitation, with the line joined to the state's words."""
+    rig = _settled(tmp_path)
+    rig.world.users.append(_user(verification=UNVERIFIED))
+    report = _status(rig)
+    assert report.state is StageState.DONE
+    assert "the invitation is pending" in report.detail
+    assert UNVERIFIED_LINE in report.detail
+    _private(report.detail)
+
+
+def test_status_says_an_unverified_holder_beside_an_accepted_invitation_truthfully(
+    tmp_path: Path,
+) -> None:
+    """Done, and "no user holds that address now" is replaced by words that are true."""
+    rig = _settled(tmp_path)
+    rig.world.invitations[0]["status"] = "accepted"
+    rig.world.users.append(_user(verification=None))
+    report = _status(rig)
+    assert report.state is StageState.DONE
+    assert "no user holds that address now" not in report.detail
+    assert "no user holds that address verified now" in report.detail
+    assert UNVERIFIED_LINE in report.detail
+
+
+def test_status_with_only_an_unverified_holder_is_not_done_and_says_why(tmp_path: Path) -> None:
+    """Not done, with the whole `setup` command both times: `status` again changes nothing."""
+    rig = _settled(tmp_path)
+    rig.world.invitations.clear()
+    rig.world.users.append(_user(verification=UNVERIFIED))
+    report = _status(rig)
+    assert report.state is StageState.NOT_DONE
+    assert "neither an admin nor invited" in report.detail
+    setup = "`uv run itinerarywatch setup --domain example.com`"
+    assert f"Run {setup} to invite it" in report.detail
+    assert f"verify the address on it, then run {setup}, which" in report.detail
+    assert UNVERIFIED_LINE in report.detail
+    _private(report.detail)
+
+
+def test_status_with_a_verified_holder_beside_an_unverified_one_says_nothing_of_it(
+    tmp_path: Path,
+) -> None:
+    """Said only where no user holds the address verified."""
+    rig = _settled(tmp_path)
+    rig.world.users.extend(
+        [
+            _user(user_id=NEW_ID, verification=UNVERIFIED),
+            _user({"admin": True}),
+        ]
+    )
+    report = _status(rig)
+    assert report.state is StageState.DONE
+    assert report.detail == "The first admin is an admin in Clerk."
+
+
+def test_status_for_a_full_list_says_nothing_of_an_unverified_holder(tmp_path: Path) -> None:
+    """A full list rests on the saved record, in the words it had."""
+    rig = _settled(tmp_path)
+    users = _full_users()
+    users[0] = _user(verification=UNVERIFIED)
+    rig.world.users = users
+    report = _status(rig)
+    assert report.state is StageState.DONE
+    assert "rests on the saved record" in report.detail
+    assert UNVERIFIED_LINE not in report.detail
 
 
 # ---- The state, the plan and the help ---------------------------------------------------------
