@@ -4866,3 +4866,19 @@ that story. Terry MAY overrule it.
   SHOULD say that a user holds the address unverified.
 - **An invitation made by hand without the admin's metadata still counts** (D204): once its user
   signs up, `status` says that they are no admin yet, and the next run makes them one.
+
+## D226: Two small changes join v0.11's cleanup story
+
+**Terry, 2026-12-16**, on the first: "Whatever you recommend", to the architect's question whether
+to add it to T02's cleanup story. The second is the architect's call.
+
+- **`rust.yml` MUST take DynamoDB Local from Amazon's public registry**,
+  `public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local:3.3.2`, in place of Docker Hub's
+  `amazon/dynamodb-local:3.3.2`. On 2026-12-16 Docker Hub refused GitHub's runners from 3:17pm EST
+  until about 4:30pm ("too many failed login attempts"), which failed the Rust check before any test
+  ran, on `main` and on three pull requests. Amazon's registry answered for that version with no
+  AWS account or credential, so D43 and D45 hold.
+- **The teardown's `tokens` step says to delete the owner's Cloudflare token once the teardown is
+  done**, not "now": the `clerk-application` step runs after it, and if it fails, the next run asks
+  for a token again (PR #126, call 8).
+- Both are E0.11-T02-S03's, in one small pull request, apart from its deletes.
