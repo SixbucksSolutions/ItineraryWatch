@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, NoReturn, TextIO, override
 
 from boto3.session import Session
 
+from itinerarywatch_setup import suggest
 from itinerarywatch_setup.errors import CommandError, UsageError
 from itinerarywatch_setup.exit_codes import ExitCode
 from itinerarywatch_setup.output import CommandOutcome, Reporter
@@ -73,7 +74,15 @@ if TYPE_CHECKING:
 
     from itinerarywatch_setup.dns import DnsWriterFactory
 
-PROGRAM = "itinerarywatch"
+PROGRAM = suggest.PROGRAM
+
+
+def _help_of(*words: str) -> str:
+    # The command that prints a command's help, whole, for a message to suggest.
+    return suggest.command(*words, flags=(suggest.HELP_FLAG,))
+
+
+_SKELETON_COMMAND = suggest.command("values", flags=("--skeleton",))
 _OUTPUT_CHOICES = ("text", "json")
 
 # Each value's flag's help, by its snake-case key (docs/epics/v0.10.md, "The owner's values").
@@ -178,7 +187,8 @@ class _Parser(argparse.ArgumentParser):
     @override
     def error(self, message: str) -> NoReturn:
         text = message[:1].upper() + message[1:]
-        usage = f"{text}. Run `{self.prog} --help` for help."
+        words = self.prog.split()[1:]
+        usage = f"{text}. Run `{_help_of(*words)}` for help."
         raise UsageError(usage)
 
     @override
@@ -258,7 +268,7 @@ def _add_values(parser: _Parser, *, skeleton_flag: bool = False) -> None:
         metavar="FILE",
         type=_path,
         default=argparse.SUPPRESS,
-        help="A JSON file of values, as `itinerarywatch values --skeleton` prints one.",
+        help=f"A JSON file of values, as `{_SKELETON_COMMAND}` prints one.",
     )
     if skeleton_flag:
         group.add_argument(
@@ -285,7 +295,7 @@ def build_parser(
             "Set up, check and tear down an ItineraryWatch instance, from a few values.",
             "It runs on your own computer, with your own sign-ins, from infra/ of your fork's"
             " clone.",
-            "Run `itinerarywatch <command> --help` for a command's own help.",
+            f"Run `{_help_of('<command>')}` for a command's own help.",
         ),
         formatter_class=_Formatter,
         add_help=False,
@@ -319,7 +329,7 @@ def build_parser(
             "Run check, then every stage in order, or check and the one stage named.",
             "Each stage is idempotent: run again, it changes nothing that is right, and finishes"
             " what a stopped run left.",
-            "Run `itinerarywatch setup <stage> --help` for a stage's own help.",
+            f"Run `{_help_of('setup', '<stage>')}` for a stage's own help.",
         ),
     )
     _add_values(setup)
@@ -544,7 +554,9 @@ def main(argv: Sequence[str] | None = None, *, world: World | None = None) -> in
             if command is None:
                 parser.print_help()
                 outcome = CommandOutcome(
-                    None, ExitCode.USAGE, "No command was given. Run `itinerarywatch --help`."
+                    None,
+                    ExitCode.USAGE,
+                    f"No command was given. Run `{_help_of()}`.",
                 )
             else:
                 outcome = _run(world, args, reporter, parts, dry_run=dry_run)

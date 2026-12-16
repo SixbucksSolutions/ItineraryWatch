@@ -1426,6 +1426,13 @@ is its design, and [docs/setup.md](../docs/setup.md) the owner's guide to runnin
 - **The values come from flags, a JSON file, or both** (D167): `--values <file>`, whose keys are
   the flags' names in snake case, and `uv run itinerarywatch values --skeleton` prints one to fill
   in. A flag overrides the file. `domain`, `admin_email` and `aws_region` are required.
+- **Every command a message suggests is complete** (E0.11-T01-S03): `uv run itinerarywatch`, the
+  subcommand, `--domain` with the instance's domain, and any flag it needs, such as `--delete-data`
+  or, for a locked value that changed, the value's flag, so that the owner can paste it as printed.
+  `itinerarywatch_setup/suggest.py` builds each one, and **no message MAY write one out**:
+  `tests/test_setup_suggestions.py` reads every string of the package's source and fails on an
+  incomplete one, whether or not a test run prints it. Where no domain is known (`values
+  --skeleton` and help) the command is complete without one.
 - **A stage or a step of `teardown` whose module is not there yet** stops with exit code 1 and
   names the story that builds it (E0.10-T01-S01).
 - **The `aws` stage** (`itinerarywatch_setup/stage_aws.py`) does docs/setup.md 1.2's Lambda check,
@@ -1524,6 +1531,9 @@ is its design, and [docs/setup.md](../docs/setup.md) the owner's guide to runnin
   stage's record is removed once it is undone (D176); the account's id is kept, so the domain is set
   up in another account only once the saved file is moved aside (D190). The fork and the AWS account
   stay by hand, as [docs/setup.md](../docs/setup.md) 5.3 has them.
+- **API Gateway's service-linked role, `AWSServiceRoleForAPIGateway`, is left by `teardown`, and its
+  `policies` step says so** in its plan and in its run, once (D160, E0.11-T01-S03): the role is
+  free, another API in the account MAY use it, and closing the account ends it.
 - **It MUST run on the owner's own computer only, with the owner's own sign-ins** (D116, D167).
   **No agent MAY run it against anything real**, and its tests use fakes only
   (`tests/setup_fakes.py`). CI runs its help and its skeleton, which need no value and no

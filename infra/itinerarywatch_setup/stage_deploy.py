@@ -85,7 +85,7 @@ import httpx
 from botocore.exceptions import ClientError
 
 from itinerarywatch_infra.config import INSTANCE_VARIABLE, KEY_DOMAIN
-from itinerarywatch_setup import stage_clerk
+from itinerarywatch_setup import stage_clerk, suggest
 from itinerarywatch_setup.derive import DerivedValues, derive_instance
 from itinerarywatch_setup.dns import ensure_dmarc
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused, WaitingOnWorld
@@ -225,9 +225,10 @@ def derived_values(context: Context, fork: Fork) -> DerivedValues:
     )
     if missing:
         stages = ", ".join(missing)
+        setup = suggest.command("setup", domain=context.values.domain)
         message = (
-            f"These stages have not recorded what the deploy needs: {stages}. Run"
-            " `itinerarywatch setup` to run every stage in order, then run this stage again."
+            f"These stages have not recorded what the deploy needs: {stages}. Run `{setup}` to"
+            " run every stage in order, then run this stage again."
         )
         raise CheckRefused(message)
     recorded_fork = (
@@ -236,10 +237,11 @@ def derived_values(context: Context, fork: Fork) -> DerivedValues:
         _recorded(context, "github", "github_repository_id"),
     )
     if recorded_fork != (fork.full_name, fork.owner_id, fork.repository_id):
+        setup_github = suggest.command("setup", "github", domain=context.values.domain)
         message = (
             f"The clone's origin is {fork.full_name}, which is not the fork the github stage"
-            " recorded. Run the command from infra/ of the fork's clone, or run"
-            " `itinerarywatch setup github` again, then run this stage again."
+            f" recorded. Run the command from infra/ of the fork's clone, or run `{setup_github}`"
+            " again, then run this stage again."
         )
         raise CheckRefused(message)
     return DerivedValues(
@@ -869,9 +871,10 @@ def _first_admin(context: Context) -> None:
         return
     app_id = _recorded(context, "clerk", stage_clerk.RECORD_APP_ID)
     if app_id is None:
+        setup_clerk = suggest.command("setup", "clerk", domain=context.values.domain)
         message = (
-            "The clerk stage has not recorded its application. Run `itinerarywatch setup clerk`"
-            " first, then run this stage again."
+            f"The clerk stage has not recorded its application. Run `{setup_clerk}` first, then"
+            " run this stage again."
         )
         raise CheckRefused(message)
     address = context.values.admin_email

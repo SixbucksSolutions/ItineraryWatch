@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 from itinerarywatch_infra.config import InstanceError, parse_instance
 from itinerarywatch_setup.derive import PLACEHOLDER_DERIVED, instance_values
 from itinerarywatch_setup.errors import CheckRefused, UsageError
+from itinerarywatch_setup.suggest import command, value_flag
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -114,7 +115,7 @@ class OwnerValues:
 
 def flag_name(key: str) -> str:
     """Return a value's flag: `admin_email` is `--admin-email` (D167)."""
-    return "--" + key.replace("_", "-")
+    return value_flag(key)
 
 
 def _named(key: str) -> str:
@@ -203,9 +204,10 @@ def resolve_values(
         if value is None:
             if key in REQUIRED_KEYS:
                 where = "a flag or the values file" if key == "domain" else "any source"
+                skeleton_command = command("values", flags=("--skeleton",))
                 message = (
                     f"The value {_named(key)} is required, and {where} gave none. Run"
-                    " `itinerarywatch values --skeleton` for a values file to fill in."
+                    f" `{skeleton_command}` for a values file to fill in."
                 )
                 raise UsageError(message)
             value = environ.get(AWS_PROFILE_VARIABLE) if key == "aws_profile" else DEFAULTS[key]
@@ -291,7 +293,8 @@ def check_locked(values: OwnerValues, saved: SavedState) -> None:
 
     A stage is finished once the runner has recorded `finished` in its part of the saved file.
     Each of `LOCKED_KEYS` names something a stage made, so it MUST NOT change quietly: changing
-    it means a teardown with the value the instance was set up with, then a setup with the new.
+    it means a teardown with the value the instance was set up with, then a setup with the new,
+    and the message gives both commands whole, each with the value as a flag (`suggest.command`).
 
     Raises:
         CheckRefused: A locked value differs; the message names its snake-case key.
@@ -305,10 +308,26 @@ def check_locked(values: OwnerValues, saved: SavedState) -> None:
             message = (
                 f"The value {key} is {current[key]!r}, but this instance was set up with"
                 f" {recorded!r}, and a finished stage depends on it. Changing {key} means"
-                " `itinerarywatch teardown` with the value it was set up with, then"
-                " `itinerarywatch setup` with the new one."
+                f" `{_teardown_with(values, key, recorded)}`, then"
+                f" `{_setup_with(values, key, current[key])}`."
             )
             raise CheckRefused(message)
+
+
+def _teardown_with(values: OwnerValues, key: str, recorded: str) -> str:
+    # The teardown with the value as it was set up: its flag beats a `--values` file that holds
+    # the new one, and the saved file holds the rest. For `domain` the old one names the file.
+    if key == "domain":
+        return command("teardown", domain=recorded)
+    return command("teardown", domain=values.domain, values={key: recorded})
+
+
+def _setup_with(values: OwnerValues, key: str, new: str | None) -> str:
+    # The setup with the new value, which a teardown leaves the saved file without (it keeps the
+    # old one, which a flag beats).
+    if key == "domain" or new is None:
+        return command("setup", domain=values.domain)
+    return command("setup", domain=values.domain, values={key: new})
 
 
 def skeleton() -> dict[str, object]:

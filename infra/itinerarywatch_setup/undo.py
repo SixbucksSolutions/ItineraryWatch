@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 
 from botocore.exceptions import BotoCoreError, ClientError
 
+from itinerarywatch_setup import suggest
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused, WaitingOnWorld
 from itinerarywatch_setup.stage_aws import AWS, find_stack, guarded_account
 from itinerarywatch_setup.stage_clerk import call_clerk
@@ -52,12 +53,23 @@ STACK_INTERVAL = 15.0
 
 def no_account_message(context: Context) -> str:
     """Return the refusal for a saved file that records no AWS account."""
+    domain = context.values.domain
+    setup_aws = suggest.command("setup", "aws", domain=domain)
     return (
-        f"The saved file {context.saved_path} records no AWS account for {context.values.domain},"
-        " so the teardown cannot tell whose resources it would delete, and deletes none. The"
-        " account is recorded by `itinerarywatch setup aws`; anything made before it, such as"
-        " Cloudflare's tokens, is deleted by hand (docs/setup.md 5.3)."
+        f"The saved file {context.saved_path} records no AWS account for {domain}, so the teardown"
+        " cannot tell whose resources it would delete, and deletes none. The account is recorded"
+        f" by `{setup_aws}`; anything made before it, such as Cloudflare's tokens, is deleted by"
+        " hand (docs/setup.md 5.3)."
     )
+
+
+def again_command(context: Context) -> str:
+    """Return the teardown to run again, whole: its domain, and `--delete-data` if it was given.
+
+    The flag is carried, since a run again without it leaves a table that holds items (D190).
+    """
+    flags = (suggest.DELETE_DATA_FLAG,) if context.delete_data else ()
+    return suggest.command("teardown", domain=context.values.domain, flags=flags)
 
 
 def guard(context: Context) -> str:
@@ -164,7 +176,7 @@ def wait_for(  # noqa: PLR0913 - Each is one part of a wait.
     while not done():
         if context.monotonic() - start >= limit:
             message = (
-                f"{waiting} after {limit:.0f} seconds. Run `itinerarywatch teardown` again later;"
+                f"{waiting} after {limit:.0f} seconds. Run `{again_command(context)}` again later;"
                 " it takes up from there."
             )
             raise WaitingOnWorld(step, message)
@@ -195,7 +207,7 @@ def delete_stack(context: Context, name: str, *, step: str, limit: float) -> Non
         if status.endswith(IN_PROGRESS_SUFFIX) and status not in DELETABLE_IN_PROGRESS:
             message = (
                 f"The stack {name} is {status}, which may be a deploy still running. Wait for it"
-                " to finish, then run `itinerarywatch teardown` again."
+                f" to finish, then run `{again_command(context)}` again."
             )
             raise WaitingOnWorld(step, message)
         if status != DELETE_IN_PROGRESS:

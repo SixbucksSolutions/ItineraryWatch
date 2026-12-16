@@ -67,24 +67,48 @@ account that already holds another instance's policies, stacks or table (D168).
    no other AWS account uses. **Expect** it listed as Active within a few minutes.
 2. **Configure an administrator profile for it**, with a name no profile on your computer has yet
    (`aws configure list-profiles` lists them), such as `itinerarywatch-demo`: `aws configure set`
-   changes a profile that exists without asking. Through IAM Identity Center, or through the
-   `OrganizationAccountAccessRole` that Organizations makes in it, with `<management profile>` a
-   profile whose credentials are in the management account, PowerShell and bash:
+   changes a profile that exists without asking. **Set the four names once, with your own values in
+   their place**, since `<` is an error in PowerShell and a line with a placeholder cannot be
+   pasted: `$AwsProfile` is the new profile's name, `$ManagementProfile` a profile whose
+   credentials are in the management account, `$NewAccountId` the new account's 12-digit id (the
+   Organizations console lists it), and `$AwsRegion` the Region the instance will run in. **Set
+   them again in each new terminal**; the commands of this section, of section 1.6 and of section
+   4.5 use them. PowerShell:
+
+   ```powershell
+   $AwsProfile = "itinerarywatch-demo"
+   $ManagementProfile = "management"
+   $NewAccountId = "123456789012"
+   $AwsRegion = "eu-west-1"
+   ```
+
+   Bash:
 
    ```bash
-   aws configure set role_arn arn:aws:iam::<new account id>:role/OrganizationAccountAccessRole --profile <profile>
-   aws configure set source_profile <management profile> --profile <profile>
-   aws configure set region <region> --profile <profile>
+   AwsProfile="itinerarywatch-demo"
+   ManagementProfile="management"
+   NewAccountId="123456789012"
+   AwsRegion="eu-west-1"
+   ```
+
+   Then configure the profile, through IAM Identity Center, or through the
+   `OrganizationAccountAccessRole` that Organizations makes in the new account, PowerShell and
+   bash:
+
+   ```bash
+   aws configure set role_arn "arn:aws:iam::${NewAccountId}:role/OrganizationAccountAccessRole" --profile $AwsProfile
+   aws configure set source_profile $ManagementProfile --profile $AwsProfile
+   aws configure set region $AwsRegion --profile $AwsProfile
    ```
 
    **The command uses the profile from `--aws-profile`, else `aws_profile` in the values file,
    else the one the saved file holds (section 2.5), else `AWS_PROFILE`**, else boto3's default.
    Set one of them to it. **Once a run has saved a profile, changing `AWS_PROFILE` alone does not
    change it**: give `--aws-profile`.
-3. **Check it**, PowerShell and bash:
+3. **Check it**, with the names of step 2 set, PowerShell and bash:
 
    ```bash
-   aws sts get-caller-identity --profile <profile> --query Account --output text
+   aws sts get-caller-identity --profile $AwsProfile --query Account --output text
    ```
 
    **Expect** the new account's 12-digit id. The command's first run records it in the saved file
@@ -95,13 +119,13 @@ account that already holds another instance's policies, stacks or table (D168).
    raise MAY take hours. PowerShell and bash:
 
    ```bash
-   aws lambda get-account-settings --profile <profile> --region <region> --query AccountLimit.ConcurrentExecutions
+   aws lambda get-account-settings --profile $AwsProfile --region $AwsRegion --query AccountLimit.ConcurrentExecutions
    ```
 
    **Expect a number of at least 108.** If it prints less, ask for 1,000 now, PowerShell and bash:
 
    ```bash
-   aws service-quotas request-service-quota-increase --service-code lambda --quota-code L-B99A9384 --desired-value 1000 --profile <profile> --region <region>
+   aws service-quotas request-service-quota-increase --service-code lambda --quota-code L-B99A9384 --desired-value 1000 --profile $AwsProfile --region $AwsRegion
    ```
 
    **The command checks it too**, and stops every `setup` with exit 5 and this request until the
@@ -186,9 +210,10 @@ the instance's application will be made in.
 
 **The command uses the sign-ins you hold**, and never asks for a password or a key:
 
-1. **AWS**: the profile of section 1.2, signed in, such as with `aws sso login --profile <profile>`
-   for IAM Identity Center, or with `aws login --profile <source profile>` for the
-   `source_profile` of a profile that assumes a role. Section 1.2's step 3 is the check.
+1. **AWS**: the profile of section 1.2, signed in, such as with `aws sso login --profile
+   $AwsProfile` for IAM Identity Center, or with `aws login --profile $ManagementProfile` for the
+   `source_profile` of a profile that assumes a role, with section 1.2's names set. Section 1.2's
+   step 3 is the check.
 2. **GitHub**: `gh auth login`, as the fork's owner or an administrator of it, with the `repo`
    scope. **Check**, PowerShell and bash:
 
@@ -205,8 +230,11 @@ the instance's application will be made in.
    ```
 
    **Expect** a browser window to sign in to Clerk; the CLI keeps the sign-in in your operating
-   system's keyring, so it holds across runs. The command's `check` stage is its check: a CLI not
-   signed in, or whose sign-in expired, stops it with exit 5 and this line.
+   system's keyring, so it holds across runs. **If the CLI is already signed in, it shows a prompt
+   of its own instead of a browser window**: read it before you answer. In v0.10's walk it was
+   answered No, and the sign-in held (its check passed); the walk's record does not hold the
+   prompt's words. The command's `check` stage is its check: a CLI not signed in, or whose sign-in
+   expired, stops it with exit 5 and this line.
 
 ### 1.7 The Cloudflare token
 
@@ -313,7 +341,12 @@ the three required values filled in:
   ([`infra/README.md`](../infra/README.md#the-instances-values) says what each holds).
 - **`domain`, `aws_region`, `bootstrap_qualifier`, `api_subdomain` and `web_worker_name` are
   locked once a stage has used them** (D175): a run that changes one stops with exit 3 and names
-  it. Changing one is `teardown` with the value it was set up with, then `setup` with the new.
+  it. **Changing one is `teardown` with the value it was set up with, then `setup` with the new**,
+  and the message gives both commands whole, to paste. For an `aws_region` set up as `eu-west-1`
+  and now `eu-west-2`, they are `uv run itinerarywatch teardown --domain example.com --aws-region
+  eu-west-1` and `uv run itinerarywatch setup --domain example.com --aws-region eu-west-2`: a flag
+  beats the `--values` file, so the teardown uses the old value even where the file holds the new,
+  and the saved file gives the rest.
 - **Check the values** with `uv run itinerarywatch values --values ~/itinerarywatch-values.json`:
   **expect** them as JSON, resolved and checked, the defaults filled in, and the address in lower
   case. A value that is wrong stops it with exit 2, naming its key.
@@ -335,6 +368,10 @@ uv run itinerarywatch setup --values ~/itinerarywatch-values.json
   again changes nothing that is already right and takes up where the last one stopped.
 - **One stage MAY be run alone**, as `uv run itinerarywatch setup <stage> --values <file>`: `check`
   runs first, and a stage that needs an earlier one's record stops with exit 3 and names it.
+- **Every command a message suggests is whole**: `uv run itinerarywatch`, the subcommand, `--domain`
+  with the instance's domain, and any flag it needs, such as `--delete-data`, so that you can
+  paste it as it is printed. Where no domain is known, for help and `values --skeleton`, it has
+  none.
 - **Every level has its help**: `uv run itinerarywatch --help`, `uv run itinerarywatch setup
   --help`, and a stage's, such as `uv run itinerarywatch setup clerk --help`.
 
@@ -405,7 +442,7 @@ or the teardown needs (ids, never a secret).
 | --- | --- |
 | The account's Lambda concurrency limit is below 108 (`aws`, in every `check`) | Ask for more with the `aws service-quotas request-service-quota-increase` command the message gives (section 1.2, step 4), and wait for AWS to grant it, which MAY take hours |
 | Clerk's CLI is not signed in, or its sign-in expired (every `check`, `clerk`, `deploy`, the teardown) | Run `npx --yes clerk@4.7.1 auth login` and sign in in the browser (section 1.6) |
-| GitHub lists no `deploy.yml` for the fork (`github`) | Open the fork's Actions tab and click "I understand my workflows, go ahead and enable them" (section 1.5), then run `setup github` again |
+| GitHub lists no `deploy.yml` for the fork (`github`) | Open the fork's Actions tab and click "I understand my workflows, go ahead and enable them" (section 1.5), then run `uv run itinerarywatch setup github --domain example.com` again |
 | SES has emailed a verification link to `admin_email` (`ses`) | Open the email and click its link within 24 hours. A link that lapsed is sent again from the identity's page in SES's console, Send verification email |
 | Clerk marks DNS records `manual_resolution_required` (`clerk`) | A record already in the zone is in the way: resolve each record the message names in the zone's DNS by hand |
 | Clerk's DNS is complete, but its certificates have not started (`clerk`) | In Clerk's dashboard, the production instance's Domains page, choose Deploy certificates if it is offered |
@@ -445,8 +482,8 @@ provider that has not yet listed what it made. **Run the same command again late
 - **A Worker of `web_worker_name` is another instance's** (section 1.3): choose another name.
 - **A DNS record the command did not write is in the way** of one it needs: remove it, or choose
   another value, such as `api_subdomain`.
-- **The deploy role's OIDC subject differs from GitHub's**: run `setup aws` again, which
-  redeploys the role from GitHub's own keys.
+- **The deploy role's OIDC subject differs from GitHub's**: run `uv run itinerarywatch setup aws
+  --domain example.com` again, which redeploys the role from GitHub's own keys.
 - **The fork's `ITINERARYWATCH_INSTANCE` is another domain's, or cannot be read**: the stage never
   replaces it. Run the command from this instance's own fork, or delete the variable by hand, as the
   message says, if it is no other instance's.
@@ -482,11 +519,12 @@ to get round it. The ones with a known cause:
 ### 4.1 Clerk's redirect fallbacks
 
 **The `clerk` stage prints this, and it MUST be done by hand** (D180): Clerk's configuration has no
-field for it. In Clerk's dashboard, the production instance's Account Portal, Redirects tab, **set
-the three fallbacks, after sign-up, after sign-in and after a logo click, each to
-`https://example.com/`**. **Expect** each to show that address once saved. **It MUST be done before
-section 4.2**: the invitation opens Clerk's own sign-up page, and the fallback after sign-up is what
-brings you from there to the web app (D204).
+field for it. In Clerk's dashboard, the production instance's Customization, then Account Portal,
+Redirects tab, **set the three fallbacks, after sign-up, after sign-in and after a logo click, each
+to `https://example.com/`**: the Account Portal is under Customization in Clerk's dashboard.
+**Expect** each to show that address once saved. **It MUST be done before section 4.2**: the
+invitation opens Clerk's own sign-up page, and the fallback after sign-up is what brings you from
+there to the web app (D204).
 
 ### 4.2 The first sign-in
 
@@ -536,14 +574,32 @@ fork's version when a merge from upstream conflicts.
 1. **Verify their address in SES, in lower case** (D164, D200): SES's sandbox sends only to
    verified addresses (D96), and **from v0.10 ItineraryWatch stores a user's address in lower case
    from their first sign-in**, whatever case Clerk gives it in, so the address verified MUST be the
-   lower-case form. With the profile and region, PowerShell and bash:
+   lower-case form. **Set the address once**, with the user's own in its place, and with section
+   1.2's `$AwsProfile` and `$AwsRegion` set. PowerShell:
 
-   ```bash
-   aws sesv2 create-email-identity --email-identity <address> --tags "Key=project,Value=itinerarywatch" --profile <profile> --region <region>
+   ```powershell
+   $UserAddress = "user@example.com"
    ```
 
-   Its owner clicks SES's link. **Expect** `aws sesv2 get-email-identity --email-identity <address>
-   --profile <profile> --region <region> --query VerifiedForSendingStatus` to print `true`.
+   Bash:
+
+   ```bash
+   UserAddress="user@example.com"
+   ```
+
+   Then, PowerShell and bash:
+
+   ```bash
+   aws sesv2 create-email-identity --email-identity $UserAddress --tags "Key=project,Value=itinerarywatch" --profile $AwsProfile --region $AwsRegion
+   ```
+
+   Its owner clicks SES's link. **Check**, PowerShell and bash:
+
+   ```bash
+   aws sesv2 get-email-identity --email-identity $UserAddress --profile $AwsProfile --region $AwsRegion --query VerifiedForSendingStatus
+   ```
+
+   **Expect** it to print `true`.
 2. **Invite it in Clerk**: the production instance, Users, then Invite. They sign up with a
    password and land on the web app.
 3. **Each person MUST sign in from a browser window of their own**, a profile or a private window,
@@ -569,7 +625,21 @@ fork's version when a merge from upstream conflicts.
 **`teardown` removes what `setup` made, but the fork and the AWS account**, which stay by hand
 (section 5.3). **The data table's history is deleted with it only as section 5.2 says, and cannot be
 brought back.** Make a "Create additional tokens" token again (section 1.7), and sign in to `aws`,
-`gh` and Clerk (section 1.6). Then, from `infra/` of the fork's clone, PowerShell and bash:
+`gh` and Clerk (section 1.6).
+
+**First, check that no deploy of the fork is running.** A sync of the fork, such as section 1.5's
+"Sync fork", pushes to `main` and starts a deploy; a teardown that runs during one stops at the
+application stack with exit 4, or races the deploy. From the clone, PowerShell and bash:
+
+```bash
+gh run list --workflow deploy.yml --limit 5 --json status,conclusion,event,createdAt
+```
+
+**Expect** each run listed with `"status":"completed"`, or no run at all. A run with another
+status, such as `queued`, `in_progress` or `waiting`, is a deploy still going: wait until it
+finishes, then run the check again. (`gh run list --help` gives the fields and the statuses.)
+
+Then, from `infra/` of the fork's clone, PowerShell and bash:
 
 ```bash
 uv run itinerarywatch teardown --domain example.com
@@ -586,7 +656,7 @@ each after the account guard, which refuses any account but the one the saved fi
 | `certificate-and-address` | The API's certificate, and the address identity the `ses` stage made |
 | `deploy-role-stack` | The deploy-role stack |
 | `bootstrap` | The CDK bootstrap, its bucket emptied |
-| `policies` | The three scoped policies |
+| `policies` | The three scoped policies; API Gateway's service-linked role stays (section 5.3) |
 | `dns-and-worker` | Every DNS record carrying the command's comment, and the instance's Worker |
 | `tokens` | The four tokens the command minted for the domain |
 | `clerk-application` | The Clerk application the `clerk` stage recorded, with its users |
@@ -609,6 +679,16 @@ each after the account guard, which refuses any account but the one the saved fi
   other step, then ends with exit 3, naming the table and the flag.
 - **`uv run itinerarywatch teardown --domain example.com --delete-data` deletes it whatever it
   holds**, and its history with it, which cannot be undone.
+- **Deleting the table leaves one DynamoDB backup of type `SYSTEM`, which the command does not
+  delete.** The table has point-in-time recovery on, and AWS's page says: "When you delete a
+  table that has point-in-time recovery enabled, DynamoDB automatically creates a backup snapshot
+  called a system backup and retains it for 35 days (at no additional cost)", and that the backup
+  can restore the deleted table to the state it was in before deletion
+  (<https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/PointInTimeRecovery_Howitworks.html>);
+  the API reference's `BackupType` says the same of a `SYSTEM` backup
+  (<https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BackupSummary.html>). Both
+  pages were read on 2026-12-16. **Nothing is for you to do**: the backup is kept for those 35
+  days and costs nothing, by AWS's page; a table deleted by hand leaves the same one.
 
 ### 5.3 What stays by hand
 
@@ -631,7 +711,10 @@ each after the account guard, which refuses any account but the one the saved fi
 5. **Close the member account**: in the management account's AWS Organizations console, AWS
    accounts, then the account, then Close. **Expect** it to read Suspended or Closed. Addresses
    verified by hand for more users (section 4.5) go with it; in an account kept open, delete each
-   with `aws sesv2 delete-email-identity`.
+   with `aws sesv2 delete-email-identity`. **API Gateway's service-linked role,
+   `AWSServiceRoleForAPIGateway`, stays after the teardown, and the teardown's `policies` step
+   says so** (D160): it is free, another API in the account MAY use it, and closing the account
+   ends it. **Nothing is for you to do** about it.
 6. **Google's OAuth client**, if section 4.6 made one.
 7. **On your computer**: the values file, the AWS CLI's profile for the closed account, and the
    clone; and the saved file, as section 5.4 says.

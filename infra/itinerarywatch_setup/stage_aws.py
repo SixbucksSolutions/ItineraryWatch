@@ -51,6 +51,7 @@ from itinerarywatch_infra.config import (
     PROJECT_TAG_KEY,
     PROJECT_TAG_VALUE,
 )
+from itinerarywatch_setup import suggest
 from itinerarywatch_setup.derive import PLACEHOLDER_DERIVED, derive_instance
 from itinerarywatch_setup.errors import (
     CheckRefused,
@@ -413,9 +414,10 @@ class AwsStage:
             ProviderRefused: AWS refused the sign-in's read.
         """
         if context.saved.account_id is None:
+            setup_aws = suggest.command("setup", "aws", domain=context.values.domain)
             message = (
-                "The aws stage has not recorded the AWS account yet. Run `itinerarywatch setup"
-                " aws` first, then run this stage again."
+                f"The aws stage has not recorded the AWS account yet. Run `{setup_aws}` first,"
+                " then run this stage again."
             )
             raise CheckRefused(message)
         account = self._account(context)
@@ -600,9 +602,10 @@ class AwsStage:
                 context.out.line(f"The bootstrap {toolkit} is already as it should be.")
                 return
             if status.endswith(_IN_PROGRESS):
+                setup_aws = suggest.command("setup", "aws", domain=values.domain)
                 message = (
                     f"The bootstrap's stack {toolkit} is {status}. Wait for it to finish, then run"
-                    " `itinerarywatch setup aws` again."
+                    f" `{setup_aws}` again."
                 )
                 raise WaitingOnWorld(STEP_BOOTSTRAP, message)
         context.out.line(f"Bootstrapping {values.aws_region} as {toolkit}.")
@@ -852,10 +855,11 @@ class AwsStage:
                     "Value": resource["Value"],
                 }
             if context.monotonic() - start >= CERTIFICATE_RECORD_LIMIT:
+                setup_aws = suggest.command("setup", "aws", domain=context.values.domain)
                 message = (
                     f"ACM has not given the certificate's validation record within"
-                    f" {CERTIFICATE_RECORD_LIMIT:.0f} seconds. Run `itinerarywatch setup aws`"
-                    " again in a few minutes."
+                    f" {CERTIFICATE_RECORD_LIMIT:.0f} seconds. Run `{setup_aws}` again in a few"
+                    " minutes."
                 )
                 raise WaitingOnWorld(STEP_CERTIFICATE, message)
             context.sleep(CERTIFICATE_RECORD_INTERVAL)
@@ -874,10 +878,11 @@ class AwsStage:
             if certificate.get("Status") == ISSUED:
                 return
             if context.monotonic() - start >= CERTIFICATE_ISSUED_LIMIT:
+                setup_aws = suggest.command("setup", "aws", domain=context.values.domain)
                 message = (
                     f"The certificate for {domain} is still pending validation after"
                     f" {CERTIFICATE_ISSUED_LIMIT:.0f} seconds; DNS validation can take a while."
-                    " Run `itinerarywatch setup aws` again later."
+                    f" Run `{setup_aws}` again later."
                 )
                 raise WaitingOnWorld(STEP_CERTIFICATE, message)
             context.sleep(CERTIFICATE_ISSUED_INTERVAL)

@@ -49,6 +49,7 @@ from itinerarywatch_infra.config import (
     INSTANCE_VARIABLE,
     NAME_PREFIX,
 )
+from itinerarywatch_setup import suggest
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused, WaitingOnOwner
 from itinerarywatch_setup.fork import Fork, read_fork
 from itinerarywatch_setup.providers import GITHUB
@@ -251,19 +252,20 @@ def _deploy_workflow(workflows: list[_Workflow]) -> _Workflow | None:
     return next((item for item in workflows if item.path == DEPLOY_WORKFLOW_PATH), None)
 
 
-def _not_listed(fork: Fork) -> str:
+def _not_listed(fork: Fork, domain: str) -> str:
+    setup_github = suggest.command("setup", "github", domain=domain)
     return (
         f"GitHub lists no {DEPLOY_WORKFLOW_PATH} workflow for {fork.full_name} yet. Open"
         f' https://github.com/{fork.full_name}/actions, click "I understand my workflows, go'
-        ' ahead and enable them", then run `setup github` again.'
+        f' ahead and enable them", then run `{setup_github}` again.'
     )
 
 
-def _workflow_gap(workflows: list[_Workflow], fork: Fork) -> str | None:
+def _workflow_gap(workflows: list[_Workflow], fork: Fork, domain: str) -> str | None:
     # What `run` would still do about the workflows, or `None` when it would do nothing.
     deploy = _deploy_workflow(workflows)
     if deploy is None:
-        return _not_listed(fork)
+        return _not_listed(fork, domain)
     left = _to_enable(workflows)
     if left:
         names = ", ".join(workflow.name or str(workflow.identifier) for workflow in left)
@@ -345,8 +347,9 @@ def _role_subject(context: Context) -> str:
     except ClientError as error:
         code = error.response.get("Error", {}).get("Code", "")
         if code == _ROLE_MISSING:
+            setup_aws = _setup_aws(context)
             message = (
-                f"The deploy role {DEPLOY_ROLE_NAME} does not exist yet. Run `setup aws` first,"
+                f"The deploy role {DEPLOY_ROLE_NAME} does not exist yet. Run `{setup_aws}` first,"
                 " then run this stage again."
             )
             raise CheckRefused(message) from None
@@ -357,26 +360,31 @@ def _role_subject(context: Context) -> str:
     subject = trust_subject(role.get("AssumeRolePolicyDocument"))
     if subject is None:
         message = (
-            f"The deploy role {DEPLOY_ROLE_NAME}'s trust policy names no subject. Run `setup aws`"
-            " again, which redeploys it from GitHub's keys."
+            f"The deploy role {DEPLOY_ROLE_NAME}'s trust policy names no subject. Run"
+            f" `{_setup_aws(context)}` again, which redeploys it from GitHub's keys."
         )
         raise CheckRefused(message)
     return subject
 
 
-def _compare_subjects(role_subject: str, github: str) -> None:
+def _setup_aws(context: Context) -> str:
+    # The command that redeploys the deploy role, whole, for a message to suggest.
+    return suggest.command("setup", "aws", domain=context.values.domain)
+
+
+def _compare_subjects(context: Context, role_subject: str, github: str) -> None:
     if role_subject == github:
         return
     if role_subject.lower() == github.lower():
         message = (
             f"The deploy role trusts the subject {role_subject}, which is GitHub's {github} in"
-            " another case, and the trust compares case for case. Run `setup aws` again, which"
-            " redeploys the role from GitHub's own keys."
+            " another case, and the trust compares case for case. Run"
+            f" `{_setup_aws(context)}` again, which redeploys the role from GitHub's own keys."
         )
         raise CheckRefused(message)
     message = (
         f"The deploy role trusts the subject {role_subject}, and GitHub's is {github}. Run"
-        " `setup aws` again, which redeploys the role from GitHub's own keys."
+        f" `{_setup_aws(context)}` again, which redeploys the role from GitHub's own keys."
     )
     raise CheckRefused(message)
 
@@ -395,14 +403,14 @@ def _aws_values(context: Context) -> tuple[str, str]:
     """Return the account's id and the deploy role's ARN, which the `aws` stage recorded.
 
     Raises:
-        CheckRefused: Either is missing: run `setup aws` first.
+        CheckRefused: Either is missing: the `aws` stage MUST run first.
     """
     account_id = context.saved.account_id
     role_arn = context.record("aws").get("deploy_role_arn")
     if not account_id or not isinstance(role_arn, str) or not role_arn:
         message = (
             "The aws stage has not recorded the account or the deploy role's ARN. Run"
-            " `setup aws` first, then run this stage again."
+            f" `{_setup_aws(context)}` first, then run this stage again."
         )
         raise CheckRefused(message)
     return account_id, role_arn
@@ -474,7 +482,7 @@ class GithubStage:
         context.out.line(f"The fork is {fork.full_name}.")
         self._switch_actions_on(context, fork)
         prefix = self._make_subject_immutable(context, fork)
-        _compare_subjects(_role_subject(context), github_subject(prefix))
+        _compare_subjects(context, _role_subject(context), github_subject(prefix))
         context.out.line("The deploy role's subject equals GitHub's, case for case.")
         self._set_secrets(context, fork, account_id, role_arn)
 
@@ -497,13 +505,13 @@ class GithubStage:
         fork = read_fork(context)
         if not actions_enabled(gh, fork):
             return f"Actions are off on {fork.full_name}."
-        gap = _workflow_gap(_workflows(gh, fork), fork)
+        gap = _workflow_gap(_workflows(gh, fork), fork, context.values.domain)
         if gap is not None:
             return gap
         ready, prefix = _oidc_subject(gh, fork)
         if not ready:
             return f"The OIDC subject of {fork.full_name} is not the immutable one."
-        _compare_subjects(_role_subject(context), github_subject(_required_prefix(prefix)))
+        _compare_subjects(context, _role_subject(context), github_subject(_required_prefix(prefix)))
         for name in (ACCOUNT_ID_SECRET, DEPLOY_ROLE_ARN_SECRET):
             if not _secret_exists(gh, fork, name):
                 return f"The repository secret {name} is not set on {fork.full_name}."
@@ -525,7 +533,7 @@ class GithubStage:
         # button has been clicked, so none listed is the owner's step.
         workflows = _workflows(gh, fork)
         if _deploy_workflow(workflows) is None:
-            raise WaitingOnOwner(ACTIONS_STEP, _not_listed(fork))
+            raise WaitingOnOwner(ACTIONS_STEP, _not_listed(fork, context.values.domain))
         enabling = _to_enable(workflows)
         for workflow in enabling:
             gh.api(
