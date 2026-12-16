@@ -4792,3 +4792,62 @@ design, so E0.11-T01-S01 MAY start. **The architect's calls on them, which Terry
 - **The permission groups are read once, in one request**, and matched by exact name and scope: the
   account's list ignores paging, and the command's reader of pages would read it 1,000 times and
   then refuse.
+
+## D222: v0.11's T01 runs without a lease of its own
+
+**Terry, 2026-12-16 at about 2:35pm EST**, as the keeper relayed it: "Yes, keep it", on "Keep T01
+running without its own lease?".
+
+- **T01's plan lease was answered `unsatisfiable`** while the architect's resident `s` lease was
+  live (D80), **and its dev lead had already started**, at 2:30pm: the architect did not wait for
+  the keeper's GO-AHEAD, which it MUST.
+- **The host is size `m` all the same**, as agentspace's keeper read it at 2:31pm, which is what the
+  plan asks for, so a restart would have gained nothing.
+- **T01 therefore runs under the architect's `s` lease, which MUST NOT be released until T01's
+  stories are merged**, and which the keeper renews before 12:44pm EST on 2026-12-17 if it is still
+  needed. **This is for T01 only**: T02 takes a plan lease (AGENTS.md), and no dev lead starts
+  before its GO-AHEAD.
+
+## D223: Four calls for v0.11's T01
+
+**The architect, 2026-12-16**, on the T01 dev lead's four proposals, each accepted, two with an
+addition. Terry MAY overrule any of them.
+
+1. **A Cloudflare token for another account than the recorded one is refused, with exit 3**, in
+   `setup`, `status` and `teardown`, without printing an id. An account-owned token sees one account
+   only, so a teardown given the wrong one would find no zone and no token, forget its records and
+   leave everything behind. With no account recorded there is nothing to compare.
+2. **Where a Clerk user holds `admin_email`, the user decides**: an admin is done, and one who is not
+   is not done, and `run` makes it one (D191). **The invitation decides only where there is no such
+   user.** An accepted invitation with no user still counts as done, and `run` and `status` MUST say
+   that no user holds the address now.
+3. **The deploy stage records the address it last settled, `admin_address`**, in the owner's saved
+   file and never printed. A run with another address says that the earlier one keeps its admin rights
+   or its invitation. **`invitation_sent` and `admin_set_on_existing_user` speak only for that
+   address**, and are written anew for a new one. Where a list comes back full, D204's answer holds
+   only when the address is the recorded one, or none is recorded; otherwise the stage refuses with
+   exit 3, as on a first run.
+4. **The teardown gains a first step, `check`**: the AWS account guard, then the Cloudflare token
+   asked for and verified, changing nothing. It then has eleven steps.
+
+## D224: Three more calls for v0.11's T01, and what the live site's token falls back to
+
+**The architect, 2026-12-16**, on three calls from S01's review, each accepted as the T01 dev lead
+proposed, and on what that review found for E0.11-T02-S02. Terry MAY overrule any of them.
+
+1. **`status` reports a refusal in words and exits 0**, as it does for every stage's error, so D223
+   (1)'s exit 3 is `setup`'s and `teardown`'s.
+2. **A 401 at `GET /accounts` is refused with exit 3**, saying that Cloudflare does not accept the
+   token and which one to make: the probe saw 401 for a rolled and for a deleted token. Any other
+   refusal there keeps D221's words and exit 6.
+3. **A known gap**: `setup aws` run alone before the `cloudflare` stage ever ran writes the
+   certificate's DNS record with no Cloudflare account recorded, so that a teardown given another
+   account's token leaves that one record behind. A whole `setup` always records the account first.
+4. **Workers Editor MAY not be enough for the live site's deploy.** Cloudflare's reference lists only
+   Workers Admin and Workers Scripts Write for starting the assets' upload, which each deploy calls,
+   though it lists Editor for the Worker's upload, its `workers.dev` address and its custom domain,
+   and its Workers pages say Editor deploys an existing Worker:
+   <https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/assets/subresources/upload/methods/create/>
+   (read 2026-12-16). **So E0.11-T02-S02 tries Editor first, and if that call refuses it, Terry
+   changes the same token to Workers Admin** and the deploy is run again. The old token is rolled
+   and the Legacy permission kept, as the epic says, only if Admin fails too.
