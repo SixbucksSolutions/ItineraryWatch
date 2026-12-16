@@ -489,7 +489,8 @@ Each comes from these pages of Cloudflare's documentation, read on 2026-12-16:
     Cloudflare's public API reference, so their permissions are not documented. They are under the
     Worker's own path, as the documented calls above are, and the custom domain's zone is covered by
     `Workers Routes Write` below.
-  - Each of these accepts the Legacy `Workers Scripts Write` too.
+  - Each call above for which the reference lists permissions accepts the Legacy
+    `Workers Scripts Write` too.
 - **`Workers Routes Write` on the zone**: changing routes or custom domains during `wrangler deploy`
   takes "`Editor` for the Worker, plus `Workers Routes Write` for every affected zone":
   <https://developers.cloudflare.com/workers/authorization/>.

@@ -819,8 +819,8 @@ permissions:
    creates the Worker**, which Workers, Editor cannot
    (<https://developers.cloudflare.com/workers/authorization/workers/>, read 2026-12-16). **The
    dashboard labels another group, "Workers Scripts", Legacy**: it MUST NOT be chosen (D220).
-   **Workers, Admin is first shown to deploy by E0.11-T02-S01's walk.** **The
-   "Edit Cloudflare Workers" template MUST NOT be used**, and **the token MUST NOT be given User
+   **No deploy has been shown with Workers, Admin yet**: E0.11-T02-S01's walk is to be the first.
+   **The "Edit Cloudflare Workers" template MUST NOT be used**, and **the token MUST NOT be given User
    Details Read or any DNS permission**
    ([`web/README.md`](../web/README.md#the-tokens-permissions-from-cloudflares-documentation)
    says why, of each of these). Review token, then Create token.

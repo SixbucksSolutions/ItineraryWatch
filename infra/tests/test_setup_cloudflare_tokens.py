@@ -36,6 +36,7 @@ from itinerarywatch_setup.cloudflare_tokens import (
     delete_token,
     find_token,
     list_pages,
+    list_permission_groups,
     list_tokens,
     mint_token,
     permission_group_ids,
@@ -767,6 +768,17 @@ def cloudflare_client(account: CloudflareAccount, token: str | None = None) -> C
     return Cloudflare(token or account.owner_token, account.fake.transport)
 
 
+def listed_group_ids(
+    client: Cloudflare,
+    names: list[str],
+    *,
+    scopes: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Read the account's groups once and match `names` in them, as a session does."""
+    groups = list_permission_groups(client, ACCOUNT_ID, step=STEP)
+    return permission_group_ids(groups, names, step=STEP, scopes=scopes)
+
+
 def names_of(requests: Iterable[CloudflareRequest]) -> list[str]:
     """Return the `name` of each request's body."""
     return [str(as_dict(request.body)["name"]) for request in requests]
@@ -841,7 +853,7 @@ def test_permission_groups_are_looked_up_by_exact_name_and_scope_in_one_request(
     """
     account = CloudflareAccount()
     names = ["DNS Write", "Workers Admin", "Zone Read", "Workers Content Read-Only"]
-    found = permission_group_ids(cloudflare_client(account), ACCOUNT_ID, names, step=STEP)
+    found = listed_group_ids(cloudflare_client(account), names)
     assert found == {name: GROUP_IDS[name] for name in names}
     (asked,) = account.group_requests()
     assert asked.method == "GET"
@@ -867,11 +879,9 @@ def test_the_decoys_of_the_real_list_are_in_the_fake_and_not_taken() -> None:
     assert {name for name, _ in listed} >= set(LEGACY_NAMES)
     selectable = {str(group["name"]): group["is_selectable"] for group in account.groups}
     assert selectable["Account API Tokens Write"] is False
-    taken = permission_group_ids(
+    taken = listed_group_ids(
         cloudflare_client(account),
-        ACCOUNT_ID,
         ["Workers Admin", "Workers Editor", "Zone Read", "DNS Write"],
-        step=STEP,
         scopes={
             "Workers Admin": ACCOUNT_SCOPE,
             "Workers Editor": ACCOUNT_SCOPE,
@@ -920,7 +930,7 @@ def test_a_name_that_only_the_filter_would_pick_is_not_trusted() -> None:
     client = cloudflare_client(account)
     first = as_list(client.get(GROUPS_PATH, step=STEP, params={"name": "DNS Write"}))[0]
     assert as_dict(first)["name"] != "DNS Write"
-    found = permission_group_ids(client, ACCOUNT_ID, ["DNS Write"], step=STEP)
+    found = listed_group_ids(client, ["DNS Write"])
     assert found == {"DNS Write": GROUP_IDS["DNS Write"]}
 
 
@@ -933,11 +943,9 @@ def test_two_groups_of_one_name_are_told_apart_by_the_scope_the_policy_needs() -
         {"id": "3" * 32, "name": "DNS Write", "scopes": [ACCOUNT_SCOPE]},
         {"id": "4" * 32, "name": "DNS Write", "scopes": [ZONE_SCOPE]},
     ]
-    found = permission_group_ids(
+    found = listed_group_ids(
         cloudflare_client(account),
-        ACCOUNT_ID,
         ["Workers Admin", "DNS Write"],
-        step=STEP,
         scopes={"Workers Admin": ACCOUNT_SCOPE, "DNS Write": ZONE_SCOPE},
     )
     assert found == {"Workers Admin": "2" * 32, "DNS Write": "4" * 32}
@@ -948,11 +956,9 @@ def test_a_group_of_the_name_at_the_wrong_scope_alone_is_refused() -> None:
     account = CloudflareAccount()
     account.groups = [{"id": "1" * 32, "name": "Workers Admin", "scopes": [SCRIPT_SCOPE]}]
     with pytest.raises(ProviderRefused) as stop:
-        permission_group_ids(
+        listed_group_ids(
             cloudflare_client(account),
-            ACCOUNT_ID,
             ["Workers Admin"],
-            step=STEP,
             scopes={"Workers Admin": ACCOUNT_SCOPE},
         )
     assert "Workers Admin" in str(stop.value)
@@ -967,11 +973,9 @@ def test_two_groups_of_one_name_and_neither_of_the_scope_are_refused() -> None:
         {"id": "2" * 32, "name": "DNS Write", "scopes": [USER_SCOPE]},
     ]
     with pytest.raises(ProviderRefused) as stop:
-        permission_group_ids(
+        listed_group_ids(
             cloudflare_client(account),
-            ACCOUNT_ID,
             ["DNS Write"],
-            step=STEP,
             scopes={"DNS Write": ZONE_SCOPE},
         )
     assert "DNS Write" in str(stop.value)
@@ -1009,9 +1013,7 @@ def test_a_permission_group_that_is_not_listed_is_refused_by_name() -> None:
     """Spec: `ProviderRefused("Cloudflare", step, "It lists no permission group named <name>.")`."""
     account = CloudflareAccount()
     with pytest.raises(ProviderRefused) as stop:
-        permission_group_ids(
-            cloudflare_client(account), ACCOUNT_ID, ["DNS Write", "Mail Write"], step=STEP
-        )
+        listed_group_ids(cloudflare_client(account), ["DNS Write", "Mail Write"])
     assert "It lists no permission group named Mail Write." in str(stop.value)
     assert stop.value.provider == "Cloudflare"
     assert stop.value.step == STEP

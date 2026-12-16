@@ -248,18 +248,22 @@ value is ever shown.
    ```
 
 3. **Check**: the command checks the token before it uses it for anything else, in every run that
-   needs it, and stops at a wrong one (D221, D223):
+   needs it, and stops at a wrong one (D221, D223, D224):
 
    | The token | The command stops with |
    | --- | --- |
+   | Is not accepted at all (HTTP 401), such as one mistyped, rolled, deleted or expired | Exit 3, with Cloudflare's words |
    | Sees no account, or more than one | Exit 3, saying how many |
-   | Sees one account and is not that account's own, such as one made under My Profile, or from the "Create additional tokens" template | Exit 3, with Cloudflare's words |
-   | Is not active, such as one disabled | Exit 3 |
+   | Sees one account and does not verify as that account's own | Exit 3, with Cloudflare's words |
+   | Verifies as not active | Exit 3, with the status Cloudflare gives |
    | Belongs to another Cloudflare account than the one the saved file records (section 2.5) | Exit 3 |
-   | Is refused when the command lists its accounts, such as one mistyped or deleted | Exit 6, with Cloudflare's words. **Cloudflare does not document which permission that call takes**, so the refusal does not by itself show the token to be wrong |
+   | Is refused in any other way when the command lists its accounts | Exit 6, with Cloudflare's words. **Cloudflare does not document which permission that call takes**, so the refusal does not by itself show the token to be wrong |
 
    Each message but the last case's says to make the token again, and where; the last says which
-   token the command expects.
+   token the command expects. **A token made under My Profile, such as one from the "Create
+   additional tokens" template, is refused too**, in whichever of these ways Cloudflare answers it.
+   **`status` stops at none of these**: it gives the same words, with the `check` stage `not done`
+   and the `cloudflare` stage `unknown`, and ends with exit 0.
 4. **Once the whole setup is done, you MUST delete it**, where you made it: while it lives, whoever
    holds it can make a token with other permissions in the account, ones it does not hold itself
    ([`docs/research/cloudflare-tokens.md`](research/cloudflare-tokens.md)). The command says so when
@@ -462,9 +466,9 @@ provider that has not yet listed what it made. **Run the same command again late
   (section 5.4).
 - **The CDK CLI acted as another account than the profile's**, because `AWS_ACCESS_KEY_ID`,
   `AWS_SECRET_ACCESS_KEY` or `AWS_SESSION_TOKEN` is exported: unset them.
-- **The Cloudflare token is not the one to use** (section 1.7): it sees no account or more than one,
-  is not the account's own, is not active, or is another account's than the one the saved file
-  records. One Cloudflare refuses before that is exit 6.
+- **The Cloudflare token is not the one to use** (section 1.7): Cloudflare does not accept it, or it
+  sees no account or more than one, is not the account's own, is not active, or is another account's
+  than the one the saved file records.
 - **The token's account holds no zone of the domain** (section 1.3), two tokens have one of the
   command's names, or a token's name would be over Cloudflare's 120 characters, for a long domain.
 - **A Worker of `web_worker_name` is another instance's** (section 1.3): choose another name.

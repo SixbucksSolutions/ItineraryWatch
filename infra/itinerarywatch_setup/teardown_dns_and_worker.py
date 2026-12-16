@@ -14,6 +14,8 @@ calls, E0.10-T03-S02, within D179 (5), D186 and D190 (1):
 - **The Worker is deleted with the deploy's own token, `itinerarywatch-workers <domain>`** (D190,
   1): the token is rolled and its new value held in memory only; a token gone, or not active, is
   minted anew exactly as the `cloudflare` stage mints it. The `tokens` step then deletes it.
+  **Before the roll, the fork's secret is marked as not set in the saved file**, since it then
+  holds a dead value: a `setup` after a teardown stopped half-way sets it again.
 - **What the owner already deleted by hand counts as undone** (D195, 2): a zone that is gone holds
   no records, and the Worker is then looked for in the account the `cloudflare` stage recorded, or
   skipped with a line saying so. **The owner's token MUST be for the recorded account** (D223, 1),
@@ -49,7 +51,12 @@ from itinerarywatch_setup.cloudflare_tokens import (
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused
 from itinerarywatch_setup.providers import CLOUDFLARE_OWNER_TOKEN
 from itinerarywatch_setup.stage_aws import STAGE_NAME as AWS_STAGE
-from itinerarywatch_setup.stage_cloudflare import DEPLOY_STAGE, deploy_tokens
+from itinerarywatch_setup.stage_cloudflare import (
+    DEPLOY_STAGE,
+    WORKERS_SECRET,
+    deploy_tokens,
+    set_key,
+)
 from itinerarywatch_setup.stage_cloudflare import STAGE as CLOUDFLARE_STAGE
 from itinerarywatch_setup.stage_cloudflare import STAGE_NAME as CLOUDFLARE_STAGE_NAME
 from itinerarywatch_setup.undo import forget_stage, guard, guard_report, report
@@ -121,7 +128,8 @@ def workers_token_value(
 
     An active token of its name is rolled; one that is not active is deleted, and one that is gone
     minted anew, with the `cloudflare` stage's own policies for it. With the zone gone (`zone` is
-    `None`) those policies cannot be made, and `None` is returned.
+    `None`) those policies cannot be made, and `None` is returned. **The roll ends the value the
+    fork's secret holds, so the secret is first marked as not set** in the stage's record.
 
     Raises:
         CheckRefused: Two tokens hold its name.
@@ -136,6 +144,10 @@ def workers_token_value(
         token_id = found.get("id")
         if isinstance(token_id, str) and token_id:
             if found.get("status") == ACTIVE:
+                record = context.saved.stages.get(CLOUDFLARE_STAGE_NAME)
+                if record is not None:
+                    record[set_key(WORKERS_SECRET)] = False
+                    context.save()
                 return roll_token(
                     owner, account_id, token_id, name, domain=domain, step=WORKER_STEP
                 )

@@ -60,6 +60,7 @@ Cloudflare's pages, read 2026-12-16:
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from http import HTTPStatus
 from typing import TYPE_CHECKING, NamedTuple
 
 from itinerarywatch_setup.errors import CheckRefused, CommandError, ProviderRefused
@@ -67,6 +68,7 @@ from itinerarywatch_setup.providers import (
     CLOUDFLARE,
     CLOUDFLARE_OWNER_TOKEN,
     CLOUDFLARE_TOKENS_PAGE,
+    path_shown,
 )
 
 if TYPE_CHECKING:
@@ -274,7 +276,7 @@ def list_pages(
     for page in range(1, _PAGES_MAX + 1):
         query: dict[str, str | int] = {**(params or {}), "page": page, "per_page": per_page}
         envelope = cloudflare.envelope("GET", path, step=step, params=query)
-        found = list_of_objects(envelope.get("result"), path, step=step)
+        found = list_of_objects(envelope.get("result"), path_shown(path), step=step)
         entries.extend(found)
         info = envelope.get("result_info")
         info = info if isinstance(info, dict) else {}
@@ -284,7 +286,7 @@ def list_pages(
         more = isinstance(total_pages, int) and page < total_pages
         if not found or (len(found) < size and not more):
             return entries
-    message = f"Its list {path} did not end within {_PAGES_MAX} pages."
+    message = f"Its list {path_shown(path)} did not end within {_PAGES_MAX} pages."
     raise ProviderRefused(CLOUDFLARE, step, message)
 
 
@@ -363,14 +365,23 @@ def list_permission_groups(
     return list_of_objects(answer, "the permission groups", step=step)
 
 
-def _group_ids(
+def permission_group_ids(
     groups: Sequence[Mapping[str, object]],
     names: Sequence[str],
     *,
     step: str,
     scopes: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
-    """Return each name's permission group's id, of the groups listed; see `permission_group_ids`.
+    """Return each permission group's id by its exact name and scope, from the groups listed.
+
+    A group counts only when its `scopes` hold the scope its policy needs, also when it is the only
+    one of its name: one of another scope would make a token that cannot do what it is for.
+
+    Args:
+        groups: The groups, as `list_permission_groups` gives them.
+        names: The groups' names.
+        step: The step, for a refusal's message.
+        scopes: The scope each name's policy needs; `GROUP_SCOPES` when none are given.
 
     Raises:
         ProviderRefused: Not exactly one group has one of the names and the scope it needs.
@@ -388,35 +399,6 @@ def _group_ids(
             raise ProviderRefused(CLOUDFLARE, step, message)
         ids[name] = _text(matches[0], "id", f"the permission group {name}", step=step)
     return ids
-
-
-def permission_group_ids(
-    cloudflare: Cloudflare,
-    account_id: str,
-    names: Sequence[str],
-    *,
-    step: str,
-    scopes: Mapping[str, str] | None = None,
-) -> dict[str, str]:
-    """Return each permission group's id by its exact name and scope, from Cloudflare's list.
-
-    The list is read once, whatever the names. A group counts only when its `scopes` hold the
-    scope its policy needs, also when it is the only one of its name: one of another scope would
-    make a token that cannot do what it is for.
-
-    Args:
-        cloudflare: The owner's client.
-        account_id: The account's id.
-        names: The groups' names.
-        step: The step, for a refusal's message.
-        scopes: The scope each name's policy needs; `GROUP_SCOPES` when none are given.
-
-    Raises:
-        ProviderRefused: Cloudflare refused, or does not list exactly one group of one of the
-            names and the scope it needs.
-    """
-    groups = list_permission_groups(cloudflare, account_id, step=step)
-    return _group_ids(groups, names, step=step, scopes=scopes)
 
 
 def mint_token(  # noqa: PLR0913 - A token's account, id, name and guard.
@@ -645,8 +627,9 @@ class CloudflareSession:
         call after one reads again.
 
         Raises:
-            CheckRefused: The token sees no account or more than one, is not that account's or not
-                active, or is another account's than the instance's.
+            CheckRefused: Cloudflare does not accept the token (D224), or it sees no account or more
+                than one, is not that account's or not active, or is another account's than the
+                instance's.
             ProviderRefused: Cloudflare refused, or its answer lacks the account's id.
             CommandError: Cloudflare could not be reached.
         """
@@ -660,11 +643,21 @@ class CloudflareSession:
 
     @staticmethod
     def _one_account(owner: Cloudflare) -> str:
-        # Cloudflare's reference names no permission for this call, so a refusal of it MUST NOT
-        # blame the token (D221).
+        # A 401 is Cloudflare not accepting the token at all, as the probe saw for a rolled value
+        # and a deleted token (docs/research/cloudflare-tokens.md): the token is refused (D224).
+        # Cloudflare's reference names no permission for this call, so any other refusal of it MUST
+        # NOT blame the token (D221).
         try:
             answer = owner.get("/accounts", step=VERIFY_STEP)
         except ProviderRefused as refusal:
+            if refusal.status == HTTPStatus.UNAUTHORIZED:
+                said = f": {refusal.said.rstrip('.')}." if refusal.said else "."
+                message = (
+                    "Cloudflare does not accept the token you gave: it answered HTTP"
+                    f" {refusal.status}{said} It may be mistyped, rolled, deleted or expired."
+                    f" {_MAKE_THE_TOKEN}"
+                )
+                raise CheckRefused(message) from None
             words = (
                 f"{refusal.words.rstrip('.')}. This was the call that lists the token's accounts,"
                 " and Cloudflare does not document which permission it takes, so the refusal does"
@@ -693,7 +686,7 @@ class CloudflareSession:
         except ProviderRefused as refusal:
             if refusal.status not in NOT_THE_ACCOUNTS_TOKEN:
                 raise
-            # Its `words` MAY hold the path, and so the account's id: only `said` is told.
+            # Its `words` MAY hold the path, which helps no owner: only `said` is told.
             said = f": {refusal.said.rstrip('.')}." if refusal.said else "."
             message = (
                 "Cloudflare did not verify the token you gave as its account's own: it answered"
@@ -722,7 +715,7 @@ class CloudflareSession:
         """Return the permission groups' ids by name, from a list read once in this session."""
         if self._groups is None:
             self._groups = list_permission_groups(self.owner(), self.account_id(), step=step)
-        return _group_ids(self._groups, names, step=step)
+        return permission_group_ids(self._groups, names, step=step)
 
     def _refuse_dry_run(self, name: str) -> None:
         if self._context.dry_run:

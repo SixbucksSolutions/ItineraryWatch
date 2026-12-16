@@ -1,7 +1,7 @@
 """Tests of D223 (1): a token for another account than the recorded one is refused.
 
 RFC 2119 keywords; the capitals are load-bearing. **Everything D223 (1) asks is in this one file**,
-so that it is easy to find, and to drop if the architect overrules it. An account-owned token sees
+so that it is easy to find. An account-owned token sees
 one account only (`GET /accounts`, https://developers.cloudflare.com/api/resources/accounts/methods/list/),
 so a teardown given another account's token would find no zone and no token, forget its records and
 leave everything behind. The rules checked:
@@ -36,6 +36,7 @@ from tests.test_setup_cloudflare_tokens import (
     ACCOUNT_ID,
     DNS_NAME,
     OTHER_ACCOUNT_ID,
+    TOKENS_PATH,
     WORKERS_NAME,
     ZONE_ID,
     CloudflareAccount,
@@ -46,6 +47,8 @@ from tests.test_setup_cloudflare_tokens import (
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    import httpx
 
     from itinerarywatch_setup.stages import TeardownStep
     from tests.setup_fakes import FakeRunner
@@ -191,6 +194,23 @@ def test_with_no_account_recorded_setup_goes_on_and_records_the_tokens_account(
     STAGE.run(context)
     assert context.saved.stages["cloudflare"]["account_id"] == ACCOUNT_ID
     assert account.named(DNS_NAME)
+
+
+def test_the_account_is_saved_before_the_first_deploy_token_is_made(tmp_path: Path) -> None:
+    """A run killed right after a mint still leaves the account that holds the token (D223, 1)."""
+    account = CloudflareAccount()
+    context = make_context(tmp_path, account, runner=make_runner())
+    saved_at_mint: list[object] = []
+
+    def create(request: httpx.Request) -> httpx.Response:
+        if json.loads(request.content)["name"] == DNS_NAME:
+            document = json.loads(context.saved_path.read_text(encoding="utf-8"))
+            saved_at_mint.append(document["stages"]["cloudflare"]["account_id"])
+        return account.create_token(request)
+
+    account.fake.route("POST", TOKENS_PATH, create)
+    STAGE.run(context)
+    assert saved_at_mint == [ACCOUNT_ID]
 
 
 def test_with_no_cloudflare_record_at_all_setup_goes_on(tmp_path: Path) -> None:

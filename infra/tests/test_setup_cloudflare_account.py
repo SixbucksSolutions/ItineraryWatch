@@ -30,13 +30,14 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 
 import itinerarywatch_setup
 from itinerarywatch_setup.cloudflare_tokens import CloudflareSession
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused
 from itinerarywatch_setup.stage_cloudflare import STAGE
-from tests.setup_fakes import cloudflare_refusal
+from tests.setup_fakes import cloudflare_refusal, cloudflare_success
 from tests.setup_rig import (
     REQUIRED_FLAGS,
     TOKEN,
@@ -76,8 +77,6 @@ from tests.test_setup_cloudflare_tokens import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
-
-    import httpx
 
 API = f"api.{DOMAIN}"
 TARGET = "d1111example.cloudfront.example.net"
@@ -216,6 +215,30 @@ def test_a_verify_refused_for_another_reason_is_cloudflares_refusal_and_exit_6(
     assert_no_values(account, str(stop.value))
 
 
+@pytest.mark.parametrize("path", [VERIFY_PATH, GROUPS_PATH, TOKENS_PATH])
+def test_an_answer_that_is_no_envelope_names_the_path_without_the_accounts_id(
+    tmp_path: Path, path: str
+) -> None:
+    """A gateway's HTML 502, made up: exit 6, the path and the status, and no account id (D92)."""
+    account = CloudflareAccount()
+    account.fake.route("GET", path, lambda _: httpx.Response(502, text="<html>Bad</html>"))
+    with pytest.raises(ProviderRefused) as stop:
+        _session(tmp_path, account).lookup()
+    message = str(stop.value)
+    assert "HTTP 502" in message
+    assert "/accounts/<account id>/tokens" in message
+    _assert_a_refusal_that_is_safe(account, stop.value)
+
+
+def test_a_token_list_of_another_shape_is_refused_without_the_accounts_id(tmp_path: Path) -> None:
+    """An answer that is no list of objects names the path, its account's id left out."""
+    account = CloudflareAccount()
+    account.fake.route("GET", TOKENS_PATH, lambda _: cloudflare_success({"not": "a list"}))
+    with pytest.raises(ProviderRefused, match="is not a list of objects") as stop:
+        _session(tmp_path, account).lookup()
+    _assert_a_refusal_that_is_safe(account, stop.value)
+
+
 @pytest.mark.parametrize("status", ["disabled", "expired"])
 def test_a_token_that_is_not_active_is_refused_saying_which_token_to_make(
     tmp_path: Path, status: str
@@ -254,6 +277,23 @@ def test_accounts_refused_is_exit_6_with_cloudflares_words_and_no_blame_on_the_t
     assert_no_values(account, message)
 
 
+def test_a_401_at_accounts_is_a_refused_token_saying_which_token_to_make(tmp_path: Path) -> None:
+    """Cloudflare does not accept the token at all: exit 3, with its words and what to make (D224).
+
+    The words are the probe's, for a rolled value (docs/research/cloudflare-tokens.md).
+    """
+    account = CloudflareAccount()
+    account.fake.refuse("GET", "/accounts", [(1000, "Invalid API Token")], status=401)
+    with pytest.raises(CheckRefused) as stop:
+        _session(tmp_path, account).account_id()
+    message = str(stop.value)
+    assert "Invalid API Token" in message
+    assert "Account API Tokens" in message
+    assert "does not document" not in message
+    assert stop.value.code == 3  # noqa: PLR2004
+    _assert_a_refusal_that_is_safe(account, stop.value)
+
+
 def test_a_token_refused_for_the_account_mints_and_deletes_nothing(tmp_path: Path) -> None:
     """With no account the session goes no further: no token is listed, minted or deleted."""
     account = CloudflareAccount()
@@ -271,6 +311,7 @@ def test_a_token_refused_for_the_account_mints_and_deletes_nothing(tmp_path: Pat
     [
         ("none", 3, "Account API Tokens"),
         ("verify-401", 3, "Account API Tokens"),
+        ("accounts-401", 3, "does not accept the token"),
         ("accounts-403", 6, "does not document"),
     ],
 )
@@ -285,6 +326,8 @@ def test_the_command_ends_in_the_right_exit_for_each_refusal_of_the_account(
         account.accounts.clear()
     elif setup == "verify-401":
         account.fake.refuse("GET", VERIFY_PATH, [(1000, "Invalid API Token")], status=401)
+    elif setup == "accounts-401":
+        account.fake.refuse("GET", "/accounts", [(1000, "Invalid API Token")], status=401)
     else:
         account.fake.refuse("GET", "/accounts", [(10000, "Authentication error")], status=403)
     assert invoke(rig, ["setup", "cloudflare", *REQUIRED_FLAGS]) == code

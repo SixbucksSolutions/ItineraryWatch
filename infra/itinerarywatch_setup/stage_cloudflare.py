@@ -313,6 +313,9 @@ class CloudflareStage:
         record = context.record(STAGE_NAME)
         record[ZONE_ID_KEY] = zone.zone_id
         record[ACCOUNT_ID_KEY] = zone.account_id
+        # Saved before a token is minted, so that a run killed after a mint still leaves the account
+        # that holds the token, which the teardown compares with its own token's (D223, 1).
+        context.save()
         context.out.line(f"Found the zone {context.values.domain}, once.")
         fork = read_fork(context)
         for token in deploy_tokens(context.values.domain):

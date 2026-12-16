@@ -24,6 +24,7 @@ import pytest
 from itinerarywatch_setup import stages
 from itinerarywatch_setup.cloudflare_tokens import own_token_names
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused, WaitingOnWorld
+from itinerarywatch_setup.stage_cloudflare import STAGE as CLOUDFLARE_STAGE
 from itinerarywatch_setup.stages import (
     NotBuiltTeardownStep,
     StageState,
@@ -78,6 +79,7 @@ from tests.test_setup_cloudflare_tokens import (
     TOKENS_PATH,
     WORKERS_NAME,
     ZONE_ID,
+    answer_github,
     assert_no_values,
     printed,
 )
@@ -581,6 +583,39 @@ def test_this_instances_worker_is_deleted_with_the_rolled_workers_token(tmp_path
     assert len(rolls) == 1
     assert "deploy" not in context.saved.stages
     assert_no_values(cloudflare, printed(context))
+
+
+def test_a_setup_after_a_teardown_stopped_at_the_worker_sets_the_rolled_tokens_secret_again(
+    tmp_path: Path,
+) -> None:
+    """The roll ends the value the fork's secret holds, so the saved record says it is not set.
+
+    The Worker's delete is refused, with a made-up 500, and the owner sets the instance up again:
+    the `cloudflare` stage MUST NOT take the secret as set, since its token's value has changed.
+    """
+    instance = whole_instance()
+    cloudflare = instance.cloudflare
+    (token,) = cloudflare.named(WORKERS_NAME)
+    old = token.value
+    record = instance.saved.stages["cloudflare"]
+    record["CLOUDFLARE_WORKERS_TOKEN_token_id"] = token.id
+    record["CLOUDFLARE_WORKERS_TOKEN_set"] = True
+    path = f"/accounts/{ACCOUNT_ID}/workers/scripts/{WORKER}"
+    cloudflare.fake.refuse("DELETE", path, [(10013, "Made up: an internal error")], status=500)
+    context = instance.context(tmp_path)
+    with pytest.raises(ProviderRefused, match="Made up"):
+        DNS_AND_WORKER.run(context)
+    assert token.value != old
+    saved = json.loads(context.saved_path.read_text(encoding="utf-8"))
+    assert saved["stages"]["cloudflare"]["CLOUDFLARE_WORKERS_TOKEN_set"] is False
+    answer_github(instance.runner)
+    CLOUDFLARE_STAGE.run(instance.context(tmp_path))
+    secrets = [
+        call.stdin
+        for call in instance.runner.calls_to("gh", "secret", "set")
+        if "CLOUDFLARE_WORKERS_TOKEN" in call.args
+    ]
+    assert secrets == [token.value]
 
 
 def test_a_worker_whose_token_is_gone_is_deleted_with_one_minted_anew(tmp_path: Path) -> None:

@@ -1539,18 +1539,21 @@ is its design, and [docs/setup.md](../docs/setup.md) the owner's guide to runnin
   by the account too, through `/accounts/{account_id}/tokens`. **`CloudflareSession.account_id` is
   the one place that learns the account and checks the token**, once a run: `GET /accounts` MUST
   give exactly one account, the token MUST verify there as active, and the account MUST be the one
-  the saved file records, if it records one (D221, D223). **The permission groups MUST be read in
-  one request**, since their list ignores paging, and are matched by exact name and scope
+  the saved file records, if it records one (D221, D223). **A known gap** (D224): `setup aws` run
+  alone, before the `cloudflare` stage has recorded the account, writes the certificate's validation
+  record with nothing to compare a later teardown's token with; a whole `setup` records it first.
+  **The permission groups MUST be read in one request**, since their list ignores paging, and are
+  matched by exact name and scope
   ([docs/research/cloudflare-tokens.md](../docs/research/cloudflare-tokens.md)). With the owner's
   token the command mints its own two, held in memory only: `itinerarywatch-lookup <domain>`, which
   only reads, in that account and its zones, and expires in 15 minutes, at its first use, `check`
-  included; and `itinerarywatch-setup <domain>`, DNS Write on
-  the zone for two hours, at the DNS writer's first call. The stage mints the deploy's
-  `itinerarywatch-dns <domain>` and `itinerarywatch-workers <domain>` once each, by name, straight
-  into the fork's secrets with `CLOUDFLARE_ACCOUNT_ID`. **It MUST NOT roll or delete a token
-  whose name is not one of these four for its own domain.** Every record the writer makes carries
-  the comment `itinerarywatch <domain>` and is DNS only; **it MUST NOT change or delete a record
-  without that comment**, and leaves one that is already exactly what is wanted, unmarked.
+  included; and `itinerarywatch-setup <domain>`, DNS Write on the zone for two hours, at the DNS
+  writer's first call. The stage mints the deploy's `itinerarywatch-dns <domain>` and
+  `itinerarywatch-workers <domain>` once each, by name, straight into the fork's secrets with
+  `CLOUDFLARE_ACCOUNT_ID`. **It MUST NOT roll or delete a token whose name is not one of these four
+  for its own domain.** Every record the writer makes carries the comment `itinerarywatch <domain>`
+  and is DNS only; **it MUST NOT change or delete a record without that comment**, and leaves one
+  that is already exactly what is wanted, unmarked.
 
 ## The one-time bootstrap
 
