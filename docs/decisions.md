@@ -4775,3 +4775,20 @@ plan block as D219 proposed them, with every design call in it.
 - **No turn starts until Terry says so**, and E0.11-T01-S01 waits for the probe.
 - **The probe runs in a session of its own on the host**, "ItineraryWatch v0.11 probe (EC2)", as
   Terry asked; the architect records its results.
+
+## D221: The probe bears v0.11's token design out, and T01 starts
+
+**Terry, 2026-12-16 at about 2:22pm EST**: "probe's done, record the results, acrhive the probe
+agent, start T01". The results are in
+[docs/research/cloudflare-tokens.md](research/cloudflare-tokens.md); none refutes the epic's
+design, so E0.11-T01-S01 MAY start. **The architect's calls on them, which Terry MAY overrule:**
+
+- **The command learns its account from `GET /accounts` with the owner's token, and MUST refuse
+  anything but exactly one account**, saying which token to make. Cloudflare does not document the
+  permission that call takes, so a refusal there MUST say so plainly rather than blame the token.
+- **The lookup token holds `Workers Content Read-Only`**, Cloudflare's stated replacement for
+  `Workers Scripts Read`, with Account Settings Read, on the one account, and Zone Read on its
+  zones.
+- **The permission groups are read once, in one request**, and matched by exact name and scope: the
+  account's list ignores paging, and the command's reader of pages would read it 1,000 times and
+  then refuse.

@@ -8,9 +8,11 @@ RFC 2119 keywords; the capitals are load-bearing.
 > Where this file and those or [decisions.md](decisions.md) disagree, they win, and the
 > disagreement is a bug to fix here.
 >
-> **Done up to step 4, 2026-12-16**: the questions are settled (D218), and
-> [epics/v0.11.md](epics/v0.11.md) is approved (D220). **Next: the
-> probe with Terry, then T01 on Terry's word.** The rest of this file is history.
+> **Done up to step 5, 2026-12-16**: the questions are settled (D218),
+> [epics/v0.11.md](epics/v0.11.md) is approved (D220), and the probe is done (D221). **Terry said to
+> start T01**: once its plan lease is `ready`, its dev lead starts from
+> [briefs/v0.11-T01.md](briefs/v0.11-T01.md), if no session of its name runs yet. The rest of this
+> file is history.
 
 ## Start here
 
