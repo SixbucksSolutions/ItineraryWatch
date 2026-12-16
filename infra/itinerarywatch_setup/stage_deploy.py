@@ -22,17 +22,31 @@ stages", 7) and docs/setup-by-hand.md 6.2, 8.3 to 8.6, in this order:
 4. **The API answers 401 and the web app 200**, each waited on with a limit, over the plain HTTP
    client, which follows no redirect and holds no credential. The web app's 200 records
    `web_worker_deployed` (D179, 5; D186).
-5. **The first admin** (D165, D191, D204), through the pinned CLI (D182), each body on standard
-   input. **A user that already holds `admin_email` is made an admin**, its public metadata merged
-   with `{"admin": true}` unless it already holds it, and is not invited. **Otherwise Clerk's
-   invitation to the address is sent**, with that metadata, unless Clerk holds one pending or
-   accepted for the address: **Clerk's lists decide, not the record**, so that one revoked or
-   expired is replaced. **It carries no `redirect_url`**, so its link opens the Account Portal's
-   sign-up page: with one, the page it names MUST handle the sign-up, and the web app has none.
-   **The users and the invitations are each read once, 500 at most, and matched here**, so that
-   the address never goes on a command line. A list that comes back full stops the stage with exit
-   3 before any write (D191, 2), **unless the record says the invitation was sent**: the stage
-   then says so and finishes (D204).
+5. **The first admin** (D165, D191, D204, D223), through the pinned CLI (D182), each body on
+   standard input. **Clerk's lists decide, on every run and in `state`, never a saved flag
+   alone**, for the `admin_email` given now: **`read_first_admin` reads them once, for both**. A
+   user that holds the address decides: an admin is done, and a non-admin is made one, its public
+   metadata merged with `{"admin": true}`, and is not invited. **With no such user, a pending or
+   accepted invitation is the first admin** and none is sent; one that is accepted while no user
+   holds the address says so in words, since a deleted admin would otherwise look healthy.
+   Otherwise the invitation is sent, with that metadata: so that one revoked or expired is
+   replaced. **It carries no `redirect_url`**, so its link opens the Account Portal's sign-up page:
+   with one, the page it names MUST handle the sign-up, and the web app has none. **The users and
+   the invitations are each read once, 500 at most, and matched here**, so that the address never
+   goes on a command line, both before any write. A list that comes back full stops the stage with
+   exit 3 before any write (D191, 2), **unless a saved flag speaks for `admin_email`**:
+   `invitation_sent` or `admin_set_on_existing_user`; the stage then says so and finishes (D204).
+   **`state` reads and changes nothing**: only the two `GET`s, and only once everything before the
+   first admin is done; with a full list it says that it rests on the saved record.
+6. **`admin_address` is the lower-cased address the stage settled**, written with both flags in one
+   save, the one that does not apply removed (D223): **the flags speak only for the recorded
+   address**, so a flag from an earlier address never vouches for a new one. A record with flags
+   and no address, from before D223, keeps D204's answer. It is in the owner's saved file only, and
+   never printed, as `address_identity` is (`stage_ses`). **When `admin_email` differs from it, a
+   line says the earlier address keeps its admin rights or its pending invitation**, only when the
+   lists show that, naming no address: the command makes admins and removes none. A user that holds
+   both addresses is the first admin itself, so it is not said to keep an earlier one's rights.
+   With a full list and another recorded address, the stage refuses as for a first run.
 
 - **Every write is preceded by the account guard** (D168): `stage_aws.guarded_account`, the
   `aws` stage's own (D191, 3), before the variable is set, since the DKIM records are read from
@@ -68,12 +82,15 @@ The providers' documentation, for each call used (read 2026-12-13):
   `id`, `public_metadata` and `email_addresses[].email_address`; and `PATCH
   /users/{user_id}/metadata`, which deep-merges `public_metadata` into the user's and answers the
   user (Clerk's Backend API specification, `bapi/2026-08-20.yml` at `b6cf4ee`,
-  `ListInvitations`, `CreateInvitation`, `GetUserList` and `UpdateUserMetadata`).
+  `ListInvitations`, `CreateInvitation`, `GetUserList` and `UpdateUserMetadata`). **A revoked
+  invitation is not in `ListInvitations`' list**, so it reads as none, and an expired one has the
+  status `expired`.
 - An invitation's link, which opens the Account Portal's sign-up page when the invitation has no
   `redirect_url`, and an invitation's expiry after a month (read 2026-12-15):
   https://clerk.com/docs/guides/users/inviting
 """
 
+import enum
 import hashlib
 import json
 import re
@@ -133,6 +150,9 @@ RECORD_INVITATION_SENT = "invitation_sent"
 # An existing user that holds `admin_email` is an admin, by this command's merge or already
 # (D191, 1).
 RECORD_ADMIN_ON_EXISTING_USER = "admin_set_on_existing_user"
+# The lower-cased `admin_email` the stage settled (D223): the flags above speak only for it. It is
+# in the owner's saved file only, and MUST NOT be printed.
+RECORD_ADMIN_ADDRESS = "admin_address"
 RECORD_WEB_WORKER_DEPLOYED = WEB_WORKER_DEPLOYED
 # The workflow and the branch a dispatch names (D50): only `main` deploys.
 DEPLOY_WORKFLOW_FILE = DEPLOY_WORKFLOW_PATH.rsplit("/", 1)[-1]
@@ -171,7 +191,7 @@ _DISPATCH_EVENT = "workflow_dispatch"
 # SES's DKIM states (`DkimAttributes.Status`).
 _DKIM_SUCCESS = "SUCCESS"
 _DKIM_FAILED = "FAILED"
-# Clerk's invitation states that mean the address needs no other one.
+# Clerk's invitation states that mean the address needs no other one, the one that wins first.
 _INVITATION_HELD = ("pending", "accepted")
 _PRODUCTION = ("--instance", "prod")
 # Each list answers 10 by default and 500 at most; a new application holds a few, and a full one
@@ -779,15 +799,18 @@ def _clerk_list(context: Context, app_id: str, path: str, what: str) -> list[obj
 
 
 def _held_invitation(invitations: list[object], address: str) -> str | None:
-    # The status of an invitation to `address` that needs no other one, or `None`.
+    # The status of an invitation to `address` that needs no other one, or `None`. An address MAY
+    # have several, such as one accepted by a user since deleted and a newer one: a pending one
+    # wins, whatever the list's order, since it can still be accepted.
+    held = set[str]()
     for invitation in invitations:
         if not isinstance(invitation, dict):
             continue
         given = invitation.get("email_address")
         status = invitation.get("status")
-        if isinstance(given, str) and given.lower() == address and status in _INVITATION_HELD:
-            return str(status)
-    return None
+        if isinstance(given, str) and given.lower() == address:
+            held.add(str(status))
+    return next((status for status in _INVITATION_HELD if status in held), None)
 
 
 def _user_with(users: list[object], address: str) -> dict[str, object] | None:
@@ -853,22 +876,43 @@ def _make_admin(context: Context, app_id: str, user: Mapping[str, object]) -> No
     )
 
 
-def _first_admin(context: Context) -> None:
-    """Make `admin_email` the first admin: its user made one, or an invitation sent.
+class AdminState(enum.StrEnum):
+    """What Clerk's lists say of the `admin_email` given now (D204, D223)."""
 
-    Clerk's lists decide, not the saved `invitation_sent`, so that an invitation revoked or
-    expired is replaced (D204). The saved flag counts only where a list comes back full.
+    ADMIN = "admin"  # A user holds the address, and is an admin.
+    USER = "user"  # A user holds the address, and is no admin yet.
+    PENDING = "pending"  # No user holds it; an invitation to it is pending.
+    ACCEPTED = "accepted"  # No user holds it; an invitation to it was accepted.
+    NEITHER = "neither"  # No user holds it, and no invitation to it is pending or accepted.
+    FULL = "full"  # A list came back full, so the address MAY be hidden (D191, 2).
 
-    Raises:
-        CheckRefused: The `clerk` stage has recorded no application, or a list came back full
-            with no invitation recorded as sent.
-        WaitingOnOwner: Clerk's CLI is not signed in (exit 5).
-        ProviderRefused: Clerk refused.
+
+@dataclass(frozen=True)
+class FirstAdmin:
+    """What `read_first_admin` found, for `run` to act on and `state` to report.
+
+    Attributes:
+        state: Which of the six holds for the address given now.
+        user: The user that holds the address, for `ADMIN` and `USER`.
+        full: The name of the list that came back full, for `FULL`.
+        earlier_admin: Whether a user with the earlier recorded address, and without the address
+            given now, is an admin.
+        earlier_invited: Whether an invitation to the earlier recorded address is pending.
     """
-    record = context.record(STAGE_NAME)
-    if record.get(RECORD_ADMIN_ON_EXISTING_USER) is True:
-        context.out.line("The admin's user was already made an admin; nothing is changed.")
-        return
+
+    state: AdminState
+    user: Mapping[str, object] | None = None
+    full: str | None = None
+    earlier_admin: bool = False
+    earlier_invited: bool = False
+
+    @property
+    def done(self) -> bool:
+        """Whether the first admin is settled, by Clerk's lists alone: an admin or an invitation."""
+        return self.state in (AdminState.ADMIN, AdminState.PENDING, AdminState.ACCEPTED)
+
+
+def _clerk_app_id(context: Context) -> str:
     app_id = _recorded(context, "clerk", stage_clerk.RECORD_APP_ID)
     if app_id is None:
         setup_clerk = suggest.command("setup", "clerk", domain=context.values.domain)
@@ -877,47 +921,172 @@ def _first_admin(context: Context) -> None:
             " run this stage again."
         )
         raise CheckRefused(message)
-    address = context.values.admin_email
+    return app_id
+
+
+def read_first_admin(context: Context, app_id: str) -> FirstAdmin:
+    """Read Clerk's two lists, and say what they hold for `admin_email` (D204, D223).
+
+    **The one reading `run` and `state` share.** It only reads: two `GET`s, each list once, 500 at
+    most, matched here so that no address is on a command line (D191, 2). A user that holds the
+    address decides; with none, a pending or accepted invitation is the first admin; anything else
+    is neither. It also looks, in the same lists, for the earlier recorded `admin_address`.
+
+    Raises:
+        WaitingOnOwner: Clerk's CLI is not signed in (exit 5).
+        ProviderRefused: Clerk refused, or an answer is not a JSON list.
+    """
+    address = context.values.admin_email.lower()
     # Both lists are read, and checked for being full, before anything is written (D191, 2).
     invitations = _clerk_list(context, app_id, _INVITATIONS_PATH, "invitations")
     users = _clerk_list(context, app_id, _USERS_PATH, "users")
     for entries, what in ((invitations, "invitations"), (users, "users")):
-        if len(entries) < _LIST_LIMIT:
-            continue
-        if record.get(RECORD_INVITATION_SENT) is True:
-            context.out.line(
-                "The first admin's invitation was already sent; Clerk's production instance holds"
-                f" {_LIST_LIMIT} {what} or more, too many to check it against, so it is not sent"
-                " again."
-            )
-            return
-        message = (
-            f"Clerk's production instance holds {_LIST_LIMIT} {what} or more, too many for the"
-            " command to check for the admin's address, so it invites no one and changes no"
-            " user. An instance's Clerk application is its own and new (docs/setup.md"
-            " 1.4): check that the clerk stage recorded this instance's application."
-        )
-        raise CheckRefused(message)
+        if len(entries) >= _LIST_LIMIT:
+            return FirstAdmin(AdminState.FULL, full=what)
+    earlier = _recorded(context, STAGE_NAME, RECORD_ADMIN_ADDRESS)
+    earlier = earlier if earlier is not None and earlier != address else None
+    earlier_user = None if earlier is None else _user_with(users, earlier)
     user = _user_with(users, address)
+    # One user that holds both addresses is the first admin itself: no rights of an earlier admin
+    # are left to take away, and a line that said so would have the owner remove their own.
+    admin = earlier_user is not None and earlier_user is not user and _is_admin(earlier_user)
+    invited = earlier is not None and _held_invitation(invitations, earlier) == "pending"
     if user is not None:
-        _make_admin(context, app_id, user)
-        record[RECORD_ADMIN_ON_EXISTING_USER] = True
-        context.save()
-        return
-    held = _held_invitation(invitations, address)
-    if held is not None:
-        record[RECORD_INVITATION_SENT] = True
-        context.save()
+        state = AdminState.ADMIN if _is_admin(user) else AdminState.USER
+        return FirstAdmin(state, user=user, earlier_admin=admin, earlier_invited=invited)
+    status = _held_invitation(invitations, address)
+    state = {"pending": AdminState.PENDING, "accepted": AdminState.ACCEPTED}.get(
+        str(status), AdminState.NEITHER
+    )
+    return FirstAdmin(state, earlier_admin=admin, earlier_invited=invited)
+
+
+def _record_vouches(context: Context, record: Mapping[str, object]) -> str | None:
+    # Which saved flag may speak for `admin_email` where a list is full, or `None` (D204, D223).
+    # The flags speak only for the recorded `admin_address`; a record with flags and no address
+    # is one from before D223, and keeps D204's answer.
+    recorded = _recorded(context, STAGE_NAME, RECORD_ADMIN_ADDRESS)
+    if recorded is not None and recorded != context.values.admin_email.lower():
+        return None
+    if record.get(RECORD_ADMIN_ON_EXISTING_USER) is True:
+        return RECORD_ADMIN_ON_EXISTING_USER
+    if record.get(RECORD_INVITATION_SENT) is True:
+        return RECORD_INVITATION_SENT
+    return None
+
+
+def _settle(context: Context, record: dict[str, str | int | bool | None], *, user: bool) -> None:
+    """Record that `admin_email` is settled: its address and both flags, in one write (D223).
+
+    **The flags speak only for the recorded `admin_address`**, so a new address writes both anew,
+    the one that does not apply removed, and the saved file never holds the new address beside an
+    old flag. It is called only once the address is settled, never before a write that failed.
+    """
+    record[RECORD_ADMIN_ADDRESS] = context.values.admin_email.lower()
+    kept, dropped = (
+        (RECORD_ADMIN_ON_EXISTING_USER, RECORD_INVITATION_SENT)
+        if user
+        else (RECORD_INVITATION_SENT, RECORD_ADMIN_ON_EXISTING_USER)
+    )
+    record[kept] = True
+    record.pop(dropped, None)
+    context.save()
+
+
+def _earlier_line(context: Context, found: FirstAdmin) -> None:
+    # Said only from the lists, and with no address and no Clerk id (D223).
+    keeps = []
+    if found.earlier_admin:
+        keeps.append("its admin rights")
+    if found.earlier_invited:
+        keeps.append("its pending invitation")
+    if keeps:
         context.out.line(
-            f"Clerk already holds an invitation to the admin's address that is {held}; no other"
+            "The admin_email changed since the first admin was settled. This command makes admins"
+            f" and removes none, so the earlier admin address keeps {' and '.join(keeps)}: take"
+            " that away in Clerk's dashboard, under the production instance's Users."
+        )
+
+
+def _full_refusal(what: str | None) -> str:
+    return (
+        f"Clerk's production instance holds {_LIST_LIMIT} {what} or more, too many for the"
+        " command to check for the admin's address, so it invites no one and changes no"
+        " user. An instance's Clerk application is its own and new (docs/setup.md"
+        " 1.4): check that the clerk stage recorded this instance's application. A saved record"
+        " speaks only for the admin address it recorded, so a changed admin_email is refused too."
+    )
+
+
+def _full_words(context: Context, record: Mapping[str, object], found: FirstAdmin) -> None:
+    # A list came back full: the saved flag that speaks for `admin_email` finishes, or it refuses.
+    flag = _record_vouches(context, record)
+    what = found.full
+    if flag == RECORD_INVITATION_SENT:
+        context.out.line(
+            "The first admin's invitation was already sent; Clerk's production instance holds"
+            f" {_LIST_LIMIT} {what} or more, too many to check it against, so it is not sent"
+            " again."
+        )
+    elif flag == RECORD_ADMIN_ON_EXISTING_USER:
+        context.out.line(
+            "The admin's user was already made an admin; Clerk's production instance holds"
+            f" {_LIST_LIMIT} {what} or more, too many to check it against, so nothing is changed."
+        )
+    else:
+        raise CheckRefused(_full_refusal(what))
+
+
+def _first_admin(context: Context) -> None:
+    """Make `admin_email` the first admin: its user made one, or an invitation sent.
+
+    **Clerk's lists decide, on every run, never a saved flag alone** (D204, D223): see
+    `read_first_admin`. A user that holds the address is made an admin if it is not one; with no
+    user, a pending or accepted invitation means none is sent, an accepted one with a line that no
+    user holds the address now; else one is sent, so that a revoked or expired one is replaced.
+    **The saved flags count only where a list comes back full**, and only for the recorded
+    `admin_address`. **The address is recorded once it is settled** (`_settle`), and when it differs
+    from an earlier one, a line says the earlier one keeps what it holds.
+
+    Raises:
+        CheckRefused: The `clerk` stage has recorded no application, or a list came back full
+            and no saved flag speaks for `admin_email`.
+        WaitingOnOwner: Clerk's CLI is not signed in (exit 5).
+        ProviderRefused: Clerk refused.
+    """
+    record = context.record(STAGE_NAME)
+    app_id = _clerk_app_id(context)
+    found = read_first_admin(context, app_id)
+    if found.state is AdminState.FULL:
+        _full_words(context, record, found)
+        return
+    if found.user is not None:
+        _make_admin(context, app_id, found.user)
+        _settle(context, record, user=True)
+        _earlier_line(context, found)
+        return
+    if found.state is AdminState.PENDING:
+        _settle(context, record, user=False)
+        context.out.line(
+            "Clerk already holds an invitation to the admin's address that is pending; no other"
             " is sent."
         )
+        _earlier_line(context, found)
+        return
+    if found.state is AdminState.ACCEPTED:
+        _settle(context, record, user=False)
+        context.out.line(
+            "Clerk already holds an invitation to the admin's address that was accepted, and no"
+            " user holds that address now; no other is sent. Look at Clerk's dashboard, under the"
+            " production instance's Users."
+        )
+        _earlier_line(context, found)
         return
     # No `redirect_url`: the page it names would have to handle the sign-up, and the web app has
     # none. `ignore_existing`: both lists were just checked here, and Clerk's documentation does
     # not say whether a revoked invitation counts as an existing one (D204).
     body = {
-        "email_address": address,
+        "email_address": context.values.admin_email,
         "public_metadata": {"admin": True},
         "ignore_existing": True,
     }
@@ -927,13 +1096,56 @@ def _first_admin(context: Context) -> None:
         step=STEP_INVITATION,
         stdin=json.dumps(body),
     )
-    record[RECORD_INVITATION_SENT] = True
-    context.save()
+    _settle(context, record, user=False)
     context.out.line(
         "Clerk has sent the admin's address an invitation, as an admin. Before accepting it, set"
         " Clerk's three redirect fallbacks by hand (docs/setup.md 4.1), which bring you to the web"
         " app after sign-up. Then accept it, and sign up with a password."
     )
+    _earlier_line(context, found)
+
+
+# What `status` says of each state; none names an address or a Clerk id (D92, D184, 4). The command
+# lines it could suggest are E0.11-T01-S03's, so these say "run the command again".
+_ADMIN_WORDS = {
+    AdminState.ADMIN: "The first admin is an admin in Clerk.",
+    AdminState.PENDING: "The first admin is invited, and the invitation is pending.",
+    AdminState.ACCEPTED: (
+        "The first admin is invited, and the invitation was accepted, but no user holds that"
+        " address now."
+    ),
+    AdminState.USER: (
+        "A Clerk user holds the admin_email given now, but is no admin yet. Run the command again"
+        " to make it one."
+    ),
+    AdminState.NEITHER: (
+        "The admin_email given now is neither an admin nor invited in Clerk. Run the command"
+        " again to invite it."
+    ),
+}
+
+
+def _admin_report(context: Context, record: Mapping[str, object]) -> tuple[bool, str]:
+    """Read Clerk and say whether the first admin is settled, with the words `status` prints.
+
+    It reads and changes nothing (E0.11-T01-S02): only `read_first_admin`'s two `GET`s.
+
+    Raises:
+        CheckRefused: The `clerk` stage has recorded no application.
+        WaitingOnOwner: Clerk's CLI is not signed in (exit 5).
+        ProviderRefused: Clerk refused.
+    """
+    found = read_first_admin(context, _clerk_app_id(context))
+    if found.state is AdminState.FULL:
+        flag = _record_vouches(context, record)
+        if flag is None:
+            return False, _full_refusal(found.full)
+        did = "invited" if flag == RECORD_INVITATION_SENT else "made an admin"
+        return True, (
+            f"The first admin is {did}, which rests on the saved record: Clerk holds"
+            f" {_LIST_LIMIT} {found.full} or more, too many to check."
+        )
+    return found.done, _ADMIN_WORDS[found.state]
 
 
 def _run_not_done(context: Context, record: Mapping[str, object]) -> str | None:
@@ -959,16 +1171,11 @@ def _rest_not_done(context: Context, record: Mapping[str, object]) -> str | None
             return f"{url} answers {got}, not {wanted}."
     if record.get(RECORD_WEB_WORKER_DEPLOYED) is not True:
         return "The web app's deploy is not recorded yet."
-    if not (
-        record.get(RECORD_INVITATION_SENT) is True
-        or record.get(RECORD_ADMIN_ON_EXISTING_USER) is True
-    ):
-        return "The first admin is neither invited nor made an admin yet."
     return None
 
 
 def _first_not_done(context: Context) -> str | None:
-    """Return what is first not done, in the stage's order, or `None` once it is all done.
+    """Return what is first not done before the first admin, or `None` once all of it is done.
 
     Raises:
         CheckRefused: The fork, a stage's record or the derived variable fails its check.
@@ -996,7 +1203,10 @@ class DeployStage:
         " and wait for SES to verify the domain.\n"
         "Wait for the API to answer 401 and the web app 200.\n"
         "Make admin_email the first admin: its Clerk user made an admin if it has one, else"
-        " invited, unless Clerk holds an invitation for it that is pending or accepted.\n"
+        " invited, unless Clerk holds an invitation for it that is pending or accepted. Clerk's"
+        " lists decide on every run, never a saved flag alone.\n"
+        "A changed admin_email makes the new address the first admin; the earlier admin stays one,"
+        " since the command makes admins and removes none.\n"
         "It needs every other stage done, and acts only as the AWS account the aws stage recorded."
     )
 
@@ -1032,9 +1242,10 @@ class DeployStage:
                 f" answer {API_STATUS} and {web_url(context)} to answer {WEB_STATUS}."
             ),
             (
-                "Make admin_email's Clerk user an admin if Clerk holds one, else invite"
-                " admin_email as an admin, to sign up on Clerk's Account Portal, unless Clerk"
-                " holds an invitation for it that is pending or accepted."
+                "Read Clerk's users and invitations, then make admin_email's Clerk user an admin if"
+                " Clerk holds one, else invite admin_email as an admin, to sign up on Clerk's"
+                " Account Portal, unless Clerk holds an invitation for it that is pending or"
+                " accepted; say so if an earlier admin address keeps its rights."
             ),
         ]
 
@@ -1071,22 +1282,30 @@ class DeployStage:
         _first_admin(context)
 
     def state(self, context: Context) -> StageReport:
-        """Say whether the stage is done, by its record and one read each of the API and the web.
+        """Say whether the stage is done, by its record, the API, the web and Clerk's lists.
 
         The deploy that succeeded MUST have run for the variable derived now: once a stage's
-        record changes, the stage is not done until it deploys the new values. It changes
-        nothing, and waits on nothing.
+        record changes, the stage is not done until it deploys the new values. **The first admin
+        is read from Clerk's lists for the `admin_email` given now** (D223), only once everything
+        before it is done, and a done stage's detail says which is true. It changes nothing,
+        saves nothing, and waits on nothing: its only calls to Clerk are the two `GET`s.
 
         Raises:
-            ProviderRefused: GitHub refused the fork's read.
+            ProviderRefused: GitHub or Clerk refused a read.
+            WaitingOnOwner: Clerk's CLI is not signed in (exit 5).
         """
         try:
             detail = _first_not_done(context)
+            if detail is not None:
+                return self._not_done(detail)
+            # Clerk is read only once everything before it is done, and by reads alone (D223).
+            record = context.saved.stages.get(STAGE_NAME, {})
+            done, words = _admin_report(context, record)
         except CheckRefused as refusal:
-            detail = str(refusal)
-        if detail is not None:
-            return self._not_done(detail)
-        return StageReport(self.name, StageState.DONE)
+            return self._not_done(str(refusal))
+        if done:
+            return StageReport(self.name, StageState.DONE, words)
+        return self._not_done(words)
 
     def _not_done(self, detail: str) -> StageReport:
         return StageReport(self.name, StageState.NOT_DONE, detail)
