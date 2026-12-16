@@ -61,6 +61,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 ORDER = [
+    "check",
     "actions",
     "app-stack",
     "data-table",
@@ -178,7 +179,7 @@ def all_gone(instance: Instance) -> None:
 
 
 def test_a_whole_teardown_runs_every_step_in_order_and_removes_everything(tmp_path: Path) -> None:
-    """Exit 0, the ten steps in section 9's order, and nothing the setup made left."""
+    """Exit 0, the eleven steps, `check` then section 9's order, and nothing the setup made left."""
     instance = whole_instance()
     set_up(tmp_path, instance)
     run = teardown(tmp_path, instance)
@@ -286,7 +287,7 @@ def test_a_run_stopped_half_way_runs_again_to_the_end(tmp_path: Path) -> None:
     first = teardown(tmp_path, instance)
     assert first.code == 4, first.result()  # noqa: PLR2004
     assert first.result()["step"] == "teardown-app-stack"
-    assert first.steps() == ["actions"]
+    assert first.steps() == ["check", "actions"]
     assert "github" not in saved(tmp_path).stages
     assert instance.aws.table is not None
     instance.aws.stacks[APP_STACK].reads_to_delete = 2

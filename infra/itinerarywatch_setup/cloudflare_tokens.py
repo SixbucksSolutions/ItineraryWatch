@@ -738,12 +738,13 @@ class CloudflareSession:
         """Mint one of the command's own tokens, and return its client and when it expires.
 
         Every token of its name is deleted first, this session's own earlier one and an expired
-        one included (D205), so that one of each is live at a time. **A second process for the
-        same domain, such as `status` during a `setup`, deletes the first process's live lookup or
-        setup token when it mints its own**; the first's next call with it is then refused by
-        Cloudflare, and it stops with exit 6. Run the command again: it mints its own anew. The
-        tokens are not minted again on such a refusal, which would have two processes take turns
-        deleting each other's.
+        one included (D205), so that one of each is live at a time. **Each one deleted is said in a
+        line of its own, naming it**, before the caller says the new one is made (E0.11-T01-S03).
+        **A second process for the same domain, such as `status` during a `setup`, deletes the
+        first process's live lookup or setup token when it mints its own**; the first's next call
+        with it is then refused by Cloudflare, and it stops with exit 6. Run the command again: it
+        mints its own anew. The tokens are not minted again on such a refusal, which would have two
+        processes take turns deleting each other's.
 
         Raises:
             CommandError: This is a dry run, which MUST NOT mint (D181).
@@ -753,9 +754,14 @@ class CloudflareSession:
         self._refuse_dry_run(name)
         owner = self.owner()
         account_id = self.account_id()
-        delete_tokens_named(
-            owner, account_id, name, domain=self.domain, step=step, say=self._context.out.line
+        said = self._context.out.line
+        deleted = delete_tokens_named(
+            owner, account_id, name, domain=self.domain, step=step, say=said
         )
+        # One line for each, naming it, before the line that says the new one is made. A token that
+        # expired and could not be deleted has its own line already (D205), so it is not said twice.
+        for _ in range(deleted.deleted):
+            said(f"Deleted an earlier token named {name}.")
         moment = self._moment()
         _, value = mint_token(
             owner, account_id, name, policies, expires_on=expires_on(moment, lifetime), step=step

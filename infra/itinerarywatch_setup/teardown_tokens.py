@@ -13,9 +13,11 @@ E0.10-T03-S02, within D168, D179 (2), D181 and D186:
   line naming it and why, and carries on**; `state()` lists expired tokens too, counts only live
   ones as left, and names an expired one it still sees. **No other token is ever deleted**,
   Terry's own bare names and another domain's included.
-- **It needs the owner's token again** (D168, D220), which only makes and deletes tokens, and
-  takes it from the run's `CloudflareSession`, which refuses one for another account than the
-  recorded one (D223, 1): that account holds none of these tokens, and the step would forget them.
+- **It needs the owner's token** (D168, D220), which only makes and deletes tokens. The teardown's
+  first step, `check` (D223, 4), asked for it and verified it; this step takes it from the run's
+  `CloudflareSession`, which refuses one for another account than the recorded one (D223, 1) even
+  when this step is run alone: that account holds none of these tokens, and the step would forget
+  them. **Every token it deletes is named in a line** (`_deleted`).
   **The owner MUST delete that token once the teardown is done**, and the step says so.
 - **It runs after the account guard** (D168), and **is idempotent**: no token of a name is
   success. **Once they are gone, the `cloudflare` stage's record is removed** (D176).

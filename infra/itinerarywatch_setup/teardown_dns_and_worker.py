@@ -19,8 +19,9 @@ calls, E0.10-T03-S02, within D179 (5), D186 and D190 (1):
 - **What the owner already deleted by hand counts as undone** (D195, 2): a zone that is gone holds
   no records, and the Worker is then looked for in the account the `cloudflare` stage recorded, or
   skipped with a line saying so. **The owner's token MUST be for the recorded account** (D223, 1),
-  which the session refuses otherwise: it sees one account only, and another's holds no such zone.
-  A record or a Worker gone between its read and its delete is
+  which the teardown's first step, `check` (D223, 4), verifies before anything is deleted, and the
+  session refuses otherwise here too, since this step MAY be run alone: it sees one account only,
+  and another's holds no such zone. A record or a Worker gone between its read and its delete is
   gone, not a refusal.
 - **It runs after the account guard** (D168), and **is idempotent**: no record of the command's
   and no Worker is success. **Once both are gone, the `deploy` stage's record is removed** (D176),
@@ -152,6 +153,7 @@ def workers_token_value(
                     owner, account_id, token_id, name, domain=domain, step=WORKER_STEP
                 )
             delete_token(owner, account_id, token_id, name, domain=domain, step=WORKER_STEP)
+            context.out.line(f"Deleted the token {name}, which was not active.")
     if zone is None:
         return None
     token = deploy_tokens(domain)[1]
@@ -184,9 +186,9 @@ class DnsAndWorkerStep:
         return [
             "Check that the AWS account is the one the saved file records.",
             (
-                "Ask again for a Cloudflare token from the dashboard,"
-                f" {CLOUDFLARE_OWNER_TOKEN}, and check that it is active and for the account the"
-                " saved file records."
+                "Use the Cloudflare token the `check` step asked for and verified: "
+                f"{CLOUDFLARE_OWNER_TOKEN}, active and for the account the saved file records."
+                " Run alone, this step asks for it."
             ),
             (
                 f"Delete every DNS record of the zone {domain} whose comment is exactly"

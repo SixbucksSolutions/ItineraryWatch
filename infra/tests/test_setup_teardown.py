@@ -36,6 +36,7 @@ from itinerarywatch_setup.teardown_app_stack import APP_STACK_LIMIT
 from itinerarywatch_setup.teardown_app_stack import STEP as APP_STACK_STEP
 from itinerarywatch_setup.teardown_bootstrap import STEP as BOOTSTRAP
 from itinerarywatch_setup.teardown_certificate_and_address import STEP as CERTIFICATE
+from itinerarywatch_setup.teardown_check import STEP as CHECK
 from itinerarywatch_setup.teardown_clerk_application import STEP as CLERK_APPLICATION
 from itinerarywatch_setup.teardown_data_table import STEP as DATA_TABLE
 from itinerarywatch_setup.teardown_deploy_role_stack import STEP as DEPLOY_ROLE
@@ -93,6 +94,7 @@ if TYPE_CHECKING:
     from itinerarywatch_setup.stages import Context, TeardownStep
 
 ORDER = (
+    "check",
     "actions",
     "app-stack",
     "data-table",
@@ -105,6 +107,7 @@ ORDER = (
     "clerk-application",
 )
 ALL_STEPS: tuple[TeardownStep, ...] = (
+    CHECK,
     ACTIONS,
     APP_STACK_STEP,
     DATA_TABLE,
@@ -160,7 +163,7 @@ def nothing_changed(instance: Instance) -> None:
 
 
 def test_every_step_is_built_named_and_in_section_9s_order() -> None:
-    """The ten steps, each a module of its own, in v0.9's section 9 order (the epic)."""
+    """The eleven steps, each a module: `check`, then v0.9's section 9 order (D223, 4)."""
     steps = default_teardown_steps()
     assert [step.name for step in steps] == list(ORDER)
     assert not any(isinstance(step, NotBuiltTeardownStep) for step in steps)
@@ -270,6 +273,11 @@ def test_every_state_says_not_done_on_a_whole_instance(tmp_path: Path, step: Tea
     """Before the teardown each step's state names what is still there, and changes nothing."""
     instance = whole_instance()
     found = step.state(instance.context(tmp_path))
+    if step.name == "check":
+        # It deletes nothing, so nothing is left for it to name: it is done while the guard passes.
+        assert found.state == StageState.DONE, found
+        nothing_changed(instance)
+        return
     assert found.state == StageState.NOT_DONE, found
     if step.name == "dns-and-worker":
         assert WORKER in found.detail
@@ -1200,13 +1208,13 @@ def test_the_aws_record_goes_with_the_certificates_validation_record(tmp_path: P
     assert context.saved.account_id == ACCOUNT
 
 
-def test_only_dns_and_worker_asks_for_the_cloudflare_token_again(tmp_path: Path) -> None:
-    """The first step that needs the owner's token says it will be asked for again."""
+def test_only_check_asks_for_the_cloudflare_token(tmp_path: Path) -> None:
+    """Only `check`, the first step, asks for the owner's token (D223, 4); the others use it."""
     context = whole_instance().context(tmp_path)
     asking = [
         step.name for step in ALL_STEPS if any("token from" in line for line in step.plan(context))
     ]
-    assert asking == ["dns-and-worker"]
+    assert asking == ["check"]
 
 
 def test_the_refusal_with_no_account_names_the_tokens_step_by_hand(tmp_path: Path) -> None:

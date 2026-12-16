@@ -1527,21 +1527,26 @@ is its design, and [docs/setup.md](../docs/setup.md) the owner's guide to runnin
   and removes none, and a line says so, from the lists, naming no address. **No Clerk id and no
   address is printed, and the address is never on a command line** (D92, D184, D191).
 - **`teardown`** (`itinerarywatch_setup/teardown_*.py`, E0.10-T03-S02) undoes the setup in
-  [docs/setup-by-hand.md](../docs/setup-by-hand.md) section 9's order, one module a step: Actions
-  off on the fork; the application stack, deleted and waited on with no fallback (D162), then the
-  log groups named for its resources (D192); the data table; the certificate the `aws` stage
-  recorded and every address identity the `ses` stage recorded making; the deploy-role stack; the
-  bootstrap, its bucket emptied; the three policies; the DNS records carrying the command's mark and
-  this instance's Worker (D179, 5), deleted with the deploy's own Workers token, rolled or made
-  again (D190); this domain's four tokens, which needs the owner's token again;
-  and the Clerk application the `clerk` stage recorded. **Every step runs the `aws` stage's account
-  guard first, and refuses a saved file with no account** (D168); every delete is idempotent, so a
-  stopped run is run again. **The data table goes when it holds no item, or with `--delete-data`**;
-  otherwise it is left as it is, the later steps run, and the teardown ends with exit 3 (D190). What
-  the owner already deleted by hand, such as the fork or the zone, counts as undone (D195). Each
-  stage's record is removed once it is undone (D176); the account's id is kept, so the domain is set
-  up in another account only once the saved file is moved aside (D190). The fork and the AWS account
-  stay by hand, as [docs/setup.md](../docs/setup.md) 5.3 has them.
+  [docs/setup-by-hand.md](../docs/setup-by-hand.md) section 9's order, one module a step, eleven in
+  all. **The first, `check` (D223, 4), changes nothing**: it runs the `aws` stage's account guard,
+  then asks for the owner's Cloudflare token and verifies it through the run's one
+  `CloudflareSession`, so that a wrong token stops the teardown with nothing gone, a teardown
+  refused whole asks for none, and the later steps use that token and do not ask again. It is the
+  teardown's own step, and not `setup`'s `check` stage. Then: Actions off on the fork; the
+  application stack, deleted and waited on with no fallback (D162), then the log groups named for
+  its resources (D192); the data table; the certificate the `aws` stage recorded and every address
+  identity the `ses` stage recorded making; the deploy-role stack; the bootstrap, its bucket
+  emptied; the three policies; the DNS records carrying the command's mark and this instance's
+  Worker (D179, 5), deleted with the deploy's own Workers token, rolled or made again (D190); this
+  domain's four tokens, each named in a line when it goes; and the Clerk application the `clerk`
+  stage recorded. **Every step runs the `aws` stage's account guard first, and refuses a saved file
+  with no account** (D168); every delete is idempotent, so a stopped run is run again. **The data
+  table goes when it holds no item, or with `--delete-data`**; otherwise it is left as it is, the
+  later steps run, and the teardown ends with exit 3 (D190). What the owner already deleted by hand,
+  such as the fork or the zone, counts as undone (D195). Each stage's record is removed once it is
+  undone (D176); the account's id is kept, so the domain is set up in another account only once the
+  saved file is moved aside (D190). The fork and the AWS account stay by hand, as
+  [docs/setup.md](../docs/setup.md) 5.3 has them.
 - **API Gateway's service-linked role, `AWSServiceRoleForAPIGateway`, is left by `teardown`, and its
   `policies` step says so** in its plan and in its run, once (D160, E0.11-T01-S03): the role is
   free, another API in the account MAY use it, and closing the account ends it.

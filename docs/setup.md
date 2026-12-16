@@ -259,6 +259,12 @@ value is ever shown.
    - **You need the right to make it**: Cloudflare's page says that making an Account API token
      takes "API Token Provisioning capabilities or Super Administrator status" in the account, and
      that a member may grant only what they hold themselves.
+   - **An earlier token of yours MAY be rolled in the dashboard instead of made anew**, where its
+     expiry still covers the run: a roll gives it a new value, and Cloudflare stops the old value
+     working (the probe saw the old one refused 5 seconds later,
+     [`docs/research/cloudflare-tokens.md`](research/cloudflare-tokens.md)). v0.10's walk found
+     rolling quicker than deleting the token and making another. Find it in the same Account API
+     tokens list as above.
 2. **Give it to the command in the environment variable `ITINERARYWATCH_CLOUDFLARE_TOKEN`, or at
    the command's hidden prompt**, `Cloudflare token (an Account API token holding only Account API
    Tokens, Edit):`, which it shows when the variable is not set. **It MUST NOT be given as a flag or
@@ -276,7 +282,8 @@ value is ever shown.
    ```
 
 3. **Check**: the command checks the token before it uses it for anything else, in every run that
-   needs it, and stops at a wrong one (D221, D223, D224):
+   needs it, and stops at a wrong one (D221, D223, D224). **The teardown's first step, `check`,
+   asks for the token and checks it before it deletes anything** (section 5.1):
 
    | The token | The command stops with |
    | --- | --- |
@@ -414,13 +421,20 @@ uv run itinerarywatch setup --values ~/itinerarywatch-values.json
 
 | Stage | What it does | What it MAY ask of you |
 | --- | --- | --- |
-| `check` | Looks for `aws`, `gh` and `node`, then runs every other stage's own checks: the sign-ins, the Cloudflare token, the AWS account and its Lambda limit, the zone, the fork and the Worker's name. It changes nothing but minting a read-only Cloudflare token for 15 minutes (D181) | Any sign-in, a missing tool, the Lambda limit (section 3.2) |
+| `check` | Looks for `aws`, `gh` and `node`, then runs every other stage's own checks: the sign-ins, the Cloudflare token, the AWS account and its Lambda limit, the zone, the fork and the Worker's name. It changes nothing but minting a read-only Cloudflare token for 15 minutes (D181), after deleting each earlier one of its name, each said in a line (below) | Any sign-in, a missing tool, the Lambda limit (section 3.2) |
 | `cloudflare` | Finds the zone by name and its account; mints the deploy's two tokens, `itinerarywatch-dns example.com` and `itinerarywatch-workers example.com`, once each, and puts them into the fork's secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_WORKERS_TOKEN`, with `CLOUDFLARE_ACCOUNT_ID` | Deleting the token you made (section 1.7) once the whole setup is done |
 | `aws` | Records the account; creates the three scoped policies from `infra/policies/`, rendered for the region and the qualifier; bootstraps the region; deploys the deploy-role stack; makes API Gateway's service-linked role; requests the API's certificate, writes its validation record and waits for it to be issued | Nothing, past the Lambda limit |
 | `github` | Switches the fork's Actions and workflows on, makes its OIDC subject the immutable one and checks that it equals the deploy role's, case for case, and sets the secrets `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` | The Actions tab's button (section 1.5) |
 | `clerk` | Makes or finds the application `ItineraryWatch example.com` and its production instance on the domain; patches its configuration at once (email and password sign-in, invite-only sign-up, the session token's claims, D183); writes Clerk's DNS records; waits up to 20 minutes for its DNS, certificates and mail; records its four values | Its sign-in, "Deploy certificates", and the redirect fallbacks (section 4.1) |
 | `ses` | Makes `admin_email`, lower-cased, an SES identity, which SES emails a link to; **a changed `admin_email` is made an identity too, and every one the command made is recorded**, so that the teardown deletes the earlier one as well (section 2.1) | Clicking SES's link (section 3.2) |
 | `deploy` | Sets `ITINERARYWATCH_INSTANCE` on the fork, checked as the deploy checks it; starts `deploy.yml` on `main` and watches it, up to 45 minutes; writes SES's three DKIM records, and `_dmarc` if the zone has none, and waits up to 30 minutes for SES; waits for the API to answer 401 and the web app 200; then makes `admin_email` the first admin: **Clerk's lists decide on every run**, never a saved flag alone (D204, D223), so a user holding the address is made an admin, a pending or accepted invitation is left, and otherwise the address is invited in Clerk with the admin's metadata, which replaces one revoked or expired (D191). It records the address it settled, and says if an earlier admin address keeps its rights (section 2.1) | Setting the redirect fallbacks, then accepting the invitation (sections 4.1 and 4.2) |
+
+**Each earlier token of the domain's own that the command deletes while it makes its own** (its
+`itinerarywatch-lookup` and `itinerarywatch-setup` tokens, which `check`, `status` and the DNS
+writer make) **is said in a line of its own, before the line that says the new one is made**:
+`Deleted an earlier token named itinerarywatch-lookup example.com.` An expired one Cloudflare would
+not delete has its own line, and is not said twice. The teardown names the tokens it deletes the
+same way (section 5.1).
 
 **Every DNS record the command writes is DNS only and carries the comment `itinerarywatch
 example.com`**, and it never changes or deletes a record without that comment (D186). **It prints
@@ -431,7 +445,8 @@ own terminal, where its checks need you to compare them.
 
 - **`uv run itinerarywatch status --values <file>`** runs `check`, then reads every stage and says
   of each `done`, `not done` or `unknown`, with what is left. It changes nothing but `check`'s
-  read-only Cloudflare token for 15 minutes (D181), and saves nothing. **For `deploy` it reads
+  read-only Cloudflare token for 15 minutes (D181), which it makes after deleting each earlier one
+  of its name, each said in a line (section 2.3), and saves nothing. **For `deploy` it reads
   Clerk's users and invitations**, and says which is true of the `admin_email` given now: an admin,
   invited with the invitation pending or accepted, a user that is no admin yet, or none of these.
   In the last two, run the command again.
@@ -673,7 +688,8 @@ fork's version when a merge from upstream conflicts.
 **`teardown` removes what `setup` made, but the fork and the AWS account**, which stay by hand
 (section 5.3). **The data table's history is deleted with it only as section 5.2 says, and cannot be
 brought back.** Make the command's Cloudflare token again, in the same Cloudflare account (section
-1.7), and sign in to `aws`, `gh` and Clerk (section 1.6).
+1.7), or roll the old one there if its expiry still covers the run, and sign in to `aws`, `gh` and
+Clerk (section 1.6).
 
 **First, check that no deploy of the fork is running.** A sync of the fork, such as section 1.5's
 "Sync fork", pushes to `main` and starts a deploy; a teardown that runs during one stops at the
@@ -693,11 +709,12 @@ Then, from `infra/` of the fork's clone, PowerShell and bash:
 uv run itinerarywatch teardown --domain example.com
 ```
 
-**The other values come from the saved file.** It runs these steps in order, each idempotent and
-each after the account guard, which refuses any account but the one the saved file records:
+**The other values come from the saved file.** It runs these eleven steps in order, each idempotent
+and each after the account guard, which refuses any account but the one the saved file records:
 
 | Step | What it deletes |
 | --- | --- |
+| `check` | Nothing: the AWS account guard, then the Cloudflare token asked for and verified (section 1.7), so that a wrong token stops the teardown before anything is gone. **It is the teardown's own step**, and not the `check` stage of `setup` (section 2.3) |
 | `actions` | Switches the fork's Actions off, so that nothing deploys while the rest runs |
 | `app-stack` | The application stack, then the log groups its functions left |
 | `data-table` | The data table, as section 5.2 says |
@@ -716,7 +733,15 @@ each after the account guard, which refuses any account but the one the saved fi
 - **With no AWS account in the saved file, it refuses whole, with exit 3**, and deletes nothing
   (D192): anything the `cloudflare` stage made before the `aws` stage recorded the account is
   deleted by hand (section 5.3).
-- **`--dry-run` prints each step's plan**, and changes nothing.
+- **The Cloudflare token is asked for first, by `check`**, at the hidden prompt or in
+  `ITINERARYWATCH_CLOUDFLARE_TOKEN` (section 1.7), and verified there: **a wrong one stops the
+  teardown with exit 3 and nothing deleted or switched off**, in any of the ways section 1.7's
+  table gives. The later steps use that one token and do not ask again. **A teardown refused for
+  want of a recorded AWS account asks for none.**
+- **It names every token it deletes**: each of the domain's four, and the Workers token it deletes
+  because it is not active. An earlier token of the command's own that it deletes while it makes
+  another is named in a line too (section 2.3).
+- **`--dry-run` prints each step's plan**, and changes nothing; it asks for no token.
 
 ### 5.2 The data table and `--delete-data`
 

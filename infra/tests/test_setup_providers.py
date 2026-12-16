@@ -270,8 +270,8 @@ def test_a_teardown_step_is_found_by_its_modules_name(monkeypatch: pytest.Monkey
     module.STEP = step  # type: ignore[attr-defined]  # A module made in the test.
     monkeypatch.setitem(sys.modules, "itinerarywatch_setup.teardown_app_stack", module)
     steps = default_teardown_steps()
-    assert [each.name for each in steps][1] == "app-stack"
-    assert steps[1] is step
+    assert [each.name for each in steps][2] == "app-stack"
+    assert steps[2] is step
 
 
 def test_ids_a_stage_stored_before_it_stopped_are_saved(tmp_path: Path) -> None:
