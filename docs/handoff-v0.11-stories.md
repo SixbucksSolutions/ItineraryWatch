@@ -24,9 +24,13 @@ RFC 2119 keywords; the capitals are load-bearing.
    and given to the dev lead at its start.
 2. **AWS raises the limit**, which took 6 hours 13 minutes in v0.10's walk, and Terry says so.
 3. **Terry says to start T02.**
-4. **Ask the keeper for T02's plan lease, and wait for its go-ahead** before starting the dev lead
-   (D222, D227). If that takes releasing the architect's own lease, bring this file up to date and
-   push it first (D80). Then check the dev lead's model and effort (D94).
+4. **The leases, in the order agreed with the keeper on 2026-12-16** (D80), since it expects T02's
+   plan to need size `m`, which is refused while the architect's `s` lease is live:
+   1. The architect brings this file up to date, pushes it, and ends its turn.
+   2. The keeper tells the architect, then releases the `s` lease, which restarts the host.
+   3. The keeper takes T02's plan lease, then the architect's `s` lease again.
+   4. The keeper resumes the architect with its go-ahead. **Only then is the dev lead started**
+      (D222, D227), from the brief, and its model and effort checked (D94).
 
 ## Start here
 
