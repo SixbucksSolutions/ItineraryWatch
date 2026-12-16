@@ -4575,3 +4575,33 @@ and **Terry has not yet clicked through the mock or chosen the look** (D207).
   clickable mock". Its source, notes, rulings and checks are on the host, in
   `/home/ubuntu/.cache/itinerarywatch-mock/` (`final/`, `rulings.md`), and are not committed (D208).
 - **Untested**: real phones, screen readers, and any browser but Chromium.
+
+## D210: Terry's walk through the mock, the first five checks
+
+**Terry, 2026-12-15**, clicking through the mock of D209, one check a turn. **They have not yet
+chosen the look** (D207).
+
+- **The reader v0.12 is designed for uses a PC only**: "He's 87 and pure PC on big screens", on "27
+  inch 2K/1440p monitors at arm distance for a 6 foot tall male". Of text size: "he is good with 12
+  point but 14 is some better". Terry is the only user on a phone, and the phone's layout MUST stay
+  sound.
+- **On a 2560-pixel-wide window the main text is about 24.7px and nothing is under 21px** (the
+  architect's numbers), which is at least a printed 14 point on that screen. Type, spacing and page
+  width grow together past about 2275 pixels of width. The mock's round 1 kept its text at 20px on
+  every PC, by a fault that its check now looks for.
+- **"Was" and "Now" on a sailing's page are clear** (Terry: "Yes, it's clear").
+- **News stays yellow for 7 days** (Terry: "7 days").
+- **An admin MUST be able to make a watch for another user who is not an admin.** Terry, on whether
+  their dad could make one alone: "He can probably do it, but allow an admin (meaning me) to add one
+  for anothe non-admin user". The architect's reading of it, which the mock's next round shows:
+  - **The watch is the other user's**: it is in their watches, its emails go to them, and they can
+    change or remove it.
+  - **It starts from `/admin`**, with the same form and a choice of the person by email address, and
+    nobody chosen at first. A person can be chosen once they have signed in, since ItineraryWatch has
+    no record of them before that.
+  - **This changes D147, 1 and 2, for this alone**: an admin now sees the other users' addresses,
+    where `/admin` was to show no address. Whether an admin also sees, changes or removes another
+    user's watches is Terry's to say, and until they do, an admin MUST NOT.
+  - **v0.12's stories MUST include its API and the privacy policy's wording**, which says today that
+    other users cannot see an account. The API MUST refuse it to anyone but an admin, with the one
+    404 (D113).
