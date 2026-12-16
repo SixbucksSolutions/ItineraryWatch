@@ -8,8 +8,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 > Where this file and those or [decisions.md](decisions.md) disagree, they win, and the
 > disagreement is a bug to fix here.
 >
-> **Update, 2026-12-16 (D215): v0.12 waits for v0.11.** Terry finishes v0.10's walk, then v0.11
-> "Loose ends" (card #114, D206) is laid out with them, and this file is followed after that. **An
+> **Update, 2026-12-16 (D215): v0.12 waits for v0.11.** v0.10 is accepted (D217), v0.11
+> "Loose ends" (card #114, D206) comes next, and this file is followed after that. **An
 > architect MUST NOT start "Start here" below until v0.11 is done or Terry says otherwise.**
 
 ## Start here
@@ -90,17 +90,6 @@ In this order, one a turn, each with your recommendation:
    since Clerk's documentation does not list it (D208).
 5. **The demo.** The architect's leaning: Terry opens the real app on a 27-inch 1440p screen, goes
    from home to a changed sailing and back, and acts as a second user to add a watch.
-
-## Beside it: v0.10's end, on 2026-12-16
-
-Unchanged from [handoff-v0.10-to-v0.12.md](handoff-v0.10-to-v0.12.md), "v0.10: what is left":
-
-- **T04's plan lease runs to 12:44am EST on 2026-12-17**, taken at about 12:45pm on 2026-12-16.
-- **The scheduled check is at about 4:00am EST**, looked at about 5:00am, then the teardown and the
-  walk's record, in the dev lead's own session (`local_4cb158aa-4b4a-4604-9378-e92161bb8f29`).
-- **The architect merges and records** as that section says. T04 and v0.10 end only on Terry's word.
-
-**v0.11 is laid out next, once the walk is done** (D215).
 
 ## The host
 

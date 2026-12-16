@@ -4710,7 +4710,7 @@ wait for it.
 
 ## D217: v0.10 is accepted
 
-**Terry, 2026-12-16 at about 2:15pm EST**: "Acceptance is done in localswim". They completed
+**Terry, 2026-12-16 at about 1:55pm EST**: "Acceptance is done in localswim". They completed
 v0.10's epic card #104 and its twelve story cards themselves.
 
 - **v0.10 "Setup in one command" is accepted as D216 describes it**: the setup's time target missed,

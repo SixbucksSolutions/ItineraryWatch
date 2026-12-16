@@ -102,6 +102,9 @@ block.** It runs beside the mock, in its dev lead's own session; the architect's
 
 ## v0.11: parked, with nothing to do yet
 
+**Update, 2026-12-16: v0.11 is next, and [handoff-v0.11-stories.md](handoff-v0.11-stories.md)
+replaces this section** (D215).
+
 **"Loose ends", epic card #114, in Backlog** (D206). It MUST NOT be laid out or started until Terry
 says so. Its four items are whole in the card:
 
