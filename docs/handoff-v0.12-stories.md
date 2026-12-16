@@ -7,6 +7,10 @@ RFC 2119 keywords; the capitals are load-bearing.
 > [AGENTS.md](../AGENTS.md) and the first block of [handoff-architect.md](handoff-architect.md).
 > Where this file and those or [decisions.md](decisions.md) disagree, they win, and the
 > disagreement is a bug to fix here.
+>
+> **Update, 2026-12-16 (D215): v0.12 waits for v0.11.** Terry finishes v0.10's walk, then v0.11
+> "Loose ends" (card #114, D206) is laid out with them, and this file is followed after that. **An
+> architect MUST NOT start "Start here" below until v0.11 is done or Terry says otherwise.**
 
 ## Start here
 
@@ -78,8 +82,7 @@ Each item is agreed unless it says otherwise; the split into stories is yours.
 
 In this order, one a turn, each with your recommendation:
 
-1. **Does v0.12 go before v0.11?** D42 has the epics built in order, and v0.11 "Loose ends" is parked.
-   Nothing in v0.11 is known to block v0.12.
+1. **Answered: v0.11 goes first** (D215).
 2. **What ends acting as another user, besides the bar's button and signing out?** The architect's
    leaning: closing the tab, so that a new visit always starts as Terry.
 3. **Do the daily emails get the new look in v0.12, or stay as they are?**
@@ -92,19 +95,15 @@ In this order, one a turn, each with your recommendation:
 
 Unchanged from [handoff-v0.10-to-v0.12.md](handoff-v0.10-to-v0.12.md), "v0.10: what is left":
 
-- **T04's plan lease ends at 3:24am EST**, and Terry needs a new one from the keeper in the morning.
+- **T04's plan lease runs to 12:44am EST on 2026-12-17**, taken at about 12:45pm on 2026-12-16.
 - **The scheduled check is at about 4:00am EST**, looked at about 5:00am, then the teardown and the
   walk's record, in the dev lead's own session (`local_4cb158aa-4b4a-4604-9378-e92161bb8f29`).
 - **The architect merges and records** as that section says. T04 and v0.10 end only on Terry's word.
 
-**v0.11 stays parked** until Terry says otherwise.
+**v0.11 is laid out next, once the walk is done** (D215).
 
 ## The host
 
-- **Terry shut the host down for the night on 2026-12-15, at about 11:30pm EST**, with everything
-  pushed, no pull request open and nothing left running. The v0.10 check at about 4:00am EST runs in
-  Terry's AWS account and does not need the host.
-- **In the morning the keeper MUST check which leases are still live** (`agentspace lease` on the
-  laptop) and take what is missing: the architect's `s` lease, which was to run to 3:24pm EST on
-  2026-12-16, and a new T04 plan lease for the walk's end. A live lease is what starts the host.
+- **The host is up again since about 12:45pm EST on 2026-12-16.** The architect's `s` lease runs to
+  12:44pm EST on 2026-12-17; ask the keeper to renew it before then if it is still needed.
 - **The mock's source is on the host's disk only.** The published page is its other copy.

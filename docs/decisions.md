@@ -4677,3 +4677,13 @@ nothing else in D212.**
   wrong click costs nothing. This part is the architect's, not Terry's words.
 - **Terry approved it in the mock the same day**: "dropdown is perfect". The click-through D213 asks
   for is done, and the whole mock is now the look's reference for v0.12.
+
+## D215: v0.11 comes next, after v0.10's walk and before v0.12
+
+**Terry, 2026-12-16**: "Let's do 0.10 walk then dig into 0.11". The epics go on in order (D42):
+v0.10's walk ends first, then v0.11 "Loose ends" (D206) is laid out with Terry, and v0.12's stories
+wait for it.
+
+- **v0.11's stories, demo and cap are laid out only once v0.10's walk is done**, and it MUST NOT
+  start until Terry approves them (D42, D206).
+- **v0.12 is no longer ahead of v0.11**: only its mock was (D207), and the mock is settled (D214).
