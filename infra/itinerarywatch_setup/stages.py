@@ -91,6 +91,9 @@ class Context:
             `lookup.py`'s convention.
         deferred: The refusals a teardown step leaves for the end of the run, so that the steps
             after it still run (D190): `run_teardown` raises the first once every step has run.
+        data_table_kept: Whether the `data-table` step left the table as it is, for the items it
+            holds, in this run. The `tokens` step says so in its last word: the `--delete-data`
+            run to come needs the owner's Cloudflare token again.
     """
 
     values: OwnerValues
@@ -104,6 +107,7 @@ class Context:
     monotonic: Callable[[], float] = time.monotonic
     dns_writer_factory: DnsWriterFactory | None = None
     deferred: list[CommandError] = field(default_factory=list)
+    data_table_kept: bool = False
     _dns_writer: DnsWriter | None = field(default=None, init=False, repr=False)
 
     def save(self) -> None:

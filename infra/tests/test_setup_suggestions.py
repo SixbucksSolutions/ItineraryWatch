@@ -42,6 +42,7 @@ from itinerarywatch_setup.values import (
     check_locked,
     read_values_file,
     resolve_values,
+    setup_command,
 )
 from tests.setup_rig import DOMAIN, REQUIRED_FLAGS, hide_other_stages, owner_values
 from tests.suggestion_finder import (
@@ -231,17 +232,36 @@ def test_every_command_the_package_builds_names_a_real_subcommand_and_stage() ->
     seen = 0
     for path in sorted(PACKAGE.glob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not isinstance(node, ast.Call) or ast.unparse(node.func) not in {
-                "command",
-                "suggest.command",
-            }:
+            if not isinstance(node, ast.Call):
                 continue
-            words = [a.value for a in node.args if isinstance(a, ast.Constant)]
-            if words:
+            name = ast.unparse(node.func)
+            if name in {"setup_command", "values.setup_command"}:
+                # `setup_command(values, saved, stage)`: the stage is the third, when it is given.
+                stage = node.args[2:3]
+                words = [a.value for a in stage if isinstance(a, ast.Constant)]
+                assert set(words) <= stages, f"{path.name}:{node.lineno}"
                 seen += 1
-                assert words[0] in SUBCOMMANDS, f"{path.name}:{node.lineno}"
-                assert set(words[1:]) <= stages, f"{path.name}:{node.lineno}"
+            elif name in {"command", "suggest.command"}:
+                words = [a.value for a in node.args if isinstance(a, ast.Constant)]
+                if words:
+                    seen += 1
+                    assert words[0] in SUBCOMMANDS, f"{path.name}:{node.lineno}"
+                    assert set(words[1:]) <= stages, f"{path.name}:{node.lineno}"
     assert seen > 10  # noqa: PLR2004 - It is pointed at the package.
+
+
+def test_no_stage_builds_a_setup_command_but_through_the_one_helper() -> None:
+    """A `setup` built with `suggest.command` outside `values.py` would lack what `status` lacks."""
+    own = [
+        f"{path.name}:{node.lineno}"
+        for path in sorted(PACKAGE.glob("*.py"))
+        if path.name not in {"values.py", "suggest.py"}
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call) and ast.unparse(node.func) in {"command", "suggest.command"}
+        for word in (*node.args[:1], *(k.value for k in node.keywords if k.arg == "subcommand"))
+        if isinstance(word, ast.Constant) and word.value == "setup"
+    ]
+    assert own == []
 
 
 def test_the_finder_finds_what_the_package_held_before_this_story() -> None:
@@ -250,11 +270,15 @@ def test_the_finder_finds_what_the_package_held_before_this_story() -> None:
         (PACKAGE / "stage_github.py")
         .read_text(encoding="utf-8")
         .replace(
-            'suggest.command("setup", "github", domain=domain)',
+            'setup_command(context.values, context.saved, "github")',
             '"itinerarywatch setup github"',
         )
     )
     assert any(o.command.endswith("setup github") for o in find_in_source(wrong, "stage_github.py"))
+    # And the unmodified source holds none.
+    assert not find_in_source(
+        (PACKAGE / "stage_github.py").read_text(encoding="utf-8"), "stage_github.py"
+    )
 
 
 # ---- The helper's commands ---------------------------------------------------------------------
@@ -331,6 +355,23 @@ def test_a_value_a_shell_would_split_is_quoted_and_comes_back_whole() -> None:
     for word in ("one,two", "@name"):
         assert suggest.quoted(word) == f"'{word}'"
     assert "'" not in suggest.command("setup", domain=DOMAIN)
+
+
+@pytest.mark.parametrize(
+    "profile", ["-work", "--domain", "-1", "- a b", "my profile", "o'neil", "a=b", "one,two", "$x"]
+)
+@pytest.mark.parametrize("saved", [{}, {"aws_profile": "earlier", "sender_name": "digest"}])
+def test_a_setup_gives_back_every_value_whatever_the_profile_is_called(
+    profile: str, saved: dict[str, str | None]
+) -> None:
+    """Parsed and resolved, it is what was given: a value that looks like a flag, and a default."""
+    given = owner_values(aws_profile=profile, sender_name="summaries")
+    command = setup_command(given, SavedState(values=saved), "aws")
+    _, args = _parse(f"{command} --admin-email {given.admin_email}")
+    assert _resolved(args, saved) == given
+    # A default is a flag only where the saved file holds another value.
+    assert ("--sender-name summaries" in command) is ("sender_name" in saved)
+    assert "--check-time" not in command
 
 
 def test_the_data_tables_refusal_and_the_waits_carry_the_domain_and_the_flag() -> None:

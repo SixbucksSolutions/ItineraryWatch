@@ -11,12 +11,16 @@ program suggests is complete", D220).
 - **The other values come from the saved file**, which every `setup` and `teardown` writes before
   its first stage runs (D175), so a command needs `--domain`, which names that file, and a value
   only where the saved file does not hold what the command needs: after a run that saved nothing,
-  which is `status` and one a locked value refused, `values.unsaved_values` gives them.
+  which is `status` (whose saved file MAY be absent, and then holds none) and one a locked value
+  refused, `values.unsaved_values` gives them. **A stage suggests a `setup` only through
+  `values.setup_command`**, which adds them, and says `values.unsaved_address`'s words after it.
 - **No domain is known** for `values --skeleton` and for help, so those are complete without one.
 - **A value is quoted when a shell MAY split or expand it**, with single quotes, which PowerShell
   and bash both read as they are: a comma or a leading `@` too, which bash passes and PowerShell
   does not. A single quote inside a value is escaped as bash reads it, not PowerShell; only an AWS
   profile's name could hold one.
+- **A value that starts with a dash is joined to its flag with an equals sign**: after a space, the
+  parser reads it as a flag of its own.
 - **The grammar's words are not quoted**: a subcommand, a stage and a placeholder such as
   `<command>` are the program's own, and a placeholder is written as it is for the owner to
   replace.
@@ -85,6 +89,8 @@ def command(
     if domain is not None:
         words += [DOMAIN_FLAG, quoted(domain)]
     for key, value in (values or {}).items():
-        words += [value_flag(key), quoted(value)]
+        flag, word = value_flag(key), quoted(value)
+        # After a space, the parser would read a value such as `-work` as a flag of its own.
+        words += [f"{flag}={word}"] if value.startswith("-") else [flag, word]
     words.extend(flags)
     return " ".join(words)

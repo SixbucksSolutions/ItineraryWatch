@@ -454,7 +454,10 @@ def _context(
         flags, file_values, saved.values if saved is not None else None, world.environ
     )
     if saved is None:
-        saved = SavedState(values=values.to_json())
+        # No saved file: it holds no value, which `setup` and `teardown` record before any stage
+        # runs. A run that saves nothing, `status`, then suggests commands that carry the values
+        # it was given (`values.unsaved_values`).
+        saved = SavedState(values={})
     providers = Providers(
         aws=Aws(values.aws_profile, values.aws_region, world.aws_session_factory or Session),
         gh=Gh(world.runner),

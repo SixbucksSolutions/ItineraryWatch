@@ -307,7 +307,8 @@ value is ever shown.
    holds it can make a token with other permissions in the account, ones it does not hold itself
    ([`docs/research/cloudflare-tokens.md`](research/cloudflare-tokens.md)). The command says so when
    its `cloudflare` stage is done. **The teardown needs one again** (section 5.1), made the same
-   way and deleted after it.
+   way and deleted after it, **except that a teardown which keeps the data table needs the token
+   again for the `--delete-data` run** (section 5.2): keep it, or roll it, until that run is done.
 
 ### 1.8 What each account costs
 
@@ -749,6 +750,10 @@ and each after the account guard, which refuses any account but the one the save
   complete teardown, there is none to compare the token's with, and the step says so. The later
   steps use that one token and do not ask again. **A teardown refused for want of a recorded AWS
   account asks for none.**
+- **The `tokens` step ends with what to do with the token you made**: delete it (section 5.3). **If
+  the `data-table` step kept the table in this run, it says instead, in one line, to keep that token,
+  or roll it, until the `--delete-data` run is done** (section 5.2), since that run asks for one
+  again, **and then to delete it**. `--dry-run` cannot know the table's items, and gives both.
 - **It names every token it deletes**: each of the domain's four, and the Workers token it deletes
   because it is not active. An earlier token of the command's own that it deletes while it makes
   another is named in a line too (section 2.3).
@@ -763,7 +768,9 @@ and each after the account guard, which refuses any account but the one the save
   other step, then ends with exit 3, naming the table and the flag.
 - **`uv run itinerarywatch teardown --domain example.com --delete-data` deletes it whatever it
   holds**, and its history with it, which cannot be undone. **Run after a teardown that kept the
-  table, it is a teardown like any other, and asks for the Cloudflare token again** (section 1.7).
+  table, it is a teardown like any other, and asks for the Cloudflare token again** (section 1.7):
+  **keep the token you made for the first run, or roll it, until this run is done**, then delete it
+  (section 5.3). The first run's `tokens` step says so.
 - **Deleting the table leaves one DynamoDB backup of type `SYSTEM`, which the command does not
   delete.** The table has point-in-time recovery on, and AWS's page says: "When you delete a
   table that has point-in-time recovery enabled, DynamoDB automatically creates a backup snapshot
@@ -780,8 +787,9 @@ and each after the account guard, which refuses any account but the one the save
 **Once the teardown is done**, these are yours:
 
 1. **Delete the Cloudflare token you made for the teardown**: Account settings, then Access
-   management, then Account API tokens (section 1.7). The teardown's `tokens` step says so. Delete it
-   before the Cloudflare account, if that goes too.
+   management, then Account API tokens (section 1.7). The teardown's `tokens` step says so. **Where
+   the teardown kept the data table, this waits until the `--delete-data` run is done** (section
+   5.2), which asks for the token again. Delete it before the Cloudflare account, if that goes too.
 2. **Delete what the teardown left in Cloudflare and said so**: an `api` record it left unmarked
    because it carried a comment of your own (D196), which the deploy named in a notice; the Worker,
    in Workers & Pages, when the teardown skipped it because the zone and its token were gone; and

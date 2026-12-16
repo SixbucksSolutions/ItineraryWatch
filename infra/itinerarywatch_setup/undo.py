@@ -30,6 +30,7 @@ from itinerarywatch_setup.errors import CheckRefused, ProviderRefused, WaitingOn
 from itinerarywatch_setup.stage_aws import AWS, find_stack, guarded_account
 from itinerarywatch_setup.stage_clerk import call_clerk
 from itinerarywatch_setup.stages import StageReport, StageState
+from itinerarywatch_setup.values import setup_command
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -54,7 +55,9 @@ STACK_INTERVAL = 15.0
 def no_account_message(context: Context) -> str:
     """Return the refusal for a saved file that records no AWS account."""
     domain = context.values.domain
-    setup_aws = suggest.command("setup", "aws", domain=domain)
+    # A teardown has saved its values before any step (`stages._record_values`), so the command
+    # is whole with `--domain`; the helper is the one every stage uses all the same.
+    setup_aws = setup_command(context.values, context.saved, "aws")
     return (
         f"The saved file {context.saved_path} records no AWS account for {domain}, so the teardown"
         " cannot tell whose resources it would delete, and deletes none. The account is recorded"

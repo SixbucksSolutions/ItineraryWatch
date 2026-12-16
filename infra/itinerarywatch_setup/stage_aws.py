@@ -63,6 +63,7 @@ from itinerarywatch_setup.fork import read_fork
 from itinerarywatch_setup.policies import POLICY_NAMES, rendered_policies
 from itinerarywatch_setup.providers import CDK_CLI_VERSION
 from itinerarywatch_setup.stages import StageReport, StageState
+from itinerarywatch_setup.values import setup_command, unsaved_address
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -414,10 +415,11 @@ class AwsStage:
             ProviderRefused: AWS refused the sign-in's read.
         """
         if context.saved.account_id is None:
-            setup_aws = suggest.command("setup", "aws", domain=context.values.domain)
+            setup_aws = setup_command(context.values, context.saved, "aws")
+            address = unsaved_address(context.values, context.saved)
             message = (
-                f"The aws stage has not recorded the AWS account yet. Run `{setup_aws}` first,"
-                " then run the command again."
+                f"The aws stage has not recorded the AWS account yet. Run `{setup_aws}` first"
+                f"{address}, then run the command again."
             )
             raise CheckRefused(message)
         account = self._account(context)
@@ -602,10 +604,11 @@ class AwsStage:
                 context.out.line(f"The bootstrap {toolkit} is already as it should be.")
                 return
             if status.endswith(_IN_PROGRESS):
-                setup_aws = suggest.command("setup", "aws", domain=values.domain)
+                setup_aws = setup_command(values, context.saved, "aws")
+                address = unsaved_address(values, context.saved)
                 message = (
                     f"The bootstrap's stack {toolkit} is {status}. Wait for it to finish, then run"
-                    f" `{setup_aws}` again."
+                    f" `{setup_aws}` again{address}."
                 )
                 raise WaitingOnWorld(STEP_BOOTSTRAP, message)
         context.out.line(f"Bootstrapping {values.aws_region} as {toolkit}.")
@@ -855,11 +858,12 @@ class AwsStage:
                     "Value": resource["Value"],
                 }
             if context.monotonic() - start >= CERTIFICATE_RECORD_LIMIT:
-                setup_aws = suggest.command("setup", "aws", domain=context.values.domain)
+                setup_aws = setup_command(context.values, context.saved, "aws")
+                address = unsaved_address(context.values, context.saved)
                 message = (
                     f"ACM has not given the certificate's validation record within"
-                    f" {CERTIFICATE_RECORD_LIMIT:.0f} seconds. Run `{setup_aws}` again in a few"
-                    " minutes."
+                    f" {CERTIFICATE_RECORD_LIMIT:.0f} seconds. Run `{setup_aws}` again{address} in"
+                    " a few minutes."
                 )
                 raise WaitingOnWorld(STEP_CERTIFICATE, message)
             context.sleep(CERTIFICATE_RECORD_INTERVAL)
@@ -878,11 +882,12 @@ class AwsStage:
             if certificate.get("Status") == ISSUED:
                 return
             if context.monotonic() - start >= CERTIFICATE_ISSUED_LIMIT:
-                setup_aws = suggest.command("setup", "aws", domain=context.values.domain)
+                setup_aws = setup_command(context.values, context.saved, "aws")
+                address = unsaved_address(context.values, context.saved)
                 message = (
                     f"The certificate for {domain} is still pending validation after"
                     f" {CERTIFICATE_ISSUED_LIMIT:.0f} seconds; DNS validation can take a while."
-                    f" Run `{setup_aws}` again later."
+                    f" Run `{setup_aws}` again{address} later."
                 )
                 raise WaitingOnWorld(STEP_CERTIFICATE, message)
             context.sleep(CERTIFICATE_ISSUED_INTERVAL)

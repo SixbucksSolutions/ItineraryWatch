@@ -337,7 +337,10 @@ def build(
     aws_record: dict[str, str | int | bool | None] = (
         {} if role_arn is None else {"deploy_role_arn": role_arn}
     )
-    saved = SavedState(values={}, account_id=account_id, stages={"aws": aws_record})
+    # A real run has saved its values before any stage runs (`stages._record_values`).
+    saved = SavedState(
+        values=owner_values().to_json(), account_id=account_id, stages={"aws": aws_record}
+    )
     if record is not None:
         saved.stages["github"] = dict(record)
     stream = io.StringIO()

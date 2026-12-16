@@ -49,11 +49,11 @@ from itinerarywatch_infra.config import (
     INSTANCE_VARIABLE,
     NAME_PREFIX,
 )
-from itinerarywatch_setup import suggest
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused, WaitingOnOwner
 from itinerarywatch_setup.fork import Fork, read_fork
 from itinerarywatch_setup.providers import GITHUB
 from itinerarywatch_setup.stages import Context, StageReport, StageState
+from itinerarywatch_setup.values import setup_command, unsaved_address
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -252,20 +252,20 @@ def _deploy_workflow(workflows: list[_Workflow]) -> _Workflow | None:
     return next((item for item in workflows if item.path == DEPLOY_WORKFLOW_PATH), None)
 
 
-def _not_listed(fork: Fork, domain: str) -> str:
-    setup_github = suggest.command("setup", "github", domain=domain)
+def _not_listed(fork: Fork, context: Context) -> str:
+    setup_github = _setup_github(context)
     return (
         f"GitHub lists no {DEPLOY_WORKFLOW_PATH} workflow for {fork.full_name} yet. Open"
         f' https://github.com/{fork.full_name}/actions, click "I understand my workflows, go'
-        f' ahead and enable them", then run `{setup_github}` again.'
+        f' ahead and enable them", then run `{setup_github}` again{_address(context)}.'
     )
 
 
-def _workflow_gap(workflows: list[_Workflow], fork: Fork, domain: str) -> str | None:
+def _workflow_gap(workflows: list[_Workflow], fork: Fork, context: Context) -> str | None:
     # What `run` would still do about the workflows, or `None` when it would do nothing.
     deploy = _deploy_workflow(workflows)
     if deploy is None:
-        return _not_listed(fork, domain)
+        return _not_listed(fork, context)
     left = _to_enable(workflows)
     if left:
         names = ", ".join(workflow.name or str(workflow.identifier) for workflow in left)
@@ -350,7 +350,7 @@ def _role_subject(context: Context) -> str:
             setup_aws = _setup_aws(context)
             message = (
                 f"The deploy role {DEPLOY_ROLE_NAME} does not exist yet. Run `{setup_aws}` first,"
-                f" then `{_setup_github(context)}`."
+                f" then `{_setup_github(context)}`{_address(context, each=True)}."
             )
             raise CheckRefused(message) from None
         words = error.response.get("Error", {}).get("Message", "") or str(code)
@@ -361,7 +361,8 @@ def _role_subject(context: Context) -> str:
     if subject is None:
         message = (
             f"The deploy role {DEPLOY_ROLE_NAME}'s trust policy names no subject. Run"
-            f" `{_setup_aws(context)}` again, which redeploys it from GitHub's keys."
+            f" `{_setup_aws(context)}` again{_address(context)}, which redeploys it from GitHub's"
+            " keys."
         )
         raise CheckRefused(message)
     return subject
@@ -369,12 +370,17 @@ def _role_subject(context: Context) -> str:
 
 def _setup_aws(context: Context) -> str:
     # The command that redeploys the deploy role, whole, for a message to suggest.
-    return suggest.command("setup", "aws", domain=context.values.domain)
+    return setup_command(context.values, context.saved, "aws")
 
 
 def _setup_github(context: Context) -> str:
     # The command that runs this stage again, whole, for a message to suggest.
-    return suggest.command("setup", "github", domain=context.values.domain)
+    return setup_command(context.values, context.saved, "github")
+
+
+def _address(context: Context, *, each: bool = False) -> str:
+    # What a message says after its `setup` commands when the saved file holds another address.
+    return unsaved_address(context.values, context.saved, each=each)
 
 
 def _compare_subjects(context: Context, role_subject: str, github: str) -> None:
@@ -384,12 +390,14 @@ def _compare_subjects(context: Context, role_subject: str, github: str) -> None:
         message = (
             f"The deploy role trusts the subject {role_subject}, which is GitHub's {github} in"
             " another case, and the trust compares case for case. Run"
-            f" `{_setup_aws(context)}` again, which redeploys the role from GitHub's own keys."
+            f" `{_setup_aws(context)}` again{_address(context)}, which redeploys the role from"
+            " GitHub's own keys."
         )
         raise CheckRefused(message)
     message = (
         f"The deploy role trusts the subject {role_subject}, and GitHub's is {github}. Run"
-        f" `{_setup_aws(context)}` again, which redeploys the role from GitHub's own keys."
+        f" `{_setup_aws(context)}` again{_address(context)}, which redeploys the role from"
+        " GitHub's own keys."
     )
     raise CheckRefused(message)
 
@@ -415,7 +423,8 @@ def _aws_values(context: Context) -> tuple[str, str]:
     if not account_id or not isinstance(role_arn, str) or not role_arn:
         message = (
             "The aws stage has not recorded the account or the deploy role's ARN. Run"
-            f" `{_setup_aws(context)}` first, then `{_setup_github(context)}`."
+            f" `{_setup_aws(context)}` first, then `{_setup_github(context)}`"
+            f"{_address(context, each=True)}."
         )
         raise CheckRefused(message)
     return account_id, role_arn
@@ -510,7 +519,7 @@ class GithubStage:
         fork = read_fork(context)
         if not actions_enabled(gh, fork):
             return f"Actions are off on {fork.full_name}."
-        gap = _workflow_gap(_workflows(gh, fork), fork, context.values.domain)
+        gap = _workflow_gap(_workflows(gh, fork), fork, context)
         if gap is not None:
             return gap
         ready, prefix = _oidc_subject(gh, fork)
@@ -538,7 +547,7 @@ class GithubStage:
         # button has been clicked, so none listed is the owner's step.
         workflows = _workflows(gh, fork)
         if _deploy_workflow(workflows) is None:
-            raise WaitingOnOwner(ACTIONS_STEP, _not_listed(fork, context.values.domain))
+            raise WaitingOnOwner(ACTIONS_STEP, _not_listed(fork, context))
         enabling = _to_enable(workflows)
         for workflow in enabling:
             gh.api(

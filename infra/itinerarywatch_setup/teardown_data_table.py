@@ -155,6 +155,7 @@ class DataTableStep:
                         " other steps go on."
                     )
                     context.deferred.append(CheckRefused(kept_message(context.values.domain)))
+                    context.data_table_kept = True
                     return
                 try:
                     if table.get("DeletionProtectionEnabled"):

@@ -18,7 +18,11 @@ E0.10-T03-S02, within D168, D179 (2), D181 and D186:
   `CloudflareSession`, which refuses one for another account than the recorded one (D223, 1): that
   account holds none of these tokens, and the step would forget them. **Every token it deletes is
   named in a line of its own, as it goes**, so that the line stands when a later delete is refused.
-  **The owner MUST delete that token once the teardown is done**, and the step says so.
+  **The owner MUST delete that token once the teardown is done**, and the step says so. **Where
+  the `data-table` step kept the table for its items in this run** (`Context.data_table_kept`),
+  **the teardown is not done**: the `--delete-data` run to come asks for the token again (its
+  `check` step), so the step says in one line to keep it, or roll it, until that run is done, then
+  delete it (`KEPT_LAST_WORD`). `plan` cannot know the table's items, and says both.
 - **It runs after the account guard** (D168), and **is idempotent**: no token of a name is
   success. **Once they are gone, the `cloudflare` stage's record is removed** (D176).
 
@@ -40,6 +44,7 @@ from itinerarywatch_setup.cloudflare_tokens import (
 from itinerarywatch_setup.providers import CLOUDFLARE_TOKENS_PAGE
 from itinerarywatch_setup.stage_cloudflare import STAGE_NAME as CLOUDFLARE_STAGE
 from itinerarywatch_setup.stages import StageReport, StageState
+from itinerarywatch_setup.suggest import DELETE_DATA_FLAG
 from itinerarywatch_setup.undo import forget_stage, guard, guard_report, report
 
 if TYPE_CHECKING:
@@ -49,6 +54,13 @@ STEP_NAME = "tokens"
 TOKENS_STEP = "teardown-tokens"
 LAST_WORD = (
     "You MUST now delete the Cloudflare token you made for the command:"
+    f" {CLOUDFLARE_TOKENS_PAGE}, in Cloudflare's dashboard (D168)."
+)
+# Said instead when the `data-table` step kept the table for its items: the teardown is not done,
+# and the `--delete-data` run to come asks for the owner's token again (D223, 4).
+KEPT_LAST_WORD = (
+    "Keep the Cloudflare token you made for the command, or roll it, until the"
+    f" {DELETE_DATA_FLAG} run is done, since that run needs one again; then you MUST delete it:"
     f" {CLOUDFLARE_TOKENS_PAGE}, in Cloudflare's dashboard (D168)."
 )
 
@@ -77,7 +89,11 @@ class TokensStep:
             "Check that the AWS account is the one the saved file records.",
             f"Delete every token named exactly one of: {names}; and no other token.",
             "Remove the cloudflare stage's record from the saved file.",
-            LAST_WORD,
+            (
+                "Say that the owner MUST delete the Cloudflare token made for the command; or, if"
+                " the data table is left for its items, that the token is kept, or rolled, until"
+                f" the {DELETE_DATA_FLAG} run is done, and then deleted."
+            ),
         ]
 
     def run(self, context: Context) -> None:
@@ -106,7 +122,7 @@ class TokensStep:
             if not result.deleted and not result.kept:
                 context.out.line(f"There is no token named {name}.")
         forget_stage(context, CLOUDFLARE_STAGE)
-        context.out.line(LAST_WORD)
+        context.out.line(KEPT_LAST_WORD if context.data_table_kept else LAST_WORD)
 
     def state(self, context: Context) -> StageReport:
         """Say whether any of the domain's own tokens is left, reading only (D205).

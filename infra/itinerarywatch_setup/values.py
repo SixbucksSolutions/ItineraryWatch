@@ -324,7 +324,7 @@ def check_locked(values: OwnerValues, saved: SavedState) -> None:
         values={key: recorded for key, recorded in old.items() if key != "domain"},
     )
     # The teardown saves the values it ran with, the old ones, so the setup is given the new.
-    setup = command("setup", domain=values.domain, values=unsaved_values(values, saved))
+    setup = setup_command(values, saved)
     message = (
         f"{differ} Changing {' and '.join(old)} means `{teardown}`, then `{setup}`"
         f"{unsaved_address(values, saved)}."
@@ -336,8 +336,12 @@ def unsaved_values(values: OwnerValues, saved: SavedState) -> dict[str, str]:
     """Return the values given now that the saved file does not hold, for a suggested command.
 
     A run that saves nothing, which is `status` and one `check_locked` refused, leaves the saved
-    file with the earlier ones, so a command it suggests MUST give these as flags. `domain` is
+    file with the earlier ones, or none: a `status` before any `setup` has no saved file, whose
+    state `cli` makes with no values (E0.11-T01-S03). A command it suggests MUST give these as
+    flags, or it would stop with exit 2 or set the instance up with other values. `domain` is
     every command's own flag, and `admin_email` is not among them: `unsaved_address` has its words.
+    **A value that is its default, where the saved file holds none, is left out**: the command
+    takes the default again.
     """
     return {
         key: value
@@ -345,18 +349,34 @@ def unsaved_values(values: OwnerValues, saved: SavedState) -> dict[str, str]:
         if key not in ("domain", "admin_email")
         and value is not None
         and value != saved.values.get(key)
+        and not (key not in saved.values and value == DEFAULTS.get(key))
     }
 
 
-def unsaved_address(values: OwnerValues, saved: SavedState) -> str:
+def unsaved_address(values: OwnerValues, saved: SavedState, *, each: bool = False) -> str:
     """Return what to say after a suggested `setup` when the saved file holds another address.
 
     It is empty when the saved file holds the `admin_email` given now. The address itself is not
-    written out (D92, D184, 4).
+    written out (D92, D184, 4). **`each` is for a sentence with two commands**, which it follows:
+    "`A` first, then `B`, each with --admin-email and the address given now".
     """
     if saved.values.get("admin_email") == values.admin_email:
         return ""
-    return f" with {flag_name('admin_email')} and the address given now"
+    words = f"with {flag_name('admin_email')} and the address given now"
+    return f", each {words}" if each else f" {words}"
+
+
+def setup_command(values: OwnerValues, saved: SavedState, stage: str | None = None) -> str:
+    """Return the `setup` command a message suggests, whole: `setup` or `setup <stage>`.
+
+    **It is the one way a stage suggests a `setup`** (E0.11-T01-S03): `uv run itinerarywatch`, the
+    subcommand, `--domain`, and the values given now that the saved file does not hold
+    (`unsaved_values`), so that it is whole where `status` has saved nothing. `admin_email` is not
+    a flag in it, since an address is never written out: the message says so after the command,
+    with `unsaved_address`. Where the saved file holds the values given, the command is the one
+    without them, as it was.
+    """
+    return command("setup", stage, domain=values.domain, values=unsaved_values(values, saved))
 
 
 def skeleton() -> dict[str, object]:
