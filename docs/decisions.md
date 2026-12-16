@@ -3968,9 +3968,9 @@ settle. Terry MAY overrule any of them.
 2. **Every Cloudflare token the command mints is named for its domain**: `itinerarywatch-dns
    <domain>`, `itinerarywatch-workers <domain>` and `itinerarywatch-setup <domain>`, never the bare
    names `docs/setup.md` 4.3 and 4.4 give, which Terry's own instance's tokens hold in the account
-   the walk reuses (D170). **A token found by its name is never minted again**; one whose secret
-   the saved record does not mark as set has its value rolled and is then set. **The command MUST
-   NOT change or delete a token whose name is not one of its own domain's.**
+   the walk reuses (D170; **D216 corrects this**). **A token found by its name is never minted
+   again**; one whose secret the saved record does not mark as set has its value rolled and is then
+   set. **The command MUST NOT change or delete a token whose name is not one of its own domain's.**
 3. **The command's own DNS token is minted by the DNS writer at its first use**, in any stage and
    any process, with `expires_on` two hours ahead, scoped to the zone with DNS Write, after
    deleting this domain's earlier `itinerarywatch-setup <domain>` tokens. It is held in memory only.
@@ -4687,3 +4687,23 @@ wait for it.
 - **v0.11's stories, demo and cap are laid out only once v0.10's walk is done**, and it MUST NOT
   start until Terry approves them (D42, D206).
 - **v0.12 is no longer ahead of v0.11**: only its mock was (D207), and the mock is settled (D214).
+
+## D216: The walk ends: the command works, and one time target is missed
+
+**The architect, 2026-12-16**, on the walk's record
+([docs/runs/v0.10-setup-in-one-command.md](runs/v0.10-setup-in-one-command.md), PR #123, merged as
+681cac2). **E0.10-T04-S01 (card #113) is done.**
+
+- **Five of D170's six criteria are met in full.** The sixth, `teardown`, ran as one command with
+  exit 0 and left one thing the setup had made: API Gateway's service-linked role, which no step
+  deletes. **That is no reason for another walk**: the role costs nothing, and the guide closes the
+  throwaway account.
+- **The setup's target is missed**: 47.8 minutes of Terry's time against under 30. **The teardown's
+  is not shown met**: 8.5 or 11.4 against under 10, by whether a look at the token list counts.
+- **So `docs/setup-by-hand.md` stays** (D161), and the citations D199 (4) names stay with it.
+- **D179 (2) is wrong about Terry's own instance**: its two Cloudflare tokens are Account API
+  tokens under other names, not User API tokens with the bare names. Nothing of the command's
+  behavior changes: it lists User API tokens, and deletes only its own domain's exact names.
+- **The record's open points are proposed for v0.11** (D206), which Terry approves when it is laid
+  out: the role the teardown leaves, the backup AWS keeps for 35 days, and the guide's wording.
+- **v0.10 itself ends only when Terry accepts it** (epic card #104).
