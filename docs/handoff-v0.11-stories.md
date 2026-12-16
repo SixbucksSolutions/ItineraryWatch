@@ -15,20 +15,18 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ## T02, when Terry says so
 
-1. **The day before the walk, Terry makes the new AWS member account and asks for its Lambda
-   limit**, as the epic's "What Terry provides" says. The raise MAY take hours.
-2. **Write `docs/briefs/v0.11-T02.md`** from the epic and D218 to D227, in the shape of
-   [briefs/v0.11-T01.md](briefs/v0.11-T01.md).
-3. **Ask the keeper for T02's plan lease, and wait for its go-ahead** before starting the dev lead
-   (D222, D227). Then check the dev lead's model and effort (D94).
-4. **What T01's dev lead left for the brief:**
-   - **On the walk, check first what only reading has confirmed**: the guide's PowerShell blocks in
-     1.2, 4.5 and 5.1; Clerk's "already logged in" prompt; and what Clerk returns as `verification`
-     for a real user's address (D225).
-   - **A squash merge makes false conflicts in a branch stacked on it.** Compare the trees
-     (`git rev-parse '<commit>^{tree}'`) before resolving one by hand.
-   - **`git worktree move` breaks `infra/.venv`**, which MUST then be made again.
-5. **E0.11-T02-S03 also holds D226's two small changes**, in a pull request of their own.
+**It is prepared, 2026-12-16** (D228): the brief is
+[briefs/v0.11-T02.md](briefs/v0.11-T02.md). What is left before it starts:
+
+1. **The architect walks Terry through [setup.md](setup.md) 1.2**: the new AWS member account, its
+   administrator profile, and the request to raise its Lambda limit. Each step's times are kept in
+   `/home/ubuntu/.cache/itinerarywatch-t02/timeline.md` on the host, with no value of the account's,
+   and given to the dev lead at its start.
+2. **AWS raises the limit**, which took 6 hours 13 minutes in v0.10's walk, and Terry says so.
+3. **Terry says to start T02.**
+4. **Ask the keeper for T02's plan lease, and wait for its go-ahead** before starting the dev lead
+   (D222, D227). If that takes releasing the architect's own lease, bring this file up to date and
+   push it first (D80). Then check the dev lead's model and effort (D94).
 
 ## Start here
 

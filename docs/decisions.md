@@ -4903,3 +4903,22 @@ to add it to T02's cleanup story. The second is the architect's call.
   scratch by its exact path**, which AGENTS.md now says.
 - **D222's exception ends with T01**: T02 MUST have its own plan lease, and the architect MUST wait
   for the keeper's go-ahead before starting its dev lead.
+
+## D228: v0.11's T02 is prepared, and starts only once AWS has raised the limit
+
+**Terry, 2026-12-16 at about 5:05pm EST**: "Prepare it now", on T02, the second walk. The brief is
+[docs/briefs/v0.11-T02.md](briefs/v0.11-T02.md). **The architect's calls in it, which Terry MAY
+overrule:**
+
+- **T02 MUST NOT start until** AWS has raised the new member account's Lambda limit to at least 108,
+  Terry has said to start, and the keeper has given its go-ahead on T02's plan lease. The first walk
+  held a host through most of a 6-hour wait for AWS.
+- **The architect walks Terry through the guide's 1.2 beforehand**, and times it: it counts in the
+  setup's active time (D170).
+- **The walk's own checks do not count toward D170's targets**: the revoked invitation, `status`, the
+  changed `admin_email` and the looks after the teardown. The record gives their minutes apart.
+- **The walk's timeline is kept outside `/tmp`**, since the first walk lost its own when the host
+  stopped.
+- **`docs/setup-by-hand.md`'s removal, if both targets are met, is a pull request of its own.**
+- **During the live site's token change nothing else is merged to `main`**, and one more deploy runs
+  after the old token is deleted.
