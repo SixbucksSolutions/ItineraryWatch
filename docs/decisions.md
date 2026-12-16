@@ -4792,3 +4792,18 @@ design, so E0.11-T01-S01 MAY start. **The architect's calls on them, which Terry
 - **The permission groups are read once, in one request**, and matched by exact name and scope: the
   account's list ignores paging, and the command's reader of pages would read it 1,000 times and
   then refuse.
+
+## D222: v0.11's T01 runs without a lease of its own
+
+**Terry, 2026-12-16 at about 2:35pm EST**, as the keeper relayed it: "Yes, keep it", on "Keep T01
+running without its own lease?".
+
+- **T01's plan lease was answered `unsatisfiable`** while the architect's resident `s` lease was
+  live (D80), **and its dev lead had already started**, at 2:30pm: the architect did not wait for
+  the keeper's GO-AHEAD, which it MUST.
+- **The host is size `m` all the same**, as agentspace's keeper read it at 2:31pm, which is what the
+  plan asks for, so a restart would have gained nothing.
+- **T01 therefore runs under the architect's `s` lease, which MUST NOT be released until T01's
+  stories are merged**, and which the keeper renews before 12:44pm EST on 2026-12-17 if it is still
+  needed. **This is for T01 only**: T02 takes a plan lease (AGENTS.md), and no dev lead starts
+  before its GO-AHEAD.
