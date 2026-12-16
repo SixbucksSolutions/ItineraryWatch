@@ -4624,3 +4624,25 @@ that any admin could then see everyone's watches, and that the privacy policy wo
   that shows someone else's watch MUST say whose it is.
 - **The privacy policy MUST say it before it ships**: that this instance's admins can see and change
   your watches.
+
+## D212: An admin switches to another user and acts as them
+
+**Terry, 2026-12-15**, minutes after D211: "Maybe we can solve this easier", then "Let me switch
+users and act as him". **This replaces how D211 is done, and keeps what it allows**: the list of
+people with their watches inside `/admin`, and the marking of each page, are dropped.
+
+- **`/admin` lists the users who are not admins, by email address, and an admin switches to one.**
+  The app is then what that user sees, on the pages that already exist.
+- **A bar on every page MUST say whom the admin is acting as, and MUST offer to stop.** Stopping
+  returns to `/admin`, and signing out ends both.
+- **What is done while acting is the other user's own**: a watch made, changed or removed is theirs,
+  and so are their settings.
+- **An admin MUST NOT act as another admin**, and while acting has no more than that user has:
+  `/admin` is not shown and its API routes are refused.
+- **The admin stays signed in as themselves.** No password or sign-in of the other user's is used,
+  and the API MUST check the admin claim on every request made while acting. **The API's log MUST
+  say which admin acted as which user, by their ids**, for every such request.
+- **The privacy policy MUST say, before it ships, that this instance's admins can act as you**: see
+  and change your watches and settings.
+- **How the API is told whom the admin acts as, and how long acting lasts, are for the stories'
+  design**, when v0.12 is laid out.
