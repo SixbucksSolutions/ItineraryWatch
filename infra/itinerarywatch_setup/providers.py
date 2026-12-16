@@ -17,6 +17,7 @@ fakes their tests build on.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
@@ -55,8 +56,15 @@ CLERK_CLI_VERSION = "4.7.1"
 CLERK_SIGN_IN = f"npx --yes clerk@{CLERK_CLI_VERSION} auth login"
 # The environment variable the owner MAY give the Cloudflare token in; else a hidden prompt (D168).
 CLOUDFLARE_TOKEN_VARIABLE = "ITINERARYWATCH_CLOUDFLARE_TOKEN"  # noqa: S105 - A name, no token.
+# Which token the owner makes by hand, and where Cloudflare's dashboard makes and deletes it, as
+# Terry saw it (D220, D221; docs/research/cloudflare-tokens.md). Every message, plan line and
+# prompt that names the token or the place MUST take them from here.
+CLOUDFLARE_OWNER_TOKEN = "an Account API token holding only Account API Tokens, Edit"  # noqa: S105
+CLOUDFLARE_TOKENS_PAGE = "Account settings, then Access management, then Account API tokens"
 # Cloudflare's API's base (https://developers.cloudflare.com/fundamentals/api/how-to/make-api-calls/).
 CLOUDFLARE_API_BASE = "https://api.cloudflare.com/client/v4"
+# The account's id in a path, which a message has no need to print.
+_ACCOUNT_IN_PATH = re.compile(r"^/accounts/[^/]+")
 # Clerk's CLI sends no telemetry when this is set (docs/research/clerk-setup.md, S4).
 CLERK_ENVIRONMENT = {"CLERK_TELEMETRY_DISABLED": "1"}
 # `gh` asks nothing at a prompt, so that a run never hangs on one (D167).
@@ -611,7 +619,8 @@ class Cloudflare:
             document = None
         if not isinstance(document, dict):
             status = response.status_code
-            words = f"Its answer to {method} {path} is not its JSON envelope (HTTP {status})."
+            shown = path_shown(path)
+            words = f"Its answer to {method} {shown} is not its JSON envelope (HTTP {status})."
             raise ProviderRefused(CLOUDFLARE, step, words, status=status)
         ok = _HTTP_OK_MIN <= response.status_code <= _HTTP_OK_MAX
         if not ok or document.get("success") is not True:
@@ -665,6 +674,11 @@ class Cloudflare:
         self._client.close()
 
 
+def path_shown(path: str) -> str:
+    """Return a Cloudflare path as a message gives it, its account's id replaced by a word (D92)."""
+    return _ACCOUNT_IN_PATH.sub("/accounts/<account id>", path)
+
+
 def _cloudflare_messages(document: Mapping[str, object]) -> str:
     # The errors' messages, joined, as Cloudflare wrote them; empty when it gave none.
     errors = document.get("errors")
@@ -704,7 +718,7 @@ def cloudflare_factory(
     def cloudflare() -> Cloudflare:
         if not made:
             token = environ.get(CLOUDFLARE_TOKEN_VARIABLE) or prompt_secret(
-                "Cloudflare token (from the dashboard's Create additional tokens template): "
+                f"Cloudflare token ({CLOUDFLARE_OWNER_TOKEN}): "
             )
             token = token.strip()
             if not token:

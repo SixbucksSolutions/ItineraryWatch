@@ -4,8 +4,9 @@ RFC 2119 keywords; the capitals are load-bearing. Every request goes to `Cloudfl
 (`test_setup_cloudflare_tokens.py`), which answers in Cloudflare's documented shapes and refuses a
 call made with the wrong token, and every `gh` call to a `FakeRunner`. The rules checked:
 
-- **The owner's token is for `/user/tokens*` only** (D181): the lookup token reads the zone and the
-  Workers, and the setup token writes the zone's DNS.
+- **The owner's token is an account-owned one, for `/accounts` and `/accounts/{id}/tokens*` only**
+  (D181, D220): the lookup token reads the zone and the Workers, and the setup token writes the
+  zone's DNS. **No request is for a `/user` path.**
 - **The deploy's two tokens are named for the domain, found by name, and never made twice**
   (D179, 2): one found and not recorded as set is rolled, and its new value is set.
 - **The command MUST NOT change or delete a token that is not its own** (D179, 2).
@@ -34,16 +35,17 @@ from tests.setup_rig import (
 from tests.test_setup_cloudflare_tokens import (
     ACCOUNT_ID,
     ACCOUNT_KEY,
+    ACCOUNT_ZONES,
     DNS_NAME,
     DOMAIN,
-    EVERY_ACCOUNT,
-    EVERY_ZONE,
     FOREIGN_NAMES,
     FORK,
     LOOKUP_MINUTES,
     LOOKUP_NAME,
     OTHER_ZONE_ID,
     SETUP_NAME,
+    TOKENS_PATH,
+    VERIFY_PATH,
     WORKERS_NAME,
     ZONE_ID,
     ZONE_KEY,
@@ -74,9 +76,9 @@ API_SECRET = "CLOUDFLARE_API_TOKEN"  # noqa: S105 - A secret's name, no secret.
 WORKERS_SECRET = "CLOUDFLARE_WORKERS_TOKEN"  # noqa: S105 - Likewise.
 ACCOUNT_SECRET = "CLOUDFLARE_ACCOUNT_ID"  # noqa: S105 - Likewise.
 LOOKUP_ALL = wanted(
-    (EVERY_ZONE, "Zone Read"),
-    (EVERY_ACCOUNT, "Account Settings Read"),
-    (EVERY_ACCOUNT, "Workers Scripts Read"),
+    (ACCOUNT_ZONES, "Zone Read"),
+    (ACCOUNT_KEY, "Account Settings Read"),
+    (ACCOUNT_KEY, "Workers Content Read-Only"),
 )
 
 
@@ -141,7 +143,7 @@ def test_check_passes_on_a_fresh_account_and_mints_only_the_lookup_token(tmp_pat
     context = make_context(tmp_path, account, runner=runner)
     STAGE.check(context)
     assert [(request.method, request.path) for request in account.writes()] == [
-        ("POST", "/user/tokens")
+        ("POST", TOKENS_PATH)
     ]
     (body,) = account.minted()
     assert body["name"] == LOOKUP_NAME
@@ -155,12 +157,12 @@ def test_check_passes_on_a_fresh_account_and_mints_only_the_lookup_token(tmp_pat
 def test_check_verifies_the_owners_token_and_asks_for_the_zone_by_name(tmp_path: Path) -> None:
     """The verify goes with the owner's token, and `GET /zones?name=<domain>` with the lookup's.
 
-    https://developers.cloudflare.com/api/resources/user/subresources/tokens/methods/verify/ and
-    https://developers.cloudflare.com/api/resources/zones/methods/list/
+    https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/verify/
+    and https://developers.cloudflare.com/api/resources/zones/methods/list/
     """
     account = CloudflareAccount()
     STAGE.check(make_context(tmp_path, account))
-    (verify,) = account.requests("GET", "/user/tokens/verify")
+    (verify,) = account.requests("GET", VERIFY_PATH)
     assert account.role_of(verify.authorization) == "owner"
     zones = [request for request in account.requests("GET") if request.path == "/zones"]
     assert [request.params["name"] for request in zones] == [DOMAIN]
@@ -169,12 +171,13 @@ def test_check_verifies_the_owners_token_and_asks_for_the_zone_by_name(tmp_path:
 
 @pytest.mark.parametrize("status", ["disabled", "expired"])
 def test_check_refuses_an_owner_token_that_is_not_active(tmp_path: Path, status: str) -> None:
-    """Exit 3, saying to make a new one from the "Create additional tokens" template."""
+    """Exit 3, saying to make a new account-owned one, whose words name its one permission."""
     account = CloudflareAccount()
     account.owner_status = status
     with pytest.raises(CheckRefused) as stop:
         STAGE.check(make_context(tmp_path, account))
-    assert "Create additional tokens" in str(stop.value)
+    assert "Account API Tokens" in str(stop.value)
+    assert "Create additional tokens" not in str(stop.value)
     assert f"Cloudflare says {status}" in str(stop.value)
     assert str(stop.value).count("not active") == 1
     assert stop.value.code == 3  # noqa: PLR2004
@@ -199,9 +202,12 @@ def test_run_records_the_zones_and_the_accounts_ids(tmp_path: Path) -> None:
 
 
 def test_check_says_cloudflares_words_when_it_refuses_the_owners_token(tmp_path: Path) -> None:
-    """A refusal of the verify is Cloudflare's, with its words, exit 6 (D171)."""
+    """A refusal of the verify that is not about whose token it is, a 500, is Cloudflare's: exit 6.
+
+    A 401 there is a token that is not the account's (`test_setup_cloudflare_account.py`).
+    """
     account = CloudflareAccount()
-    account.fake.refuse("GET", "/user/tokens/verify", [(1000, "Invalid API Token")], status=401)
+    account.fake.refuse("GET", VERIFY_PATH, [(1000, "Invalid API Token")], status=500)
     with pytest.raises(ProviderRefused) as stop:
         STAGE.check(make_context(tmp_path, account))
     assert "Invalid API Token" in str(stop.value)
@@ -218,11 +224,11 @@ def test_check_deletes_this_domains_earlier_lookup_tokens_by_exact_name_first(
     bystanders = [account.add_token(name) for name in FOREIGN_NAMES]
     STAGE.check(make_context(tmp_path, account))
     deleted = [request.path for request in account.requests("DELETE")]
-    assert sorted(deleted) == sorted(f"/user/tokens/{token.id}" for token in earlier)
+    assert sorted(deleted) == sorted(f"{TOKENS_PATH}/{token.id}" for token in earlier)
     assert all(token.id in account.tokens for token in bystanders)
     assert len(account.named(LOOKUP_NAME)) == 1
     order = [(request.method, request.path) for request in account.fake.requests]
-    mint = order.index(("POST", "/user/tokens"))
+    mint = order.index(("POST", TOKENS_PATH))
     assert all(order.index(("DELETE", path)) < mint for path in deleted)
     account.assert_who_asked()
 
@@ -247,7 +253,7 @@ def test_a_second_process_mints_a_new_lookup_token_and_deletes_the_first(tmp_pat
     STAGE.check(make_context(tmp_path, account))
     (second,) = account.named(LOOKUP_NAME)
     assert second.id != first.id
-    assert [request.path for request in account.requests("DELETE")] == [f"/user/tokens/{first.id}"]
+    assert [request.path for request in account.requests("DELETE")] == [f"{TOKENS_PATH}/{first.id}"]
 
 
 def test_check_refuses_a_zone_that_is_not_seen_and_says_what_to_do(tmp_path: Path) -> None:
@@ -266,7 +272,7 @@ def test_check_refuses_a_zone_that_is_seen_twice_saying_how_many(tmp_path: Path)
     """More than one zone of the name: exit 3, naming the domain and the count."""
     account = CloudflareAccount()
     account.zones.append(
-        {"id": OTHER_ZONE_ID, "name": DOMAIN, "account": {"id": "e" * 28 + "0005", "name": "Other"}}
+        {"id": OTHER_ZONE_ID, "name": DOMAIN, "account": {"id": ACCOUNT_ID, "name": "Example"}}
     )
     with pytest.raises(CheckRefused) as stop:
         STAGE.check(make_context(tmp_path, account))
@@ -398,23 +404,27 @@ def test_the_first_run_makes_both_deploy_tokens_and_sets_the_three_secrets(tmp_p
 def test_the_deploy_tokens_bodies(tmp_path: Path) -> None:
     """The permission ids come from the list by name; the resources are the create page's keys.
 
-    The DNS token: DNS Write on the zone. The Workers token: Workers Scripts Write on the account
-    and Workers Routes Write on the zone, and no User Details Read and no DNS permission
-    (docs/setup-by-hand.md 4.4). Neither has an expiry.
+    The DNS token: DNS Write on the zone. The Workers token: Workers Admin on the account and
+    Workers Routes Write on the zone (D220), and no Legacy Workers group, no User Details Read and
+    no DNS permission. Neither has an expiry.
     """
     account, _, _ = _first_run(tmp_path)
     (dns_body,) = account.minted(DNS_NAME)
     (workers_body,) = account.minted(WORKERS_NAME)
     assert grants(dns_body) == wanted((ZONE_KEY, "DNS Write"))
     assert grants(workers_body) == wanted(
-        (ACCOUNT_KEY, "Workers Scripts Write"), (ZONE_KEY, "Workers Routes Write")
+        (ACCOUNT_KEY, "Workers Admin"), (ZONE_KEY, "Workers Routes Write")
     )
     assert dns_body.get("expires_on") is None
     assert workers_body.get("expires_on") is None
 
 
 def test_the_lookup_token_of_a_first_run_only_reads(tmp_path: Path) -> None:
-    """D181: Zone Read on every zone, Account Settings and Workers Scripts Read on every account."""
+    """D221: Zone Read on the account's zones, Account Settings Read and Workers Content Read-Only.
+
+    The zones are named by the nested resource form the probe made a token with
+    (docs/research/cloudflare-tokens.md); the other two are on the account's key.
+    """
     account, _, _ = _first_run(tmp_path)
     (body,) = account.minted(LOOKUP_NAME)
     assert grants(body) == LOOKUP_ALL
@@ -428,10 +438,11 @@ def test_the_stage_mints_no_setup_token_for_it_writes_no_dns(tmp_path: Path) -> 
 
 
 def test_the_run_ends_by_saying_to_delete_the_create_tokens_token(tmp_path: Path) -> None:
-    """D168: one last line, that the owner MUST delete the "Create additional tokens" token."""
+    """D168: one last line, that the owner MUST delete the token they made for the command."""
     _, _, context = _first_run(tmp_path)
     lines = [line for line in printed(context).splitlines() if line.strip()]
-    assert "Create additional tokens" in lines[-1]
+    assert "Account API tokens" in lines[-1]
+    assert "Create additional tokens" not in lines[-1]
     assert "delete" in lines[-1].lower()
     assert_lines_capitalized(printed(context))
 
@@ -547,7 +558,7 @@ def test_a_token_found_that_the_record_does_not_mark_set_is_rolled_then_set(
     assert len(account.named(DNS_NAME)) == 1
     assert DNS_NAME not in [body["name"] for body in account.minted()]
     (rolled,) = account.requests("PUT")
-    assert rolled.path == f"/user/tokens/{stopped.id}/value"
+    assert rolled.path == f"{TOKENS_PATH}/{stopped.id}/value"
     assert account.tokens[stopped.id].value != old_value
     assert _secrets(runner)[0] == (API_SECRET, account.tokens[stopped.id].value)
     assert old_value not in {stdin for _, stdin in _secrets(runner)}
@@ -583,8 +594,8 @@ def test_a_deploy_token_that_is_not_active_is_deleted_minted_anew_and_set(
     STAGE.run(again)
     assert account.requests("PUT") == []
     # The deletes beside it are the earlier lookup tokens', which each new process deletes.
-    deleted = [request.path for request in account.requests("DELETE", "/user/tokens/")]
-    assert f"/user/tokens/{old.id}" in deleted
+    deleted = [request.path for request in account.requests("DELETE", f"{TOKENS_PATH}/")]
+    assert f"{TOKENS_PATH}/{old.id}" in deleted
     assert old.id not in account.tokens
     assert {account.role_of(request.authorization) for request in account.requests("DELETE")} == {
         "owner"
@@ -624,7 +635,7 @@ def test_a_workers_token_found_but_not_recorded_is_rolled_too(tmp_path: Path) ->
     runner = make_runner()
     STAGE.run(make_context(tmp_path, account, runner=runner))
     assert [request.path for request in account.requests("PUT")] == [
-        f"/user/tokens/{stopped.id}/value"
+        f"{TOKENS_PATH}/{stopped.id}/value"
     ]
     assert dict(_secrets(runner))[WORKERS_SECRET] == account.tokens[stopped.id].value
     assert len(account.named(WORKERS_NAME)) == 1
@@ -652,7 +663,7 @@ def test_a_run_stopped_by_gh_leaves_the_token_for_the_next_run_to_roll(tmp_path:
     STAGE.run(again)
     assert len(account.named(DNS_NAME)) == 1
     assert [request.path for request in account.requests("PUT")] == [
-        f"/user/tokens/{made.id}/value"
+        f"{TOKENS_PATH}/{made.id}/value"
     ]
     assert dict(_secrets(working))[API_SECRET] == account.tokens[made.id].value
     assert again.record("cloudflare")[f"{API_SECRET}_set"] is True
@@ -692,7 +703,7 @@ def test_two_tokens_of_a_deploy_tokens_name_stop_the_run_before_anything_is_set(
     with pytest.raises(CheckRefused) as stop:
         STAGE.run(make_context(tmp_path, account, runner=runner))
     assert DNS_NAME in str(stop.value)
-    assert "API Tokens" in str(stop.value)
+    assert "Account API tokens" in str(stop.value)
     assert runner.calls_to("gh", "secret") == []
     assert account.requests("PUT") == []
 
@@ -703,9 +714,7 @@ def test_two_tokens_of_a_deploy_tokens_name_stop_the_run_before_anything_is_set(
 def test_a_refused_mint_is_exit_6_with_cloudflares_words_and_sets_nothing(tmp_path: Path) -> None:
     """D171: the words are Cloudflare's, and no secret is set from a token that was not made."""
     account = CloudflareAccount()
-    account.fake.route(
-        "POST", "/user/tokens", lambda request: _refuse_unless_lookup(account, request)
-    )
+    account.fake.route("POST", TOKENS_PATH, lambda request: _refuse_unless_lookup(account, request))
     runner = make_runner()
     context = make_context(tmp_path, account, runner=runner)
     with pytest.raises(ProviderRefused) as stop:
@@ -832,7 +841,7 @@ def test_the_command_ends_in_exit_6_with_cloudflares_words(tmp_path: Path) -> No
     """A Cloudflare refusal ends the run in exit 6 and prints what Cloudflare said."""
     rig = make_rig(tmp_path, fake_stages=False)
     account = CloudflareAccount(rig.cloudflare, owner_token=TOKEN)
-    account.fake.refuse("GET", "/user/tokens/verify", [(1000, "Invalid API Token")], status=401)
+    account.fake.refuse("GET", VERIFY_PATH, [(1000, "Invalid API Token")], status=500)
     assert invoke(rig, ["setup", "cloudflare", *REQUIRED_FLAGS]) == 6  # noqa: PLR2004
     assert "Invalid API Token" in rig.output()
 

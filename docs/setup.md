@@ -18,9 +18,8 @@ to tear the instance down.
   pinned CLI.
 - **What stays by hand**, and is named where it falls: making the accounts and the domain's zone
   (section 1); signing in to `aws`, `gh` and Clerk, as `npx --yes clerk@4.7.1 auth login` (section
-  1.6); creating Cloudflare's "Create additional tokens" token, then deleting it (sections 1.7 and
-  5.3); clicking SES's verification link (section 3.2); and setting Clerk's redirect fallbacks
-  (section 4.1).
+  1.6); making the command's Cloudflare token, then deleting it (sections 1.7 and 5.3); clicking
+  SES's verification link (section 3.2); and setting Clerk's redirect fallbacks (section 4.1).
 - **`example.com` stands for the instance's domain throughout**, `api.example.com` for its API's
   domain, and `example-owner/ItineraryWatch` for its fork. Put the instance's own in their place.
 - **Nothing the command prints or saves MAY be committed, or pasted into an issue, a pull request
@@ -122,9 +121,10 @@ with a member account only (D171).
    as a zone (Add a domain, then the Free plan), **turn DNSSEC off at its registrar if it is on,
    and change its nameservers there to the two Cloudflare names shown**. **Expect** the zone to show
    Active, usually within minutes and at most a day.
-3. **The zone MUST be in exactly one of your Cloudflare accounts**: the command stops with exit 3
-   when it sees the zone in none, or in more than one. A zone moved from another account SHOULD be
-   deleted there once it is Active here.
+3. **The zone MUST be in the account the command's token is made in** (section 1.7): the command
+   sees that one account only (D220), and stops with exit 3 when it holds no zone of the domain. It
+   cannot see a copy of the zone left in another account, so a zone moved from one SHOULD be deleted
+   there once it is Active here.
 4. **The apex MUST hold no A, AAAA or CNAME record**: the web app's Worker takes the domain itself
    as its custom domain, and the deploy replaces such a record with no prompt
    ([`web/README.md`](../web/README.md#a-record-already-at-the-zones-apex)). In the zone, DNS, then
@@ -210,17 +210,30 @@ the instance's application will be made in.
 
 ### 1.7 The Cloudflare token
 
-**The command needs one Cloudflare token, which you make by hand from the "Create additional
-tokens" template** (D168): with it, the command mints the narrow tokens it and the deploy need,
-each limited to the instance's zone or account, and puts the deploy's two into the fork's secrets,
-so that no token's value is ever shown.
+**The command needs one Cloudflare token, which you make by hand: an Account API token of the
+instance's own account, holding one permission, Account API Tokens, Edit** (D168, D220). With it,
+the command mints the narrow tokens it and the deploy need, each owned by the account and limited to
+it or to the instance's zone, and puts the deploy's two into the fork's secrets, so that no token's
+value is ever shown.
 
-1. **Make it**: in Cloudflare's dashboard, My Profile, then API Tokens, then Create Token, then the
-   **Create additional tokens** template, then Continue to summary, then Create Token. **Expect**
-   its value, shown once.
+1. **Make it**, in Cloudflare's dashboard, with the instance's account (section 1.3) selected:
+   - **Go to Account settings, then Access management, then Account API tokens**, as Terry saw it on
+     2026-12-16. Cloudflare's own page gives Manage account, then Account API tokens
+     (<https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/>, read
+     2026-12-16). **My Profile, then API Tokens is the wrong page**: its tokens are yours and not
+     the account's, and the command refuses them.
+   - **Create token, then Start from scratch**, with the scope Entire Account and **one permission,
+     Account API Tokens, Edit**. No other permission is needed.
+   - **Set an expiry**, under Token expiration: it SHOULD be the shortest that covers the setup,
+     such as 7 days or a custom time, so that a token you forget to delete still ends.
+   - **Review token. Expect** one permission, which this page names `Account API Tokens Write`. Then
+     Create token. **Expect** its value, shown once.
+   - **You need the right to make it**: Cloudflare's page says that making an Account API token
+     takes "API Token Provisioning capabilities or Super Administrator status" in the account, and
+     that a member may grant only what they hold themselves.
 2. **Give it to the command in the environment variable `ITINERARYWATCH_CLOUDFLARE_TOKEN`, or at
-   the command's hidden prompt**, `Cloudflare token (from the dashboard's Create additional tokens
-   template):`, which it shows when the variable is not set. **It MUST NOT be given as a flag or
+   the command's hidden prompt**, `Cloudflare token (an Account API token holding only Account API
+   Tokens, Edit):`, which it shows when the variable is not set. **It MUST NOT be given as a flag or
    written into the values file** (D168, D175), and it MUST NOT be kept anywhere else: the command
    holds it in memory only. To set the variable without echoing it, PowerShell:
 
@@ -234,12 +247,27 @@ so that no token's value is ever shown.
    read -rsp "Token: " ITINERARYWATCH_CLOUDFLARE_TOKEN && export ITINERARYWATCH_CLOUDFLARE_TOKEN
    ```
 
-3. **Check**: the `cloudflare` stage's own check verifies it. A token Cloudflare verifies as not
-   active stops it with exit 3; one Cloudflare rejects outright, with HTTP 401, stops it with exit
-   6 and Cloudflare's words.
-4. **Once the whole setup is done, you MUST delete it**, in My Profile, then API Tokens: Cloudflare
-   warns that it "can create tokens with access to any of a user's resources". The command says so
-   when its `cloudflare` stage is done. **The teardown needs one again** (section 5.1), made the same
+3. **Check**: the command checks the token before it uses it for anything else, in every run that
+   needs it, and stops at a wrong one (D221, D223, D224):
+
+   | The token | The command stops with |
+   | --- | --- |
+   | Is not accepted at all (HTTP 401), such as one mistyped, rolled, deleted or expired | Exit 3, with Cloudflare's words |
+   | Sees no account, or more than one | Exit 3, saying how many |
+   | Sees one account and does not verify as that account's own | Exit 3, with Cloudflare's words |
+   | Verifies as not active | Exit 3, with the status Cloudflare gives |
+   | Belongs to another Cloudflare account than the one the saved file records (section 2.5) | Exit 3 |
+   | Is refused in any other way when the command lists its accounts | Exit 6, with Cloudflare's words. **Cloudflare does not document which permission that call takes**, so the refusal does not by itself show the token to be wrong |
+
+   Each message but the last case's says to make the token again, and where; the last says which
+   token the command expects. **A token made under My Profile, such as one from the "Create
+   additional tokens" template, is refused too**, in whichever of these ways Cloudflare answers it.
+   **`status` stops at none of these**: it gives the same words, with the `check` stage `not done`
+   and the `cloudflare` stage `unknown`, and ends with exit 0.
+4. **Once the whole setup is done, you MUST delete it**, where you made it: while it lives, whoever
+   holds it can make a token with other permissions in the account, ones it does not hold itself
+   ([`docs/research/cloudflare-tokens.md`](research/cloudflare-tokens.md)). The command says so when
+   its `cloudflare` stage is done. **The teardown needs one again** (section 5.1), made the same
    way and deleted after it.
 
 ### 1.8 What each account costs
@@ -350,7 +378,7 @@ uv run itinerarywatch setup --values ~/itinerarywatch-values.json
 | Stage | What it does | What it MAY ask of you |
 | --- | --- | --- |
 | `check` | Looks for `aws`, `gh` and `node`, then runs every other stage's own checks: the sign-ins, the Cloudflare token, the AWS account and its Lambda limit, the zone, the fork and the Worker's name. It changes nothing but minting a read-only Cloudflare token for 15 minutes (D181) | Any sign-in, a missing tool, the Lambda limit (section 3.2) |
-| `cloudflare` | Finds the zone by name and its account; mints the deploy's two tokens, `itinerarywatch-dns example.com` and `itinerarywatch-workers example.com`, once each, and puts them into the fork's secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_WORKERS_TOKEN`, with `CLOUDFLARE_ACCOUNT_ID` | Deleting the "Create additional tokens" token once the whole setup is done |
+| `cloudflare` | Finds the zone by name and its account; mints the deploy's two tokens, `itinerarywatch-dns example.com` and `itinerarywatch-workers example.com`, once each, and puts them into the fork's secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_WORKERS_TOKEN`, with `CLOUDFLARE_ACCOUNT_ID` | Deleting the token you made (section 1.7) once the whole setup is done |
 | `aws` | Records the account; creates the three scoped policies from `infra/policies/`, rendered for the region and the qualifier; bootstraps the region; deploys the deploy-role stack; makes API Gateway's service-linked role; requests the API's certificate, writes its validation record and waits for it to be issued | Nothing, past the Lambda limit |
 | `github` | Switches the fork's Actions and workflows on, makes its OIDC subject the immutable one and checks that it equals the deploy role's, case for case, and sets the secrets `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` | The Actions tab's button (section 1.5) |
 | `clerk` | Makes or finds the application `ItineraryWatch example.com` and its production instance on the domain; patches its configuration at once (email and password sign-in, invite-only sign-up, the session token's claims, D183); writes Clerk's DNS records; waits up to 20 minutes for its DNS, certificates and mail; records its four values | Its sign-in, "Deploy certificates", and the redirect fallbacks (section 4.1) |
@@ -453,10 +481,11 @@ provider that has not yet listed what it made. **Run the same command again late
   (section 5.4).
 - **The CDK CLI acted as another account than the profile's**, because `AWS_ACCESS_KEY_ID`,
   `AWS_SECRET_ACCESS_KEY` or `AWS_SESSION_TOKEN` is exported: unset them.
-- **The Cloudflare token verifies as not active** (one Cloudflare rejects outright is exit 6), the
-  zone is in none of your accounts or in more than one,
-  two tokens have one of the command's names, or a token's name would be over Cloudflare's 120
-  characters, for a long domain.
+- **The Cloudflare token is not the one to use** (section 1.7): Cloudflare does not accept it, or it
+  sees no account or more than one, is not the account's own, is not active, or is another account's
+  than the one the saved file records.
+- **The token's account holds no zone of the domain** (section 1.3), two tokens have one of the
+  command's names, or a token's name would be over Cloudflare's 120 characters, for a long domain.
 - **A Worker of `web_worker_name` is another instance's** (section 1.3): choose another name.
 - **A DNS record the command did not write is in the way** of one it needs: remove it, or choose
   another value, such as `api_subdomain`.
@@ -592,8 +621,9 @@ fork's version when a merge from upstream conflicts.
 
 **`teardown` removes what `setup` made, but the fork and the AWS account**, which stay by hand
 (section 5.3). **The data table's history is deleted with it only as section 5.2 says, and cannot be
-brought back.** Make a "Create additional tokens" token again (section 1.7), and sign in to `aws`,
-`gh` and Clerk (section 1.6). Then, from `infra/` of the fork's clone, PowerShell and bash:
+brought back.** Make the command's Cloudflare token again, in the same Cloudflare account (section
+1.7), and sign in to `aws`, `gh` and Clerk (section 1.6). Then, from `infra/` of the fork's clone,
+PowerShell and bash:
 
 ```bash
 uv run itinerarywatch teardown --domain example.com
@@ -638,13 +668,14 @@ each after the account guard, which refuses any account but the one the saved fi
 
 **Once the teardown is done**, these are yours:
 
-1. **Delete the "Create additional tokens" token**: My Profile, then API Tokens. The teardown's
-   `tokens` step says so; it MUST be deleted even if the Cloudflare account is.
+1. **Delete the Cloudflare token you made for the teardown**: Account settings, then Access
+   management, then Account API tokens (section 1.7). The teardown's `tokens` step says so. Delete it
+   before the Cloudflare account, if that goes too.
 2. **Delete what the teardown left in Cloudflare and said so**: an `api` record it left unmarked
    because it carried a comment of your own (D196), which the deploy named in a notice; the Worker,
    in Workers & Pages, when the teardown skipped it because the zone and its token were gone; and
-   the tokens named `itinerarywatch-lookup`, `-setup`, `-dns` or `-workers` and the domain, in My
-   Profile, then API Tokens, when the teardown refused for want of a recorded account; and an
+   the tokens named `itinerarywatch-lookup`, `-setup`, `-dns` or `-workers` and the domain, on the
+   same Account API tokens page, when the teardown refused for want of a recorded account; and an
    expired one of those tokens that Cloudflare would not delete, which the teardown names in a line
    with Cloudflare's answer (D205).
 3. **The zone and the domain, if you want them gone**: the zone's Overview, then Advanced Actions,

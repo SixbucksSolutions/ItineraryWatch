@@ -1,12 +1,13 @@
 """The `cloudflare` stage: the zone, the Worker's name, and the deploy's two tokens (D167, D168).
 
 RFC 2119 keywords; the capitals are load-bearing. docs/epics/v0.10.md ("The stages", 1 and 2) is
-its design, with D168, D179 (2, 5) and D181, and docs/setup-by-hand.md 4.1, 4.3 and 4.4 the steps it
-takes in place of the owner:
+its design, with D168, D179 (2, 5), D181, D220 and D221, and docs/setup-by-hand.md 4.1, 4.3 and
+4.4 the steps it takes in place of the owner:
 
 - **`check` reads, and mints only the command's read-only lookup token** (D181): the owner's token
-  verifies, the zone is seen exactly once, and no Worker of `web_worker_name` is another
-  instance's (D179, 5).
+  is its one account's, active, and for the account the saved file records if it records one
+  (`CloudflareSession.account_id`; D221; D223, 1), the zone is seen exactly once, and no Worker of
+  `web_worker_name` is another instance's (D179, 5).
 - **The deploy's two tokens are minted once, by name** (D179, 2): `itinerarywatch-dns <domain>`
   into `CLOUDFLARE_API_TOKEN` and `itinerarywatch-workers <domain>` into
   `CLOUDFLARE_WORKERS_TOKEN`, each value straight onto `gh secret set`'s standard input and never
@@ -15,14 +16,17 @@ takes in place of the owner:
   `CLOUDFLARE_ACCOUNT_ID` is set beside them (D92).
 - **The record holds ids only**: the zone's, the account's, and each token's, never a value.
   **Only `run` writes it**: `check` and `state` record nothing.
-- **The owner MUST delete the "Create additional tokens" token once the whole setup is done**
-  (D168), and the stage says so.
+- **The owner MUST delete the token they gave the command once the whole setup is done** (D168),
+  and the stage says so.
 
-Cloudflare's pages, read 2026-12-13:
+Cloudflare's pages, read 2026-12-16:
 
-- Verify: https://developers.cloudflare.com/api/resources/user/subresources/tokens/methods/verify/
+- The Workers roles: https://developers.cloudflare.com/workers/authorization/workers/ (a new Worker
+  takes Workers Admin at the product's scope, and its custom domain Workers Routes Write on the
+  zone)
 - Workers: https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/list/
-  (the page marks the list deprecated, and still documents it)
+  (the page marks the list deprecated, and still documents it, with Workers Content Read-Only among
+  the permissions it accepts, as the custom domains' page does)
 - Workers' custom domains:
   https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/list/
 """
@@ -32,10 +36,11 @@ from typing import TYPE_CHECKING
 
 from itinerarywatch_setup.cloudflare_tokens import (
     ACCOUNT_ID_KEY,
+    ACTIVE,
     DNS_WRITE,
     STAGE_RECORD,
+    WORKERS_ADMIN,
     WORKERS_ROUTES_WRITE,
-    WORKERS_SCRIPTS_WRITE,
     ZONE_ID_KEY,
     account_resource,
     delete_token,
@@ -52,7 +57,11 @@ from itinerarywatch_setup.cloudflare_tokens import (
 )
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused
 from itinerarywatch_setup.fork import read_fork
-from itinerarywatch_setup.providers import CLOUDFLARE
+from itinerarywatch_setup.providers import (
+    CLOUDFLARE,
+    CLOUDFLARE_OWNER_TOKEN,
+    CLOUDFLARE_TOKENS_PAGE,
+)
 from itinerarywatch_setup.stages import StageReport, StageState
 
 if TYPE_CHECKING:
@@ -64,7 +73,6 @@ if TYPE_CHECKING:
 
 STAGE_NAME = STAGE_RECORD
 # The steps, as a refusal names them.
-VERIFY_STEP = "cloudflare-token"
 WORKER_STEP = "cloudflare-worker"
 TOKENS_STEP = "cloudflare-tokens"
 SECRETS_STEP = "cloudflare-secrets"
@@ -79,12 +87,10 @@ SET_SUFFIX = "_set"
 # (E0.10-T03-S01 writes it; D179, 5).
 DEPLOY_STAGE = "deploy"
 WEB_WORKER_DEPLOYED = "web_worker_deployed"
-# The verify answer's status for a token that works.
-ACTIVE = "active"
-# The run's last line: the owner deletes the create-tokens token after the whole setup (D168).
+# The run's last line: the owner deletes the token they made after the whole setup (D168).
 LAST_WORD = (
-    "Once the whole setup is done, you MUST delete the token you made from the Create additional"
-    " tokens template: My Profile, then API Tokens, in Cloudflare's dashboard (D168)."
+    "Once the whole setup is done, you MUST delete the Cloudflare token you made for the command:"
+    f" {CLOUDFLARE_TOKENS_PAGE}, in Cloudflare's dashboard (D168)."
 )
 
 
@@ -121,8 +127,10 @@ def deploy_tokens(domain: str) -> tuple[DeployToken, DeployToken]:
     """Return the deploy's DNS token and Workers token for `domain`, in order (D168; D179, 2).
 
     The DNS token holds DNS Write on the zone only (docs/setup-by-hand.md 4.3). The Workers token
-    holds the Legacy Workers Scripts Write on the account and Workers Routes Write on the zone, and
-    no User Details Read and no DNS permission (docs/setup-by-hand.md 4.4). Neither expires.
+    holds Workers Admin on the account and Workers Routes Write on the zone, and no DNS permission
+    (docs/setup-by-hand.md 4.4): Admin, since the first deploy creates the Worker and the teardown
+    deletes it with this token (D190, 1), which Workers Editor cannot do
+    (https://developers.cloudflare.com/workers/authorization/workers/). Neither expires.
     """
     return (
         DeployToken(
@@ -137,12 +145,12 @@ def deploy_tokens(domain: str) -> tuple[DeployToken, DeployToken]:
         DeployToken(
             secret=WORKERS_SECRET,
             name=workers_token_name(domain),
-            describe="Workers Scripts Write on the account and Workers Routes Write on the zone",
+            describe="Workers Admin on the account and Workers Routes Write on the zone",
             policies=lambda zone, ids: [
-                policy([ids[WORKERS_SCRIPTS_WRITE]], [account_resource(zone.account_id)]),
+                policy([ids[WORKERS_ADMIN]], [account_resource(zone.account_id)]),
                 policy([ids[WORKERS_ROUTES_WRITE]], [zone_resource(zone.zone_id)]),
             ],
-            groups=(WORKERS_SCRIPTS_WRITE, WORKERS_ROUTES_WRITE),
+            groups=(WORKERS_ADMIN, WORKERS_ROUTES_WRITE),
         ),
     )
 
@@ -175,47 +183,36 @@ class CloudflareStage:
         "Find the zone, mint the tokens and put the deploy's two into the fork's secrets."
     )
     description: str = (
-        "Check that the Cloudflare token, from the Create additional tokens template, verifies.\n"
-        "Then mint a read-only token for 15 minutes, which finds the domain's zone, seen once, its"
-        " account, and whether a Worker of web_worker_name is another instance's.\n"
+        f"Check the Cloudflare token you give, {CLOUDFLARE_OWNER_TOKEN}: it sees exactly one"
+        " account, the instance's, and is active there.\n"
+        "Then mint a read-only token for 15 minutes, which finds the domain's zone, seen once, and"
+        " whether a Worker of web_worker_name is another instance's.\n"
         "Then mint the deploy's two tokens, itinerarywatch-dns <domain> and itinerarywatch-workers"
         " <domain>, once each, and put them into the fork's secrets CLOUDFLARE_API_TOKEN and"
         " CLOUDFLARE_WORKERS_TOKEN with CLOUDFLARE_ACCOUNT_ID; no token's value is shown.\n"
-        "Run again, it finds the tokens by name and mints none twice. Delete the Create additional"
-        " tokens token once the whole setup is done."
+        "Run again, it finds the tokens by name and mints none twice. Delete the token you made"
+        " for the command once the whole setup is done."
     )
 
     # The checks.
 
     def check(self, context: Context) -> None:
-        """Verify the owner's token, find the zone once, and check the Worker's name (D181).
+        """Check the owner's token, find the zone once, and check the Worker's name (D181, D221).
 
         It changes nothing but minting the command's own read-only lookup token.
 
         Raises:
-            CheckRefused: The token is not active, the zone is not seen exactly once, or a Worker
-                of `web_worker_name` is another instance's.
+            CheckRefused: The token is not the one to use (`account_id`), the zone is not seen
+                exactly once, or a Worker of `web_worker_name` is another instance's.
             ProviderRefused: Cloudflare refused.
         """
         self._reads(context, session_for(context))
 
     def _reads(self, context: Context, session: CloudflareSession) -> Zone:
-        self._verify(context)
+        session.account_id()
         zone = session.zone()
         self.check_worker(context, session.lookup(), zone)
         return zone
-
-    def _verify(self, context: Context) -> None:
-        answer = context.providers.cloudflare().get("/user/tokens/verify", step=VERIFY_STEP)
-        status = answer.get("status") if isinstance(answer, dict) else None
-        if status != ACTIVE:
-            said = f" (Cloudflare says {status})" if isinstance(status, str) and status else ""
-            message = (
-                f"The Cloudflare token you gave is not active{said}. Make a new one in"
-                " Cloudflare's dashboard from the Create additional tokens template (My Profile,"
-                " then API Tokens, then Create Token), and give it to the command."
-            )
-            raise CheckRefused(message)
 
     def check_worker(self, context: Context, lookup: Cloudflare, zone: Zone) -> None:
         """Refuse a Worker of the name that is not this instance's (D179, 5).
@@ -230,7 +227,8 @@ class CloudflareStage:
         worker = context.values.web_worker_name
         domain = context.values.domain
         # Cloudflare's page marks this list deprecated, and still documents it; it is the one
-        # list of an account's Workers by name that the lookup token's Workers Scripts Read reads.
+        # list of an account's Workers by name that the lookup token's Workers Content Read-Only
+        # reads.
         answer = lookup.get(f"/accounts/{zone.account_id}/workers/scripts", step=WORKER_STEP)
         scripts = list_of_objects(answer, "the Workers", step=WORKER_STEP)
         if not any(script.get("id") == worker for script in scripts):
@@ -275,12 +273,16 @@ class CloudflareStage:
         """Return what `run` would do, one line each, calling no provider."""
         domain = context.values.domain
         lines = [
-            "Verify the Cloudflare token from the Create additional tokens template.",
+            (
+                f"Check the Cloudflare token you give, {CLOUDFLARE_OWNER_TOKEN}: it sees exactly"
+                " one account, the one the saved file records if it records one, and is active"
+                " there."
+            ),
             (
                 f"Mint the read-only token {lookup_token_name(domain)} for 15 minutes, after"
                 " deleting this domain's earlier ones of that name."
             ),
-            f"Find the zone {domain}, seen exactly once, and its account, and record their ids.",
+            f"Find the zone {domain}, seen exactly once, and record its id and the account's.",
             (
                 f"Check that a Worker named {context.values.web_worker_name}, if there is one, is"
                 " this instance's."
@@ -311,6 +313,9 @@ class CloudflareStage:
         record = context.record(STAGE_NAME)
         record[ZONE_ID_KEY] = zone.zone_id
         record[ACCOUNT_ID_KEY] = zone.account_id
+        # Saved before a token is minted, so that a run killed after a mint still leaves the account
+        # that holds the token, which the teardown compares with its own token's (D223, 1).
+        context.save()
         context.out.line(f"Found the zone {context.values.domain}, once.")
         fork = read_fork(context)
         for token in deploy_tokens(context.values.domain):
@@ -331,9 +336,10 @@ class CloudflareStage:
         repo: str,
     ) -> None:
         owner = session.owner()
+        account_id = session.account_id()
         domain = context.values.domain
         record = context.record(STAGE_NAME)
-        found = find_token(owner, token.name, step=TOKENS_STEP)
+        found = find_token(owner, account_id, token.name, step=TOKENS_STEP)
         # The found token's id and name, while it is one to roll.
         existing: tuple[str, str] | None = None
         if found is not None:
@@ -352,20 +358,29 @@ class CloudflareStage:
                 # name only (the guard), and minted anew below. An expired one is not listed
                 # here, since `find_token` does not ask for it (D205), and the deploy's tokens
                 # carry no expiry; it is not found, and a new one is minted below.
-                delete_token(owner, found_id, found_name, domain=domain, step=TOKENS_STEP)
+                delete_token(
+                    owner, account_id, found_id, found_name, domain=domain, step=TOKENS_STEP
+                )
                 context.out.line(f"Deleted the token {token.name}, which was not active.")
             else:
                 existing = (found_id, found_name)
         if existing is None:
             ids = session.permission_ids(list(token.groups), step=TOKENS_STEP)
             token_id, value = mint_token(
-                owner, token.name, token.policies(zone, ids), expires_on=None, step=TOKENS_STEP
+                owner,
+                account_id,
+                token.name,
+                token.policies(zone, ids),
+                expires_on=None,
+                step=TOKENS_STEP,
             )
             done = f"Made the token {token.name} and set the fork's secret {token.secret}."
         else:
             # Active, and its secret not marked set for it: a new value, set again.
             token_id, found_name = existing
-            value = roll_token(owner, token_id, found_name, domain=domain, step=TOKENS_STEP)
+            value = roll_token(
+                owner, account_id, token_id, found_name, domain=domain, step=TOKENS_STEP
+            )
             done = f"Rolled the token {token.name} and set the fork's secret {token.secret}."
         # The id first, so that a run stopped before the secret is set rolls it next time.
         record[token_id_key(token.secret)] = token_id
@@ -384,10 +399,13 @@ class CloudflareStage:
         It reads, minting only the command's read-only lookup token (D181), and records nothing.
 
         Raises:
-            CheckRefused: The zone is not seen exactly once, or a token's name is held twice.
+            CheckRefused: The owner's token is not the one to use, or a token's name is held twice.
             ProviderRefused: Cloudflare refused.
         """
         session = session_for(context)
+        # Before the zone, so that a token of another account is refused rather than read as a
+        # stage that is not done (D223, 1).
+        account_id = session.account_id()
         try:
             zone = session.zone(fresh=True)
         except CheckRefused as error:
@@ -396,7 +414,7 @@ class CloudflareStage:
         record = context.saved.stages.get(STAGE_NAME, {})
         found: dict[str, dict[str, object]] = {}
         for token in deploy_tokens(context.values.domain):
-            entry = find_token(owner, token.name, step=TOKENS_STEP)
+            entry = find_token(owner, account_id, token.name, step=TOKENS_STEP)
             if entry is None:
                 return self._not_done(f"The token {token.name} does not exist.")
             if entry.get("status") != ACTIVE:

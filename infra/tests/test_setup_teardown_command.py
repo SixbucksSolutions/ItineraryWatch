@@ -45,7 +45,17 @@ from tests.teardown_world import (
     Instance,
     whole_instance,
 )
-from tests.test_setup_cloudflare_tokens import DOMAIN, ZONE_ID, assert_no_values
+from tests.test_setup_cloudflare_tokens import (
+    DOMAIN,
+    GROUP_IDS,
+    LOOKUP_NAME,
+    SETUP_NAME,
+    TOKENS_PATH,
+    WORKERS_NAME,
+    ZONE_ID,
+    assert_no_values,
+    grants,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -181,6 +191,56 @@ def test_a_whole_teardown_runs_every_step_in_order_and_removes_everything(tmp_pa
     # No token's value reaches the output or the saved file (D168).
     saved_text = saved_path(DOMAIN, tmp_path).read_text(encoding="utf-8")
     assert_no_values(instance.cloudflare, run.stdout.getvalue(), run.stderr.getvalue(), saved_text)
+
+
+def test_a_whole_teardown_on_account_owned_tokens_asks_each_path_with_its_token(
+    tmp_path: Path,
+) -> None:
+    """D220, D221: each path is asked with its own token (the owner's, lookup, setup or Workers').
+
+    **No request is for a `/user` path, no token made holds a Legacy group, and the permission
+    groups are read once** for the whole teardown, in one request with no parameter. The Worker is
+    deleted with the Workers token, which holds Workers Admin; Workers Editor cannot do it
+    (https://developers.cloudflare.com/workers/authorization/workers/).
+    """
+    instance = whole_instance()
+    set_up(tmp_path, instance)
+    run = teardown(tmp_path, instance)
+    assert run.code == 0, run.result()
+    cloudflare = instance.cloudflare
+    all_gone(instance)
+    cloudflare.assert_no_legacy_group_and_no_user_path()
+    for request in cloudflare.fake.requests:
+        who = cloudflare.role_of(request.authorization)
+        if request.path == "/accounts" or request.path.startswith(TOKENS_PATH):
+            assert who == "owner", request
+        elif "/workers/scripts/" in request.path and request.method == "DELETE":
+            assert who == WORKERS_NAME, request
+        elif "/dns_records" in request.path:
+            assert who == SETUP_NAME, request
+        else:
+            assert who == LOOKUP_NAME, request
+    (asked,) = cloudflare.group_requests()
+    assert asked.params == {}
+    assert [r.path for r in cloudflare.fake.requests].count("/accounts") == 1
+    assert_no_values(cloudflare, run.stdout.getvalue(), run.stderr.getvalue())
+
+
+def test_a_teardown_that_makes_the_workers_token_again_still_reads_the_groups_once(
+    tmp_path: Path,
+) -> None:
+    """The lookup token and the Workers token made anew take their ids from one read (D221)."""
+    instance = whole_instance()
+    cloudflare = instance.cloudflare
+    (workers,) = cloudflare.named(WORKERS_NAME)
+    del cloudflare.tokens[workers.id]
+    set_up(tmp_path, instance)
+    assert teardown(tmp_path, instance).code == 0
+    (body,) = cloudflare.minted(WORKERS_NAME)
+    held = {group for _, _, group in grants(body)}
+    assert held == {GROUP_IDS["Workers Admin"], GROUP_IDS["Workers Routes Write"]}
+    assert len(cloudflare.group_requests()) == 1
+    cloudflare.assert_no_legacy_group_and_no_user_path()
 
 
 def test_the_kept_account_line_is_the_very_last_line(tmp_path: Path) -> None:

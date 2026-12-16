@@ -152,10 +152,10 @@ def test_cloudflares_refusal_is_its_own_words_with_no_token() -> None:
     message here are made up, since only their passing through is tested.
     """
     fake = FakeCloudflare()
-    fake.refuse("GET", "/user/tokens/verify", [(9109, "Invalid access token")], status=401)
+    fake.refuse("GET", "/accounts/x/tokens/verify", [(9109, "Invalid access token")], status=401)
     cloudflare = Cloudflare(TOKEN, fake.transport)
     with pytest.raises(ProviderRefused) as stop:
-        cloudflare.get("/user/tokens/verify", step="cloudflare-token")
+        cloudflare.get("/accounts/x/tokens/verify", step="cloudflare-token")
     assert stop.value.provider == "Cloudflare"
     assert stop.value.step == "cloudflare-token"
     assert stop.value.words == "Invalid access token"

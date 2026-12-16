@@ -431,47 +431,70 @@ through `scripts/deploy.ts`.
 
 ### The token's permissions, from Cloudflare's documentation
 
-**Each instance has one Cloudflare API token for the web app's deploy**, minted once by the setup
-command's `cloudflare` stage (D120 3, D168), or made by hand as `docs/setup-by-hand.md` 4.4 says,
-with exactly these two permissions:
+**Each instance has one Cloudflare API token for the web app's deploy**, owned by the account,
+minted once by the setup command's `cloudflare` stage (D120 3, D168, D220), or made by hand as
+`docs/setup-by-hand.md` 4.4 says, with exactly these two permissions:
 
 | Scope | Permission group, as the dashboard names it (the API's name) | Resources | Why |
 | --- | --- | --- | --- |
-| Account | Workers Scripts, Edit (`Workers Scripts Write`) | Include: the instance's account | Uploading the Worker and its assets, setting its `workers.dev` and preview addresses, and attaching its custom domain |
-| Zone | Workers Routes, Edit (`Workers Routes Write`) | Include: Specific zone: the instance's zone | Attaching the custom domain, which is a route in the zone |
+| Account | A new instance's: Workers, Admin (`Workers Admin`) | The instance's account | Creating the Worker, uploading it and its assets, setting its `workers.dev` and preview addresses, attaching its custom domain, and deleting it in the teardown (D190) |
+| Zone | Workers Routes, Edit (`Workers Routes Write`) | The instance's zone | Attaching the custom domain, which is a route in the zone |
 
-**The dashboard labels the account's "Workers Scripts" group "Legacy"** (seen by Terry on
-2026-12-05, when he made the token as listed above), beside a newer "Workers" group with Editor and
-Admin levels. **The newer group is untested with wrangler 4.171.0**, so a token for this instance
-SHOULD keep "Workers Scripts", Edit, until a deploy has been shown to pass with the newer group.
+**Terry's live site's token is to hold Workers, Editor (`Workers Editor`) in place of Workers,
+Admin**, with the same Workers Routes, Edit, since its Worker exists and nothing tears it down
+(D218). **What is proved, and what is not yet:**
 
-Each comes from these pages of Cloudflare's documentation, read on 2026-12-05:
+- **The Legacy "Workers Scripts", Edit (`Workers Scripts Write`)**, with Workers Routes, Edit, is
+  what every deploy up to 2026-12-16 was made with. The setup command no longer makes it.
+- **Workers Admin has not yet created, deployed or deleted a Worker here**: E0.11-T02-S01's walk is
+  the first to show it.
+- **Workers Editor has not yet deployed the live site: E0.11-T02-S02 is still to prove it.** Until
+  then the live site's token keeps the Legacy permission. **Cloudflare's pages disagree about it**:
+  its Workers pages say that Editor deploys an existing Worker, and its API reference does not list
+  Editor for the call that starts the assets' upload (below), which this deploy makes.
 
-- **`Workers Scripts Write`** is the permission each call `wrangler deploy` makes for a Worker with
-  assets accepts:
+Each comes from these pages of Cloudflare's documentation, read on 2026-12-16:
+
+- **The roles**: Admin has "Full control over Workers, including creating, reading, updating,
+  deploying, deleting, and renaming Workers when granted at the product scope"; Editor "Cannot
+  create or delete Workers"; and the Legacy permissions "are being replaced by the new Workers
+  roles", with "no deprecation date right now":
+  <https://developers.cloudflare.com/workers/authorization/workers/>.
+- **With Wrangler**: "To use granular permissions with Wrangler, authenticate with an account-owned
+  API token." Creating a Worker with `wrangler deploy` takes "`Admin` at the Workers product scope",
+  and deploying an existing one "`Editor` scoped to that Worker, or `Editor` at the Workers product
+  scope": <https://developers.cloudflare.com/workers/authorization/>.
+- **The calls `wrangler deploy` makes for a Worker with assets**, and which of the product's groups
+  the API reference says each accepts:
   - Uploading the Worker,
-    `PUT /accounts/{account_id}/workers/scripts/{script_name}`:
+    `PUT /accounts/{account_id}/workers/scripts/{script_name}`: `Workers Admin` or `Workers Editor`:
     <https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/update/>.
   - Starting the assets' upload,
     `POST /accounts/{account_id}/workers/scripts/{script_name}/assets-upload-session`:
+    **`Workers Admin`, and not `Workers Editor`**:
     <https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/assets/subresources/upload/methods/create/>.
-    The files themselves are then sent with the session's own token, which lists no permission:
+    The files themselves are then sent with the session's own token, for which the
+    reference lists no permission:
     <https://developers.cloudflare.com/api/resources/workers/subresources/assets/subresources/upload/methods/create/>.
   - Setting the `workers.dev` and preview addresses,
-    `POST /accounts/{account_id}/workers/scripts/{script_name}/subdomain`:
+    `POST /accounts/{account_id}/workers/scripts/{script_name}/subdomain`: `Workers Admin` or
+    `Workers Editor`:
     <https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/subdomain/methods/create/>.
-  - Attaching a custom domain, `PUT /accounts/{account_id}/workers/domains`:
+  - Attaching a custom domain, `PUT /accounts/{account_id}/workers/domains`: `Workers Admin` or
+    `Workers Editor`:
     <https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/update/>.
   - **Wrangler 4.171.0 does not call that last one.** Its code attaches the custom domain with
     `POST /accounts/{account_id}/workers/scripts/{script_name}/domains/changeset` and
     `PUT /accounts/{account_id}/workers/scripts/{script_name}/domains/records`, which are not in
     Cloudflare's public API reference, so their permissions are not documented. They are under the
-    Worker's own path, as the documented calls that take `Workers Scripts Write` are, and the
-    custom domain's zone is covered by `Workers Routes Write` below.
-- **`Workers Routes Write` on the zone**: "Changing Routes or Custom Domains (`wrangler deploy`)"
-  takes "`Workers Routes Write` for every affected zone", in "Use granular permissions with
-  Wrangler": <https://developers.cloudflare.com/workers/authorization/>.
-- **The two names**: the dashboard calls them Edit, and the API Write:
+    Worker's own path, as the documented calls above are, and the custom domain's zone is covered by
+    `Workers Routes Write` below.
+  - Each call above for which the reference lists permissions accepts the Legacy
+    `Workers Scripts Write` too.
+- **`Workers Routes Write` on the zone**: changing routes or custom domains during `wrangler deploy`
+  takes "`Editor` for the Worker, plus `Workers Routes Write` for every affected zone":
+  <https://developers.cloudflare.com/workers/authorization/>.
+- **The two names**: the dashboard calls a zone group's right Edit, and the API Write:
   <https://developers.cloudflare.com/fundamentals/api/reference/permissions/>.
 - **GitHub Actions**: Cloudflare's guide names the "Edit Cloudflare Workers" permissions and the
   two secrets' roles, the token and `CLOUDFLARE_ACCOUNT_ID`:

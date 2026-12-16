@@ -2,7 +2,7 @@
 
 RFC 2119 keywords; the capitals are load-bearing. Every request goes to `CloudflareAccount`
 (`test_setup_cloudflare_tokens.py`), which answers in Cloudflare's documented shapes and refuses a
-call made with a token that lacks the right, so that a write with the owner's create-tokens token,
+call made with a token that lacks the right, so that a write with the owner's token,
 or with the lookup token, stops the test. The DNS records' shapes are the list, create, edit and
 delete pages' (https://developers.cloudflare.com/api/resources/dns/subresources/records/).
 
@@ -35,6 +35,7 @@ from tests.test_setup_cloudflare_tokens import (
     OTHER_DOMAIN,
     SETUP_MINUTES,
     SETUP_NAME,
+    TOKENS_PATH,
     ZONE_ID,
     ZONE_KEY,
     CloudflareAccount,
@@ -117,14 +118,12 @@ def test_the_first_write_mints_the_lookup_token_then_the_setup_token(tmp_path: P
     assert grants(setup_body) == wanted((ZONE_KEY, "DNS Write"))
     assert_expires_in(setup_body, SETUP_MINUTES)
     (lookup_body,) = account.minted(LOOKUP_NAME)
-    writing = {
-        GROUP_IDS[name] for name in ("DNS Write", "Workers Scripts Write", "Workers Routes Write")
-    }
+    writing = {GROUP_IDS[name] for name in ("DNS Write", "Workers Admin", "Workers Routes Write")}
     assert {group for _, _, group in grants(lookup_body)}.isdisjoint(writing)
     sent = [(request.method, request.path) for request in account.fake.requests]
-    lookup_at = sent.index(("POST", "/user/tokens"))
+    lookup_at = sent.index(("POST", TOKENS_PATH))
     zone_at = sent.index(("GET", "/zones"))
-    setup_at = len(sent) - 1 - sent[::-1].index(("POST", "/user/tokens"))
+    setup_at = len(sent) - 1 - sent[::-1].index(("POST", TOKENS_PATH))
     dns_at = sent.index(("POST", DNS_RECORDS))
     assert lookup_at < zone_at < setup_at < dns_at
 
@@ -148,9 +147,9 @@ def test_earlier_lookup_and_setup_tokens_of_the_domain_are_deleted_before_mintin
     ]
     _, writer = _writer(tmp_path, account)
     writer.ensure_record(API, "CNAME", TARGET, step=STEP)
-    deleted = [request.path for request in account.requests("DELETE", "/user/tokens")]
+    deleted = [request.path for request in account.requests("DELETE", TOKENS_PATH)]
     assert sorted(deleted) == sorted(
-        [f"/user/tokens/{old_lookup.id}", f"/user/tokens/{old_setup.id}"]
+        [f"{TOKENS_PATH}/{old_lookup.id}", f"{TOKENS_PATH}/{old_setup.id}"]
     )
     assert all(token.id in account.tokens for token in bystanders)
     assert len(account.named(SETUP_NAME)) == 1
@@ -159,11 +158,11 @@ def test_earlier_lookup_and_setup_tokens_of_the_domain_are_deleted_before_mintin
     posts = [
         index
         for index, (method, path) in enumerate(order)
-        if (method, path) == ("POST", "/user/tokens")
+        if (method, path) == ("POST", TOKENS_PATH)
     ]
     setup_post = posts[-1]
-    assert order.index(("DELETE", f"/user/tokens/{old_setup.id}")) < setup_post
-    assert order.index(("DELETE", f"/user/tokens/{old_lookup.id}")) < posts[0]
+    assert order.index(("DELETE", f"{TOKENS_PATH}/{old_setup.id}")) < setup_post
+    assert order.index(("DELETE", f"{TOKENS_PATH}/{old_lookup.id}")) < posts[0]
     account.assert_who_asked()
 
 

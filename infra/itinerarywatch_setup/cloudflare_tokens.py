@@ -1,9 +1,17 @@
 """Cloudflare's tokens: the deploy's two, the command's own two, and the guard on them (D168, D181).
 
-RFC 2119 keywords; the capitals are load-bearing. D168, D179 (2, 3) and D181 are the design:
+RFC 2119 keywords; the capitals are load-bearing. D168, D179 (2, 3), D181, D220, D221 and D223 (1)
+are the design:
 
-- **The owner's token, from the "Create additional tokens" template, only makes tokens**: it is
-  used for `/user/tokens*` and nothing else (D181).
+- **Every token here is the account's, not a user's** (D220): the owner's, and the four the command
+  makes with it, through `/accounts/{account_id}/tokens`.
+- **The owner's token holds only Account API Tokens, Edit, and only makes tokens**: it is used for
+  `GET /accounts`, which says whose account it is, and for that account's `/tokens*`, and for
+  nothing else (D181, D221).
+- **`CloudflareSession.account_id` is the one place that learns the account and checks the owner's
+  token**, once a session: `GET /accounts` MUST give exactly one account, the token MUST verify as
+  active at that account's own address, and the account MUST be the one the saved file records, if
+  it records one (D221; D223, 1). A user's token given by mistake is refused there.
 - **Every token the command mints is named for its domain** (D179, 2): `itinerarywatch-dns
   <domain>` and `itinerarywatch-workers <domain>`, the deploy's, and `itinerarywatch-setup
   <domain>` and `itinerarywatch-lookup <domain>`, the command's own. **The command MUST NOT change
@@ -11,43 +19,60 @@ RFC 2119 keywords; the capitals are load-bearing. D168, D179 (2, 3) and D181 are
   and every delete checks the name first, so that the bare `itinerarywatch-dns` of an instance set
   up by hand, or another domain's, is never touched.
 - **The command's own tokens are held in memory only, in one `CloudflareSession`**, which mints
-  nothing until it is first asked (D181): the lookup token, which only reads and expires 15
-  minutes ahead, at the first call that needs a zone, an account or a Worker, in any stage,
-  `check` included; and the setup token, DNS Write on the instance's zone only and expiring two
-  hours ahead, at the DNS writer's first call. Each is minted after this domain's earlier ones of
-  its name, the expired ones too (D205), are deleted, and minted again when less than a minute of
-  its life is left. **Cloudflare refusing to delete a token that has already expired MUST NOT stop
-  the command**: it says so in a line naming the token, and carries on (D205).
-  **`--dry-run` MUST NOT mint one** (D176).
+  nothing until it is first asked (D181): the lookup token, which only reads, in the one account
+  and its zones, and expires 15 minutes ahead, at the first call that needs a zone, an account or a
+  Worker, in any stage, `check` included; and the setup token, DNS Write on the instance's zone only
+  and expiring two hours ahead, at the DNS writer's first call. Each is minted after this domain's
+  earlier ones of its name, the expired ones too (D205), are deleted, and minted again when less
+  than a minute of its life is left. **Cloudflare refusing to delete a token that has already
+  expired MUST NOT stop the command**: it says so in a line naming the token, and carries on
+  (D205). **`--dry-run` MUST NOT mint one** (D176).
 - **No token's value MAY reach an output, a message, a log, a repr or the saved file** (D168).
   Only a token's id is recorded; a value goes from Cloudflare's answer straight into a client's
   `Authorization` header or onto `gh secret set`'s standard input.
-- **A permission group is found by its exact name** in Cloudflare's list, never by an id written
-  here.
+- **A permission group is found by its exact name and its scope** in Cloudflare's list, never by an
+  id written here. **The list MUST be read in one request, never page after page**: it answers
+  every group at once and ignores `page`, so `list_pages` would read it 1000 times and refuse
+  (docs/research/cloudflare-tokens.md; D221). It is read once a session.
 
-Cloudflare's pages, read 2026-12-13:
+Cloudflare's pages, read 2026-12-16:
 
-- Verify: https://developers.cloudflare.com/api/resources/user/subresources/tokens/methods/verify/
-- List: https://developers.cloudflare.com/api/resources/user/subresources/tokens/methods/list/
-- Create: https://developers.cloudflare.com/api/resources/user/subresources/tokens/methods/create/
+- Accounts: https://developers.cloudflare.com/api/resources/accounts/methods/list/ (it names no
+  permission the call takes)
+- Account API tokens:
+  https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/
+- Verify:
+  https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/verify/
+- List: https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/list/
+- Create:
+  https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/create/
   and https://developers.cloudflare.com/fundamentals/api/how-to/create-via-api/ (the policies'
   resource keys)
-- Roll: https://developers.cloudflare.com/api/resources/user/subresources/tokens/subresources/value/methods/update/
-- Delete: https://developers.cloudflare.com/api/resources/user/subresources/tokens/methods/delete/
+- Roll: https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/subresources/value/methods/update/
+- Delete:
+  https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/delete/
 - Permission groups:
-  https://developers.cloudflare.com/api/resources/user/subresources/tokens/subresources/permission_groups/methods/list/
+  https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/subresources/permission_groups/methods/list/
+- The Workers roles: https://developers.cloudflare.com/workers/authorization/workers/
 - Zones: https://developers.cloudflare.com/api/resources/zones/methods/list/
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from http import HTTPStatus
 from typing import TYPE_CHECKING, NamedTuple
 
 from itinerarywatch_setup.errors import CheckRefused, CommandError, ProviderRefused
-from itinerarywatch_setup.providers import CLOUDFLARE
+from itinerarywatch_setup.providers import (
+    CLOUDFLARE,
+    CLOUDFLARE_OWNER_TOKEN,
+    CLOUDFLARE_TOKENS_PAGE,
+    path_shown,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Sequence
 
     from itinerarywatch_setup.providers import Cloudflare
     from itinerarywatch_setup.stages import Context
@@ -60,17 +85,19 @@ LOOKUP_TOKEN_PREFIX = "itinerarywatch-lookup"  # noqa: S105 - A name, no token.
 TOKEN_PREFIXES = (DNS_TOKEN_PREFIX, WORKERS_TOKEN_PREFIX, SETUP_TOKEN_PREFIX, LOOKUP_TOKEN_PREFIX)
 # A token's name is at most 120 characters (the create page).
 TOKEN_NAME_MAX = 120
-# The permission groups, by their names in Cloudflare's list. "Workers Scripts Write" is the
-# Legacy group the dashboard shows as "Workers Scripts", which D168 keeps until card #100.
+# The permission groups, by their names in Cloudflare's list, as the probe read them
+# (docs/research/cloudflare-tokens.md). The two Workers groups are the roles at the Workers
+# product's scope: Admin, since a new instance's first deploy creates its Worker and the teardown
+# deletes it, and Content Read-Only, which reads the Workers and their custom domains
+# (https://developers.cloudflare.com/workers/authorization/workers/; D221).
 DNS_WRITE = "DNS Write"
 ZONE_READ = "Zone Read"
 ACCOUNT_SETTINGS_READ = "Account Settings Read"
-WORKERS_SCRIPTS_READ = "Workers Scripts Read"
-WORKERS_SCRIPTS_WRITE = "Workers Scripts Write"
+WORKERS_CONTENT_READ = "Workers Content Read-Only"
+WORKERS_ADMIN = "Workers Admin"
 WORKERS_ROUTES_WRITE = "Workers Routes Write"
 # The scopes a permission group's `scopes` lists (the permission groups page): a zone's and an
-# account's. When Cloudflare lists two groups of one name, the one of the scope the command's
-# policy needs is taken.
+# account's. A group is taken only when its scopes hold the one the command's policy needs.
 ZONE_SCOPE = "com.cloudflare.api.account.zone"
 ACCOUNT_SCOPE = "com.cloudflare.api.account"
 GROUP_SCOPES = {
@@ -78,23 +105,24 @@ GROUP_SCOPES = {
     ZONE_READ: ZONE_SCOPE,
     WORKERS_ROUTES_WRITE: ZONE_SCOPE,
     ACCOUNT_SETTINGS_READ: ACCOUNT_SCOPE,
-    WORKERS_SCRIPTS_READ: ACCOUNT_SCOPE,
-    WORKERS_SCRIPTS_WRITE: ACCOUNT_SCOPE,
+    WORKERS_CONTENT_READ: ACCOUNT_SCOPE,
+    WORKERS_ADMIN: ACCOUNT_SCOPE,
 }
-# The resource keys (the create-via-API page): every zone and every account of the owner's.
-EVERY_ZONE = "com.cloudflare.api.account.zone.*"
-EVERY_ACCOUNT = "com.cloudflare.api.account.*"
 # How long the command's own tokens live (D181; D179, 3).
 LOOKUP_TOKEN_LIFETIME = timedelta(minutes=15)
 SETUP_TOKEN_LIFETIME = timedelta(hours=2)
+# The status of a token that works, in the verify answer and the token list.
+ACTIVE = "active"
+# The statuses with which Cloudflare refuses to verify a token that is not the account's, such as a
+# user's (E0.11-T01-S01). Any other, such as 429 or a 5xx, says nothing of the token.
+NOT_THE_ACCOUNTS_TOKEN = frozenset({400, 401, 403, 404})
 # The steps, as a refusal names them.
+VERIFY_STEP = "cloudflare-token"
 LOOKUP_STEP = "cloudflare-lookup-token"
 SETUP_STEP = "cloudflare-setup-token"
 ZONE_STEP = "cloudflare-zone"
-# A list's page size: the token list takes 5 to 50; DNS records take more. The permission groups'
-# page documents no page size, and its answer's `result_info` pages.
+# The token list's page size, which takes 5 to 50.
 TOKENS_PER_PAGE = 50
-GROUPS_PER_PAGE = 50
 # A token of the command's own is minted again when less than this is left of its life.
 EXPIRY_MARGIN = timedelta(seconds=60)
 # Pages read at most from one list, so that an answer that never ends cannot hold a run.
@@ -103,6 +131,17 @@ _PAGES_MAX = 1000
 STAGE_RECORD = "cloudflare"
 ZONE_ID_KEY = "zone_id"
 ACCOUNT_ID_KEY = "account_id"
+# Why a user's token is refused, and what an owner whose token was refused does next, the same
+# words in every refusal.
+_NOT_A_USERS = (
+    "A token made under My Profile, API Tokens is the user's and not the account's, and the command"
+    " cannot use it."
+)
+_MAKE_THE_TOKEN = (
+    f"In Cloudflare's dashboard, in the instance's own account ({CLOUDFLARE_TOKENS_PAGE}), make"
+    f" {CLOUDFLARE_OWNER_TOKEN}, on the entire account (docs/setup.md 1.7), then run the command"
+    " again with it."
+)
 
 
 def token_name(prefix: str, domain: str) -> str:
@@ -156,11 +195,31 @@ def account_resource(account_id: str) -> str:
     return f"com.cloudflare.api.account.{account_id}"
 
 
-def policy(permission_ids: Sequence[str], resources: Sequence[str]) -> dict[str, object]:
-    """Return one `allow` policy of the permission groups' ids on the resources."""
+def every_zone_of(account_id: str) -> dict[str, object]:
+    """Return the resources that are every zone of one account, for `policy`.
+
+    It is the nested form of "All Zones in an account" on
+    https://developers.cloudflare.com/fundamentals/api/how-to/create-via-api/, read 2026-12-16,
+    which the probe made a token with (docs/research/cloudflare-tokens.md).
+    """
+    return {account_resource(account_id): {"com.cloudflare.api.account.zone.*": "*"}}
+
+
+def policy(
+    permission_ids: Sequence[str], resources: Sequence[str] | Mapping[str, object]
+) -> dict[str, object]:
+    """Return one `allow` policy of the permission groups' ids on the resources.
+
+    Args:
+        permission_ids: The permission groups' ids.
+        resources: The resources' keys, each taken whole; or the resources as Cloudflare takes
+            them, such as `every_zone_of`'s.
+    """
     return {
         "effect": "allow",
-        "resources": dict.fromkeys(resources, "*"),
+        "resources": (
+            dict(resources) if isinstance(resources, Mapping) else dict.fromkeys(resources, "*")
+        ),
         "permission_groups": [{"id": permission_id} for permission_id in permission_ids],
     }
 
@@ -217,7 +276,7 @@ def list_pages(
     for page in range(1, _PAGES_MAX + 1):
         query: dict[str, str | int] = {**(params or {}), "page": page, "per_page": per_page}
         envelope = cloudflare.envelope("GET", path, step=step, params=query)
-        found = list_of_objects(envelope.get("result"), path, step=step)
+        found = list_of_objects(envelope.get("result"), path_shown(path), step=step)
         entries.extend(found)
         info = envelope.get("result_info")
         info = info if isinstance(info, dict) else {}
@@ -227,40 +286,46 @@ def list_pages(
         more = isinstance(total_pages, int) and page < total_pages
         if not found or (len(found) < size and not more):
             return entries
-    message = f"Its list {path} did not end within {_PAGES_MAX} pages."
+    message = f"Its list {path_shown(path)} did not end within {_PAGES_MAX} pages."
     raise ProviderRefused(CLOUDFLARE, step, message)
 
 
+def _tokens_path(account_id: str) -> str:
+    return f"/accounts/{account_id}/tokens"
+
+
 def list_tokens(
-    cloudflare: Cloudflare, *, step: str, include_expired: bool
+    cloudflare: Cloudflare, account_id: str, *, step: str, include_expired: bool
 ) -> list[dict[str, object]]:
-    """Return every token the owner's user holds, every page of `GET /user/tokens`.
+    """Return every token the account holds, every page of `GET /accounts/{account_id}/tokens`.
 
     `include_expired` has no default, so that every caller chooses. Cloudflare's list leaves out
     a recently expired token unless the query says `include_expired=true` ("When true, includes
     recently-expired tokens in the response. default: false",
-    https://developers.cloudflare.com/api/resources/user/subresources/tokens/methods/list/).
+    https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/list/).
     **It is sent as the literal `true`, on every page, and not sent at all when it is false.**
     """
     params = {"include_expired": "true"} if include_expired else None
     return list_pages(
-        cloudflare, "/user/tokens", step=step, per_page=TOKENS_PER_PAGE, params=params
+        cloudflare, _tokens_path(account_id), step=step, per_page=TOKENS_PER_PAGE, params=params
     )
 
 
 def tokens_named(
-    cloudflare: Cloudflare, name: str, *, step: str, include_expired: bool
+    cloudflare: Cloudflare, account_id: str, name: str, *, step: str, include_expired: bool
 ) -> list[dict[str, object]]:
     """Return every token whose `name` is exactly `name`, the expired ones too if asked.
 
     `include_expired` is `list_tokens`'s: the command's own tokens expire in 15 minutes and two
     hours, and only a list that asks for expired tokens still shows them.
     """
-    listed = list_tokens(cloudflare, step=step, include_expired=include_expired)
+    listed = list_tokens(cloudflare, account_id, step=step, include_expired=include_expired)
     return [token for token in listed if token.get("name") == name]
 
 
-def find_token(cloudflare: Cloudflare, name: str, *, step: str) -> dict[str, object] | None:
+def find_token(
+    cloudflare: Cloudflare, account_id: str, name: str, *, step: str
+) -> dict[str, object] | None:
     """Return the one live token whose `name` is exactly `name`, or `None`.
 
     It lists without `include_expired`, so a token that has expired is not found: the deploy's two
@@ -269,11 +334,11 @@ def find_token(cloudflare: Cloudflare, name: str, *, step: str) -> dict[str, obj
     Raises:
         CheckRefused: More than one token has that name.
     """
-    found = tokens_named(cloudflare, name, step=step, include_expired=False)
+    found = tokens_named(cloudflare, account_id, name, step=step, include_expired=False)
     if len(found) > 1:
         message = (
             f"Cloudflare holds {len(found)} tokens named {name!r}. Delete the extras in the"
-            " dashboard (My Profile, then API Tokens), keeping one at most, then run the command"
+            f" dashboard ({CLOUDFLARE_TOKENS_PAGE}), keeping one at most, then run the command"
             " again."
         )
         raise CheckRefused(message)
@@ -285,70 +350,74 @@ def _scopes(group: Mapping[str, object]) -> list[str]:
     return [scope for scope in scopes if isinstance(scope, str)] if isinstance(scopes, list) else []
 
 
+def list_permission_groups(
+    cloudflare: Cloudflare, account_id: str, *, step: str
+) -> list[dict[str, object]]:
+    """Return every permission group an account's token MAY hold, read in one request.
+
+    **It MUST NOT be read with `list_pages`**: the list answers every group at once and ignores
+    `page` (docs/research/cloudflare-tokens.md), so no page of it is ever the last.
+
+    Raises:
+        ProviderRefused: Cloudflare refused, or its answer is not a list of objects.
+    """
+    answer = cloudflare.get(f"{_tokens_path(account_id)}/permission_groups", step=step)
+    return list_of_objects(answer, "the permission groups", step=step)
+
+
 def permission_group_ids(
-    cloudflare: Cloudflare,
+    groups: Sequence[Mapping[str, object]],
     names: Sequence[str],
     *,
     step: str,
     scopes: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
-    """Return each permission group's id by its exact name, from Cloudflare's list of them.
+    """Return each permission group's id by its exact name and scope, from the groups listed.
 
-    Each name is asked for with the list's `name` filter, every page read, and matched whole
-    again on the answer. When more than one group holds the name, the one whose `scopes` hold the
-    scope its policy needs is taken.
+    A group counts only when its `scopes` hold the scope its policy needs, also when it is the only
+    one of its name: one of another scope would make a token that cannot do what it is for.
 
     Args:
-        cloudflare: The owner's client.
+        groups: The groups, as `list_permission_groups` gives them.
         names: The groups' names.
         step: The step, for a refusal's message.
         scopes: The scope each name's policy needs; `GROUP_SCOPES` when none are given.
 
     Raises:
-        ProviderRefused: Cloudflare refused, lists no group of one of the names, or lists more
-            than one of it and not exactly one of the scope needed.
+        ProviderRefused: Not exactly one group has one of the names and the scope it needs.
     """
     needed = GROUP_SCOPES if scopes is None else scopes
     ids: dict[str, str] = {}
     for name in names:
-        listed = list_pages(
-            cloudflare,
-            "/user/tokens/permission_groups",
-            step=step,
-            per_page=GROUPS_PER_PAGE,
-            params={"name": name},
-        )
-        matches = [group for group in listed if group.get("name") == name]
-        if not matches:
-            raise ProviderRefused(CLOUDFLARE, step, f"It lists no permission group named {name}.")
-        if len(matches) > 1:
-            scope = needed.get(name)
-            matches = [group for group in matches if scope is not None and scope in _scopes(group)]
-            if len(matches) != 1:
-                message = (
-                    f"It lists more than one permission group named {name}, and not exactly one"
-                    f" of the scope {scope or 'the command needs'}."
-                )
-                raise ProviderRefused(CLOUDFLARE, step, message)
+        scope = needed.get(name)
+        named = [group for group in groups if group.get("name") == name]
+        matches = [group for group in named if scope is not None and scope in _scopes(group)]
+        if len(matches) != 1:
+            many = "more than one" if matches else "no"
+            of_scope = f" of the scope {scope or 'the command needs'}" if named else ""
+            message = f"It lists {many} permission group named {name}{of_scope}."
+            raise ProviderRefused(CLOUDFLARE, step, message)
         ids[name] = _text(matches[0], "id", f"the permission group {name}", step=step)
     return ids
 
 
-def mint_token(
+def mint_token(  # noqa: PLR0913 - A token's account, id, name and guard.
     cloudflare: Cloudflare,
+    account_id: str,
     name: str,
     policies: Sequence[Mapping[str, object]],
     *,
     expires_on: str | None,
     step: str,
 ) -> tuple[str, str]:
-    """Make a token with `POST /user/tokens`, and return its id and its value.
+    """Make a token with `POST /accounts/{account_id}/tokens`; return its id and its value.
 
     **The value MUST NOT be printed, logged, saved or put in a message**; only the id MAY be
     recorded. Cloudflare shows it once.
 
     Args:
         cloudflare: The owner's client, whose token makes tokens.
+        account_id: The account's id, which owns the token.
         name: The token's name, at most 120 characters.
         policies: Its policies, each `policy`'s.
         expires_on: When it expires, as `expires_on` gives it, or `None` for never.
@@ -367,7 +436,7 @@ def mint_token(
     body: dict[str, object] = {"name": name, "policies": [dict(item) for item in policies]}
     if expires_on is not None:
         body["expires_on"] = expires_on
-    answer = cloudflare.post("/user/tokens", step=step, body=body)
+    answer = cloudflare.post(_tokens_path(account_id), step=step, body=body)
     token_id = answer.get("id") if isinstance(answer, dict) else None
     value = answer.get("value") if isinstance(answer, dict) else None
     if not isinstance(token_id, str) or not token_id or not isinstance(value, str) or not value:
@@ -387,11 +456,14 @@ def _guard(name: str, domain: str, action: str) -> None:
         raise CommandError(message)
 
 
-def roll_token(cloudflare: Cloudflare, token_id: str, name: str, *, domain: str, step: str) -> str:
-    """Give the token a new value with `PUT /user/tokens/{id}/value`, and return the value.
+def roll_token(  # noqa: PLR0913 - A token's account, id, name and guard.
+    cloudflare: Cloudflare, account_id: str, token_id: str, name: str, *, domain: str, step: str
+) -> str:
+    """Give the token a new value with `PUT .../tokens/{id}/value`, and return the value.
 
     Args:
         cloudflare: The owner's client.
+        account_id: The account's id, which owns the token.
         token_id: The token's id.
         name: The token's name, as Cloudflare lists it.
         domain: The instance's domain.
@@ -402,24 +474,24 @@ def roll_token(cloudflare: Cloudflare, token_id: str, name: str, *, domain: str,
         ProviderRefused: Cloudflare refused, or its answer is not the value.
     """
     _guard(name, domain, "roll")
-    value = cloudflare.put(f"/user/tokens/{token_id}/value", step=step)
+    value = cloudflare.put(f"{_tokens_path(account_id)}/{token_id}/value", step=step)
     if not isinstance(value, str) or not value:
         message = f"Its answer to rolling the token {name!r} is not the token's new value."
         raise ProviderRefused(CLOUDFLARE, step, message)
     return value
 
 
-def delete_token(
-    cloudflare: Cloudflare, token_id: str, name: str, *, domain: str, step: str
+def delete_token(  # noqa: PLR0913 - A token's account, id, name and guard.
+    cloudflare: Cloudflare, account_id: str, token_id: str, name: str, *, domain: str, step: str
 ) -> None:
-    """Delete the token with `DELETE /user/tokens/{id}`, once its name is one of the domain's own.
+    """Delete the token with `DELETE .../tokens/{id}`, once its name is one of the domain's own.
 
     Raises:
         CommandError: `name` is not one of the domain's own; nothing was sent.
         ProviderRefused: Cloudflare refused.
     """
     _guard(name, domain, "delete")
-    cloudflare.delete(f"/user/tokens/{token_id}", step=step)
+    cloudflare.delete(f"{_tokens_path(account_id)}/{token_id}", step=step)
 
 
 class TokensDeleted(NamedTuple):
@@ -446,12 +518,13 @@ def _expired_kept_line(name: str, refusal: ProviderRefused) -> str:
         because += f": {refusal.said.rstrip('.')}." if refusal.said else "."
     return (
         f"An expired token named {name} was not deleted.{because} Run the command again, or"
-        " delete it by hand in the dashboard (My Profile, then API Tokens)."
+        f" delete it by hand in the dashboard ({CLOUDFLARE_TOKENS_PAGE})."
     )
 
 
-def delete_tokens_named(
+def delete_tokens_named(  # noqa: PLR0913 - A token's account, id, name and guard.
     cloudflare: Cloudflare,
+    account_id: str,
     name: str,
     *,
     domain: str,
@@ -476,14 +549,14 @@ def delete_tokens_named(
             expired, or a token lacks its id.
     """
     _guard(name, domain, "delete")
-    found = tokens_named(cloudflare, name, step=step, include_expired=True)
+    found = tokens_named(cloudflare, account_id, name, step=step, include_expired=True)
     deleted = 0
     kept = 0
     for token in found:
         token_id = _text(token, "id", f"the token {name!r}", step=step)
         token_name = _text(token, "name", "a token", step=step)
         try:
-            delete_token(cloudflare, token_id, token_name, domain=domain, step=step)
+            delete_token(cloudflare, account_id, token_id, token_name, domain=domain, step=step)
         except ProviderRefused as refusal:
             if token.get("status") != "expired":
                 raise
@@ -529,7 +602,8 @@ class CloudflareSession:
         self._dns: Cloudflare | None = None
         self._dns_expires: datetime | None = None
         self._zone: Zone | None = None
-        self._groups: dict[str, str] = {}
+        self._account_id: str | None = None
+        self._groups: list[dict[str, object]] | None = None
 
     def __repr__(self) -> str:
         """Name the class, and nothing it holds: no token, and no context it MAY lack."""
@@ -544,12 +618,104 @@ class CloudflareSession:
         """Return the owner's client, whose token only makes tokens (D181)."""
         return self._context.providers.cloudflare()
 
+    def account_id(self) -> str:
+        """Return the id of the one account the owner's token belongs to, the token checked first.
+
+        It is the one place that learns the account and checks the token (D221), by three reads
+        that change nothing, made once a session: `GET /accounts`, the token's verification at that
+        account's own address, and the saved file's record (D223, 1). A refusal is not kept, so a
+        call after one reads again.
+
+        Raises:
+            CheckRefused: Cloudflare does not accept the token (D224), or it sees no account or more
+                than one, is not that account's or not active, or is another account's than the
+                instance's.
+            ProviderRefused: Cloudflare refused, or its answer lacks the account's id.
+            CommandError: Cloudflare could not be reached.
+        """
+        if self._account_id is None:
+            owner = self.owner()
+            account_id = self._one_account(owner)
+            self._verify(owner, account_id)
+            self._refuse_another_account(account_id)
+            self._account_id = account_id
+        return self._account_id
+
+    @staticmethod
+    def _one_account(owner: Cloudflare) -> str:
+        # A 401 is Cloudflare not accepting the token at all, as the probe saw for a rolled value
+        # and a deleted token (docs/research/cloudflare-tokens.md): the token is refused (D224).
+        # Cloudflare's reference names no permission for this call, so any other refusal of it MUST
+        # NOT blame the token (D221).
+        try:
+            answer = owner.get("/accounts", step=VERIFY_STEP)
+        except ProviderRefused as refusal:
+            if refusal.status == HTTPStatus.UNAUTHORIZED:
+                said = f": {refusal.said.rstrip('.')}." if refusal.said else "."
+                message = (
+                    "Cloudflare does not accept the token you gave: it answered HTTP"
+                    f" {refusal.status}{said} It may be mistyped, rolled, deleted or expired."
+                    f" {_MAKE_THE_TOKEN}"
+                )
+                raise CheckRefused(message) from None
+            words = (
+                f"{refusal.words.rstrip('.')}. This was the call that lists the token's accounts,"
+                " and Cloudflare does not document which permission it takes, so the refusal does"
+                " not by itself show the token to be wrong. The command expects"
+                f" {CLOUDFLARE_OWNER_TOKEN}, on the entire account, made in the instance's own"
+                f" account ({CLOUDFLARE_TOKENS_PAGE}; docs/setup.md 1.7)."
+            )
+            raise ProviderRefused(
+                CLOUDFLARE, VERIFY_STEP, words, status=refusal.status, said=refusal.said
+            ) from None
+        accounts = list_of_objects(answer, "the token's accounts", step=VERIFY_STEP)
+        if len(accounts) != 1:
+            message = (
+                f"The Cloudflare token you gave sees {len(accounts)} accounts, and the command"
+                f" needs one that sees exactly 1. {_NOT_A_USERS} {_MAKE_THE_TOKEN}"
+            )
+            raise CheckRefused(message)
+        return _text(accounts[0], "id", "the token's account", step=VERIFY_STEP)
+
+    @staticmethod
+    def _verify(owner: Cloudflare, account_id: str) -> None:
+        # The account's own address: the user's one verifies a user's tokens only (the Account API
+        # tokens page), and here a user's token is the one refused.
+        try:
+            answer = owner.get(f"{_tokens_path(account_id)}/verify", step=VERIFY_STEP)
+        except ProviderRefused as refusal:
+            if refusal.status not in NOT_THE_ACCOUNTS_TOKEN:
+                raise
+            # Its `words` MAY hold the path, which helps no owner: only `said` is told.
+            said = f": {refusal.said.rstrip('.')}." if refusal.said else "."
+            message = (
+                "Cloudflare did not verify the token you gave as its account's own: it answered"
+                f" HTTP {refusal.status}{said} {_NOT_A_USERS} {_MAKE_THE_TOKEN}"
+            )
+            raise CheckRefused(message) from None
+        status = answer.get("status") if isinstance(answer, dict) else None
+        if status != ACTIVE:
+            says = f" (Cloudflare says {status})" if isinstance(status, str) and status else ""
+            message = f"The Cloudflare token you gave is not active{says}. {_MAKE_THE_TOKEN}"
+            raise CheckRefused(message)
+
+    def _refuse_another_account(self, account_id: str) -> None:
+        # D223 (1): the token sees one account only, so with another account's a teardown would
+        # find nothing, forget its records and leave everything behind. With no account recorded
+        # there is nothing to compare. Neither id is printed.
+        recorded = self._context.saved.stages.get(STAGE_RECORD, {}).get(ACCOUNT_ID_KEY)
+        if isinstance(recorded, str) and recorded and recorded != account_id:
+            message = (
+                "The Cloudflare token you gave belongs to another Cloudflare account than the one"
+                f" {self.domain}'s instance is set up in. {_MAKE_THE_TOKEN}"
+            )
+            raise CheckRefused(message)
+
     def permission_ids(self, names: Sequence[str], *, step: str) -> dict[str, str]:
-        """Return the permission groups' ids by name, each looked up once in this session."""
-        missing = [name for name in names if name not in self._groups]
-        if missing:
-            self._groups.update(permission_group_ids(self.owner(), missing, step=step))
-        return {name: self._groups[name] for name in names}
+        """Return the permission groups' ids by name, from a list read once in this session."""
+        if self._groups is None:
+            self._groups = list_permission_groups(self.owner(), self.account_id(), step=step)
+        return permission_group_ids(self._groups, names, step=step)
 
     def _refuse_dry_run(self, name: str) -> None:
         if self._context.dry_run:
@@ -581,37 +747,46 @@ class CloudflareSession:
 
         Raises:
             CommandError: This is a dry run, which MUST NOT mint (D181).
+            CheckRefused: The owner's token is not the one to use (`account_id`).
             ProviderRefused: Cloudflare refused.
         """
         self._refuse_dry_run(name)
         owner = self.owner()
-        delete_tokens_named(owner, name, domain=self.domain, step=step, say=self._context.out.line)
+        account_id = self.account_id()
+        delete_tokens_named(
+            owner, account_id, name, domain=self.domain, step=step, say=self._context.out.line
+        )
         moment = self._moment()
         _, value = mint_token(
-            owner, name, policies, expires_on=expires_on(moment, lifetime), step=step
+            owner, account_id, name, policies, expires_on=expires_on(moment, lifetime), step=step
         )
         return owner.with_token(value), moment + lifetime
 
     def lookup(self) -> Cloudflare:
         """Return the lookup token's client, minting the token at first use (D181).
 
-        It reads only: Zone Read on every zone, and Account Settings Read and Workers Scripts
-        Read on every account, of the owner's; it expires 15 minutes ahead, and is minted again
-        when less than a minute of it is left.
+        It reads only, and in the one account only (D220): Zone Read on its zones, and Account
+        Settings Read and Workers Content Read-Only on the account; it expires 15 minutes ahead,
+        and is minted again when less than a minute of it is left.
 
         Raises:
             CommandError: This is a dry run.
+            CheckRefused: The owner's token is not the one to use (`account_id`).
             ProviderRefused: Cloudflare refused.
         """
         if not self._usable(self._lookup, self._lookup_expires) or self._lookup is None:
             name = lookup_token_name(self.domain)
             self._refuse_dry_run(name)
+            account_id = self.account_id()
             ids = self.permission_ids(
-                [ZONE_READ, ACCOUNT_SETTINGS_READ, WORKERS_SCRIPTS_READ], step=LOOKUP_STEP
+                [ZONE_READ, ACCOUNT_SETTINGS_READ, WORKERS_CONTENT_READ], step=LOOKUP_STEP
             )
             policies = [
-                policy([ids[ZONE_READ]], [EVERY_ZONE]),
-                policy([ids[ACCOUNT_SETTINGS_READ], ids[WORKERS_SCRIPTS_READ]], [EVERY_ACCOUNT]),
+                policy([ids[ZONE_READ]], every_zone_of(account_id)),
+                policy(
+                    [ids[ACCOUNT_SETTINGS_READ], ids[WORKERS_CONTENT_READ]],
+                    [account_resource(account_id)],
+                ),
             ]
             self._lookup, self._lookup_expires = self._mint_own(
                 name, policies, LOOKUP_TOKEN_LIFETIME, step=LOOKUP_STEP
@@ -623,7 +798,7 @@ class CloudflareSession:
         return self._lookup
 
     def zone(self, *, fresh: bool = False) -> Zone:
-        """Return the zone named the domain, seen exactly once, and its account; read once.
+        """Return the zone named the domain, seen exactly once, and the token's account; read once.
 
         It records nothing, so that `check` writes no record; the stage's `run` records the ids.
 
@@ -631,7 +806,8 @@ class CloudflareSession:
             fresh: Whether to read it again, as `state` does, rather than give the one read.
 
         Raises:
-            CheckRefused: The owner's Cloudflare shows no zone of that name, or more than one.
+            CheckRefused: The token's account shows no zone of that name, or more than one; or the
+                owner's token is not the one to use (`account_id`).
             ProviderRefused: Cloudflare refused, or its answer lacks an id.
         """
         if self._zone is None or fresh:
@@ -645,25 +821,23 @@ class CloudflareSession:
             ]
             if not zones:
                 message = (
-                    f"Cloudflare shows no zone named {domain} in your accounts. Add the domain to"
-                    " your Cloudflare account as a zone (docs/setup.md 1.3), then run the command"
-                    " again."
+                    f"Cloudflare shows no zone named {domain} in the account the token you gave"
+                    " belongs to, and the token reads only its own account. If the zone is in"
+                    " another account, give the command a token made in that one (docs/setup.md"
+                    " 1.7); else add the domain to this account as a zone (docs/setup.md 1.3)."
+                    " Then run the command again."
                 )
                 raise CheckRefused(message)
             if len(zones) > 1:
                 message = (
-                    f"Cloudflare shows the zone {domain} {len(zones)} times, in more than one of"
-                    " your accounts. Delete it from every account but the instance's own, then"
-                    " run the command again."
+                    f"Cloudflare shows the zone {domain} {len(zones)} times in the account the"
+                    " token you gave belongs to. Delete every one but the instance's own, then run"
+                    " the command again."
                 )
                 raise CheckRefused(message)
-            account = zones[0].get("account")
-            account_id = account.get("id") if isinstance(account, dict) else None
-            if not isinstance(account_id, str) or not account_id:
-                message = f"Its answer about the zone {domain} lacks its account's id."
-                raise ProviderRefused(CLOUDFLARE, ZONE_STEP, message)
             zone_id = _text(zones[0], "id", f"the zone {domain}", step=ZONE_STEP)
-            self._zone = Zone(zone_id=zone_id, account_id=account_id)
+            # The lookup token reads this account's zones only, so the zone is in it.
+            self._zone = Zone(zone_id=zone_id, account_id=self.account_id())
         return self._zone
 
     def dns(self) -> Cloudflare:
