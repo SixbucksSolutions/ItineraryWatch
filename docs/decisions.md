@@ -4605,3 +4605,22 @@ chosen the look** (D207).
   - **v0.12's stories MUST include its API and the privacy policy's wording**, which says today that
     other users cannot see an account. The API MUST refuse it to anyone but an admin, with the one
     404 (D113).
+
+## D211: An admin sees and changes the watches of users who are not admins
+
+**Terry, 2026-12-15**, asked whether an admin who makes a watch for another user (D210) should then
+only add it, or also see and change that user's watches: "See and change". The architect had said
+that any admin could then see everyone's watches, and that the privacy policy would have to say so.
+
+- **An admin MAY list the users who are not admins, and MAY see, make, change and remove their
+  watches.** This replaces D210's "until they do, an admin MUST NOT", and the parts of D147, 1 and 2,
+  that kept users' watches and addresses from an admin. An admin's own list holds only their own
+  watches, and no admin sees another admin's.
+- **An admin MAY open any sailing those watches list**, which D113's rule for a sailing's history
+  would otherwise refuse.
+- **To everyone else nothing changes**: a user sees only their own, and the one 404 stands (D113).
+- **The choice of person moves out of the form** (the architect's call): `/admin` lists the people,
+  a person's page lists their watches and makes a new one, so the page decides whose it is. Every page
+  that shows someone else's watch MUST say whose it is.
+- **The privacy policy MUST say it before it ships**: that this instance's admins can see and change
+  your watches.
