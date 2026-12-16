@@ -3721,8 +3721,8 @@ architect's recommendation for Cloudflare. The rest is as the architect put it w
 - **GitHub: the owner's `gh auth login`**, its scopes checked before anything is made.
 - **Clerk: the owner's `clerk auth login`**, kept in the operating system's keyring by Clerk's CLI
   (D165); the command never reads Clerk's secret key.
-- **Cloudflare: one token the owner makes by hand from the dashboard's "Create additional tokens"
-  template**, given to the command at a hidden prompt or in an environment variable, and held in
+- **(Replaced by D220 from E0.11-T01-S01: an account-owned token.)** **Cloudflare: one token the
+  owner makes by hand from the dashboard's "Create additional tokens" template**, given to the command at a hidden prompt or in an environment variable, and held in
   memory only. **The command mints with it the narrow tokens it needs**, each limited to the
   instance's zone or account and to named permissions: its own token for the DNS records, and the
   deploy's DNS and Workers tokens (`setup.md` 4.3 and 4.4), **which go straight into the fork's
@@ -4008,6 +4008,9 @@ epic's "What Terry provides" asks for E0.10-T02-S04 (D178). It holds no value of
   Clerk's, and MUST NOT be committed whole.
 
 ## D181: Two short-lived Cloudflare tokens, one to look up and one to write DNS
+
+**(From E0.11-T01-S01, D220 makes both tokens, and the owner's, account-owned, and limits the
+lookup token to the instance's account.)**
 
 **The architect, 2026-12-13**, answering the T02 dev lead: Cloudflare's "Create additional tokens"
 template grants only "API Tokens Write" (User), so the owner's token cannot read a zone, an account
@@ -4752,3 +4755,17 @@ Terry's approval: six stories in two turns, with a cap of 13.25 hours (D107).
   the new permissions' names in its API, nor say whether a token that only makes tokens MAY grant
   what it does not hold.
 - **No turn starts until Terry says so.**
+
+## D220: Epic v0.11 is approved
+
+**Terry, 2026-12-16**: "Approve v0.11". This approves [docs/epics/v0.11.md](epics/v0.11.md) and its
+plan block as D219 proposed them, with every design call in it.
+
+- **The replacements D219 names take effect with E0.11-T01-S01**: the owner's Cloudflare token and
+  the four the command makes become account-owned (D168, D179 (2), D181).
+- **v0.11's epic card, #114, MUST be in In Progress with the epic's description and its one
+  `agentspace-plan` block, and its six stories MUST have cards in Ready For Work**, made by the
+  keeper as Bot (D21). **The `v0.11` milestone starts when the epic card enters In Progress** (D84),
+  with a cap of 13.25 hours (D107): the architect adds it to `scripts/milestones.json` once the
+  keeper gives the cards' numbers.
+- **No turn starts until Terry says so**, and E0.11-T01-S01 waits for the probe.

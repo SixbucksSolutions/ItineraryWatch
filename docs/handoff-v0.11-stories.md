@@ -9,8 +9,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 > disagreement is a bug to fix here.
 >
 > **Done up to step 4, 2026-12-16**: the questions are settled (D218), and
-> [epics/v0.11.md](epics/v0.11.md) is proposed (D219). **It waits for Terry's approval; then do step
-> 5.** The rest of this file is history.
+> [epics/v0.11.md](epics/v0.11.md) is approved (D220). **Next: the
+> probe with Terry, then T01 on Terry's word.** The rest of this file is history.
 
 ## Start here
 
