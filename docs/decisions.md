@@ -3722,12 +3722,13 @@ architect's recommendation for Cloudflare. The rest is as the architect put it w
 - **Clerk: the owner's `clerk auth login`**, kept in the operating system's keyring by Clerk's CLI
   (D165); the command never reads Clerk's secret key.
 - **(Replaced by D220 from E0.11-T01-S01: an account-owned token.)** **Cloudflare: one token the
-  owner makes by hand from the dashboard's "Create additional tokens" template**, given to the command at a hidden prompt or in an environment variable, and held in
-  memory only. **The command mints with it the narrow tokens it needs**, each limited to the
-  instance's zone or account and to named permissions: its own token for the DNS records, and the
-  deploy's DNS and Workers tokens (`setup.md` 4.3 and 4.4), **which go straight into the fork's
-  secrets, so that no token's value is ever shown or pasted.** The Workers token keeps the Legacy
-  "Workers Scripts" permission until card #100 proves the newer one.
+  owner makes by hand from the dashboard's "Create additional tokens" template**, given to the
+  command at a hidden prompt or in an environment variable, and held in memory only. **The command
+  mints with it the narrow tokens it needs**, each limited to the instance's zone or account and to
+  named permissions: its own token for the DNS records, and the deploy's DNS and Workers tokens
+  (`setup.md` 4.3 and 4.4), **which go straight into the fork's secrets, so that no token's value
+  is ever shown or pasted.** The Workers token keeps the Legacy "Workers Scripts" permission until
+  card #100 proves the newer one.
 - **The owner MUST delete the "Create additional tokens" token once the run is done, and the command
   MUST say so**: Cloudflare warns that it "can create tokens with access to any of a user's
   resources" (its "Create tokens via the API" page, read 2026-12-13).
