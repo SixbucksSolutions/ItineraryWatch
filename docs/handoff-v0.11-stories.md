@@ -7,6 +7,10 @@ RFC 2119 keywords; the capitals are load-bearing.
 > [AGENTS.md](../AGENTS.md) and the first block of [handoff-architect.md](handoff-architect.md).
 > Where this file and those or [decisions.md](decisions.md) disagree, they win, and the
 > disagreement is a bug to fix here.
+>
+> **Done up to step 4, 2026-12-16**: the questions are settled (D218), and
+> [epics/v0.11.md](epics/v0.11.md) is proposed (D219). **It waits for Terry's approval; then do step
+> 5.** The rest of this file is history.
 
 ## Start here
 

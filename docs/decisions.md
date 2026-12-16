@@ -4719,3 +4719,36 @@ v0.10's epic card #104 and its twelve story cards themselves.
   change, and the keeper then stops both (D84, rule 3) and releases T04's lease. T04's dev lead is
   archived.
 - **v0.11 "Loose ends" is laid out next** (D215).
+
+## D218: What v0.11 holds, and how it is proved
+
+**Terry, 2026-12-16**, on v0.11's four questions, one at a time.
+
+- **Items 5 to 7 join items 1 to 4** (D206, D216): the role the teardown leaves, `docs/setup.md`'s
+  gaps and the teardown's words. "all recommendations accepted", on the architect's recommendation
+  to add all three.
+- **Both the live site and the setup command leave Cloudflare's Legacy Workers permission.** The
+  architect had recommended the live site only, since Cloudflare gives no end date, a new instance's
+  first deploy needs more than Workers Editor, and the new permissions take account-owned tokens
+  with Wrangler, which the command does not make. Terry: "Move the command too", then "let's rip the
+  bandaid off".
+- **A second, shorter throwaway walk ends the work on the command**: "Whatever gives you the most
+  confidence, I've got time". It leaves out the overnight scheduled check, which nothing in v0.11
+  touches, and comes before the live site's new token. **It is also a second try at D170's time
+  targets**: if both are met, `docs/setup-by-hand.md` goes (D161, D216).
+- **The demo**: "Yes, that demo". The walk; a green deploy of the live site with the new token and
+  the old one deleted; and the worktree and branch lists holding only `main` and work in progress.
+  The walk follows the corrected guide, so Terry does not read it apart.
+
+## D219: Epic v0.11 is proposed
+
+**The architect, 2026-12-16.** [docs/epics/v0.11.md](epics/v0.11.md), with its plan block, waits for
+Terry's approval: six stories in two turns, with a cap of 13.25 hours (D107).
+
+- **Its design calls are in it**, under "The architect's". On approval they replace, for Cloudflare's
+  tokens, D168's "Create additional tokens" template, D179 (2)'s and D181's user-owned tokens, and
+  D181's reach over every account of the owner's; the tokens' names, lifetimes and guard stay.
+- **A probe by Terry comes before E0.11-T01-S01**, since Cloudflare's documentation does not give
+  the new permissions' names in its API, nor say whether a token that only makes tokens MAY grant
+  what it does not hold.
+- **No turn starts until Terry says so.**
