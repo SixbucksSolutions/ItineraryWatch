@@ -1503,10 +1503,13 @@ is its design, and [docs/setup.md](../docs/setup.md) the owner's guide to runnin
   none (D184, D193), through the DNS writer; waits for SES to verify the domain, the API to answer
   401 and the web app 200, each stopping with exit 4 past its limit; and records
   `web_worker_deployed` (D186). **It then makes `admin_email` the first admin** through Clerk's
-  pinned CLI, each body on standard input (D191): a user that already holds the address gets
-  `{"admin": true}` merged into its public metadata, unless it holds it already; otherwise an
-  invitation with that metadata is sent, unless Clerk holds one pending or accepted for the address
-  (one accepted while no user holds the address is said so in words). **The invitation carries no
+  pinned CLI, each body on standard input (D191): a user that already holds the address,
+  **verified** (an address whose own `verification.status` is `verified`, D225), gets `{"admin":
+  true}` merged into its public metadata, unless it holds it already; otherwise an invitation with
+  that metadata is sent, unless Clerk holds one pending or accepted for the address (one accepted
+  while no user holds the address is said so in words; a user that holds it only unverified is not
+  made an admin, and a line says so and what to do, in `run` and in `status`, and says if that user
+  is an admin already). **The invitation carries no
   `redirect_url`**, so its link opens the Account Portal's sign-up page, and the redirect fallbacks
   bring the user to the web app after it (D204). **Clerk's lists decide on every run, and in
   `status`, never a saved flag alone** (D204, D223): `read_first_admin` is the one reading, shared

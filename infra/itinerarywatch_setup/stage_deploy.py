@@ -25,10 +25,14 @@ stages", 7) and docs/setup-by-hand.md 6.2, 8.3 to 8.6, in this order:
 5. **The first admin** (D165, D191, D204, D223), through the pinned CLI (D182), each body on
    standard input. **Clerk's lists decide, on every run and in `state`, never a saved flag
    alone**, for the `admin_email` given now: **`read_first_admin` reads them once, for both**. A
-   user that holds the address decides: an admin is done, and a non-admin is made one, its public
-   metadata merged with `{"admin": true}`, and is not invited. **With no such user, a pending or
-   accepted invitation is the first admin** and none is sent; one that is accepted while no user
-   holds the address says so in words, since a deleted admin would otherwise look healthy.
+   user that holds the address, **verified** (D225), decides: an admin is done, and a non-admin is
+   made one, its public metadata merged with `{"admin": true}`, and is not invited. **With no such
+   user, a pending or accepted invitation is the first admin** and none is sent; one that is
+   accepted while no user holds the address says so in words, since a deleted admin would
+   otherwise look healthy. **A user that holds the address only unverified is no such user**
+   (D225): it is not made an admin, and one line, in `run` and in `state`, says so and what to do,
+   and says if it is an admin already, as one marked before D225 is; the command takes no rights
+   away.
    Otherwise the invitation is sent, with that metadata: so that one revoked or expired is
    replaced. **It carries no `redirect_url`**, so its link opens the Account Portal's sign-up page:
    with one, the page it names MUST handle the sign-up, and the web app has none. **The users and
@@ -45,7 +49,8 @@ stages", 7) and docs/setup-by-hand.md 6.2, 8.3 to 8.6, in this order:
    never printed, as `address_identity` is (`stage_ses`). **When `admin_email` differs from it, a
    line says the earlier address keeps its admin rights or its pending invitation**, only when the
    lists show that, naming no address: the command makes admins and removes none. A user that holds
-   both addresses is the first admin itself, so it is not said to keep an earlier one's rights.
+   both addresses is the first admin itself, so it is not said to keep an earlier one's rights. An
+   earlier address held only unverified is held by no one (D225).
    With a full list and another recorded address, the stage refuses as for a first run.
 
 - **Every write is preceded by the account guard** (D168): `stage_aws.guarded_account`, the
@@ -79,10 +84,14 @@ The providers' documentation, for each call used (read 2026-12-13):
   of those that are not revoked, each with `email_address` and `status`; `POST /invitations` with
   `email_address`, `public_metadata` and `ignore_existing`, which makes the invitation even where
   the address already has one or is a user's; `GET /users` with `limit`, a plain list, each with
-  `id`, `public_metadata` and `email_addresses[].email_address`; and `PATCH
+  `id`, `public_metadata` and `email_addresses[].email_address`, **each address with a
+  `verification` that is null or an object whose `status` is `unverified`, `verified`, `failed`,
+  `expired` or `transferable`; only `verified` counts as held** (D225); and `PATCH
   /users/{user_id}/metadata`, which deep-merges `public_metadata` into the user's and answers the
   user (Clerk's Backend API specification, `bapi/2026-08-20.yml` at `b6cf4ee`,
-  `ListInvitations`, `CreateInvitation`, `GetUserList` and `UpdateUserMetadata`). **A revoked
+  `ListInvitations`, `CreateInvitation`, `GetUserList` and `UpdateUserMetadata`; the `EmailAddress`
+  schema and its `verification_*` variants, read 2026-12-16:
+  https://github.com/clerk/openapi-specs/blob/b6cf4ee/bapi/2026-08-20.yml). **A revoked
   invitation is not in `ListInvitations`' list**, so it reads as none, and an expired one has the
   status `expired`.
 - An invitation's link, which opens the Account Portal's sign-up page when the invitation has no
@@ -203,6 +212,8 @@ _INVITATIONS_PATH = f"/invitations?limit={_LIST_LIMIT}"
 _USERS_PATH = f"/users?limit={_LIST_LIMIT}"
 # A Clerk user's id, as it goes into the metadata's path: nothing a command line could misread.
 _USER_ID = re.compile(r"user_[A-Za-z0-9]+")
+# An email address's `verification.status` when Clerk has verified it (D225).
+_VERIFIED = "verified"
 
 
 def instance_sha256(instance: Mapping[str, object]) -> str:
@@ -811,15 +822,38 @@ def _held_invitation(invitations: list[object], address: str) -> str | None:
     return next((status for status in _INVITATION_HELD if status in held), None)
 
 
+def _holds(user: object, address: str, *, verified: bool) -> bool:
+    # Whether `user` holds `address` with the verification asked for. **Only an address whose own
+    # `verification.status` is `verified` counts as held** (D225): Clerk's `EmailAddress` has a
+    # `verification` that is null or one of seven objects, each of which says `verified` in the same
+    # `status` (the module's docstring cites it). A missing or null `verification`, a non-object
+    # and any other status are not verified.
+    addresses = user.get("email_addresses") if isinstance(user, dict) else None
+    for entry in addresses if isinstance(addresses, list) else []:
+        given = entry.get("email_address") if isinstance(entry, dict) else None
+        if not (isinstance(given, str) and given.lower() == address):
+            continue
+        check = entry.get("verification")
+        status = check.get("status") if isinstance(check, dict) else None
+        if (status == _VERIFIED) is verified:
+            return True
+    return False
+
+
 def _user_with(users: list[object], address: str) -> dict[str, object] | None:
-    # The user that holds `address`, matched here so that it is never on a command line.
+    # The user that holds `address` verified, matched here so that it is never on a command line.
     for user in users:
-        addresses = user.get("email_addresses") if isinstance(user, dict) else None
-        for entry in addresses if isinstance(addresses, list) else []:
-            given = entry.get("email_address") if isinstance(entry, dict) else None
-            if isinstance(given, str) and given.lower() == address:
-                return cast("dict[str, object]", user)
+        if _holds(user, address, verified=True):
+            return cast("dict[str, object]", user)
     return None
+
+
+def _unverified_holders(users: list[object], address: str) -> list[dict[str, object]]:
+    # The users that hold `address` unverified (D225); the caller asks only where `_user_with`
+    # found no user that holds it verified.
+    return [
+        cast("dict[str, object]", user) for user in users if _holds(user, address, verified=False)
+    ]
 
 
 def _is_admin(user: Mapping[str, object]) -> bool:
@@ -877,8 +911,8 @@ def _make_admin(context: Context, app_id: str, user: Mapping[str, object]) -> No
 class AdminState(enum.StrEnum):
     """What Clerk's lists say of the `admin_email` given now (D204, D223)."""
 
-    ADMIN = "admin"  # A user holds the address, and is an admin.
-    USER = "user"  # A user holds the address, and is no admin yet.
+    ADMIN = "admin"  # A user holds the address verified, and is an admin.
+    USER = "user"  # A user holds the address verified, and is no admin yet.
     PENDING = "pending"  # No user holds it; an invitation to it is pending.
     ACCEPTED = "accepted"  # No user holds it; an invitation to it was accepted.
     NEITHER = "neither"  # No user holds it, and no invitation to it is pending or accepted.
@@ -896,6 +930,9 @@ class FirstAdmin:
         earlier_admin: Whether a user with the earlier recorded address, and without the address
             given now, is an admin.
         earlier_invited: Whether an invitation to the earlier recorded address is pending.
+        unverified_holder: Whether a user holds the address given now only unverified, with no
+            user holding it verified (D225); never set for `FULL`.
+        unverified_admin: Whether such a user is an admin already.
     """
 
     state: AdminState
@@ -903,6 +940,8 @@ class FirstAdmin:
     full: str | None = None
     earlier_admin: bool = False
     earlier_invited: bool = False
+    unverified_holder: bool = False
+    unverified_admin: bool = False
 
     @property
     def done(self) -> bool:
@@ -926,8 +965,10 @@ def read_first_admin(context: Context, app_id: str) -> FirstAdmin:
 
     **The one reading `run` and `state` share.** It only reads: two `GET`s, each list once, 500 at
     most, matched here so that no address is on a command line (D191, 2). A user that holds the
-    address decides; with none, a pending or accepted invitation is the first admin; anything else
-    is neither. It also looks, in the same lists, for the earlier recorded `admin_address`.
+    address, verified (D225), decides; with none, a pending or accepted invitation is the first
+    admin; anything else is neither. A user that holds the address only unverified is no such user,
+    and is noted in `unverified_holder`. It also looks, in the same lists, for the earlier recorded
+    `admin_address`, held the same way.
 
     Raises:
         WaitingOnOwner: Clerk's CLI is not signed in (exit 5).
@@ -955,7 +996,14 @@ def read_first_admin(context: Context, app_id: str) -> FirstAdmin:
     state = {"pending": AdminState.PENDING, "accepted": AdminState.ACCEPTED}.get(
         str(status), AdminState.NEITHER
     )
-    return FirstAdmin(state, earlier_admin=admin, earlier_invited=invited)
+    unverified = _unverified_holders(users, address)
+    return FirstAdmin(
+        state,
+        earlier_admin=admin,
+        earlier_invited=invited,
+        unverified_holder=bool(unverified),
+        unverified_admin=any(_is_admin(holder) for holder in unverified),
+    )
 
 
 def _record_vouches(context: Context, record: Mapping[str, object]) -> str | None:
@@ -1000,9 +1048,34 @@ def _earlier_line(context: Context, found: FirstAdmin) -> None:
     if keeps:
         context.out.line(
             "The admin_email changed since the first admin was settled. This command makes admins"
-            f" and removes none, so the earlier admin address keeps {' and '.join(keeps)}: take"
-            " that away in Clerk's dashboard, under the production instance's Users."
+            f" and removes none, so the earlier admin address keeps {' and '.join(keeps)}. If you"
+            " no longer want that, take it away in Clerk's dashboard, under the production"
+            " instance's Users."
         )
+
+
+def _unverified_words(found: FirstAdmin) -> str | None:
+    # What `run` and `status` both say where the address is held only unverified (D225), true
+    # beside any invitation and none; no address and no Clerk id is in it.
+    if not found.unverified_holder:
+        return None
+    words = (
+        "A Clerk user holds the admin_email address unverified, so that user does not count as the"
+        " first admin. If that user is yours, verify the address on it, then run the command again,"
+        " which makes it the first admin."
+    )
+    if found.unverified_admin:
+        words += (
+            " A user that holds the address unverified is already an admin in Clerk: if it is not"
+            " yours, take that away in Clerk's dashboard, under the production instance's Users."
+        )
+    return words
+
+
+def _unverified_line(context: Context, found: FirstAdmin) -> None:
+    words = _unverified_words(found)
+    if words is not None:
+        context.out.line(words)
 
 
 def _full_refusal(what: str | None) -> str:
@@ -1041,6 +1114,8 @@ def _first_admin(context: Context) -> None:
     `read_first_admin`. A user that holds the address is made an admin if it is not one; with no
     user, a pending or accepted invitation means none is sent, an accepted one with a line that no
     user holds the address now; else one is sent, so that a revoked or expired one is replaced.
+    **A user holding the address only unverified is no user here** (D225), and a line says so after
+    each of those three.
     **The saved flags count only where a list comes back full**, and only for the recorded
     `admin_address`. **The address is recorded once it is settled** (`_settle`), and when it differs
     from an earlier one, a line says the earlier one keeps what it holds.
@@ -1068,15 +1143,19 @@ def _first_admin(context: Context) -> None:
             "Clerk already holds an invitation to the admin's address that is pending; no other"
             " is sent."
         )
+        _unverified_line(context, found)
         _earlier_line(context, found)
         return
     if found.state is AdminState.ACCEPTED:
         _settle(context, record, user=False)
+        # "No user holds it" would be false beside an unverified holder: say what is true.
+        how = " verified" if found.unverified_holder else ""
         context.out.line(
             "Clerk already holds an invitation to the admin's address that was accepted, and no"
-            " user holds that address now; no other is sent. Look at Clerk's dashboard, under the"
-            " production instance's Users."
+            f" user holds that address{how} now; no other is sent. Look at Clerk's dashboard, under"
+            " the production instance's Users."
         )
+        _unverified_line(context, found)
         _earlier_line(context, found)
         return
     # No `redirect_url`: the page it names would have to handle the sign-up, and the web app has
@@ -1099,6 +1178,7 @@ def _first_admin(context: Context) -> None:
         " Clerk's three redirect fallbacks by hand (docs/setup.md 4.1), which bring you to the web"
         " app after sign-up. Then accept it, and sign up with a password."
     )
+    _unverified_line(context, found)
     _earlier_line(context, found)
 
 
@@ -1142,7 +1222,17 @@ def _admin_report(context: Context, record: Mapping[str, object]) -> tuple[bool,
             f"The first admin is {did}, which rests on the saved record: Clerk holds"
             f" {_LIST_LIMIT} {found.full} or more, too many to check."
         )
-    return found.done, _ADMIN_WORDS[found.state]
+    words = _ADMIN_WORDS[found.state]
+    unverified = _unverified_words(found)
+    if unverified is not None:
+        if found.state is AdminState.ACCEPTED:
+            # "No user holds that address now" would be false beside an unverified holder.
+            words = (
+                "The first admin is invited, and the invitation was accepted, but no user holds"
+                " that address verified now."
+            )
+        words = f"{words} {unverified}"
+    return found.done, words
 
 
 def _run_not_done(context: Context, record: Mapping[str, object]) -> str | None:
@@ -1199,7 +1289,7 @@ class DeployStage:
         "Write SES's three DKIM records, and _dmarc if the zone has none, through the DNS writer,"
         " and wait for SES to verify the domain.\n"
         "Wait for the API to answer 401 and the web app 200.\n"
-        "Make admin_email the first admin: its Clerk user made an admin if it has one, else"
+        "Make admin_email the first admin: a Clerk user that holds it verified made an admin, else"
         " invited, unless Clerk holds an invitation for it that is pending or accepted. Clerk's"
         " lists decide on every run, never a saved flag alone.\n"
         "A changed admin_email makes the new address the first admin; the earlier admin stays one,"
@@ -1239,10 +1329,11 @@ class DeployStage:
                 f" answer {API_STATUS} and {web_url(context)} to answer {WEB_STATUS}."
             ),
             (
-                "Read Clerk's users and invitations, then make admin_email's Clerk user an admin if"
-                " Clerk holds one, else invite admin_email as an admin, to sign up on Clerk's"
-                " Account Portal, unless Clerk holds an invitation for it that is pending or"
-                " accepted; say so if an earlier admin address keeps its rights."
+                "Read Clerk's users and invitations, then make the Clerk user that holds"
+                " admin_email verified an admin, if there is one, else invite admin_email as an"
+                " admin, to sign up on Clerk's Account Portal, unless Clerk holds an invitation for"
+                " it that is pending or accepted; say so if an earlier admin address keeps its"
+                " rights."
             ),
         ]
 

@@ -355,7 +355,7 @@ uv run itinerarywatch setup --values ~/itinerarywatch-values.json
 | `github` | Switches the fork's Actions and workflows on, makes its OIDC subject the immutable one and checks that it equals the deploy role's, case for case, and sets the secrets `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` | The Actions tab's button (section 1.5) |
 | `clerk` | Makes or finds the application `ItineraryWatch example.com` and its production instance on the domain; patches its configuration at once (email and password sign-in, invite-only sign-up, the session token's claims, D183); writes Clerk's DNS records; waits up to 20 minutes for its DNS, certificates and mail; records its four values | Its sign-in, "Deploy certificates", and the redirect fallbacks (section 4.1) |
 | `ses` | Makes `admin_email`, lower-cased, an SES identity, which SES emails a link to; **a changed `admin_email` is made an identity too, and every one the command made is recorded**, so that the teardown deletes the earlier one as well (section 2.1) | Clicking SES's link (section 3.2) |
-| `deploy` | Sets `ITINERARYWATCH_INSTANCE` on the fork, checked as the deploy checks it; starts `deploy.yml` on `main` and watches it, up to 45 minutes; writes SES's three DKIM records, and `_dmarc` if the zone has none, and waits up to 30 minutes for SES; waits for the API to answer 401 and the web app 200; then makes `admin_email` the first admin: **Clerk's lists decide on every run**, never a saved flag alone (D204, D223), so a user holding the address is made an admin, a pending or accepted invitation is left, and otherwise the address is invited in Clerk with the admin's metadata, which replaces one revoked or expired (D191). It records the address it settled, and says if an earlier admin address keeps its rights (section 2.1) | Setting the redirect fallbacks, then accepting the invitation (sections 4.1 and 4.2) |
+| `deploy` | Sets `ITINERARYWATCH_INSTANCE` on the fork, checked as the deploy checks it; starts `deploy.yml` on `main` and watches it, up to 45 minutes; writes SES's three DKIM records, and `_dmarc` if the zone has none, and waits up to 30 minutes for SES; waits for the API to answer 401 and the web app 200; then makes `admin_email` the first admin: **Clerk's lists decide on every run**, never a saved flag alone (D204, D223), so a user holding the address, verified (D225), is made an admin, a pending or accepted invitation is left, and otherwise the address is invited in Clerk with the admin's metadata, which replaces one revoked or expired (D191). It records the address it settled, and says if an earlier admin address keeps its rights (section 2.1) | Setting the redirect fallbacks, then accepting the invitation (sections 4.1 and 4.2) |
 
 **Every DNS record the command writes is DNS only and carries the comment `itinerarywatch
 example.com`**, and it never changes or deletes a record without that comment (D186). **It prints
@@ -369,7 +369,9 @@ own terminal, where its checks need you to compare them.
   read-only Cloudflare token for 15 minutes (D181), and saves nothing. **For `deploy` it reads
   Clerk's users and invitations**, and says which is true of the `admin_email` given now: an admin,
   invited with the invitation pending or accepted, a user that is no admin yet, or none of these.
-  In the last two, run the command again.
+  In the last two, run the command again. **A Clerk user that holds the address unverified does not
+  count** (D225): the invitation decides, as if no user held it, and `status` and `setup` say so in
+  one line, with what to do.
   **An invitation that was revoked or expired is `not done`**, though the saved file says it was
   sent (E0.11-T01-S02). **Where Clerk's list is full**, `deploy` is `done` only on the saved record,
   and says so (section 3.4).
@@ -518,12 +520,15 @@ sign-up Clerk does not bring you from there to the web app.
    dashboard, the production instance's Users, Invitations, then run `setup` again.
 2. **Expect `https://example.com/admin` to show the admin page**: the invitation carried the public
    metadata `{"admin": true}` (D165). Anyone else, and anyone signed out, gets "Not found" there.
-3. **If Clerk already held a user with the address**, the command marked that user an admin
-   instead (D191): sign out of the web app and sign in again, and the token carries it within about
-   a minute.
+3. **If Clerk already held a user with the address, verified**, the command marked that user an
+   admin instead (D191): sign out of the web app and sign in again, and the token carries it within
+   about a minute. **A user that holds the address unverified is not marked** (D225): the
+   address is invited, unless an invitation is already pending or accepted, and the command says so
+   in one line. If that user is yours, verify the address on it, then run `setup` again, which marks
+   it an admin.
    **If `status` says the invitation was accepted but no user holds the address**, the admin's user
-   was deleted or changed its address, and the command sends no other invitation (D223): invite the
-   address in Clerk's dashboard, the production instance's Users, then Invite, sign up, and run
+   was deleted or changed its address, and the command sends no other invitation (D223): invite
+   the address in Clerk's dashboard, the production instance's Users, then Invite, sign up, and run
    `setup` again, which marks that user an admin.
 4. **Settings MAY store your time zone**, which your emails and the web app then use.
 
