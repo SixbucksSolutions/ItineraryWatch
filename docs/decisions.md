@@ -4769,4 +4769,9 @@ plan block as D219 proposed them, with every design call in it.
   keeper as Bot (D21). **The `v0.11` milestone starts when the epic card enters In Progress** (D84),
   with a cap of 13.25 hours (D107): the architect adds it to `scripts/milestones.json` once the
   keeper gives the cards' numbers.
+- **v0.11's cards** are epic card #114, in In Progress since 2:08pm EST on 2026-12-16, and story
+  cards #116 to #121 in Ready For Work: T01 #116 to #118, T02 #119 to #121. The `v0.11` milestone
+  counts #116 to #121.
 - **No turn starts until Terry says so**, and E0.11-T01-S01 waits for the probe.
+- **The probe runs in a session of its own on the host**, "ItineraryWatch v0.11 probe (EC2)", as
+  Terry asked; the architect records its results.
