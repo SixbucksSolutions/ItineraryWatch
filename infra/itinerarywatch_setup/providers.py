@@ -55,6 +55,11 @@ CLERK_CLI_VERSION = "4.7.1"
 CLERK_SIGN_IN = f"npx --yes clerk@{CLERK_CLI_VERSION} auth login"
 # The environment variable the owner MAY give the Cloudflare token in; else a hidden prompt (D168).
 CLOUDFLARE_TOKEN_VARIABLE = "ITINERARYWATCH_CLOUDFLARE_TOKEN"  # noqa: S105 - A name, no token.
+# Which token the owner makes by hand, and where Cloudflare's dashboard makes and deletes it, as
+# Terry saw it (D220, D221; docs/research/cloudflare-tokens.md). Every message, plan line and
+# prompt that names the token or the place MUST take them from here.
+CLOUDFLARE_OWNER_TOKEN = "an Account API token holding only Account API Tokens, Edit"  # noqa: S105
+CLOUDFLARE_TOKENS_PAGE = "Account settings, then Access management, then Account API tokens"
 # Cloudflare's API's base (https://developers.cloudflare.com/fundamentals/api/how-to/make-api-calls/).
 CLOUDFLARE_API_BASE = "https://api.cloudflare.com/client/v4"
 # Clerk's CLI sends no telemetry when this is set (docs/research/clerk-setup.md, S4).
@@ -704,7 +709,7 @@ def cloudflare_factory(
     def cloudflare() -> Cloudflare:
         if not made:
             token = environ.get(CLOUDFLARE_TOKEN_VARIABLE) or prompt_secret(
-                "Cloudflare token (from the dashboard's Create additional tokens template): "
+                f"Cloudflare token ({CLOUDFLARE_OWNER_TOKEN}): "
             )
             token = token.strip()
             if not token:

@@ -114,13 +114,13 @@ def test_a_run_stores_no_secret(tmp_path: Path) -> None:
     """
 
     def verify(context: Context) -> None:
-        context.providers.cloudflare().get("/user/tokens/verify", step="cloudflare-token")
+        context.providers.cloudflare().get("/accounts/x/tokens/verify", step="cloudflare-token")
         context.record("cloudflare")["verified"] = True
 
     for output in ("text", "json"):
         home = tmp_path / output
         rig = make_rig(home, actions={"cloudflare": verify})
-        rig.cloudflare.respond("GET", "/user/tokens/verify", {"status": "active"})
+        rig.cloudflare.respond("GET", "/accounts/x/tokens/verify", {"status": "active"})
         assert invoke(rig, ["--output", output, "setup", *REQUIRED_FLAGS]) == 0
         (request,) = rig.cloudflare.requests
         assert request.authorization == f"Bearer {TOKEN}"

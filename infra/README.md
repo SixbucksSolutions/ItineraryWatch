@@ -1515,7 +1515,7 @@ is its design, and [docs/setup.md](../docs/setup.md) the owner's guide to runnin
   recorded and the address identity the `ses` stage recorded making; the deploy-role stack; the
   bootstrap, its bucket emptied; the three policies; the DNS records carrying the command's mark and
   this instance's Worker (D179, 5), deleted with the deploy's own Workers token, rolled or made
-  again (D190); this domain's four tokens, which needs the "Create additional tokens" token again;
+  again (D190); this domain's four tokens, which needs the owner's token again;
   and the Clerk application the `clerk` stage recorded. **Every step runs the `aws` stage's account
   guard first, and refuses a saved file with no account** (D168); every delete is idempotent, so a
   stopped run is run again. **The data table goes when it holds no item, or with `--delete-data`**;
@@ -1533,11 +1533,18 @@ is its design, and [docs/setup.md](../docs/setup.md) the owner's guide to runnin
 - **What it records is in `~/.itinerarywatch/<domain>.json`**, outside the clone: the values, the
   AWS account's id and what each stage made, never a secret. **That file MUST NOT be committed**
   (D92).
-- **The `cloudflare` stage and the DNS writer** (E0.10-T02-S02; D168, D179, D181) are
-  `stage_cloudflare.py`, `dns_writer.py` and `cloudflare_tokens.py`. The owner's "Create
-  additional tokens" token only makes tokens. With it the command mints its own two, held in
-  memory only: `itinerarywatch-lookup <domain>`, which only reads and expires in 15 minutes, at
-  its first Cloudflare call, `check` included; and `itinerarywatch-setup <domain>`, DNS Write on
+- **The `cloudflare` stage and the DNS writer** (E0.10-T02-S02, E0.11-T01-S01; D168, D179, D181,
+  D220) are `stage_cloudflare.py`, `dns_writer.py` and `cloudflare_tokens.py`. **The owner's token
+  is an Account API token holding only Account API Tokens, Edit, and only makes tokens**, each owned
+  by the account too, through `/accounts/{account_id}/tokens`. **`CloudflareSession.account_id` is
+  the one place that learns the account and checks the token**, once a run: `GET /accounts` MUST
+  give exactly one account, the token MUST verify there as active, and the account MUST be the one
+  the saved file records, if it records one (D221, D223). **The permission groups MUST be read in
+  one request**, since their list ignores paging, and are matched by exact name and scope
+  ([docs/research/cloudflare-tokens.md](../docs/research/cloudflare-tokens.md)). With the owner's
+  token the command mints its own two, held in memory only: `itinerarywatch-lookup <domain>`, which
+  only reads, in that account and its zones, and expires in 15 minutes, at its first use, `check`
+  included; and `itinerarywatch-setup <domain>`, DNS Write on
   the zone for two hours, at the DNS writer's first call. The stage mints the deploy's
   `itinerarywatch-dns <domain>` and `itinerarywatch-workers <domain>` once each, by name, straight
   into the fork's secrets with `CLOUDFLARE_ACCOUNT_ID`. **It MUST NOT roll or delete a token

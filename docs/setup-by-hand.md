@@ -775,13 +775,14 @@ Account details, Account name.
 
 **This token lets `deploy.yml` write the API's one CNAME itself** (D116), and nothing else:
 
-1. **Make it**: My Profile, then API Tokens, then Create Token, then the **Edit zone DNS**
-   template. **These are User API tokens**; the account's own page, Account API tokens, which
-   links to them, is not the one this guide uses. **Name it** `itinerarywatch-dns`: the name is
-   only a label, and section 9.9 deletes it by it. Under Zone Resources: Include, Specific zone,
-   **the instance's zone only**. Nothing else is added. Continue to summary, then Create Token.
-   **Expect** the token's value, shown once. A token opened later to edit shows its rights as
-   Policies, a Zone policy and an Account policy, not as Zone Resources.
+1. **Make it, as an Account API token** (D220), in the instance's account: Account settings, then
+   Access management, then Account API tokens, as Terry saw it on 2026-12-16; Cloudflare's page
+   gives Manage account, then Account API tokens
+   (<https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/>, read
+   2026-12-16). Then Create token, and **name it** `itinerarywatch-dns`: the name is only a label,
+   and section 9.9 deletes it by it. Start from scratch, with the scope Specified Domains, **the
+   instance's zone only**, and one permission, DNS, Edit. Nothing else is added. Review token, where
+   it reads `DNS Write`, then Create token. **Expect** the token's value, shown once.
 2. **Store it only as the fork's repository secret `CLOUDFLARE_API_TOKEN`**: not in a file, a
    message, a note or a password manager an agent can read. `gh` prompts for it, so that it is in
    no command line or shell history. PowerShell and bash:
@@ -807,21 +808,22 @@ nothing.
 **This token lets `deploy.yml`'s `web` job deploy the web app** (D120 3, D126 3), with exactly two
 permissions:
 
-| Scope | Permission | Resources |
+| Scope | Permission | Its name in the API |
 | --- | --- | --- |
-| Account | Workers Scripts, Edit | Include: the account |
-| Zone | Workers Routes, Edit | Include: Specific zone: the instance's zone |
+| Entire Account | Workers, Admin | `Workers Admin` |
+| Specified Domains: the instance's zone | Workers Routes, Edit | `Workers Routes Write` |
 
-1. **Make it**: My Profile, then API Tokens, then Create Token, then Create Custom Token
-   (<https://developers.cloudflare.com/fundamentals/api/get-started/create-token/>). Add the
-   two permissions above, with those resources, and name it `itinerarywatch-workers`. **The
-   dashboard labels "Workers Scripts" Legacy**, beside a newer "Workers" group: **the Legacy one
-   MUST be chosen** until a later story proves a deploy with the newer one (board card #100);
-   the deploy is proved with the Legacy group only. **The
+1. **Make it, as an Account API token**, on section 4.3's page: Create token, named
+   `itinerarywatch-workers`, then Start from scratch, with the first permission above on its scope;
+   then Add policy, with the second on its own. **Workers, Admin is needed since the first deploy
+   creates the Worker**, which Workers, Editor cannot
+   (<https://developers.cloudflare.com/workers/authorization/workers/>, read 2026-12-16). **The
+   dashboard labels another group, "Workers Scripts", Legacy**: it MUST NOT be chosen (D220).
+   **Workers, Admin is first shown to deploy by E0.11-T02-S01's walk.** **The
    "Edit Cloudflare Workers" template MUST NOT be used**, and **the token MUST NOT be given User
    Details Read or any DNS permission**
    ([`web/README.md`](../web/README.md#the-tokens-permissions-from-cloudflares-documentation)
-   says why, of each of these). Continue to summary, then Create Token.
+   says why, of each of these). Review token, then Create token.
 2. **Store it only as the secret `CLOUDFLARE_WORKERS_TOKEN`**, as in section 4.3. PowerShell and
    bash:
 
@@ -1577,9 +1579,11 @@ deletion began, is deleted with `aws logs delete-log-group --log-group-name <its
    since that account MAY hold another instance's zone.
 3. **Email Routing**, if section 4.5 set it up: its rules, then disable it, which removes its
    records.
-4. **The two API tokens**: My Profile, then API Tokens, then delete each, by name. **They MUST be
-   deleted even if the account is**: they are User API tokens, your sign-in's and not the
-   account's, so deleting the account leaves them.
+4. **The two API tokens**: Account settings, then Access management, then Account API tokens, then
+   delete each, by name (section 4.3), before the account if it goes too. **Tokens made by this
+   guide before 2026-12-16 are under My Profile, then API Tokens instead, and MUST be deleted even
+   if the account is**: they are your sign-in's and not the account's, so deleting the account
+   leaves them.
 5. **The domain**: Domain Registration, then Manage Domains, then the domain, with **auto-renew
    turned off**, so that it lapses at the end of its term. For a domain registered elsewhere, do
    the same at its registrar, or keep it and point its nameservers where you want it served. The

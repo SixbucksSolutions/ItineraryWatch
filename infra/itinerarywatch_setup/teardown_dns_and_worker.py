@@ -16,15 +16,17 @@ calls, E0.10-T03-S02, within D179 (5), D186 and D190 (1):
   minted anew exactly as the `cloudflare` stage mints it. The `tokens` step then deletes it.
 - **What the owner already deleted by hand counts as undone** (D195, 2): a zone that is gone holds
   no records, and the Worker is then looked for in the account the `cloudflare` stage recorded, or
-  skipped with a line saying so. A record or a Worker gone between its read and its delete is
+  skipped with a line saying so. **The owner's token MUST be for the recorded account** (D223, 1),
+  which the session refuses otherwise: it sees one account only, and another's holds no such zone.
+  A record or a Worker gone between its read and its delete is
   gone, not a refusal.
 - **It runs after the account guard** (D168), and **is idempotent**: no record of the command's
   and no Worker is success. **Once both are gone, the `deploy` stage's record is removed** (D176),
   **and so is the `aws` stage's**, since the certificate's validation record, which the `aws`
   stage wrote, is the last thing of that stage's to go.
 
-Cloudflare's pages, read 2026-12-13: the Workers' list and custom domains as `stage_cloudflare`
-cites them, and the delete,
+Cloudflare's pages, read 2026-12-16: the Workers' list and custom domains as `stage_cloudflare`
+cites them, and the delete, which accepts Workers Admin,
 https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/delete/
 (`DELETE /accounts/{account_id}/workers/scripts/{script_name}`, with an optional `force`).
 """
@@ -34,6 +36,7 @@ from typing import TYPE_CHECKING
 
 from itinerarywatch_setup.cloudflare_tokens import (
     ACCOUNT_ID_KEY,
+    ACTIVE,
     Zone,
     delete_token,
     find_token,
@@ -44,8 +47,9 @@ from itinerarywatch_setup.cloudflare_tokens import (
     workers_token_name,
 )
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused
+from itinerarywatch_setup.providers import CLOUDFLARE_OWNER_TOKEN
 from itinerarywatch_setup.stage_aws import STAGE_NAME as AWS_STAGE
-from itinerarywatch_setup.stage_cloudflare import ACTIVE, DEPLOY_STAGE, deploy_tokens
+from itinerarywatch_setup.stage_cloudflare import DEPLOY_STAGE, deploy_tokens
 from itinerarywatch_setup.stage_cloudflare import STAGE as CLOUDFLARE_STAGE
 from itinerarywatch_setup.stage_cloudflare import STAGE_NAME as CLOUDFLARE_STAGE_NAME
 from itinerarywatch_setup.undo import forget_stage, guard, guard_report, report
@@ -63,10 +67,10 @@ WORKER_STEP = "teardown-worker"
 def zone_or_none(
     context: Context, session: CloudflareSession, *, fresh: bool = False
 ) -> Zone | None:
-    """Return the instance's zone, or `None` when the owner's Cloudflare no longer shows it.
+    """Return the instance's zone, or `None` when the token's account no longer shows it.
 
     Raises:
-        CheckRefused: The zone is seen more than once.
+        CheckRefused: The zone is seen more than once, or the owner's token is not the one to use.
         ProviderRefused: Cloudflare refused.
     """
     domain = context.values.domain
@@ -101,8 +105,10 @@ def not_own_worker(context: Context, session: CloudflareSession, zone: Zone) -> 
     It is the `cloudflare` stage's own D179 (5) check, which passes for this instance's Worker
     and refuses any other, naming it and the domains it serves.
     """
+    # Outside the `try`: a refusal of the owner's token is not one of the Worker.
+    lookup = session.lookup()
     try:
-        CLOUDFLARE_STAGE.check_worker(context, session.lookup(), zone)  # D179, 5.
+        CLOUDFLARE_STAGE.check_worker(context, lookup, zone)  # D179, 5.
     except CheckRefused as refusal:
         return str(refusal)
     return None
@@ -122,21 +128,29 @@ def workers_token_value(
         ProviderRefused: Cloudflare refused.
     """
     owner = session.owner()
+    account_id = session.account_id()
     domain = context.values.domain
     name = workers_token_name(domain)
-    found = find_token(owner, name, step=WORKER_STEP)
+    found = find_token(owner, account_id, name, step=WORKER_STEP)
     if found is not None:
         token_id = found.get("id")
         if isinstance(token_id, str) and token_id:
             if found.get("status") == ACTIVE:
-                return roll_token(owner, token_id, name, domain=domain, step=WORKER_STEP)
-            delete_token(owner, token_id, name, domain=domain, step=WORKER_STEP)
+                return roll_token(
+                    owner, account_id, token_id, name, domain=domain, step=WORKER_STEP
+                )
+            delete_token(owner, account_id, token_id, name, domain=domain, step=WORKER_STEP)
     if zone is None:
         return None
     token = deploy_tokens(domain)[1]
     ids = session.permission_ids(list(token.groups), step=WORKER_STEP)
     _, value = mint_token(
-        owner, token.name, token.policies(zone, ids), expires_on=None, step=WORKER_STEP
+        owner,
+        account_id,
+        token.name,
+        token.policies(zone, ids),
+        expires_on=None,
+        step=WORKER_STEP,
     )
     context.out.line(
         f"Made the token {name} again, to delete the Worker; the next step deletes it."
@@ -157,7 +171,11 @@ class DnsAndWorkerStep:
         worker = context.values.web_worker_name
         return [
             "Check that the AWS account is the one the saved file records.",
-            "Ask for the Cloudflare token from the Create additional tokens template again.",
+            (
+                "Ask again for a Cloudflare token from the dashboard,"
+                f" {CLOUDFLARE_OWNER_TOKEN}, and check that it is active and for the account the"
+                " saved file records."
+            ),
             (
                 f"Delete every DNS record of the zone {domain} whose comment is exactly"
                 f" 'itinerarywatch {domain}', and no other; a zone already gone holds none."
@@ -173,7 +191,8 @@ class DnsAndWorkerStep:
         """Delete the command's own DNS records, then this instance's Worker.
 
         Raises:
-            CheckRefused: The account guard refused, or the zone is not seen exactly once.
+            CheckRefused: The account guard refused, the owner's token is not the one to use, or
+                the zone is seen more than once.
             ProviderRefused: Cloudflare refused.
         """
         guard(context)

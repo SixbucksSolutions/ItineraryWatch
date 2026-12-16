@@ -75,6 +75,7 @@ from tests.test_setup_cloudflare_tokens import (
     FOREIGN_NAMES,
     LOOKUP_NAME,
     SETUP_NAME,
+    TOKENS_PATH,
     WORKERS_NAME,
     ZONE_ID,
     assert_no_values,
@@ -147,7 +148,7 @@ def nothing_changed(instance: Instance) -> None:
     assert gh_writes(instance) == []
     assert clerk_deletes(instance) == []
     changes = [r for r in instance.cloudflare.fake.requests if r.method != "GET"]
-    assert all(r.path.startswith("/user/tokens") for r in changes)
+    assert all(r.path.startswith(TOKENS_PATH) for r in changes)
     assert all(body["name"] == LOOKUP_NAME for body in instance.cloudflare.minted())
 
 
@@ -245,7 +246,7 @@ def test_every_step_succeeds_when_what_it_deletes_is_already_gone(
     assert clerk_deletes(instance) == []
     deletes = [r for r in instance.cloudflare.fake.requests if r.method == "DELETE"]
     # The only deletes are of the command's own short-lived tokens, before it mints them anew.
-    assert all(r.path.startswith("/user/tokens/") for r in deletes)
+    assert all(r.path.startswith(f"{TOKENS_PATH}/") for r in deletes)
     assert context.deferred == []
     assert_lines_capitalized(printed(context))
 
@@ -641,7 +642,8 @@ def test_the_domains_four_tokens_go_and_no_other(tmp_path: Path) -> None:
     for request in cloudflare.fake.requests:
         assert cloudflare.role_of(request.authorization) == "owner"
     assert "cloudflare" not in context.saved.stages
-    assert "Create additional tokens" in printed(context)
+    assert "Account API tokens" in printed(context)
+    assert "Create additional tokens" not in printed(context)
 
 
 def _expired_instance() -> Instance:
