@@ -1426,6 +1426,18 @@ is its design, and [docs/setup.md](../docs/setup.md) the owner's guide to runnin
 - **The values come from flags, a JSON file, or both** (D167): `--values <file>`, whose keys are
   the flags' names in snake case, and `uv run itinerarywatch values --skeleton` prints one to fill
   in. A flag overrides the file. `domain`, `admin_email` and `aws_region` are required.
+- **Every command a message suggests is complete** (E0.11-T01-S03): `uv run itinerarywatch`, the
+  subcommand, `--domain` with the instance's domain, and any flag it needs, such as `--delete-data`
+  or, for a locked value that changed, the value's flag, so that the owner can paste it as printed.
+  `itinerarywatch_setup/suggest.py` builds each one (`values.setup_command` every `setup`), and
+  **no message MAY write one out**:
+  `tests/test_setup_suggestions.py` reads every string of the package's source and fails on an
+  incomplete one, whether or not a test run prints it. **After a run that saves nothing**, `status`
+  (with no saved file at all, or with one that lacks a value given) or one a locked value refused,
+  every `setup` the message suggests also carries each value given that the saved file lacks
+  (`values.unsaved_values`), but for `admin_email`, which the message names after the command, with
+  the words "with --admin-email and the address given now", and does not print (D92).
+  Where no domain is known (`values --skeleton` and help) the command is complete without one.
 - **A stage or a step of `teardown` whose module is not there yet** stops with exit code 1 and
   names the story that builds it (E0.10-T01-S01).
 - **The `aws` stage** (`itinerarywatch_setup/stage_aws.py`) does docs/setup.md 1.2's Lambda check,
@@ -1523,21 +1535,32 @@ is its design, and [docs/setup.md](../docs/setup.md) the owner's guide to runnin
   and removes none, and a line says so, from the lists, naming no address. **No Clerk id and no
   address is printed, and the address is never on a command line** (D92, D184, D191).
 - **`teardown`** (`itinerarywatch_setup/teardown_*.py`, E0.10-T03-S02) undoes the setup in
-  [docs/setup-by-hand.md](../docs/setup-by-hand.md) section 9's order, one module a step: Actions
-  off on the fork; the application stack, deleted and waited on with no fallback (D162), then the
-  log groups named for its resources (D192); the data table; the certificate the `aws` stage
-  recorded and every address identity the `ses` stage recorded making; the deploy-role stack; the
-  bootstrap, its bucket emptied; the three policies; the DNS records carrying the command's mark and
-  this instance's Worker (D179, 5), deleted with the deploy's own Workers token, rolled or made
-  again (D190); this domain's four tokens, which needs the owner's token again;
-  and the Clerk application the `clerk` stage recorded. **Every step runs the `aws` stage's account
-  guard first, and refuses a saved file with no account** (D168); every delete is idempotent, so a
-  stopped run is run again. **The data table goes when it holds no item, or with `--delete-data`**;
-  otherwise it is left as it is, the later steps run, and the teardown ends with exit 3 (D190). What
-  the owner already deleted by hand, such as the fork or the zone, counts as undone (D195). Each
-  stage's record is removed once it is undone (D176); the account's id is kept, so the domain is set
-  up in another account only once the saved file is moved aside (D190). The fork and the AWS account
-  stay by hand, as [docs/setup.md](../docs/setup.md) 5.3 has them.
+  [docs/setup-by-hand.md](../docs/setup-by-hand.md) section 9's order, one module a step, eleven in
+  all. **The first, `check` (D223, 4), changes nothing**: it runs the `aws` stage's account guard,
+  then asks for the owner's Cloudflare token and verifies it through the run's one
+  `CloudflareSession`, so that a wrong token stops the teardown with nothing gone, a teardown
+  refused whole asks for none, and the later steps use that token and do not ask again. With no
+  Cloudflare account recorded, as after a complete teardown, it says that it compared none. It is the
+  teardown's own step, and not `setup`'s `check` stage. Then: Actions off on the fork; the
+  application stack, deleted and waited on with no fallback (D162), then the log groups named for
+  its resources (D192); the data table; the certificate the `aws` stage recorded and every address
+  identity the `ses` stage recorded making; the deploy-role stack; the bootstrap, its bucket
+  emptied; the three policies; the DNS records carrying the command's mark and this instance's
+  Worker (D179, 5), deleted with the deploy's own Workers token, rolled or made again (D190); this
+  domain's four tokens, each named in a line when it goes, ending with what to do with the owner's
+  token (delete it; or, where the table was kept, keep or roll it until the `--delete-data` run is
+  done, since that run asks for it again, `Context.data_table_kept`); and the Clerk application the
+  `clerk` stage recorded. **Every step runs the `aws` stage's account guard first, and refuses a
+  saved file with no account** (D168); every delete is idempotent, so a stopped run is run again.
+  **The data table goes when it holds no item, or with `--delete-data`**; otherwise it is left as
+  it is, the later steps run, and the teardown ends with exit 3 (D190). What the owner already
+  deleted by hand, such as the fork or the zone, counts as undone (D195). Each stage's record is
+  removed once it is undone (D176); the account's id is kept, so the domain is set up in another
+  account only once the saved file is moved aside (D190). The fork and the AWS account stay by
+  hand, as [docs/setup.md](../docs/setup.md) 5.3 has them.
+- **API Gateway's service-linked role, `AWSServiceRoleForAPIGateway`, is left by `teardown`, and its
+  `policies` step says so** in its plan and in its run, once (D160, E0.11-T01-S03): the role is
+  free, another API in the account MAY use it, and closing the account ends it.
 - **It MUST run on the owner's own computer only, with the owner's own sign-ins** (D116, D167).
   **No agent MAY run it against anything real**, and its tests use fakes only
   (`tests/setup_fakes.py`). CI runs its help and its skeleton, which need no value and no

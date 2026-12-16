@@ -91,6 +91,9 @@ class Context:
             `lookup.py`'s convention.
         deferred: The refusals a teardown step leaves for the end of the run, so that the steps
             after it still run (D190): `run_teardown` raises the first once every step has run.
+        data_table_kept: Whether the `data-table` step left the table as it is, for the items it
+            holds, in this run. The `tokens` step says so in its last word: the `--delete-data`
+            run to come needs the owner's Cloudflare token again.
     """
 
     values: OwnerValues
@@ -104,6 +107,7 @@ class Context:
     monotonic: Callable[[], float] = time.monotonic
     dns_writer_factory: DnsWriterFactory | None = None
     deferred: list[CommandError] = field(default_factory=list)
+    data_table_kept: bool = False
     _dns_writer: DnsWriter | None = field(default=None, init=False, repr=False)
 
     def save(self) -> None:
@@ -342,8 +346,10 @@ _STAGE_PLACEHOLDERS = (
         "E0.10-T03-S01",
     ),
 )
-# Each teardown step, in v0.9's section 9 order (docs/epics/v0.10.md), with its summary.
+# Each teardown step, with its summary: `check` first (D223, 4), then v0.9's section 9 order
+# (docs/epics/v0.10.md). The teardown's `check` is a step, not `setup`'s `check` stage.
 _TEARDOWN_PLACEHOLDERS = (
+    ("check", "Check the AWS account and the Cloudflare token; change nothing."),
     ("actions", "Switch Actions off on the fork."),
     ("app-stack", "Delete the application stack."),
     ("data-table", "Delete the data table, only when empty or with --delete-data."),
@@ -400,7 +406,7 @@ def default_stages() -> list[Stage]:
 
 
 def default_teardown_steps() -> list[TeardownStep]:
-    """Return the teardown's steps in v0.9's section 9 order, each found by name."""
+    """Return the teardown's eleven steps, `check` and then v0.9's section 9 order, by name."""
     return [load_teardown_step(name, summary) for name, summary in _TEARDOWN_PLACEHOLDERS]
 
 

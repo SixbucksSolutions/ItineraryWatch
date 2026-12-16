@@ -51,6 +51,7 @@ from itinerarywatch_infra.config import (
     PROJECT_TAG_KEY,
     PROJECT_TAG_VALUE,
 )
+from itinerarywatch_setup import suggest
 from itinerarywatch_setup.derive import PLACEHOLDER_DERIVED, derive_instance
 from itinerarywatch_setup.errors import (
     CheckRefused,
@@ -62,6 +63,7 @@ from itinerarywatch_setup.fork import read_fork
 from itinerarywatch_setup.policies import POLICY_NAMES, rendered_policies
 from itinerarywatch_setup.providers import CDK_CLI_VERSION
 from itinerarywatch_setup.stages import StageReport, StageState
+from itinerarywatch_setup.values import setup_command, unsaved_address
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -334,7 +336,7 @@ class AwsStage:
             CheckRefused: The profile cannot sign in.
         """
         profile = context.values.aws_profile
-        login = f"aws sso login --profile {profile}" if profile else "aws sso login"
+        login = f"aws sso login --profile {suggest.quoted(profile)}" if profile else "aws sso login"
         try:
             answer = context.providers.aws.sts().get_caller_identity()
         except _SIGN_IN_ERRORS as error:
@@ -413,9 +415,11 @@ class AwsStage:
             ProviderRefused: AWS refused the sign-in's read.
         """
         if context.saved.account_id is None:
+            setup_aws = setup_command(context.values, context.saved, "aws")
+            address = unsaved_address(context.values, context.saved)
             message = (
-                "The aws stage has not recorded the AWS account yet. Run `itinerarywatch setup"
-                " aws` first, then run this stage again."
+                f"The aws stage has not recorded the AWS account yet. Run `{setup_aws}` first"
+                f"{address}, then run the command again."
             )
             raise CheckRefused(message)
         account = self._account(context)
@@ -600,9 +604,11 @@ class AwsStage:
                 context.out.line(f"The bootstrap {toolkit} is already as it should be.")
                 return
             if status.endswith(_IN_PROGRESS):
+                setup_aws = setup_command(values, context.saved, "aws")
+                address = unsaved_address(values, context.saved)
                 message = (
                     f"The bootstrap's stack {toolkit} is {status}. Wait for it to finish, then run"
-                    " `itinerarywatch setup aws` again."
+                    f" `{setup_aws}` again{address}."
                 )
                 raise WaitingOnWorld(STEP_BOOTSTRAP, message)
         context.out.line(f"Bootstrapping {values.aws_region} as {toolkit}.")
@@ -852,10 +858,12 @@ class AwsStage:
                     "Value": resource["Value"],
                 }
             if context.monotonic() - start >= CERTIFICATE_RECORD_LIMIT:
+                setup_aws = setup_command(context.values, context.saved, "aws")
+                address = unsaved_address(context.values, context.saved)
                 message = (
                     f"ACM has not given the certificate's validation record within"
-                    f" {CERTIFICATE_RECORD_LIMIT:.0f} seconds. Run `itinerarywatch setup aws`"
-                    " again in a few minutes."
+                    f" {CERTIFICATE_RECORD_LIMIT:.0f} seconds. Run `{setup_aws}` again{address} in"
+                    " a few minutes."
                 )
                 raise WaitingOnWorld(STEP_CERTIFICATE, message)
             context.sleep(CERTIFICATE_RECORD_INTERVAL)
@@ -874,10 +882,12 @@ class AwsStage:
             if certificate.get("Status") == ISSUED:
                 return
             if context.monotonic() - start >= CERTIFICATE_ISSUED_LIMIT:
+                setup_aws = setup_command(context.values, context.saved, "aws")
+                address = unsaved_address(context.values, context.saved)
                 message = (
                     f"The certificate for {domain} is still pending validation after"
                     f" {CERTIFICATE_ISSUED_LIMIT:.0f} seconds; DNS validation can take a while."
-                    " Run `itinerarywatch setup aws` again later."
+                    f" Run `{setup_aws}` again{address} later."
                 )
                 raise WaitingOnWorld(STEP_CERTIFICATE, message)
             context.sleep(CERTIFICATE_ISSUED_INTERVAL)

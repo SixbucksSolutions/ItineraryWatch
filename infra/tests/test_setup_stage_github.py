@@ -337,7 +337,10 @@ def build(
     aws_record: dict[str, str | int | bool | None] = (
         {} if role_arn is None else {"deploy_role_arn": role_arn}
     )
-    saved = SavedState(values={}, account_id=account_id, stages={"aws": aws_record})
+    # A real run has saved its values before any stage runs (`stages._record_values`).
+    saved = SavedState(
+        values=owner_values().to_json(), account_id=account_id, stages={"aws": aws_record}
+    )
     if record is not None:
         saved.stages["github"] = dict(record)
     stream = io.StringIO()
@@ -673,6 +676,13 @@ def test_subjects_that_differ_otherwise_name_both_and_exit_3(tmp_path: Path) -> 
     assert "another case" not in text
 
 
+# The two commands a missing part of the `aws` stage's is answered with (E0.11-T01-S03).
+AWS_THEN_GITHUB = (
+    "Run `uv run itinerarywatch setup aws --domain example.com` first, then"
+    " `uv run itinerarywatch setup github --domain example.com`."
+)
+
+
 def test_a_missing_role_says_to_run_setup_aws_first(tmp_path: Path) -> None:
     """IAM's `NoSuchEntity` is a check's refusal (exit 3), and the fork's keys are kept."""
     rig = build(tmp_path)
@@ -684,8 +694,9 @@ def test_a_missing_role_says_to_run_setup_aws_first(tmp_path: Path) -> None:
         service_message=f"The role with name {DEPLOY_ROLE_NAME} cannot be found.",
         http_status_code=404,
     )
-    with pytest.raises(CheckRefused, match=r"setup aws"):
+    with pytest.raises(CheckRefused, match=r"setup aws") as stop:
         STAGE.run(rig.context)
+    assert str(stop.value).endswith(AWS_THEN_GITHUB)
     assert rig.saved_record()["github_repository"] == FULL_NAME
     assert rig.gh.secret_calls() == []
 
@@ -768,6 +779,7 @@ def test_a_missing_aws_record_says_to_run_setup_aws_first(
     with pytest.raises(CheckRefused, match=r"setup aws") as stop:
         STAGE.run(rig.context)
     assert needle in str(stop.value)
+    assert str(stop.value).endswith(AWS_THEN_GITHUB)
     # The prerequisites are read first, so that nothing was called, written or saved.
     assert rig.runner.calls == []
     assert rig.world.actions_enabled is False

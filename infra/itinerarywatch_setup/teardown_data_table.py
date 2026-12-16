@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING
 from botocore.exceptions import ClientError
 
 from itinerarywatch_infra.config import DATA_TABLE_NAME
+from itinerarywatch_setup import suggest
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused
 from itinerarywatch_setup.stage_aws import AWS
 from itinerarywatch_setup.undo import aws_code, aws_refusals, guard, guard_report, report, wait_for
@@ -40,7 +41,7 @@ if TYPE_CHECKING:
 
 STEP_NAME = "data-table"
 DATA_TABLE_STEP = "teardown-data-table"
-DELETE_DATA_FLAG = "--delete-data"
+DELETE_DATA_FLAG = suggest.DELETE_DATA_FLAG
 DELETING = "DELETING"
 TABLE_INTERVAL = 5.0
 TABLE_LIMIT = 600.0
@@ -95,12 +96,13 @@ def holds_items(dynamodb: DynamoDBClient) -> bool:
     raise ProviderRefused(AWS, DATA_TABLE_STEP, words)
 
 
-def kept_message() -> str:
+def kept_message(domain: str) -> str:
     """Return the refusal a teardown ends with when the table holds items and no flag was given."""
+    teardown = suggest.command("teardown", domain=domain, flags=(DELETE_DATA_FLAG,))
     return (
         f"The table {DATA_TABLE_NAME} holds the instance's history, so it was left as it is, its"
-        f" deletion protection on. Run `itinerarywatch teardown {DELETE_DATA_FLAG}` to delete it"
-        " and the history with it; that cannot be undone."
+        f" deletion protection on. Run `{teardown}` to delete it and the history with it; that"
+        " cannot be undone."
     )
 
 
@@ -152,7 +154,8 @@ class DataTableStep:
                         f"Left the table {DATA_TABLE_NAME}, which holds items, as it is; the"
                         " other steps go on."
                     )
-                    context.deferred.append(CheckRefused(kept_message()))
+                    context.deferred.append(CheckRefused(kept_message(context.values.domain)))
+                    context.data_table_kept = True
                     return
                 try:
                     if table.get("DeletionProtectionEnabled"):

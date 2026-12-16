@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 from itinerarywatch_infra.config import InstanceError, parse_instance
 from itinerarywatch_setup.derive import PLACEHOLDER_DERIVED, instance_values
 from itinerarywatch_setup.errors import CheckRefused, UsageError
+from itinerarywatch_setup.suggest import command, value_flag
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -114,7 +115,7 @@ class OwnerValues:
 
 def flag_name(key: str) -> str:
     """Return a value's flag: `admin_email` is `--admin-email` (D167)."""
-    return "--" + key.replace("_", "-")
+    return value_flag(key)
 
 
 def _named(key: str) -> str:
@@ -203,9 +204,10 @@ def resolve_values(
         if value is None:
             if key in REQUIRED_KEYS:
                 where = "a flag or the values file" if key == "domain" else "any source"
+                skeleton_command = command("values", flags=("--skeleton",))
                 message = (
                     f"The value {_named(key)} is required, and {where} gave none. Run"
-                    " `itinerarywatch values --skeleton` for a values file to fill in."
+                    f" `{skeleton_command}` for a values file to fill in."
                 )
                 raise UsageError(message)
             value = environ.get(AWS_PROFILE_VARIABLE) if key == "aws_profile" else DEFAULTS[key]
@@ -291,7 +293,8 @@ def check_locked(values: OwnerValues, saved: SavedState) -> None:
 
     A stage is finished once the runner has recorded `finished` in its part of the saved file.
     Each of `LOCKED_KEYS` names something a stage made, so it MUST NOT change quietly: changing
-    it means a teardown with the value the instance was set up with, then a setup with the new.
+    it means a teardown with the value the instance was set up with, then a setup with the new,
+    and the message gives both commands whole, each with the value as a flag (`suggest.command`).
 
     Raises:
         CheckRefused: A locked value differs; the message names its snake-case key.
@@ -299,16 +302,81 @@ def check_locked(values: OwnerValues, saved: SavedState) -> None:
     if not any(stage.get("finished") is True for stage in saved.stages.values()):
         return
     current = values.to_json()
-    for key in LOCKED_KEYS:
-        recorded = saved.values.get(key)
-        if recorded is not None and current[key] != recorded:
-            message = (
-                f"The value {key} is {current[key]!r}, but this instance was set up with"
-                f" {recorded!r}, and a finished stage depends on it. Changing {key} means"
-                " `itinerarywatch teardown` with the value it was set up with, then"
-                " `itinerarywatch setup` with the new one."
-            )
-            raise CheckRefused(message)
+    old = {
+        key: recorded
+        for key in LOCKED_KEYS
+        if (recorded := saved.values.get(key)) is not None and current[key] != recorded
+    }
+    if not old:
+        return
+    # Every locked value that changed, since a teardown and a setup with only the first would set
+    # the instance up with the others' old values.
+    differ = " ".join(
+        f"The value {key} is {current[key]!r}, but this instance was set up with {recorded!r}, and"
+        " a finished stage depends on it."
+        for key, recorded in old.items()
+    )
+    # The teardown takes the values as they were set up: a flag beats a `--values` file that holds
+    # the new ones, and the saved file holds the rest. For `domain` the old one names the file.
+    teardown = command(
+        "teardown",
+        domain=old.get("domain", values.domain),
+        values={key: recorded for key, recorded in old.items() if key != "domain"},
+    )
+    # The teardown saves the values it ran with, the old ones, so the setup is given the new.
+    setup = setup_command(values, saved)
+    message = (
+        f"{differ} Changing {' and '.join(old)} means `{teardown}`, then `{setup}`"
+        f"{unsaved_address(values, saved)}."
+    )
+    raise CheckRefused(message)
+
+
+def unsaved_values(values: OwnerValues, saved: SavedState) -> dict[str, str]:
+    """Return the values given now that the saved file does not hold, for a suggested command.
+
+    A run that saves nothing, which is `status` and one `check_locked` refused, leaves the saved
+    file with the earlier ones, or none: a `status` before any `setup` has no saved file, whose
+    state `cli` makes with no values (E0.11-T01-S03). A command it suggests MUST give these as
+    flags, or it would stop with exit 2 or set the instance up with other values. `domain` is
+    every command's own flag, and `admin_email` is not among them: `unsaved_address` has its words.
+    **A value that is its default, where the saved file holds none, is left out**: the command
+    takes the default again.
+    """
+    return {
+        key: value
+        for key, value in values.to_json().items()
+        if key not in ("domain", "admin_email")
+        and value is not None
+        and value != saved.values.get(key)
+        and not (key not in saved.values and value == DEFAULTS.get(key))
+    }
+
+
+def unsaved_address(values: OwnerValues, saved: SavedState, *, each: bool = False) -> str:
+    """Return what to say after a suggested `setup` when the saved file holds another address.
+
+    It is empty when the saved file holds the `admin_email` given now. The address itself is not
+    written out (D92, D184, 4). **`each` is for a sentence with two commands**, which it follows:
+    "`A` first, then `B`, each with --admin-email and the address given now".
+    """
+    if saved.values.get("admin_email") == values.admin_email:
+        return ""
+    words = f"with {flag_name('admin_email')} and the address given now"
+    return f", each {words}" if each else f" {words}"
+
+
+def setup_command(values: OwnerValues, saved: SavedState, stage: str | None = None) -> str:
+    """Return the `setup` command a message suggests, whole: `setup` or `setup <stage>`.
+
+    **It is the one way a stage suggests a `setup`** (E0.11-T01-S03): `uv run itinerarywatch`, the
+    subcommand, `--domain`, and the values given now that the saved file does not hold
+    (`unsaved_values`), so that it is whole where `status` has saved nothing. `admin_email` is not
+    a flag in it, since an address is never written out: the message says so after the command,
+    with `unsaved_address`. Where the saved file holds the values given, the command is the one
+    without them, as it was.
+    """
+    return command("setup", stage, domain=values.domain, values=unsaved_values(values, saved))
 
 
 def skeleton() -> dict[str, object]:

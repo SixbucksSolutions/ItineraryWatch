@@ -127,6 +127,7 @@ from itinerarywatch_setup.stage_ses import (
     read_identity,
 )
 from itinerarywatch_setup.stages import StageReport, StageState
+from itinerarywatch_setup.values import setup_command, unsaved_address
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -234,6 +235,23 @@ def _recorded(context: Context, stage: str, key: str) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _setup(context: Context, stage: str | None = None) -> str:
+    # A `setup` command, whole, for a message to suggest: `values.setup_command`, the one every
+    # stage uses. `status` saves nothing, so a value given to it that the saved file lacks is in
+    # the command, and the address's words come after it (`_address`).
+    return setup_command(context.values, context.saved, stage)
+
+
+def _address(context: Context, *, each: bool = False) -> str:
+    # What a message says after its `setup` commands when the saved file holds another address.
+    return unsaved_address(context.values, context.saved, each=each)
+
+
+def _setup_deploy(context: Context) -> str:
+    # The command that runs this stage again, whole, for a message to suggest.
+    return _setup(context, STAGE_NAME)
+
+
 def derived_values(context: Context, fork: Fork) -> DerivedValues:
     """Return what the earlier stages found or made, as `derive.DerivedValues`.
 
@@ -258,7 +276,8 @@ def derived_values(context: Context, fork: Fork) -> DerivedValues:
         stages = ", ".join(missing)
         message = (
             f"These stages have not recorded what the deploy needs: {stages}. Run"
-            " `itinerarywatch setup` to run every stage in order, then run this stage again."
+            f" `{_setup(context)}`{_address(context)}, which runs every stage in order, this one"
+            " last."
         )
         raise CheckRefused(message)
     recorded_fork = (
@@ -269,8 +288,9 @@ def derived_values(context: Context, fork: Fork) -> DerivedValues:
     if recorded_fork != (fork.full_name, fork.owner_id, fork.repository_id):
         message = (
             f"The clone's origin is {fork.full_name}, which is not the fork the github stage"
-            " recorded. Run the command from infra/ of the fork's clone, or run"
-            " `itinerarywatch setup github` again, then run this stage again."
+            f" recorded. Run the command from infra/ of the fork's clone; or, to use this fork, run"
+            f" `{_setup(context, 'github')}` again, then `{_setup_deploy(context)}`"
+            f"{_address(context, each=True)}."
         )
         raise CheckRefused(message)
     return DerivedValues(
@@ -334,8 +354,8 @@ def _variable_holds(context: Context, fork: Fork, instance: Mapping[str, object]
         message = (
             f"The repository variable {INSTANCE_VARIABLE} on {fork.full_name} is for the domain"
             f" {domain}, not {context.values.domain}: the fork is another instance's, and its"
-            " variable is not replaced. Run the command from a clone of this instance's own"
-            " fork, then run this stage again."
+            " variable is not replaced. Run the command from infra/ of a clone of this"
+            " instance's own fork."
         )
         raise CheckRefused(message)
     if held == dict(instance):
@@ -953,8 +973,8 @@ def _clerk_app_id(context: Context) -> str:
     app_id = _recorded(context, "clerk", stage_clerk.RECORD_APP_ID)
     if app_id is None:
         message = (
-            "The clerk stage has not recorded its application. Run `itinerarywatch setup clerk`"
-            " first, then run this stage again."
+            f"The clerk stage has not recorded its application. Run `{_setup(context, 'clerk')}`"
+            f" first, then `{_setup_deploy(context)}`{_address(context, each=True)}."
         )
         raise CheckRefused(message)
     return app_id
@@ -1054,15 +1074,22 @@ def _earlier_line(context: Context, found: FirstAdmin) -> None:
         )
 
 
-def _unverified_words(found: FirstAdmin) -> str | None:
+def _setup_again(context: Context) -> str:
+    # The whole `setup`, in its backticks, that settles `admin_email`: a changed address is SES's to
+    # verify too. `status` changes and saves nothing, so what it was given is in the command, and
+    # the words after it stand for an address not saved yet, which is not written out.
+    return f"`{_setup(context)}`{_address(context)}"
+
+
+def _unverified_words(context: Context, found: FirstAdmin) -> str | None:
     # What `run` and `status` both say where the address is held only unverified (D225), true
     # beside any invitation and none; no address and no Clerk id is in it.
     if not found.unverified_holder:
         return None
     words = (
         "A Clerk user holds the admin_email address unverified, so that user does not count as the"
-        " first admin. If that user is yours, verify the address on it, then run the command again,"
-        " which makes it the first admin."
+        " first admin. If that user is yours, verify the address on it, then run"
+        f" {_setup_again(context)}, which makes it the first admin."
     )
     if found.unverified_admin:
         words += (
@@ -1073,7 +1100,7 @@ def _unverified_words(found: FirstAdmin) -> str | None:
 
 
 def _unverified_line(context: Context, found: FirstAdmin) -> None:
-    words = _unverified_words(found)
+    words = _unverified_words(context, found)
     if words is not None:
         context.out.line(words)
 
@@ -1182,8 +1209,7 @@ def _first_admin(context: Context) -> None:
     _earlier_line(context, found)
 
 
-# What `status` says of each state; none names an address or a Clerk id (D92, D184, 4). The command
-# lines it could suggest are E0.11-T01-S03's, so these say "run the command again".
+# What `status` says of each state; none names an address or a Clerk id (D92, D184, 4).
 _ADMIN_WORDS = {
     AdminState.ADMIN: "The first admin is an admin in Clerk.",
     AdminState.PENDING: "The first admin is invited, and the invitation is pending.",
@@ -1191,15 +1217,26 @@ _ADMIN_WORDS = {
         "The first admin is invited, and the invitation was accepted, but no user holds that"
         " address now."
     ),
-    AdminState.USER: (
-        "A Clerk user holds the admin_email given now, but is no admin yet. Run the command again"
-        " to make it one."
-    ),
-    AdminState.NEITHER: (
-        "The admin_email given now is neither an admin nor invited in Clerk. Run the command"
-        " again to invite it."
-    ),
+    AdminState.USER: "A Clerk user holds the admin_email given now, but is no admin yet.",
+    AdminState.NEITHER: "The admin_email given now is neither an admin nor invited in Clerk.",
 }
+# What the command `status` suggests for a state that is not done would do.
+_ADMIN_WOULD = {
+    AdminState.USER: "make it one",
+    AdminState.NEITHER: "invite it",
+}
+
+
+def _admin_words(context: Context, state: AdminState) -> str:
+    """Return what `status` says of `state`, with the command that settles one not done.
+
+    The command is `_setup_again`'s: run again, `status` would change nothing.
+    """
+    words = _ADMIN_WORDS[state]
+    would = _ADMIN_WOULD.get(state)
+    if would is None:
+        return words
+    return f"{words} Run {_setup_again(context)} to {would}."
 
 
 def _admin_report(context: Context, record: Mapping[str, object]) -> tuple[bool, str]:
@@ -1222,8 +1259,8 @@ def _admin_report(context: Context, record: Mapping[str, object]) -> tuple[bool,
             f"The first admin is {did}, which rests on the saved record: Clerk holds"
             f" {_LIST_LIMIT} {found.full} or more, too many to check."
         )
-    words = _ADMIN_WORDS[found.state]
-    unverified = _unverified_words(found)
+    words = _admin_words(context, found.state)
+    unverified = _unverified_words(context, found)
     if unverified is not None:
         if found.state is AdminState.ACCEPTED:
             # "No user holds that address now" would be false beside an unverified holder.
@@ -1245,8 +1282,8 @@ def _run_not_done(context: Context, record: Mapping[str, object]) -> str | None:
     instance = derive_instance(context.values, derived_values(context, fork))
     if record.get(RECORD_RUN_SHA256) != instance_sha256(instance):
         return (
-            f"The deploy ran for other values than the {INSTANCE_VARIABLE} derived now; run the"
-            " stage again to deploy them."
+            f"The deploy ran for other values than the {INSTANCE_VARIABLE} derived now. Run"
+            f" `{_setup_deploy(context)}`{_address(context)} to deploy them."
         )
     return None
 

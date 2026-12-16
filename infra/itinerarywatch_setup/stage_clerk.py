@@ -962,9 +962,9 @@ def read_public_key(context: Context, origin: str) -> str:
 
 def _redirect_line(domain: str) -> str:
     return (
-        "By hand: in Clerk's dashboard, the production instance's Account Portal, Redirects tab,"
-        f" set the three fallbacks (after sign-up, after sign-in and after a logo click) each to"
-        f" https://{domain}/."
+        "By hand: in Clerk's dashboard, the production instance's Customization, then Account"
+        " Portal, Redirects tab, set the three fallbacks (after sign-up, after sign-in and after"
+        f" a logo click) each to https://{domain}/."
     )
 
 

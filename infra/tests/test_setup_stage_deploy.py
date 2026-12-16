@@ -618,8 +618,11 @@ def build(
     dns = FakeDnsWriter()
     web = Web()
     stream = io.StringIO()
+    # The values are saved before a stage runs (D175), so a run's saved file holds them.
     saved = SavedState(
-        values={}, account_id=account_id, stages=records if records is not None else stage_records()
+        values=owner_values().to_json(),
+        account_id=account_id,
+        stages=records if records is not None else stage_records(),
     )
     context = Context(
         values=owner_values(),
@@ -842,9 +845,12 @@ def test_a_fork_other_than_the_recorded_one_is_refused(tmp_path: Path) -> None:
     records["github"]["github_repository_id"] = "99999"
     rig = build(tmp_path, records=records)
     rig.signed_in()
-    with pytest.raises(CheckRefused, match=FULL_NAME):
+    with pytest.raises(CheckRefused, match=FULL_NAME) as stop:
         STAGE.run(rig.context)
     assert rig.gh_writes() == []
+    run = "uv run itinerarywatch setup"
+    words = f"run `{run} github --domain {DOMAIN}` again, then `{run} deploy --domain {DOMAIN}`."
+    assert str(stop.value).endswith(words)
 
 
 def test_another_account_is_refused_before_any_github_call(tmp_path: Path) -> None:
@@ -2062,6 +2068,10 @@ def test_status_is_done_for_an_accepted_invitation_and_says_no_user_holds_the_ad
     assert "no user holds that address now" in report.detail
 
 
+# What `status` suggests: run again, `status` would change nothing (E0.11-T01-S03).
+SETUP_WHOLE = f"uv run itinerarywatch setup --domain {DOMAIN}"
+
+
 def test_status_is_not_done_for_a_user_that_is_no_admin(tmp_path: Path) -> None:
     """The user decides: not done, and nothing is merged into it."""
     rig = _settled(tmp_path)
@@ -2069,7 +2079,7 @@ def test_status_is_not_done_for_a_user_that_is_no_admin(tmp_path: Path) -> None:
     report = _status(rig)
     assert report.state is StageState.NOT_DONE
     assert "no admin" in report.detail
-    assert "Run the command again" in report.detail
+    assert report.detail.endswith(f"Run `{SETUP_WHOLE}` to make it one.")
     assert rig.runner.calls_to(*USER_PATCH) == []
     assert rig.world.users[0]["public_metadata"] == {"plan": "example"}
 
@@ -2097,8 +2107,7 @@ def test_status_is_not_done_after_the_invitation_is_revoked_or_expired(
     report = _status(rig)
     assert report.state is StageState.NOT_DONE
     assert "neither an admin nor invited" in report.detail
-    assert "Run the command again" in report.detail
-    assert "itinerarywatch" not in report.detail.replace("ITINERARYWATCH_INSTANCE", "")
+    assert report.detail.endswith(f"Run `{SETUP_WHOLE}` to invite it.")
     assert rig.world.invitation_bodies == [INVITATION_BODY], "Status sent nothing"
 
 
@@ -2116,6 +2125,9 @@ def test_status_for_a_changed_address_follows_the_address_given_now(tmp_path: Pa
     report = _status(rig)
     assert report.state is StageState.NOT_DONE
     assert "neither an admin nor invited" in report.detail
+    # The saved file holds the earlier address, which `setup` with `--domain` alone would take.
+    words = f"Run `{SETUP_WHOLE}` with --admin-email and the address given now to invite it."
+    assert report.detail.endswith(words)
     rig.world.invitations.append(_held(NEW))
     assert _status(rig).state is StageState.DONE
     rig.world.users.append(_user({"admin": True}, address=NEW, user_id=NEW_ID))
@@ -2276,7 +2288,8 @@ def test_a_user_holding_the_address_unverified_is_not_made_an_admin_and_the_addr
     assert RECORD_ADMIN_ON_EXISTING_USER not in rig.record
     (line,) = _lines(rig, UNVERIFIED_LINE)
     assert line.startswith("A Clerk user holds the admin_email address")
-    assert "verify the address on it, then run the command again" in line
+    setup = "`uv run itinerarywatch setup --domain example.com`"
+    assert f"verify the address on it, then run {setup}, which" in line
     assert ALREADY_ADMIN not in line
     _private(rig.output())
     assert_lines_capitalized(rig.output())
@@ -2465,14 +2478,16 @@ def test_status_says_an_unverified_holder_beside_an_accepted_invitation_truthful
 
 
 def test_status_with_only_an_unverified_holder_is_not_done_and_says_why(tmp_path: Path) -> None:
-    """Not done, with "Run the command again" still right, since `run` then invites."""
+    """Not done, with the whole `setup` command both times: `status` again changes nothing."""
     rig = _settled(tmp_path)
     rig.world.invitations.clear()
     rig.world.users.append(_user(verification=UNVERIFIED))
     report = _status(rig)
     assert report.state is StageState.NOT_DONE
     assert "neither an admin nor invited" in report.detail
-    assert "Run the command again to invite it" in report.detail
+    setup = "`uv run itinerarywatch setup --domain example.com`"
+    assert f"Run {setup} to invite it" in report.detail
+    assert f"verify the address on it, then run {setup}, which" in report.detail
     assert UNVERIFIED_LINE in report.detail
     _private(report.detail)
 
@@ -2540,6 +2555,19 @@ def test_the_state_is_not_done_once_the_derived_variable_differs_from_the_deploy
     report = STAGE.state(rig.context)
     assert report.state is StageState.NOT_DONE
     assert "aws" in report.detail
+
+
+def test_status_suggests_the_deploy_with_the_value_it_was_given_and_did_not_save(
+    tmp_path: Path,
+) -> None:
+    """`status` saves nothing, so a new `sender_name` is a flag of the command it suggests."""
+    rig = build(tmp_path)
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    rig.context.values = dataclasses.replace(rig.context.values, sender_name="digest")
+    detail = STAGE.state(rig.context).detail
+    command = f"uv run itinerarywatch setup deploy --domain {DOMAIN} --sender-name digest"
+    assert detail.endswith(f"Run `{command}` to deploy them.")
 
 
 def test_the_plan_calls_nothing_and_every_line_starts_with_a_capital(tmp_path: Path) -> None:

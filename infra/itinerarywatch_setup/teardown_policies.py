@@ -12,6 +12,12 @@ RFC 2119 keywords; the capitals are load-bearing. docs/setup-by-hand.md 9.7 as c
   removed by `dns-and-worker`, once the certificate's validation record, the last of what that
   stage made, is gone (D176).
 
+- **API Gateway's service-linked role is left, and said to be** (D160, D218, v0.11): the step says
+  in one line, in its plan and in its run, that `AWSServiceRoleForAPIGateway` stays, and why. It
+  is free, another API in the account MAY use it, and closing the account ends it. **The line is
+  the step's, once per teardown**, since the role is IAM's and this step is the only one that
+  deletes IAM's.
+
 IAM's API reference: GetPolicy, ListPolicyVersions, DeletePolicyVersion and DeletePolicy
 (https://docs.aws.amazon.com/IAM/latest/APIReference/API_DeletePolicy.html), whose missing policy
 is `NoSuchEntity`.
@@ -27,7 +33,7 @@ from itinerarywatch_infra.config import (
     CFN_EXEC_POLICY_NAME,
     PERMISSIONS_BOUNDARY_NAME,
 )
-from itinerarywatch_setup.stage_aws import policy_arn, policy_exists
+from itinerarywatch_setup.stage_aws import API_GATEWAY_ROLE_NAME, policy_arn, policy_exists
 from itinerarywatch_setup.undo import (
     aws_code,
     aws_refusals,
@@ -44,6 +50,12 @@ POLICIES_STEP = "teardown-policies"
 # The order they are deleted in: what the bootstrap's role held, then the stacks' boundary.
 DELETE_ORDER = (CFN_EXEC_POLICY_NAME, CFN_EXEC_2_POLICY_NAME, PERMISSIONS_BOUNDARY_NAME)
 _GONE = "NoSuchEntity"
+# What the plan and the run say of the role, in one line: why it stays (D160, the epic's "API
+# Gateway's service-linked role is left, and said to be").
+ROLE_STAYS = (
+    f"API Gateway's service-linked role, {API_GATEWAY_ROLE_NAME}, is left: it is free, another API"
+    " in the account MAY use it, and closing the account ends it."
+)
 
 
 @dataclass
@@ -61,6 +73,7 @@ class PoliciesStep:
                 f"Delete the policies {', '.join(DELETE_ORDER)}, each after its versions that are"
                 " not the default."
             ),
+            ROLE_STAYS,
         ]
 
     def run(self, context: Context) -> None:
@@ -101,6 +114,7 @@ class PoliciesStep:
                     context.out.line(f"The policy {name} is already gone.")
                     continue
                 context.out.line(f"Deleted the policy {name}.")
+        context.out.line(ROLE_STAYS)
 
     def state(self, context: Context) -> StageReport:
         """Say whether the three policies are gone, reading only."""
