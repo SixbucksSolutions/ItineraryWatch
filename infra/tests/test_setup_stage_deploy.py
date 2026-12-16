@@ -1747,6 +1747,46 @@ def test_the_earlier_line_is_said_only_when_the_lists_show_it(tmp_path: Path) ->
     assert "admin_email changed" not in rig.output()
 
 
+def test_one_user_that_holds_both_addresses_is_not_called_an_earlier_admin(tmp_path: Path) -> None:
+    """The admin added the new address to their own Clerk user: there is no right to take away."""
+    both = _user({"admin": True})
+    rig = _settled(tmp_path, users=[both])
+    entries = both["email_addresses"]
+    assert isinstance(entries, list)
+    # A user's `email_addresses` is a list (`User`, bapi/2026-08-20.yml at b6cf4ee).
+    entries.append({"id": "idn_example0001", "email_address": NEW})
+    _given(rig, NEW)
+    _again(rig)
+    assert rig.world.invitation_bodies == []
+    assert rig.record[RECORD_ADMIN_ADDRESS] == NEW
+    assert "admin_email changed" not in rig.output()
+
+
+def test_an_earlier_address_that_holds_no_right_now_is_not_said_to_keep_one(tmp_path: Path) -> None:
+    """Its user's rights were taken away by hand, and its invitation was accepted: no line."""
+    rig = _settled(tmp_path)
+    rig.world.invitations[0]["status"] = "accepted"
+    rig.world.users.append(_user({"plan": "example"}, user_id=EARLIER_ID))
+    _given(rig, NEW)
+    _again(rig)
+    assert rig.record[RECORD_ADMIN_ADDRESS] == NEW
+    assert "admin_email changed" not in rig.output()
+
+
+@pytest.mark.parametrize("order", [("pending", "accepted"), ("accepted", "pending")])
+def test_a_pending_invitation_wins_over_an_accepted_one_whatever_the_order(
+    tmp_path: Path, order: tuple[str, str]
+) -> None:
+    """A deleted admin invited again by hand is invited: for the address, and for an earlier one."""
+    rig = _settled(tmp_path, invitations=[_held(ADDRESS, status) for status in order])
+    assert rig.world.invitation_bodies == []
+    assert "that is pending; no other is sent" in rig.output()
+    assert "the invitation is pending" in _status(rig).detail
+    _given(rig, NEW)
+    _again(rig)
+    assert "keeps its pending invitation" in rig.output()
+
+
 def test_an_admin_set_on_a_user_that_is_gone_is_not_taken_for_done(tmp_path: Path) -> None:
     """D223: the saved flag alone no longer ends the stage; with the user gone, one is invited."""
     rig = _settled(tmp_path, users=[_user({"admin": True})])
@@ -1871,6 +1911,51 @@ def test_the_flags_speak_only_for_the_address_they_were_written_for(tmp_path: Pa
     _given(rig, ADDRESS)
     with pytest.raises(CheckRefused, match=f"{FULL} users or more"):
         _again(rig)
+    assert rig.record[RECORD_ADMIN_ADDRESS] == NEW
+
+
+def test_an_address_changed_and_changed_back_sends_no_second_invitation(tmp_path: Path) -> None:
+    """A, then B, then A again: A's invitation still stands, and B is now the earlier address."""
+    rig = _settled(tmp_path)
+    _given(rig, NEW)
+    _again(rig)
+    _given(rig, ADDRESS)
+    rig.stream.truncate(0)
+    rig.stream.seek(0)
+    _again(rig)
+    assert rig.world.invitation_bodies == [
+        INVITATION_BODY,
+        {**INVITATION_BODY, "email_address": NEW},
+    ], "One for each address, and no more"
+    assert rig.record[RECORD_ADMIN_ADDRESS] == ADDRESS
+    assert "keeps its pending invitation" in rig.output()
+    _private(rig.output())
+
+
+def test_a_run_stopped_after_the_invitation_was_sent_sends_no_second_one(tmp_path: Path) -> None:
+    """Clerk has the invitation and the saved file does not: the next run finds it in the list."""
+    rig = _settled(tmp_path)
+    _given(rig, NEW)
+    real_save = rig.context.save
+
+    def stopped() -> None:
+        if rig.record.get(RECORD_ADMIN_ADDRESS) == NEW:
+            raise KeyboardInterrupt
+        real_save()
+
+    rig.context.save = stopped  # type: ignore[method-assign]
+    with pytest.raises(KeyboardInterrupt):
+        _again(rig)
+    rig.context.save = real_save  # type: ignore[method-assign]
+    loaded = SavedState.load(rig.context.saved_path)
+    assert loaded is not None
+    assert loaded.stages["deploy"][RECORD_ADMIN_ADDRESS] == ADDRESS, "The save never happened"
+    rig.context.saved = loaded
+    _again(rig)
+    assert rig.world.invitation_bodies == [
+        INVITATION_BODY,
+        {**INVITATION_BODY, "email_address": NEW},
+    ], "One for each address, and no more"
     assert rig.record[RECORD_ADMIN_ADDRESS] == NEW
 
 

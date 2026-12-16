@@ -376,6 +376,17 @@ def test_an_identity_that_was_there_is_not_added_to_the_list(tmp_path: Path) -> 
     assert context.record("ses")[ADDRESS_IDENTITIES] == EARLIER
 
 
+def test_an_address_changed_twice_keeps_every_one_in_the_order_made(tmp_path: Path) -> None:
+    """Two earlier addresses, both the command's, are both still recorded beside the third."""
+    first = "first@example.com"
+    context, _fake_aws = _changed(
+        tmp_path, {ADDRESS_IDENTITY_CREATED: True, ADDRESS_IDENTITIES: f"{first} {EARLIER}"}
+    )
+    with pytest.raises(WaitingOnOwner):
+        STAGE.run(context)
+    assert context.record("ses")[ADDRESS_IDENTITIES] == f"{first} {EARLIER} {ADDRESS}"
+
+
 def test_the_same_address_made_again_is_listed_once(tmp_path: Path) -> None:
     """No duplicate: an address deleted by hand and made again by the command stays one entry."""
     context, _fake_aws = _changed(

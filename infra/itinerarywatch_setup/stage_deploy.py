@@ -44,8 +44,9 @@ stages", 7) and docs/setup-by-hand.md 6.2, 8.3 to 8.6, in this order:
    and no address, from before D223, keeps D204's answer. It is in the owner's saved file only, and
    never printed, as `address_identity` is (`stage_ses`). **When `admin_email` differs from it, a
    line says the earlier address keeps its admin rights or its pending invitation**, only when the
-   lists show that, naming no address: the command makes admins and removes none. With a full list
-   and another recorded address, the stage refuses as for a first run.
+   lists show that, naming no address: the command makes admins and removes none. A user that holds
+   both addresses is the first admin itself, so it is not said to keep an earlier one's rights.
+   With a full list and another recorded address, the stage refuses as for a first run.
 
 - **Every write is preceded by the account guard** (D168): `stage_aws.guarded_account`, the
   `aws` stage's own (D191, 3), before the variable is set, since the DKIM records are read from
@@ -190,7 +191,7 @@ _DISPATCH_EVENT = "workflow_dispatch"
 # SES's DKIM states (`DkimAttributes.Status`).
 _DKIM_SUCCESS = "SUCCESS"
 _DKIM_FAILED = "FAILED"
-# Clerk's invitation states that mean the address needs no other one.
+# Clerk's invitation states that mean the address needs no other one, the one that wins first.
 _INVITATION_HELD = ("pending", "accepted")
 _PRODUCTION = ("--instance", "prod")
 # Each list answers 10 by default and 500 at most; a new application holds a few, and a full one
@@ -796,15 +797,18 @@ def _clerk_list(context: Context, app_id: str, path: str, what: str) -> list[obj
 
 
 def _held_invitation(invitations: list[object], address: str) -> str | None:
-    # The status of an invitation to `address` that needs no other one, or `None`.
+    # The status of an invitation to `address` that needs no other one, or `None`. An address MAY
+    # have several, such as one accepted by a user since deleted and a newer one: a pending one
+    # wins, whatever the list's order, since it can still be accepted.
+    held = set[str]()
     for invitation in invitations:
         if not isinstance(invitation, dict):
             continue
         given = invitation.get("email_address")
         status = invitation.get("status")
-        if isinstance(given, str) and given.lower() == address and status in _INVITATION_HELD:
-            return str(status)
-    return None
+        if isinstance(given, str) and given.lower() == address:
+            held.add(str(status))
+    return next((status for status in _INVITATION_HELD if status in held), None)
 
 
 def _user_with(users: list[object], address: str) -> dict[str, object] | None:
@@ -889,7 +893,8 @@ class FirstAdmin:
         state: Which of the six holds for the address given now.
         user: The user that holds the address, for `ADMIN` and `USER`.
         full: The name of the list that came back full, for `FULL`.
-        earlier_admin: Whether a user with the earlier recorded address is an admin.
+        earlier_admin: Whether a user with the earlier recorded address, and without the address
+            given now, is an admin.
         earlier_invited: Whether an invitation to the earlier recorded address is pending.
     """
 
@@ -938,9 +943,11 @@ def read_first_admin(context: Context, app_id: str) -> FirstAdmin:
     earlier = _recorded(context, STAGE_NAME, RECORD_ADMIN_ADDRESS)
     earlier = earlier if earlier is not None and earlier != address else None
     earlier_user = None if earlier is None else _user_with(users, earlier)
-    admin = earlier_user is not None and _is_admin(earlier_user)
-    invited = earlier is not None and _held_invitation(invitations, earlier) == "pending"
     user = _user_with(users, address)
+    # One user that holds both addresses is the first admin itself: no rights of an earlier admin
+    # are left to take away, and a line that said so would have the owner remove their own.
+    admin = earlier_user is not None and earlier_user is not user and _is_admin(earlier_user)
+    invited = earlier is not None and _held_invitation(invitations, earlier) == "pending"
     if user is not None:
         state = AdminState.ADMIN if _is_admin(user) else AdminState.USER
         return FirstAdmin(state, user=user, earlier_admin=admin, earlier_invited=invited)

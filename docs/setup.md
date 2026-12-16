@@ -320,7 +320,7 @@ the three required values filled in:
   or keeps its pending invitation, and keeps its SES identity**: the command makes admins and
   identities and removes none, and says so in one line when the lists show it. Take the earlier
   admin's rights away in Clerk's dashboard, the production instance's Users. **The teardown deletes
-  both SES identities.**
+  every SES identity the command made, the earlier one included.**
 - **Check the values** with `uv run itinerarywatch values --values ~/itinerarywatch-values.json`:
   **expect** them as JSON, resolved and checked, the defaults filled in, and the address in lower
   case. A value that is wrong stops it with exit 2, naming its key.
@@ -368,7 +368,8 @@ own terminal, where its checks need you to compare them.
   of each `done`, `not done` or `unknown`, with what is left. It changes nothing but `check`'s
   read-only Cloudflare token for 15 minutes (D181), and saves nothing. **For `deploy` it reads
   Clerk's users and invitations**, and says which is true of the `admin_email` given now: an admin,
-  invited with the invitation pending or accepted, or neither, in which case run the command again.
+  invited with the invitation pending or accepted, a user that is no admin yet, or none of these.
+  In the last two, run the command again.
   **An invitation that was revoked or expired is `not done`**, though the saved file says it was
   sent (E0.11-T01-S02). **Where Clerk's list is full**, `deploy` is `done` only on the saved record,
   and says so (section 3.4).
@@ -520,6 +521,10 @@ sign-up Clerk does not bring you from there to the web app.
 3. **If Clerk already held a user with the address**, the command marked that user an admin
    instead (D191): sign out of the web app and sign in again, and the token carries it within about
    a minute.
+   **If `status` says the invitation was accepted but no user holds the address**, the admin's user
+   was deleted or changed its address, and the command sends no other invitation (D223): invite the
+   address in Clerk's dashboard, the production instance's Users, then Invite, sign up, and run
+   `setup` again, which marks that user an admin.
 4. **Settings MAY store your time zone**, which your emails and the web app then use.
 
 ### 4.3 The instance's privacy page

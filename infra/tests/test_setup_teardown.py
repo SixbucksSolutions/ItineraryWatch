@@ -60,6 +60,7 @@ from tests.teardown_world import (
     OWN_LOG_GROUPS,
     TOOLKIT_STACK,
     WORKER,
+    AwsRefusal,
     FakeAwsAccount,
     FakeStack,
     FakeTable,
@@ -508,6 +509,31 @@ def test_one_of_two_identities_already_gone_is_success_and_the_other_is_deleted(
     assert "ses" not in context.saved.stages
 
 
+def test_a_teardown_stopped_between_two_identities_deletes_the_other_when_run_again(
+    tmp_path: Path,
+) -> None:
+    """The record is kept until both are gone, so the second run still knows the one left."""
+    instance = _two_identities()
+    real_delete = instance.aws._sesv2_DeleteEmailIdentity  # noqa: SLF001
+
+    def refused(params: Mapping[str, object]) -> dict[str, object]:
+        if params["EmailIdentity"] == EARLIER:
+            return real_delete(params)
+        # One of the errors its page lists (API_DeleteEmailIdentity.html).
+        raise AwsRefusal(code="BadRequestException", message="The input you provided is invalid.")
+
+    instance.aws._sesv2_DeleteEmailIdentity = refused  # type: ignore[method-assign]  # noqa: SLF001
+    context = instance.context(tmp_path)
+    with pytest.raises(ProviderRefused, match="BadRequestException"):
+        CERTIFICATE.run(context)
+    assert instance.aws.identities == {ADDRESS, DOMAIN}
+    assert context.saved.stages["ses"]["address_identities"] == f"{EARLIER} {ADDRESS}"
+    instance.aws._sesv2_DeleteEmailIdentity = real_delete  # type: ignore[method-assign]  # noqa: SLF001
+    CERTIFICATE.run(context)
+    assert instance.aws.identities == {DOMAIN}
+    assert "ses" not in context.saved.stages
+
+
 def test_the_state_looks_at_each_identity(tmp_path: Path) -> None:
     """Not done while either is there, whichever it is; done once both are gone."""
     for left in (EARLIER, ADDRESS):
@@ -575,8 +601,6 @@ def test_a_certificate_still_in_use_stops_with_acms_words(tmp_path: Path) -> Non
 
     def in_use(params: object) -> dict[str, object]:
         del params
-        from tests.teardown_world import AwsRefusal  # noqa: PLC0415 - Local to the one test.
-
         raise AwsRefusal(code="ResourceInUseException", message="Certificate is in use.")
 
     instance.aws._acm_DeleteCertificate = in_use  # type: ignore[method-assign]  # noqa: SLF001

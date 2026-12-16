@@ -18,7 +18,8 @@ design, and docs/setup-by-hand.md 6.1 the step it takes in the owner's place:
   addresses are one string joined by spaces; `recorded_identities` is the one reader of it, for
   this stage and for the teardown. **A record from before E0.11-T01-S02 holds one `address_identity`
   instead, or only the flag**: `recorded_identities` reads those as before, and the next identity
-  made carries the old one into `address_identities`.
+  made carries the old `address_identity` into `address_identities`. **The flag alone names no
+  address**, so one made for an earlier `admin_email` under it is not known, and is not carried.
 - **Clicking SES's link is the owner's step**: while the address is not verified, the stage exits
   at once with the "owner" code (5) and says exactly what to do (D167).
 - **No message names the address** (D92): it is the owner's own `admin_email`.
