@@ -101,7 +101,10 @@ Unchanged from [handoff-v0.10-to-v0.12.md](handoff-v0.10-to-v0.12.md), "v0.10: w
 
 ## The host
 
-- **Terry had the host kept awake until midnight on 2026-12-15.** After that it stops once nothing has
-  run on it for an hour, so push before any long wait on Terry.
-- **The architect's `s` lease runs to 3:24pm EST on 2026-12-16.** Ask the keeper to renew it before
-  then if it is still needed.
+- **Terry shut the host down for the night on 2026-12-15, at about 11:30pm EST**, with everything
+  pushed, no pull request open and nothing left running. The v0.10 check at about 4:00am EST runs in
+  Terry's AWS account and does not need the host.
+- **In the morning the keeper MUST check which leases are still live** (`agentspace lease` on the
+  laptop) and take what is missing: the architect's `s` lease, which was to run to 3:24pm EST on
+  2026-12-16, and a new T04 plan lease for the walk's end. A live lease is what starts the host.
+- **The mock's source is on the host's disk only.** The published page is its other copy.
