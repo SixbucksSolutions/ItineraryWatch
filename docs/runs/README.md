@@ -4,6 +4,12 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 This folder holds the records of the runs:
 
+- [`v0.10-setup-in-one-command.md`](v0.10-setup-in-one-command.md): the walk of v0.10's setup in
+  one command, from 2026-12-14 to 2026-12-16: Terry setting a throwaway instance up with `setup`,
+  signing in as its admin, seeing its first watch and its first scheduled check, and removing it
+  with one `teardown`; every pass criterion met, the setup's time target missed, the teardown's not
+  shown met, and three gaps found and fixed (E0.10-T04-S01,
+  [docs/epics/v0.10.md](../epics/v0.10.md)).
 - [`v0.9-owner-and-self-hosting.md`](v0.9-owner-and-self-hosting.md): the demo of v0.9's
   owner and self-hosting, on 2026-12-12: Terry on `/admin` with his real searches and each line's
   use, a throwaway watch failing there as `empty_unconfirmed`, the reminder changed and set back, a
