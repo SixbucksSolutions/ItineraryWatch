@@ -24,6 +24,7 @@ import pytest
 from itinerarywatch_setup import stages
 from itinerarywatch_setup.cloudflare_tokens import own_token_names
 from itinerarywatch_setup.errors import CheckRefused, ProviderRefused, WaitingOnWorld
+from itinerarywatch_setup.saved import SavedState
 from itinerarywatch_setup.stages import (
     NotBuiltTeardownStep,
     StageState,
@@ -432,10 +433,14 @@ def test_an_address_the_ses_stage_did_not_make_is_never_deleted(tmp_path: Path) 
     CERTIFICATE.run(instance.context(tmp_path))
     assert ADDRESS in instance.aws.identities
     assert "DeleteEmailIdentity" not in instance.aws.operations()
+    instance.saved.stages["ses"] = {"finished": True}
+    CERTIFICATE.run(instance.context(tmp_path))
+    assert ADDRESS in instance.aws.identities
+    assert "DeleteEmailIdentity" not in instance.aws.operations()
 
 
 def test_the_recorded_address_wins_over_admin_email(tmp_path: Path) -> None:
-    """The recorded address is deleted, lower-cased, even when `admin_email` has changed."""
+    """An old record's `address_identity` is deleted, lower-cased, though `admin_email` changed."""
     instance = whole_instance()
     instance.aws.identities.add("first@example.com")
     instance.saved.stages["ses"] = {
@@ -453,6 +458,115 @@ def test_with_the_flag_and_no_recorded_address_admin_email_is_deleted(tmp_path: 
     instance.saved.stages["ses"] = {"address_identity_created": True}
     CERTIFICATE.run(instance.context(tmp_path))
     assert ADDRESS not in instance.aws.identities
+
+
+EARLIER = "earlier@example.com"
+
+
+def _two_identities(*, gone: str | None = None) -> Instance:
+    # A changed `admin_email`: the stage made the earlier address, then `ADDRESS`, in that order.
+    instance = whole_instance()
+    instance.aws.identities.add(EARLIER)
+    instance.saved.stages["ses"] = {
+        "finished": True,
+        "address_identity_created": True,
+        "address_identities": f"{EARLIER} {ADDRESS}",
+    }
+    if gone is not None:
+        instance.aws.identities.discard(gone)
+    return instance
+
+
+def test_every_identity_the_command_made_is_deleted_each_in_a_line_of_its_own(
+    tmp_path: Path,
+) -> None:
+    """E0.11-T01-S02: the earlier address of a changed `admin_email` is deleted too, in order."""
+    instance = _two_identities()
+    context = instance.context(tmp_path)
+    CERTIFICATE.run(context)
+    assert instance.aws.identities == {DOMAIN}
+    deleted = [p for s, op, p in instance.aws.calls if op == "DeleteEmailIdentity"]
+    assert deleted == [{"EmailIdentity": EARLIER}, {"EmailIdentity": ADDRESS}]
+    said = context.out.stream.getvalue()  # type: ignore[attr-defined]
+    assert f"Deleted the address identity {EARLIER}.\n" in said
+    assert f"Deleted the address identity {ADDRESS}.\n" in said
+    assert said.index(EARLIER) < said.index(ADDRESS), "In the order the command made them"
+    assert "ses" not in context.saved.stages
+
+
+@pytest.mark.parametrize("gone", [EARLIER, ADDRESS])
+def test_one_of_two_identities_already_gone_is_success_and_the_other_is_deleted(
+    tmp_path: Path, gone: str
+) -> None:
+    """A missing identity is `NotFoundException`, which is success; the other still goes."""
+    instance = _two_identities(gone=gone)
+    context = instance.context(tmp_path)
+    CERTIFICATE.run(context)
+    assert instance.aws.identities == {DOMAIN}
+    said = context.out.stream.getvalue()  # type: ignore[attr-defined]
+    assert f"The address identity {gone} is already gone.\n" in said
+    assert "ses" not in context.saved.stages
+
+
+def test_the_state_looks_at_each_identity(tmp_path: Path) -> None:
+    """Not done while either is there, whichever it is; done once both are gone."""
+    for left in (EARLIER, ADDRESS):
+        instance = _two_identities()
+        instance.aws.certificates.clear()
+        instance.aws.identities.discard(ADDRESS if left == EARLIER else EARLIER)
+        report = CERTIFICATE.state(instance.context(tmp_path))
+        assert report.state is StageState.NOT_DONE
+        assert left in report.detail
+    instance = _two_identities()
+    CERTIFICATE.run(instance.context(tmp_path))
+    assert instance.aws.certificates == set()
+    instance.saved.stages["ses"] = {
+        "address_identity_created": True,
+        "address_identities": f"{EARLIER} {ADDRESS}",
+    }
+    assert CERTIFICATE.state(instance.context(tmp_path)).state is StageState.DONE
+
+
+def test_an_old_record_and_an_identity_it_did_not_make_are_still_handled(tmp_path: Path) -> None:
+    """An old record deletes its one address and leaves an identity it never recorded."""
+    instance = whole_instance()
+    instance.aws.identities.add(EARLIER)
+    instance.saved.stages["ses"] = {
+        "finished": True,
+        "address_identity_created": True,
+        "address_identity": ADDRESS,
+    }
+    CERTIFICATE.run(instance.context(tmp_path))
+    assert instance.aws.identities == {EARLIER, DOMAIN}
+
+
+def test_a_saved_file_written_before_the_list_loads_and_its_address_is_deleted(
+    tmp_path: Path,
+) -> None:
+    """E0.11-T01-S02: the file as the earlier command wrote it, `address_identity` and the flag."""
+    path = tmp_path / "old.json"
+    path.write_text(
+        json.dumps(
+            {
+                "values": {},
+                "account_id": ACCOUNT,
+                "stages": {
+                    "ses": {
+                        "address_identity": ADDRESS,
+                        "address_identity_created": True,
+                        "finished": True,
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded = SavedState.load(path)
+    assert loaded is not None
+    instance = whole_instance()
+    instance.saved.stages["ses"] = loaded.stages["ses"]
+    CERTIFICATE.run(instance.context(tmp_path))
+    assert instance.aws.identities == {DOMAIN}
 
 
 def test_a_certificate_still_in_use_stops_with_acms_words(tmp_path: Path) -> None:

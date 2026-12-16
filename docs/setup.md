@@ -294,7 +294,7 @@ the three required values filled in:
 | Key | Flag | Required | Default | Holds |
 | --- | --- | --- | --- | --- |
 | `domain` | `--domain` | Yes | | The domain the web app is served at, a zone of section 1.3 |
-| `admin_email` | `--admin-email` | Yes | | The first admin's address, lower-cased (D164): the one SES verifies and Clerk invites as an admin |
+| `admin_email` | `--admin-email` | Yes | | The first admin's address, lower-cased (D164): the one SES verifies and Clerk invites as an admin. **It is not locked, and changing it is safe**: see the note below the table |
 | `aws_region` | `--aws-region` | Yes | | The AWS Region the instance runs in, such as `eu-west-1` |
 | `api_subdomain` | `--api-subdomain` | No | `api` | The API's subdomain of the domain |
 | `sender_name` | `--sender-name` | No | `summaries` | The local part of the address the summaries come from, at the domain; it needs no mailbox |
@@ -314,6 +314,13 @@ the three required values filled in:
 - **`domain`, `aws_region`, `bootstrap_qualifier`, `api_subdomain` and `web_worker_name` are
   locked once a stage has used them** (D175): a run that changes one stops with exit 3 and names
   it. Changing one is `teardown` with the value it was set up with, then `setup` with the new.
+- **`admin_email` is not locked, and changing it later has a defined result** (E0.11-T01-S02,
+  D223): `setup` makes the new address an SES identity, which you verify as in section 3.2, and
+  invites it in Clerk as an admin, or makes its user an admin. **The earlier address stays an admin,
+  or keeps its pending invitation, and keeps its SES identity**: the command makes admins and
+  identities and removes none, and says so in one line when the lists show it. Take the earlier
+  admin's rights away in Clerk's dashboard, the production instance's Users. **The teardown deletes
+  both SES identities.**
 - **Check the values** with `uv run itinerarywatch values --values ~/itinerarywatch-values.json`:
   **expect** them as JSON, resolved and checked, the defaults filled in, and the address in lower
   case. A value that is wrong stops it with exit 2, naming its key.
@@ -347,8 +354,8 @@ uv run itinerarywatch setup --values ~/itinerarywatch-values.json
 | `aws` | Records the account; creates the three scoped policies from `infra/policies/`, rendered for the region and the qualifier; bootstraps the region; deploys the deploy-role stack; makes API Gateway's service-linked role; requests the API's certificate, writes its validation record and waits for it to be issued | Nothing, past the Lambda limit |
 | `github` | Switches the fork's Actions and workflows on, makes its OIDC subject the immutable one and checks that it equals the deploy role's, case for case, and sets the secrets `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN` | The Actions tab's button (section 1.5) |
 | `clerk` | Makes or finds the application `ItineraryWatch example.com` and its production instance on the domain; patches its configuration at once (email and password sign-in, invite-only sign-up, the session token's claims, D183); writes Clerk's DNS records; waits up to 20 minutes for its DNS, certificates and mail; records its four values | Its sign-in, "Deploy certificates", and the redirect fallbacks (section 4.1) |
-| `ses` | Makes `admin_email`, lower-cased, an SES identity, which SES emails a link to | Clicking SES's link (section 3.2) |
-| `deploy` | Sets `ITINERARYWATCH_INSTANCE` on the fork, checked as the deploy checks it; starts `deploy.yml` on `main` and watches it, up to 45 minutes; writes SES's three DKIM records, and `_dmarc` if the zone has none, and waits up to 30 minutes for SES; waits for the API to answer 401 and the web app 200; then makes `admin_email` the first admin, inviting it in Clerk with the admin's metadata, or marking its user an admin if it has one already (D191) | Setting the redirect fallbacks, then accepting the invitation (sections 4.1 and 4.2) |
+| `ses` | Makes `admin_email`, lower-cased, an SES identity, which SES emails a link to; **a changed `admin_email` is made an identity too, and every one the command made is recorded**, so that the teardown deletes the earlier one as well (section 2.1) | Clicking SES's link (section 3.2) |
+| `deploy` | Sets `ITINERARYWATCH_INSTANCE` on the fork, checked as the deploy checks it; starts `deploy.yml` on `main` and watches it, up to 45 minutes; writes SES's three DKIM records, and `_dmarc` if the zone has none, and waits up to 30 minutes for SES; waits for the API to answer 401 and the web app 200; then makes `admin_email` the first admin: **Clerk's lists decide on every run**, never a saved flag alone (D204, D223), so a user holding the address is made an admin, a pending or accepted invitation is left, and otherwise the address is invited in Clerk with the admin's metadata, which replaces one revoked or expired (D191). It records the address it settled, and says if an earlier admin address keeps its rights (section 2.1) | Setting the redirect fallbacks, then accepting the invitation (sections 4.1 and 4.2) |
 
 **Every DNS record the command writes is DNS only and carries the comment `itinerarywatch
 example.com`**, and it never changes or deletes a record without that comment (D186). **It prints
@@ -359,7 +366,12 @@ own terminal, where its checks need you to compare them.
 
 - **`uv run itinerarywatch status --values <file>`** runs `check`, then reads every stage and says
   of each `done`, `not done` or `unknown`, with what is left. It changes nothing but `check`'s
-  read-only Cloudflare token for 15 minutes (D181), and saves nothing.
+  read-only Cloudflare token for 15 minutes (D181), and saves nothing. **For `deploy` it reads
+  Clerk's users and invitations**, and says which is true of the `admin_email` given now: an admin,
+  invited with the invitation pending or accepted, or neither, in which case run the command again.
+  **An invitation that was revoked or expired is `not done`**, though the saved file says it was
+  sent (E0.11-T01-S02). **Where Clerk's list is full**, `deploy` is `done` only on the saved record,
+  and says so (section 3.4).
 - **`--dry-run`**, on `setup`, `status` or `teardown`, prints what each stage or step would do and
   changes and saves nothing; it calls no provider and mints no token (D176, D181), so it needs no
   sign-in. **Expect its last line to be `Dry run: nothing was changed or saved.`** `status
@@ -453,8 +465,10 @@ provider that has not yet listed what it made. **Run the same command again late
 - **Clerk**: two or more applications named `ItineraryWatch example.com`; the recorded application
   is gone from the signed-in account; the application's production instance is on another domain,
   for which a new application is needed (section 1.4); or its production instance holds 500 users or
-  invitations or more, too many to look for the admin's address in (section 1.4), and the command
-  has not invited the admin yet.
+  invitations or more, too many to look for the admin's address in (section 1.4), and the saved file
+  does not say the command settled this `admin_email`: **the saved flag speaks only for the
+  address it was recorded with** (D223), so a changed `admin_email` is refused until the list is
+  below 500.
 - **A locked value changed** (section 2.1).
 
 ### 3.5 What a provider refuses: exit 6
@@ -497,10 +511,10 @@ sign-up Clerk does not bring you from there to the web app.
    page at `accounts.example.com`, with the address already verified; sign up with a password, and
    the code Clerk emails if it asks for one. **Expect** to land on `https://example.com/`, signed
    in, with "New watch" and "Settings". **If the invitation expired**, which it does after a month,
-   **or was revoked**, run `setup` again (section 2.2): the command sends a new one. **The command
-   sends none while one is pending**: if a pending one's email never came, or its link does not open
-   the sign-up page, revoke it in Clerk's dashboard, the production instance's Users, Invitations,
-   then run `setup` again.
+   **or was revoked**, run `setup` again (section 2.2): the command sends a new one, and `status`
+   says `deploy` is not done until it does. **The command sends none while one is pending**: if a
+   pending one's email never came, or its link does not open the sign-up page, revoke it in Clerk's
+   dashboard, the production instance's Users, Invitations, then run `setup` again.
 2. **Expect `https://example.com/admin` to show the admin page**: the invitation carried the public
    metadata `{"admin": true}` (D165). Anyone else, and anyone signed out, gets "Not found" there.
 3. **If Clerk already held a user with the address**, the command marked that user an admin
@@ -583,7 +597,7 @@ each after the account guard, which refuses any account but the one the saved fi
 | `actions` | Switches the fork's Actions off, so that nothing deploys while the rest runs |
 | `app-stack` | The application stack, then the log groups its functions left |
 | `data-table` | The data table, as section 5.2 says |
-| `certificate-and-address` | The API's certificate, and the address identity the `ses` stage made |
+| `certificate-and-address` | The API's certificate, and every address identity the `ses` stage made, the earlier address of a changed `admin_email` included |
 | `deploy-role-stack` | The deploy-role stack |
 | `bootstrap` | The CDK bootstrap, its bucket emptied |
 | `policies` | The three scoped policies |

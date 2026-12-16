@@ -8,6 +8,8 @@ transport. Each answer is written from the provider's public documentation, cite
 value is `example.com`'s or plainly false: `111122223333` is AWS's documentation example account.
 """
 
+import copy
+import dataclasses
 import io
 import json
 from dataclasses import dataclass, field
@@ -44,6 +46,7 @@ from itinerarywatch_setup.stage_deploy import (
     DMARC_POLICY,
     FIND_WINDOW_SECONDS,
     HTTP_LIMIT_SECONDS,
+    RECORD_ADMIN_ADDRESS,
     RECORD_ADMIN_ON_EXISTING_USER,
     RECORD_DISPATCHED_AT,
     RECORD_INVITATION_SENT,
@@ -63,9 +66,11 @@ from itinerarywatch_setup.stages import (
     STAGE_NAMES,
     Context,
     NotBuiltStage,
+    StageReport,
     StageState,
     default_stages,
     load_stage,
+    run_status,
 )
 from tests.setup_fakes import FakeAws, FakeClock, FakeDnsWriter, FakeRunner, RecordedCall
 from tests.setup_rig import (
@@ -692,16 +697,19 @@ def test_a_first_run_does_every_step_in_order(tmp_path: Path) -> None:
 
 
 def test_the_saved_record_holds_no_address_and_no_clerk_id(tmp_path: Path) -> None:
-    """D92, D167: the record holds ids, hashes and flags only."""
+    """D92, D167, D223: the record holds ids, hashes and flags, and the settled admin address."""
     rig = build(tmp_path)
     rig.the_world_answers()
     STAGE.run(rig.context)
     saved = SavedState.load(rig.context.saved_path)
     assert saved is not None
-    text = json.dumps(saved.stages["deploy"])
+    # The settled address is in the owner's saved file only (D223), as `address_identity` was.
+    assert saved.stages["deploy"][RECORD_ADMIN_ADDRESS] == ADDRESS
+    text = json.dumps({**saved.stages["deploy"], RECORD_ADMIN_ADDRESS: None})
     assert ADDRESS not in text
     assert APP_ID not in text
     assert set(saved.stages["deploy"]) == {
+        RECORD_ADMIN_ADDRESS,
         RECORD_DISPATCHED_AT,
         RECORD_RUN_ID,
         RECORD_RUN_SHA256,
@@ -1338,13 +1346,18 @@ def test_an_expired_invitation_does_not_count(tmp_path: Path) -> None:
     assert len(rig.world.invitation_bodies) == 1
 
 
-def _user(metadata: dict[str, object] | None = None) -> dict[str, object]:
+def _user(
+    metadata: dict[str, object] | None = None,
+    *,
+    address: str = "ADMIN@example.com",
+    user_id: str = USER_ID,
+) -> dict[str, object]:
     # A user as `GetUserList` lists it, with the admin's address in another case.
     return {
         "object": "user",
-        "id": USER_ID,
+        "id": user_id,
         "public_metadata": metadata if metadata is not None else {},
-        "email_addresses": [{"id": "idn_example0000", "email_address": "ADMIN@example.com"}],
+        "email_addresses": [{"id": "idn_example0000", "email_address": address}],
     }
 
 
@@ -1463,9 +1476,16 @@ def test_the_sent_line_tells_the_owner_the_fallbacks_come_first(tmp_path: Path) 
     assert WEB_URL not in line
 
 
-@pytest.mark.parametrize("status", ["pending", "accepted"])
+@pytest.mark.parametrize(
+    ("status", "words"),
+    [
+        ("pending", "that is pending; no other is sent"),
+        # D223: an accepted invitation with no user says so, so a deleted admin is not missed.
+        ("accepted", "was accepted, and no user holds that address now; no other is sent"),
+    ],
+)
 def test_an_invitation_saved_as_sent_and_still_held_is_not_sent_again(
-    tmp_path: Path, status: str
+    tmp_path: Path, status: str, words: str
 ) -> None:
     """D204: Clerk's list says it stands, so none is sent."""
     held = {"email_address": "Admin@Example.com", "status": status}
@@ -1474,7 +1494,7 @@ def test_an_invitation_saved_as_sent_and_still_held_is_not_sent_again(
     STAGE.run(rig.context)
     assert rig.world.invitation_bodies == []
     assert rig.record[RECORD_INVITATION_SENT] is True
-    assert f"that is {status}; no other is sent" in rig.output()
+    assert words in rig.output()
     assert_nothing_private(rig.output())
 
 
@@ -1594,6 +1614,495 @@ def test_no_clerk_application_recorded_is_refused(tmp_path: Path) -> None:
     rig.the_world_answers()
     with pytest.raises(CheckRefused, match="setup clerk"):
         STAGE.run(rig.context)
+
+
+# ---- The first admin, read from Clerk (E0.11-T01-S02, D223) -----------------------------------
+
+# An address given after `ADDRESS` is settled, and the ids of users that are not `USER_ID`.
+NEW = "new-admin@example.com"
+EARLIER_ID = "user_earlier00000000000000"
+NEW_ID = "user_newadmin000000000000000"
+CLERK_READS = [INVITATIONS_GET, USERS_GET]
+FULL = 500
+
+
+def _filler(count: int = FULL) -> list[dict[str, object]]:
+    return [
+        {"email_address": f"someone{number}@example.com", "status": "pending"}
+        for number in range(count)
+    ]
+
+
+def _full_users() -> list[dict[str, object]]:
+    return [
+        _user(address=f"someone{number}@example.com", user_id=f"user_{number}")
+        for number in range(FULL)
+    ]
+
+
+def _held(address: str, status: str = "pending") -> dict[str, object]:
+    # An invitation as `ListInvitations` lists it (bapi/2026-08-20.yml at b6cf4ee).
+    return {"object": "invitation", "email_address": address, "status": status}
+
+
+def _settled(tmp_path: Path, **world: Any) -> Rig:  # noqa: ANN401 - `DeployWorld`'s fields.
+    # A rig after one whole run for `ADDRESS`; `world` is Clerk's state for that run.
+    rig = build(tmp_path, **world)
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    return rig
+
+
+def _given(rig: Rig, address: str) -> None:
+    # `admin_email` changed: the address the command is given now.
+    rig.context.values = dataclasses.replace(rig.context.values, admin_email=address)
+
+
+def _again(rig: Rig) -> None:
+    # Queue what a second whole run reads from AWS, and run it.
+    rig.signed_in()
+    rig.stack_outputs()
+    rig.domain_identity((True, "SUCCESS"))
+    STAGE.run(rig.context)
+
+
+def _private(text: str) -> None:
+    assert_nothing_private(text)
+    assert NEW not in text.lower()
+
+
+def test_an_address_changed_after_an_admin_user_exists_is_invited_and_the_earlier_one_kept(
+    tmp_path: Path,
+) -> None:
+    """D223: Clerk's lists decide, so the new address is invited; the earlier admin stays one."""
+    earlier = _user({"admin": True}, user_id=EARLIER_ID)
+    rig = _settled(tmp_path, users=[earlier])
+    assert rig.record[RECORD_ADMIN_ON_EXISTING_USER] is True
+    _given(rig, NEW)
+    rig.stream.truncate(0)
+    rig.stream.seek(0)
+    _again(rig)
+    assert rig.world.invitation_bodies == [{**INVITATION_BODY, "email_address": NEW}]
+    assert rig.runner.calls_to(*USER_PATCH) == []
+    assert earlier["public_metadata"] == {"admin": True}, "Nothing removes the earlier admin"
+    assert rig.record[RECORD_ADMIN_ADDRESS] == NEW
+    assert rig.record[RECORD_INVITATION_SENT] is True
+    assert RECORD_ADMIN_ON_EXISTING_USER not in rig.record, "The earlier flag does not vouch"
+    (line,) = [line for line in rig.output().splitlines() if "admin_email changed" in line]
+    assert "keeps its admin rights" in line
+    assert "removes none" in line
+    assert "Users" in line
+    _private(rig.output())
+    assert_lines_capitalized(rig.output())
+
+
+def test_an_address_changed_after_an_invitation_was_sent_is_invited_too(tmp_path: Path) -> None:
+    """D223: the earlier invitation is still pending in Clerk, and the line says so."""
+    rig = _settled(tmp_path)
+    assert rig.record[RECORD_INVITATION_SENT] is True
+    _given(rig, NEW)
+    rig.stream.truncate(0)
+    rig.stream.seek(0)
+    _again(rig)
+    assert rig.world.invitation_bodies == [
+        INVITATION_BODY,
+        {**INVITATION_BODY, "email_address": NEW},
+    ]
+    assert rig.record[RECORD_ADMIN_ADDRESS] == NEW
+    (line,) = [line for line in rig.output().splitlines() if "admin_email changed" in line]
+    assert "keeps its pending invitation" in line
+    assert "admin rights" not in line
+    _private(rig.output())
+
+
+def test_a_changed_address_whose_user_exists_is_made_an_admin_and_the_flags_are_written_anew(
+    tmp_path: Path,
+) -> None:
+    """D223: a user for the new address is made an admin; the invitation flag is not carried."""
+    rig = _settled(tmp_path)
+    rig.world.users.append(_user(address=NEW.upper()))
+    _given(rig, NEW)
+    _again(rig)
+    assert len(rig.world.invitation_bodies) == 1, "Only the first run's invitation"
+    assert len(rig.runner.calls_to(*USER_PATCH)) == 1
+    assert rig.record[RECORD_ADMIN_ADDRESS] == NEW
+    assert rig.record[RECORD_ADMIN_ON_EXISTING_USER] is True
+    assert RECORD_INVITATION_SENT not in rig.record
+    assert "keeps its pending invitation" in rig.output()
+    _private(rig.output())
+
+
+def test_the_earlier_line_is_said_only_when_the_lists_show_it(tmp_path: Path) -> None:
+    """D223: an earlier admin that is gone, or an invitation revoked, leaves nothing to say."""
+    rig = _settled(tmp_path)
+    rig.world.invitations.clear()
+    _given(rig, NEW)
+    rig.stream.truncate(0)
+    rig.stream.seek(0)
+    _again(rig)
+    assert "admin_email changed" not in rig.output()
+    assert rig.record[RECORD_ADMIN_ADDRESS] == NEW
+    # The same address again says nothing either.
+    _again(rig)
+    assert "admin_email changed" not in rig.output()
+
+
+def test_an_admin_set_on_a_user_that_is_gone_is_not_taken_for_done(tmp_path: Path) -> None:
+    """D223: the saved flag alone no longer ends the stage; with the user gone, one is invited."""
+    rig = _settled(tmp_path, users=[_user({"admin": True})])
+    rig.world.users.clear()
+    _again(rig)
+    assert rig.world.invitation_bodies == [INVITATION_BODY]
+    assert rig.record[RECORD_INVITATION_SENT] is True
+    assert RECORD_ADMIN_ON_EXISTING_USER not in rig.record
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        pytest.param(lambda world: world.invitations.clear(), id="revoked"),
+        pytest.param(
+            lambda world: world.invitations.__setitem__(0, _held(ADDRESS, "expired")), id="expired"
+        ),
+    ],
+)
+def test_an_invitation_revoked_or_expired_after_a_run_is_replaced_by_the_next(
+    tmp_path: Path, after: Callable[[DeployWorld], object]
+) -> None:
+    """D204, D223: `ListInvitations` leaves a revoked one out, and an expired one is `expired`."""
+    rig = _settled(tmp_path)
+    after(rig.world)
+    _again(rig)
+    assert rig.world.invitation_bodies == [INVITATION_BODY, INVITATION_BODY]
+    assert rig.record[RECORD_INVITATION_SENT] is True
+    _private(rig.output())
+
+
+def test_an_accepted_invitation_with_no_user_is_done_and_says_so(tmp_path: Path) -> None:
+    """D223: none is sent, but the words say no user holds the address, so a deleted admin shows."""
+    rig = _settled(tmp_path)
+    rig.world.invitations[0]["status"] = "accepted"
+    rig.stream.truncate(0)
+    rig.stream.seek(0)
+    _again(rig)
+    assert len(rig.world.invitation_bodies) == 1
+    assert "was accepted, and no user holds that address now" in rig.output()
+    _private(rig.output())
+
+
+def test_a_run_reads_both_lists_before_any_write(tmp_path: Path) -> None:
+    """D191, 2: the two reads come first, then the one write."""
+    rig = _settled(tmp_path, users=[_user({"plan": "example"})])
+    clerk = [call.args for call in rig.runner.calls if call.args[:2] == ("npx", "--yes")]
+    assert clerk == [INVITATIONS_GET, USERS_GET, USER_PATCH]
+
+
+# A list that comes back full (D204, D223): the saved flag finishes it only for the recorded
+# address, and a record with flags and no address keeps D204's answer.
+
+
+@pytest.mark.parametrize("full", ["invitations", "users"])
+@pytest.mark.parametrize("flag", [RECORD_INVITATION_SENT, RECORD_ADMIN_ON_EXISTING_USER])
+@pytest.mark.parametrize("recorded", [ADDRESS, None, "other-admin@example.com"])
+def test_a_full_list_finishes_only_for_the_address_a_flag_speaks_for(
+    tmp_path: Path, full: str, flag: str, recorded: str | None
+) -> None:
+    """The flag counts for the recorded address, or for a record with none; else exit 3."""
+    deploy: dict[str, str | int | bool | None] = {flag: True}
+    if recorded is not None:
+        deploy[RECORD_ADMIN_ADDRESS] = recorded
+    records = {**stage_records(), "deploy": deploy}
+    world: dict[str, Any] = (
+        {"invitations": _filler(), "users": [_user()]}
+        if full == "invitations"
+        else {"users": _full_users(), "invitations": []}
+    )
+    rig = build(tmp_path, records=records, **world)
+    rig.the_world_answers()
+    if recorded not in (ADDRESS, None):
+        with pytest.raises(CheckRefused, match=f"{FULL} {full} or more") as raised:
+            STAGE.run(rig.context)
+        assert raised.value.code is ExitCode.REFUSED
+        assert rig.record[flag] is True, "A refusal changes nothing it was told"
+        assert rig.record.get(RECORD_ADMIN_ADDRESS) == recorded
+    else:
+        STAGE.run(rig.context)
+        said = (
+            "invitation was already sent"
+            if flag == RECORD_INVITATION_SENT
+            else "already made an admin"
+        )
+        assert said in rig.output()
+        assert f"{FULL} {full} or more" in rig.output()
+        assert rig.record.get(RECORD_ADMIN_ADDRESS) == recorded, "A full list settles no address"
+    assert rig.world.invitation_bodies == []
+    assert rig.runner.calls_to(*USER_PATCH) == []
+    _private(rig.output())
+
+
+def test_the_flags_speak_only_for_the_address_they_were_written_for(tmp_path: Path) -> None:
+    """D223: A settled as an existing admin, B invited; a full list is done for B and not for A."""
+    rig = _settled(tmp_path, users=[_user({"admin": True}, user_id=EARLIER_ID)])
+    _given(rig, NEW)
+    snapshots: list[dict[str, str | int | bool | None]] = []
+    real_save = rig.context.save
+
+    def watching() -> None:
+        snapshots.append(dict(rig.record))
+        real_save()
+
+    rig.context.save = watching  # type: ignore[method-assign]
+    _again(rig)
+    # No save ever held the new address beside the earlier address's flag.
+    assert snapshots
+    for snapshot in snapshots:
+        if snapshot.get(RECORD_ADMIN_ADDRESS) == NEW:
+            assert RECORD_ADMIN_ON_EXISTING_USER not in snapshot
+            assert snapshot[RECORD_INVITATION_SENT] is True
+    assert rig.record[RECORD_INVITATION_SENT] is True
+    # The users list fills up: the new address is done by its own flag.
+    rig.world.users = _full_users()
+    rig.stream.truncate(0)
+    rig.stream.seek(0)
+    _again(rig)
+    assert "invitation was already sent" in rig.output()
+    assert len(rig.world.invitation_bodies) == 1
+    # And the earlier address, given again, is refused: B's record does not speak for it.
+    _given(rig, ADDRESS)
+    with pytest.raises(CheckRefused, match=f"{FULL} users or more"):
+        _again(rig)
+    assert rig.record[RECORD_ADMIN_ADDRESS] == NEW
+
+
+def test_the_address_is_not_recorded_when_the_write_fails(tmp_path: Path) -> None:
+    """D223: `admin_address` is written once the address is settled, never before."""
+    rig = build(tmp_path)
+    body = {"errors": [{"code": "form_param_invalid", "message": "is invalid"}]}
+    rig.runner.answer(
+        list(INVITATIONS_POST), CommandResult(1, json.dumps(body), f"{NPM_NOTICE}\nHTTP 422\n")
+    )
+    rig.the_world_answers()
+    with pytest.raises(ProviderRefused):
+        STAGE.run(rig.context)
+    assert RECORD_ADMIN_ADDRESS not in rig.record
+    assert RECORD_INVITATION_SENT not in rig.record
+
+
+# `status` reads, and changes nothing (E0.11-T01-S02).
+
+
+def _status(rig: Rig) -> StageReport:
+    # What `state` says, with proof that it changed nothing: only Clerk's two `GET`s (or none),
+    # no GitHub write, no change of the record, and the saved file's bytes the same.
+    rig.context.save()
+    path = rig.context.saved_path
+    before = path.read_bytes()
+    stages = copy.deepcopy(rig.context.saved.stages)
+    calls = len(rig.runner.calls)
+    writes = len(rig.gh_writes())
+    dns = len(rig.dns.writes)
+    try:
+        report = STAGE.state(rig.context)
+    finally:
+        later = rig.runner.calls[calls:]
+        clerk = [call.args for call in later if call.args[:2] == ("npx", "--yes")]
+        assert clerk in ([], CLERK_READS), clerk
+        assert all(call.stdin is None for call in later if call.args[:2] == ("npx", "--yes"))
+        assert len(rig.gh_writes()) == writes
+        assert len(rig.dns.writes) == dns
+        assert rig.context.saved.stages == stages
+        assert path.read_bytes() == before
+    return report
+
+
+def test_status_is_done_for_an_admin_user_and_says_so(tmp_path: Path) -> None:
+    """The first admin is an admin: done, with the words."""
+    rig = _settled(tmp_path, users=[_user({"admin": True})])
+    report = _status(rig)
+    assert report.state is StageState.DONE
+    assert report.detail == "The first admin is an admin in Clerk."
+
+
+def test_status_is_done_for_a_pending_invitation_and_says_so(tmp_path: Path) -> None:
+    """The first admin is invited, and the invitation is pending."""
+    rig = _settled(tmp_path)
+    report = _status(rig)
+    assert report.state is StageState.DONE
+    assert "invited" in report.detail
+    assert "pending" in report.detail
+
+
+def test_status_is_done_for_an_accepted_invitation_and_says_no_user_holds_the_address(
+    tmp_path: Path,
+) -> None:
+    """D223: done, in words that tell a deleted admin from a healthy one."""
+    rig = _settled(tmp_path)
+    rig.world.invitations[0]["status"] = "accepted"
+    report = _status(rig)
+    assert report.state is StageState.DONE
+    assert "accepted" in report.detail
+    assert "no user holds that address now" in report.detail
+
+
+def test_status_is_not_done_for_a_user_that_is_no_admin(tmp_path: Path) -> None:
+    """The user decides: not done, and nothing is merged into it."""
+    rig = _settled(tmp_path)
+    rig.world.users.append(_user({"plan": "example"}))
+    report = _status(rig)
+    assert report.state is StageState.NOT_DONE
+    assert "no admin" in report.detail
+    assert "Run the command again" in report.detail
+    assert rig.runner.calls_to(*USER_PATCH) == []
+    assert rig.world.users[0]["public_metadata"] == {"plan": "example"}
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        pytest.param(lambda world: world.invitations.clear(), id="revoked"),
+        pytest.param(
+            lambda world: world.invitations.__setitem__(0, _held(ADDRESS, "expired")), id="expired"
+        ),
+        pytest.param(
+            lambda world: world.invitations.__setitem__(0, _held(ADDRESS, "revoked")),
+            id="revoked-listed",
+        ),
+    ],
+)
+def test_status_is_not_done_after_the_invitation_is_revoked_or_expired(
+    tmp_path: Path, after: Callable[[DeployWorld], object]
+) -> None:
+    """The fault: the saved `invitation_sent` said done; Clerk's list says neither."""
+    rig = _settled(tmp_path)
+    assert rig.record[RECORD_INVITATION_SENT] is True
+    after(rig.world)
+    report = _status(rig)
+    assert report.state is StageState.NOT_DONE
+    assert "neither an admin nor invited" in report.detail
+    assert "Run the command again" in report.detail
+    assert "itinerarywatch" not in report.detail.replace("ITINERARYWATCH_INSTANCE", "")
+    assert rig.world.invitation_bodies == [INVITATION_BODY], "Status sent nothing"
+
+
+def test_status_is_not_done_after_the_admin_user_is_gone(tmp_path: Path) -> None:
+    """`admin_set_on_existing_user` alone no longer says done."""
+    rig = _settled(tmp_path, users=[_user({"admin": True})])
+    rig.world.users.clear()
+    assert _status(rig).state is StageState.NOT_DONE
+
+
+def test_status_for_a_changed_address_follows_the_address_given_now(tmp_path: Path) -> None:
+    """D223: the earlier admin does not make the new address done; its own user or invite does."""
+    rig = _settled(tmp_path, users=[_user({"admin": True}, user_id=EARLIER_ID)])
+    _given(rig, NEW)
+    report = _status(rig)
+    assert report.state is StageState.NOT_DONE
+    assert "neither an admin nor invited" in report.detail
+    rig.world.invitations.append(_held(NEW))
+    assert _status(rig).state is StageState.DONE
+    rig.world.users.append(_user({"admin": True}, address=NEW, user_id=NEW_ID))
+    assert _status(rig).detail == "The first admin is an admin in Clerk."
+    for text in (report.detail, _status(rig).detail):
+        _private(text)
+
+
+def test_status_reads_clerk_only_once_everything_before_it_is_done(tmp_path: Path) -> None:
+    """The web app's check is first: while it fails, Clerk is not asked."""
+    rig = _settled(tmp_path)
+    rig.web.answers[WEB_URL] = [404]
+    report = _status(rig)
+    assert report.state is StageState.NOT_DONE
+    assert "404" in report.detail
+    calls = len(rig.runner.calls)
+    STAGE.state(rig.context)
+    assert not [call for call in rig.runner.calls[calls:] if call.args[:2] == ("npx", "--yes")]
+
+
+@pytest.mark.parametrize("full", ["invitations", "users"])
+@pytest.mark.parametrize("flag", [RECORD_INVITATION_SENT, RECORD_ADMIN_ON_EXISTING_USER])
+def test_status_with_a_full_list_rests_on_the_saved_record_and_says_so(
+    tmp_path: Path, full: str, flag: str
+) -> None:
+    """D204, D223: done by the flag, in words that say it could not be checked."""
+    rig = _settled(tmp_path)
+    rig.record.pop(RECORD_INVITATION_SENT, None)
+    rig.record[flag] = True
+    if full == "invitations":
+        rig.world.invitations = _filler()
+    else:
+        rig.world.users = _full_users()
+    report = _status(rig)
+    assert report.state is StageState.DONE
+    assert "rests on the saved record" in report.detail
+    assert f"{FULL} {full} or more" in report.detail
+    _private(report.detail)
+
+
+def test_status_with_a_full_list_and_another_recorded_address_is_not_done(tmp_path: Path) -> None:
+    """The flag speaks for the recorded address only; the words are the refusal's."""
+    rig = _settled(tmp_path)
+    rig.world.users = _full_users()
+    _given(rig, NEW)
+    report = _status(rig)
+    assert report.state is StageState.NOT_DONE
+    assert f"{FULL} users or more" in report.detail
+    _private(report.detail)
+
+
+def test_status_with_a_full_list_and_a_record_with_no_address_keeps_d204(tmp_path: Path) -> None:
+    """A saved file from before D223 has flags and no address: its flag still finishes."""
+    rig = _settled(tmp_path)
+    del rig.record[RECORD_ADMIN_ADDRESS]
+    rig.world.users = _full_users()
+    assert _status(rig).state is StageState.DONE
+
+
+def test_status_with_a_full_list_and_no_flag_is_not_done(tmp_path: Path) -> None:
+    """Nothing to rest on."""
+    rig = _settled(tmp_path)
+    del rig.record[RECORD_INVITATION_SENT]
+    rig.world.invitations = _filler()
+    assert _status(rig).state is StageState.NOT_DONE
+
+
+def test_status_through_the_runner_prints_a_done_stages_detail(tmp_path: Path) -> None:
+    """`run_status` prints the detail of a done stage, and reports an unusable CLI as unknown."""
+    rig = _settled(tmp_path)
+    rig.stream.truncate(0)
+    rig.stream.seek(0)
+    (report,) = run_status(rig.context, [STAGE])
+    assert report.state is StageState.DONE
+    assert "Stage deploy: done. The first admin is invited, and the invitation is pending." in (
+        rig.output()
+    )
+    rig.world.signed_in = False
+    (report,) = run_status(rig.context, [STAGE])
+    assert report.state is StageState.UNKNOWN
+    assert CLERK_SIGN_IN in report.detail
+
+
+def test_status_with_no_clerk_application_recorded_is_not_done(tmp_path: Path) -> None:
+    """The application's id is the first thing the lists need."""
+    rig = _settled(tmp_path)
+    del rig.context.record("clerk")["app_id"]
+    report = _status(rig)
+    assert report.state is StageState.NOT_DONE
+    assert "setup clerk" in report.detail
+
+
+# A saved file from before E0.11-T01-S02: flags and no `admin_address`.
+
+
+def test_an_old_saved_record_works_through_run_and_status(tmp_path: Path) -> None:
+    """The flags with no address: Clerk's lists decide, and the next settle writes the address."""
+    old = stage_records()
+    old["deploy"] = {RECORD_ADMIN_ON_EXISTING_USER: True}
+    rig = build(tmp_path, records=old, users=[_user({"admin": True})])
+    rig.the_world_answers()
+    STAGE.run(rig.context)
+    assert rig.record[RECORD_ADMIN_ADDRESS] == ADDRESS
+    assert rig.record[RECORD_ADMIN_ON_EXISTING_USER] is True
+    assert _status(rig).state is StageState.DONE
 
 
 # ---- The state, the plan and the help ---------------------------------------------------------

@@ -16,10 +16,12 @@ from itinerarywatch_setup.output import Reporter
 from itinerarywatch_setup.providers import Aws, Cdk, Clerk, Gh, Providers
 from itinerarywatch_setup.saved import SavedState
 from itinerarywatch_setup.stage_ses import (
+    ADDRESS_IDENTITIES,
     ADDRESS_IDENTITY,
     ADDRESS_IDENTITY_CREATED,
     STAGE,
     STEP_LINK,
+    recorded_identities,
 )
 from itinerarywatch_setup.stages import Context, StageState, load_stage
 from tests.setup_fakes import FakeAws, with_tools
@@ -40,6 +42,7 @@ if TYPE_CHECKING:
 ACCOUNT_ID = "111122223333"
 OTHER_ACCOUNT_ID = "444455556666"
 ADDRESS = "admin@example.com"
+EARLIER = "earlier@example.com"
 TAGS = [{"Key": "project", "Value": "itinerarywatch"}]
 
 
@@ -118,7 +121,7 @@ def identity_is(fake_aws: FakeAws, *, verified: bool, identity: str = ADDRESS) -
     )
 
 
-def created(fake_aws: FakeAws) -> None:
+def created(fake_aws: FakeAws, identity: str = ADDRESS) -> None:
     """Queue SES's `CreateEmailIdentity` for an address: its type, not yet verified.
 
     https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_CreateEmailIdentity.html
@@ -126,7 +129,7 @@ def created(fake_aws: FakeAws) -> None:
     fake_aws.stubber("sesv2").add_response(
         "create_email_identity",
         {"IdentityType": "EMAIL_ADDRESS", "VerifiedForSendingStatus": False},
-        {"EmailIdentity": ADDRESS, "Tags": TAGS},
+        {"EmailIdentity": identity, "Tags": TAGS},
     )
 
 
@@ -153,10 +156,11 @@ def test_a_first_run_makes_the_identity_records_it_and_waits_on_the_owner(
     assert ADDRESS not in message + stream.getvalue(), "No message names the address (D92)"
     record = context.record("ses")
     assert record[ADDRESS_IDENTITY_CREATED] is True
-    assert record[ADDRESS_IDENTITY] == ADDRESS
+    assert record[ADDRESS_IDENTITIES] == ADDRESS
+    assert ADDRESS_IDENTITY not in record
     saved = SavedState.load(context.saved_path)
     assert saved is not None
-    assert saved.stages["ses"] == {ADDRESS_IDENTITY_CREATED: True, ADDRESS_IDENTITY: ADDRESS}
+    assert saved.stages["ses"] == {ADDRESS_IDENTITY_CREATED: True, ADDRESS_IDENTITIES: ADDRESS}
     fake_aws.assert_no_pending()
     assert_lines_capitalized(stream.getvalue() + message)
 
@@ -164,12 +168,12 @@ def test_a_first_run_makes_the_identity_records_it_and_waits_on_the_owner(
 def test_a_run_again_before_the_click_makes_nothing_and_keeps_the_record(tmp_path: Path) -> None:
     """Idempotent (D167): the identity is not made again, and the flag the first run set stays."""
     context, fake_aws, _ = build(tmp_path)
-    context.record("ses").update({ADDRESS_IDENTITY_CREATED: True, ADDRESS_IDENTITY: ADDRESS})
+    context.record("ses").update({ADDRESS_IDENTITY_CREATED: True, ADDRESS_IDENTITIES: ADDRESS})
     signed_in(fake_aws)
     identity_is(fake_aws, verified=False)
     with pytest.raises(WaitingOnOwner):
         STAGE.run(context)
-    assert context.record("ses") == {ADDRESS_IDENTITY_CREATED: True, ADDRESS_IDENTITY: ADDRESS}
+    assert context.record("ses") == {ADDRESS_IDENTITY_CREATED: True, ADDRESS_IDENTITIES: ADDRESS}
     fake_aws.assert_no_pending()
 
 
@@ -190,7 +194,7 @@ def test_an_identity_the_command_did_not_make_is_not_recorded_as_its_own(tmp_pat
     identity_is(fake_aws, verified=True)
     STAGE.run(context)
     assert ADDRESS_IDENTITY_CREATED not in context.record("ses")
-    assert ADDRESS_IDENTITY not in context.record("ses")
+    assert ADDRESS_IDENTITIES not in context.record("ses")
 
 
 def test_an_identity_made_between_the_read_and_the_create_is_not_counted_as_its_own(
@@ -297,9 +301,103 @@ def test_the_command_lower_cases_the_address_and_ends_in_exit_5(
     assert ADDRESS not in output.lower(), "No output names the address (D92)"
     saved = rig.saved()
     assert saved is not None
-    assert saved.stages["ses"][ADDRESS_IDENTITY] == ADDRESS
+    assert saved.stages["ses"][ADDRESS_IDENTITIES] == ADDRESS
     assert "finished" not in saved.stages["ses"]
     fake_aws.assert_no_pending()
     lines = result["lines"]
     assert isinstance(lines, list)
     assert_lines_capitalized("\n".join([*map(str, lines), str(result["message"])]))
+
+
+# ---- A changed admin_email (E0.11-T01-S02) ----------------------------------------------------
+
+
+def _changed(tmp_path: Path, record: dict[str, str | int | bool | None]) -> tuple[Context, FakeAws]:
+    # A run for `ADDRESS` after a record that holds `EARLIER`, with nothing of `ADDRESS` in SES.
+    context, fake_aws, _ = build(tmp_path)
+    context.record("ses").update(record)
+    signed_in(fake_aws)
+    identity_missing(fake_aws)
+    created(fake_aws)
+    return context, fake_aws
+
+
+def test_a_changed_address_is_made_an_identity_and_the_earlier_one_stays_recorded(
+    tmp_path: Path,
+) -> None:
+    """The earlier identity is still the command's: the teardown deletes both, in order made."""
+    context, fake_aws = _changed(
+        tmp_path, {ADDRESS_IDENTITY_CREATED: True, ADDRESS_IDENTITIES: EARLIER}
+    )
+    with pytest.raises(WaitingOnOwner):
+        STAGE.run(context)
+    assert context.record("ses")[ADDRESS_IDENTITIES] == f"{EARLIER} {ADDRESS}"
+    saved = SavedState.load(context.saved_path)
+    assert saved is not None
+    assert saved.stages["ses"][ADDRESS_IDENTITIES] == f"{EARLIER} {ADDRESS}"
+    fake_aws.assert_no_pending()
+
+
+def test_an_old_record_keeps_its_address_when_the_address_changes(tmp_path: Path) -> None:
+    """A record from before E0.11-T01-S02, with `address_identity`, is carried into the list."""
+    context, fake_aws = _changed(
+        tmp_path, {ADDRESS_IDENTITY_CREATED: True, ADDRESS_IDENTITY: EARLIER}
+    )
+    with pytest.raises(WaitingOnOwner):
+        STAGE.run(context)
+    record = context.record("ses")
+    assert record[ADDRESS_IDENTITIES] == f"{EARLIER} {ADDRESS}"
+    assert ADDRESS_IDENTITY not in record
+    fake_aws.assert_no_pending()
+
+
+def test_an_old_record_run_again_for_the_same_address_is_left_as_it_is(tmp_path: Path) -> None:
+    """Nothing is made, so nothing is rewritten: the old record still stands and still works."""
+    context, fake_aws, _ = build(tmp_path)
+    old: dict[str, str | int | bool | None] = {
+        ADDRESS_IDENTITY_CREATED: True,
+        ADDRESS_IDENTITY: ADDRESS,
+    }
+    context.record("ses").update(old)
+    signed_in(fake_aws)
+    identity_is(fake_aws, verified=True)
+    STAGE.run(context)
+    assert context.record("ses") == old
+    fake_aws.assert_no_pending()
+
+
+def test_an_identity_that_was_there_is_not_added_to_the_list(tmp_path: Path) -> None:
+    """The command did not make the new address: only the earlier one stays recorded."""
+    context, fake_aws, _ = build(tmp_path)
+    context.record("ses").update({ADDRESS_IDENTITY_CREATED: True, ADDRESS_IDENTITIES: EARLIER})
+    signed_in(fake_aws)
+    identity_is(fake_aws, verified=True)
+    STAGE.run(context)
+    assert context.record("ses")[ADDRESS_IDENTITIES] == EARLIER
+
+
+def test_the_same_address_made_again_is_listed_once(tmp_path: Path) -> None:
+    """No duplicate: an address deleted by hand and made again by the command stays one entry."""
+    context, _fake_aws = _changed(
+        tmp_path, {ADDRESS_IDENTITY_CREATED: True, ADDRESS_IDENTITIES: f"{ADDRESS} {EARLIER}"}
+    )
+    with pytest.raises(WaitingOnOwner):
+        STAGE.run(context)
+    assert context.record("ses")[ADDRESS_IDENTITIES] == f"{ADDRESS} {EARLIER}"
+
+
+def test_recorded_identities_reads_every_shape_a_record_has_had() -> None:
+    """The list, the old single address, the old flag alone, and a record that made none."""
+    assert recorded_identities({ADDRESS_IDENTITIES: f"{EARLIER} {ADDRESS}"}, "x@example.com") == [
+        EARLIER,
+        ADDRESS,
+    ]
+    old = {ADDRESS_IDENTITY_CREATED: True, ADDRESS_IDENTITY: "First@Example.com"}
+    assert recorded_identities(old, ADDRESS) == ["first@example.com"]
+    assert recorded_identities({ADDRESS_IDENTITY_CREATED: True}, "Admin@Example.com") == [ADDRESS]
+    assert recorded_identities({ADDRESS_IDENTITY_CREATED: True}, None) == []
+    # An old address with no flag is not the command's (D190, 3); neither is an empty record.
+    assert recorded_identities({ADDRESS_IDENTITY: ADDRESS}, ADDRESS) == []
+    assert recorded_identities({}, ADDRESS) == []
+    both = {ADDRESS_IDENTITY_CREATED: True, ADDRESS_IDENTITY: EARLIER, ADDRESS_IDENTITIES: EARLIER}
+    assert recorded_identities(both, ADDRESS) == [EARLIER]
