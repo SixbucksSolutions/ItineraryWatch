@@ -15,11 +15,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 **First, if you are an architect session started or cleared after 12:50pm EST on 2026-12-16**: the
 order is v0.10, then v0.11, then v0.12 (D215).
 
-1. **v0.10's walk is done and its record merged** (D216, PR #123). **Unless a later decision says
-   Terry has accepted v0.10, ask them to.** On their yes: record it, take `v0.10` and `v0.10-T04`
-   out of `scripts/milestones.json` and tell the keeper, which sends `stop`, moves the cards and
-   releases T04's lease; and archive T04's dev lead.
-2. **Then lay out v0.11 with Terry**: [handoff-v0.10-to-v0.12.md](handoff-v0.10-to-v0.12.md)'s
+1. **v0.10 is accepted and closed** (D216, D217). Nothing of it is left to do.
+2. **Lay out v0.11 with Terry**: [handoff-v0.10-to-v0.12.md](handoff-v0.10-to-v0.12.md)'s
    "v0.11" has its four items, and the walk record's "Open points" are proposed as more.
 3. **Follow the next block only after v0.11.**
 

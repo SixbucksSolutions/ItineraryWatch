@@ -4707,3 +4707,15 @@ wait for it.
 - **The record's open points are proposed for v0.11** (D206), which Terry approves when it is laid
   out: the role the teardown leaves, the backup AWS keeps for 35 days, and the guide's wording.
 - **v0.10 itself ends only when Terry accepts it** (epic card #104).
+
+## D217: v0.10 is accepted
+
+**Terry, 2026-12-16 at about 2:15pm EST**: "Acceptance is done in localswim". They completed
+v0.10's epic card #104 and its twelve story cards themselves.
+
+- **v0.10 "Setup in one command" is accepted as D216 describes it**: the setup's time target missed,
+  and one role left by the teardown.
+- **The `v0.10` and `v0.10-T04` milestones are removed from `scripts/milestones.json`** in this
+  change, and the keeper then stops both (D84, rule 3) and releases T04's lease. T04's dev lead is
+  archived.
+- **v0.11 "Loose ends" is laid out next** (D215).
