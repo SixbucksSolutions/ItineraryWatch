@@ -4675,3 +4675,5 @@ nothing else in D212.**
   them, whatever the case.
 - **Choosing a person MUST NOT switch to them by itself**: a button beside the dropdown does, so a
   wrong click costs nothing. This part is the architect's, not Terry's words.
+- **Terry approved it in the mock the same day**: "dropdown is perfect". The click-through D213 asks
+  for is done, and the whole mock is now the look's reference for v0.12.

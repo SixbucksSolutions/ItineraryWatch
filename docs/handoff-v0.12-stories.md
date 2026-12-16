@@ -41,9 +41,8 @@ not approval to build.
 - **Acting as another user (D212, D214) is in the mock**, published again at 11:21pm EST on
   2026-12-15: on Admin, "Act as someone else" is a dropdown searched by substring, with an "Act as
   this person" button; a teal bar with the person's address and Stop is on every page. Its checks
-  pass. Terry tried the switch before the dropdown and said "almost", asking only for the dropdown.
-  **Unless this file says below that Terry has tried the dropdown, ask them to** before its stories
-  are final. The mock's privacy page still has today's words (D212).
+  pass. **Terry has approved it** (2026-12-15: "dropdown is perfect"), so nothing in the mock waits
+  on them. The mock's privacy page still has today's words (D212).
 - **To change the mock**, have a design agent at Opus/high do it. A republish needs the artifact's live
   version first, and a copy of the file in the session's own scratchpad.
 - **The mock is the look's reference for the dev leads, not code to copy in**: the app is Svelte under
