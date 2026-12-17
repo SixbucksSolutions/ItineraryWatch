@@ -830,11 +830,10 @@ permissions:
    Admin. [`web/README.md`](../web/README.md#the-tokens-permissions-from-cloudflares-documentation)
    says what that shows and does not show.
    **What the form shows** (as Terry saw it on 2026-12-17): **both Workers and Workers Routes are
-   listed under Developer Platform**. **The Workers
-   row offers four rights**, Metadata Read-only, Content Read-only, Editor and Admin, and this
-   guide takes Admin. **The box for Workers Routes says Edit, and the review page says
-   `Workers Routes Write`**: they are the same right, the dashboard's name and the API's (as in
-   section 4.3, where DNS, Edit reads `DNS Write`).
+   listed under Developer Platform**. **The Workers row offers four rights**, Metadata Read-only,
+   Content Read-only, Editor and Admin, and this guide takes Admin. **The box for Workers Routes
+   says Edit, and the review page says `Workers Routes Write`**: they are the same right, the
+   dashboard's name and the API's (as in section 4.3, where DNS, Edit reads `DNS Write`).
    **The "Edit Cloudflare Workers" template MUST NOT be used**, and **the token MUST NOT be given User
    Details Read or any DNS permission**
    ([`web/README.md`](../web/README.md#the-tokens-permissions-from-cloudflares-documentation)
