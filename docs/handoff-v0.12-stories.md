@@ -12,6 +12,10 @@ RFC 2119 keywords; the capitals are load-bearing.
 > the next work.** Terry asked for it to be brought up to date before their `/clear`. **v0.12 is
 > laid out with Terry; no turn starts until Terry says so.** What v0.11 left for v0.12 is items 9
 > to 12 of "What v0.12 holds".
+>
+> **Update, 2026-12-17 at about 6:00pm EST: the questions are settled (D238) and the epic is
+> proposed (D239), [docs/epics/v0.12.md](epics/v0.12.md).** What is left of "Start here" is its step
+> 6: Terry's approval, then the cards. T01 is TypeScript 7.1 alone.
 
 ## Start here
 

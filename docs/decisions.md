@@ -5062,3 +5062,42 @@ branch lists on the host and on GitHub holding only `main`.
   Progress. Completing its cards is Terry's.
 - **v0.12, "Beautification", is next** (D215): its stories are laid out with Terry, from
   [handoff-v0.12-stories.md](handoff-v0.12-stories.md), and no turn starts until Terry says so.
+
+## D238: v0.12's questions are settled, and T01 is TypeScript 7.1 alone
+
+**Terry, 2026-12-17, from about 5:40 to 5:50pm EST**, one question at a time from
+[handoff-v0.12-stories.md](handoff-v0.12-stories.md), each answered with the architect's
+recommendation unless it says otherwise.
+
+- **Acting as another user ends with Stop, with signing out, or with closing the tab**, and with
+  nothing else: no idle timer. The web app keeps it in the tab's `sessionStorage`, so a new tab, an
+  emailed link or a new visit starts as the admin.
+- **The daily emails stay plain text, as they are, in v0.12.** An HTML look goes on the roadmap's
+  later list.
+- **Clerk's sign-in pages keep Clerk's look** (Terry: "Leave Clerk's look"; the architect had
+  recommended reading the dashboard's options with Terry). Nothing is set in Clerk's dashboard.
+- **The demo**: Terry opens the live app on their 27-inch 1440p screen, in light and dark, goes from
+  home to a changed sailing and back with no pop or flicker, acts as a second user to add a watch for
+  that user and presses Stop; and the first-load numbers, before and after, are shown beside the epic's
+  targets.
+- **TypeScript 7.1 is v0.12's T01, alone** (Terry: "Upgrade to TS 7.1 now, use TS 7.x compat
+  lintesr, add a blocked crd for eslint", then "Make it T01 of v0.12, all other cards move to
+  T02+"). TypeScript 7.1.2 was released on 2026-12-17; `svelte-check` 4.8.1 accepts `^7.1.0`
+  (D233). The linters stay the TypeScript 7.x ones of D29, `oxlint` with `oxlint-tsgolint`, and
+  Biome, each at its newest release.
+- **ESLint stays out of v0.12, in a Blocked card of its own.** D29's card #12 tracked "TypeScript
+  7.1 and ESLint"; its first half is now T01's. On 2026-12-17 `typescript-eslint` 8.76.0, published
+  that morning, still required TypeScript `>=4.8.4 <6.1.0`, and `eslint-plugin-svelte` needs its
+  parser for a component's TypeScript. The keeper is asked to narrow #12 to ESLint, or to make a new
+  card if #12 is gone.
+
+## D239: v0.12's epic is proposed
+
+**The architect, 2026-12-17**: [docs/epics/v0.12.md](epics/v0.12.md), for epic card #115, in four
+turns: T01, TypeScript 7.1 and `svelte-check`; T02, the baseline, the design system, the API's new
+facts, the workflow linters and acting as another user in the API; T03, every page in the design and
+acting in the web app; T04, the numbers after. **Its cap is 16.5 hours** (D107). Its design calls
+that are the architect's, each of which Terry MAY overrule, are in the epic: the load targets,
+full page loads with CSS's cross-fade, `X-Act-As` and the `USERS` item, the design checks on the host
+and not in CI, and E0.12-T02-S02's merge as the live token's last test (D224). **It MUST NOT start
+until Terry approves it**, and no turn starts until Terry says so (D149).
