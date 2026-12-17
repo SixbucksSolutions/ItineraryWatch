@@ -52,8 +52,10 @@ if TYPE_CHECKING:
 
 STEP_NAME = "tokens"
 TOKENS_STEP = "teardown-tokens"
+# Not "now" (D226): the `clerk-application` step runs after this one, and a run that fails there
+# asks for the owner's token again.
 LAST_WORD = (
-    "You MUST now delete the Cloudflare token you made for the command:"
+    "Once the teardown is done, you MUST delete the Cloudflare token you made for the command:"
     f" {CLOUDFLARE_TOKENS_PAGE}, in Cloudflare's dashboard (D168)."
 )
 # Said instead when the `data-table` step kept the table for its items: the teardown is not done,
@@ -90,9 +92,10 @@ class TokensStep:
             f"Delete every token named exactly one of: {names}; and no other token.",
             "Remove the cloudflare stage's record from the saved file.",
             (
-                "Say that the owner MUST delete the Cloudflare token made for the command; or, if"
-                " the data table is left for its items, that the token is kept, or rolled, until"
-                f" the {DELETE_DATA_FLAG} run is done, and then deleted."
+                "Say that, once the teardown is done, the owner MUST delete the Cloudflare token"
+                " made for the command; or, if the data table is left for its items, that the"
+                f" token is kept, or rolled, until the {DELETE_DATA_FLAG} run is done, and then"
+                " deleted."
             ),
         ]
 

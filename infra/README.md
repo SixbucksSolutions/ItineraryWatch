@@ -1549,10 +1549,11 @@ is its design, and [docs/setup.md](../docs/setup.md) the owner's guide to runnin
   emptied; the three policies; the DNS records carrying the command's mark and this instance's
   Worker (D179, 5), deleted with the deploy's own Workers token, rolled or made again (D190); this
   domain's four tokens, each named in a line when it goes, ending with what to do with the owner's
-  token (delete it; or, where the table was kept, keep or roll it until the `--delete-data` run is
-  done, since that run asks for it again, `Context.data_table_kept`); and the Clerk application the
-  `clerk` stage recorded. **Every step runs the `aws` stage's account guard first, and refuses a
-  saved file with no account** (D168); every delete is idempotent, so a stopped run is run again.
+  token (delete it once the teardown is done; or, where the table was kept, keep or roll it until
+  the `--delete-data` run is done, since that run asks for it again, `Context.data_table_kept`); and
+  the Clerk application the `clerk` stage recorded. **Every step runs the `aws` stage's account
+  guard first, and refuses a saved file with no account** (D168); every delete is idempotent, so a
+  stopped run is run again.
   **The data table goes when it holds no item, or with `--delete-data`**; otherwise it is left as
   it is, the later steps run, and the teardown ends with exit 3 (D190). What the owner already
   deleted by hand, such as the fork or the zone, counts as undone (D195). Each stage's record is
