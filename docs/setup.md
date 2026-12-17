@@ -187,7 +187,9 @@ the instance's application will be made in.
 ### 1.5 GitHub: an account and the fork
 
 1. **Fork the upstream repository, `SixbucksSolutions/ItineraryWatch`**, into the account or
-   organization that will own the instance, and clone it, PowerShell and bash:
+   organization that will own the instance, and clone it, PowerShell and bash. **Run these
+   commands from a folder that holds no folder named `ItineraryWatch`**, since the clone makes one
+   there:
 
    ```bash
    gh repo fork SixbucksSolutions/ItineraryWatch --clone
@@ -260,7 +262,8 @@ value is ever shown.
      2026-12-16). **My Profile, then API Tokens is the wrong page**: its tokens are yours and not
      the account's, and the command refuses them.
    - **Create token, then Start from scratch**, with the scope Entire Account and **one permission,
-     Account API Tokens, Edit**. No other permission is needed.
+     Account API Tokens, Edit**. **Cloudflare lists that permission under Account & Billing**
+     (seen in v0.11's second walk, 2026-12-17). No other permission is needed.
    - **Set an expiry**, under Token expiration: it SHOULD be the shortest that covers the setup,
      such as 7 days or a custom time, so that a token you forget to delete still ends.
    - **Review token. Expect** one permission, which this page names `Account API Tokens Write`. Then
@@ -596,9 +599,12 @@ to get round it. The ones with a known cause:
 **The `clerk` stage prints this, and it MUST be done by hand** (D180): Clerk's configuration has no
 field for it. In Clerk's dashboard, the production instance's Customization, then Account Portal,
 Redirects tab, **set the three fallbacks, after sign-up, after sign-in and after a logo click, each
-to `https://example.com/`**. **Expect** each to show that address once saved. **It MUST be done
-before section 4.2**: the invitation opens Clerk's own sign-up page, and the fallback after sign-up
-is what brings you from there to the web app (D204).
+to `example.com/`**. **Each box already shows `https://` in front, and refuses an address that
+starts with it**, with Clerk's words, for the first: "Please enter the After sign-up fallback
+without 'https://' at the beginning" (seen 2026-12-17). **Expect** each to show
+`https://example.com/` once saved. **It MUST be done before section 4.2**: the invitation opens
+Clerk's own sign-up page, and the fallback after sign-up is what brings you from there to the web
+app (D204).
 
 ### 4.2 The first sign-in
 
@@ -820,6 +826,16 @@ and each after the account guard, which refuses any account but the one the save
 6. **Google's OAuth client**, if section 4.6 made one.
 7. **On your computer**: the values file, the AWS CLI's profile for the closed account, and the
    clone; and the saved file, as section 5.4 says.
+8. **What a run with a mistyped domain left behind** (D229): **if `check` refused a domain you had
+   mistyped, you MUST delete by hand what that run left**, since the right domain's teardown looks
+   for neither:
+   - **The saved file of the mistyped name**, `~/.itinerarywatch/<mistyped domain>.json`. **The
+     right domain's own file, beside it, MUST NOT be deleted here**: section 5.4 says what it is for.
+   - **The token named `itinerarywatch-lookup <mistyped domain>`**, if it is listed on the Account
+     API tokens page (section 1.7). **It expires after 15 minutes but stays listed.**
+
+   **If a run with that domain got past `check`, its saved file MUST NOT be deleted first**: run
+   `uv run itinerarywatch teardown --domain <mistyped domain>`, which needs it.
 
 ### 5.4 Setting the domain up again
 
