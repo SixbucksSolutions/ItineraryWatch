@@ -35,6 +35,11 @@ RFC 2119 keywords; the capitals are load-bearing.
    card: "ItineraryWatch v0.11 T02 dev lead (EC2)", `local_402bdc05-ef16-4afa-bda2-03b4a4ec365c`, at
    Opus 5.5/high, checked (D94). The `v0.11-T02` milestone started with it.
 
+5. **S01, the second walk, is done** (2026-12-17): PRs #127, #128 and #129 are merged, and the record
+   is [runs/v0.11-loose-ends.md](runs/v0.11-loose-ends.md). The setup's time target was missed and
+   the old guide stays (D231). **S02 follows once #129's deploy on `main` is green, then S03.** T02's
+   cap is 8 hours (D232).
+
 **While it runs, the architect** reviews and merges its PRs, starts `deploy.yml` on `main` for S02
 when the dev lead says so, merges nothing else while S02 runs, and settles S03's cleanup list. A
 branch whose work is not on `main` goes to Terry.
