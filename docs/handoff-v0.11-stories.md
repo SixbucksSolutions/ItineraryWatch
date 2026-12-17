@@ -43,7 +43,9 @@ RFC 2119 keywords; the capitals are load-bearing.
    Its record's PR is still to merge. **The old token can no longer be rolled**: if the first deploy
    with a changed web file is refused for a permission, Terry changes the same token to Workers,
    Admin (D224).
-7. **S03, the cleanup, runs**: nothing is deleted until the architect has answered its checked list.
+7. **Done, 2026-12-17: S03, the cleanup, and so T02** (D235, D236). T02's dev lead is archived.
+8. **Next: v0.11's demo with Terry** (D218), then v0.12. Its first two points were seen in T02; the
+   third is the worktree and branch lists, which hold only `main`.
 
 **While it runs, the architect** reviews and merges its PRs and settles S03's cleanup list. A branch
 whose work is not on `main` goes to Terry.

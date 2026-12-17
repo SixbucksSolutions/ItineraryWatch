@@ -5032,3 +5032,19 @@ which v0.11's cleanup (E0.11-T02-S03) brought to them with the architect's advic
 - **This replaces D36's "kept, unmerged, on three branches".**
 - **The branches MUST NOT be deleted before this is on `main`.**
 - **v0.12 SHOULD take up the linting job**, which D30 asked for; it is in v0.12's notes.
+
+## D236: v0.11's T02 is done, and the epic waits only on its demo
+
+**The architect, 2026-12-17.** All three stories are merged, and T02's dev lead is archived, on
+Terry's "Archive it".
+
+- **S01, the second walk** (#119): PRs #127, #128 and #129. Setup 33.3 active minutes, missed;
+  teardown 7.7, met (D231).
+- **S02, the live site's token** (#120): two green deploys with Workers Editor, the old token deleted
+  between them; PR #130. A deploy with a changed web file is still to show the upload; if it is
+  refused, the same token is changed to Workers Admin (D224).
+- **S03, the cleanup** (#121): 13 worktrees, 39 local branches and 6 on GitHub deleted, each first
+  proved to be on `main` or decided by Terry (D235); D226's two changes as PR #131; the record as PR
+  #132. **Only `main` is left, on the host and on GitHub.**
+- **The `v0.11-T02` milestone comes out of `scripts/milestones.json`**, and T02's plan lease is
+  released. **v0.11's epic card stays In Progress until Terry accepts the demo** (D218).
