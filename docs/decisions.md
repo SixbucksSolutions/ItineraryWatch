@@ -5134,3 +5134,23 @@ handoff's note that Bot is refused with a 403.
   of 16.5 hours and tickets #123 to #134 (D240). **`v0.12-T01` started at 22:53:58Z**, when its dev
   lead, "ItineraryWatch v0.12 T01 dev lead (EC2)", started, checked at Opus 5.5/high; its cap is 1.5
   hours and its ticket #123.
+
+## D242: `svelte-check` on TypeScript 7.1 takes Svelte's content mapper
+
+**The architect, 2026-12-17**, on the T01 dev lead's question in E0.12-T01-S01 (card #123). Terry
+MAY overrule it.
+
+- **`@sveltejs/ts-content-mapper` is added, pinned to 0.2.1**, beside `svelte-check` 4.8.1.
+  `svelte-check`'s README, "TypeScript 7 (experimental)", read on npm on 2026-12-17: "TypeScript 7.1
+  checks `.svelte` files through a _content mapper_, `@sveltejs/ts-content-mapper`, registered in your
+  `tsconfig.json`"; without it `svelte-check` finds no Svelte file in the program. It is MIT, from
+  `sveltejs/language-tools`, and its dependencies are already in the tree through `svelte-check`.
+  The other route, TypeScript 5 or 6 beside 7 (`--tsgo`), is ruled out by D29.
+- **`svelte-check`'s TypeScript 7 mode is labelled experimental upstream**, and that is accepted:
+  the components hold markup and wiring only (D120 11), so a difference in its results costs little.
+- **The mapper lives in `web/tsconfig.svelte.json`**, which extends `tsconfig.json` and adds the
+  components; `tsconfig.json` and `npm run typecheck` stay as they were, since plain `tsc` refuses a
+  `contentMappers` entry without `--runExternalCode` (TS18068).
+- **`web.yml`'s `svelte-check` step sets `ITINERARYWATCH_INSTANCE` from `instance.example.json`**,
+  as its build step does: with no `svelte.config.*`, `svelte-check` loads `vite.config.ts`, which
+  needs it. No `svelte.config.ts` is added.
