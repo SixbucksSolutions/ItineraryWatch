@@ -72,12 +72,15 @@ account that already holds another instance's policies, stacks or table (D168).
    credentials are in the management account, `$NewAccountId` the new account's 12-digit id (the
    Organizations console lists it), and `$AwsRegion` the Region the instance will run in. **Set
    them again in each new terminal**; the commands of this section, of section 1.6 and of section
-   4.5 use them. PowerShell:
+   4.5 use them. **The examples for `$ManagementProfile` and `$NewAccountId` are not real values,
+   and MUST be replaced.** `aws configure list-profiles` lists the profiles on your computer: if it
+   shows only one, that one is the management profile's name to give, since the new profile does
+   not exist yet. PowerShell:
 
    ```powershell
    $AwsProfile = "itinerarywatch-demo"
-   $ManagementProfile = "management"
-   $NewAccountId = "123456789012"
+   $ManagementProfile = "replace-with-management-profile-name"
+   $NewAccountId = "replace-with-12-digit-account-id"
    $AwsRegion = "eu-west-1"
    ```
 
@@ -85,8 +88,8 @@ account that already holds another instance's policies, stacks or table (D168).
 
    ```bash
    AwsProfile="itinerarywatch-demo"
-   ManagementProfile="management"
-   NewAccountId="123456789012"
+   ManagementProfile="replace-with-management-profile-name"
+   NewAccountId="replace-with-12-digit-account-id"
    AwsRegion="eu-west-1"
    ```
 
