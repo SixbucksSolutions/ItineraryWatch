@@ -4922,3 +4922,20 @@ overrule:**
 - **`docs/setup-by-hand.md`'s removal, if both targets are met, is a pull request of its own.**
 - **During the live site's token change nothing else is merged to `main`**, and one more deploy runs
   after the old token is deleted.
+
+## D229: What a mistyped domain leaves behind is the guide's to say, not the command's to clean
+
+**The architect, 2026-12-17**, on a finding of v0.11's second walk. `setup check` was given a
+mistyped `domain`, said so clearly, and passed once it was corrected. It had already saved its
+values under the wrong name, in `~/.itinerarywatch`, and made an `itinerarywatch-lookup` token named
+for it. That token expires after 15 minutes but stays listed, and the right domain's teardown does
+not look for either.
+
+- **The command is not changed.** The token is read-only and dead within 15 minutes, and the file
+  belongs to no instance. Saving the values before `check` is D167's order, and changing it for
+  this would touch every run.
+- **`docs/setup.md` 5.3 MUST say that both are deleted by hand** after a run with a mistyped domain:
+  the saved file of that name, and the `itinerarywatch-lookup` token of that name on the Account API
+  tokens page.
+- **It goes in one wording pull request with the walk's other small gaps**: 1.5 names no folder to
+  clone into, and 1.7 does not say that its permission is listed under Account & Billing.
