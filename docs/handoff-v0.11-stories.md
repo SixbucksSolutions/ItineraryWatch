@@ -37,12 +37,16 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 5. **S01, the second walk, is done** (2026-12-17): PRs #127, #128 and #129 are merged, and the record
    is [runs/v0.11-loose-ends.md](runs/v0.11-loose-ends.md). The setup's time target was missed and
-   the old guide stays (D231). **S02 follows once #129's deploy on `main` is green, then S03.** T02's
-   cap is 12 hours (D234).
+   the old guide stays (D231). T02's cap is 12 hours (D234).
+6. **S02's work on the live site is done** (2026-12-17): it deploys with a Workers Editor token (run
+   50162059161), and again after the old token was deleted (run 50164512915, green at 4:51pm EST).
+   Its record's PR is still to merge. **The old token can no longer be rolled**: if the first deploy
+   with a changed web file is refused for a permission, Terry changes the same token to Workers,
+   Admin (D224).
+7. **S03, the cleanup, runs**: nothing is deleted until the architect has answered its checked list.
 
-**While it runs, the architect** reviews and merges its PRs, starts `deploy.yml` on `main` for S02
-when the dev lead says so, merges nothing else while S02 runs, and settles S03's cleanup list. A
-branch whose work is not on `main` goes to Terry.
+**While it runs, the architect** reviews and merges its PRs and settles S03's cleanup list. A branch
+whose work is not on `main` goes to Terry.
 
 ## Start here
 

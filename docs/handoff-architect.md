@@ -406,8 +406,6 @@ If a line here is stale, `docs/decisions.md` and `git log` are right.
 - **A watch whose only send failed reads `sent`** (D103): for the architect to decide in v0.7.
 - **D83:** for v0.7, Terry's call on caching the API's per-user responses in the browser only, and
   whether a CDN is worth it for anything not per user.
-- **A stale branch on GitHub**, `claude/e0.4-t01-s02-cleanups-wip`, superseded by PR #38: deleting
-  it waits on Terry's word.
 - **The probe's and the checker's searches are for January 2028** (`crates/README.md`): they MUST
   move to a later month before their sailings have sailed.
 

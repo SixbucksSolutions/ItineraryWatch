@@ -14,8 +14,8 @@ cited by number, never on a single read or on memory.
 ## v0.1, on Cloudflare: history
 
 **v0.1 was aborted in its T04 (D36), and its verdict for Cloudflare Workers was not finished.** Its
-draft is kept, unmerged, on the branch `claude/e0.1-t04-s01-verdict-demo` (D36). Its runs are
-recorded in [docs/runs/v0.1-plain-fetch.md](runs/v0.1-plain-fetch.md) and
+draft is kept as history in [docs/runs/v0.1-reach-draft.md](runs/v0.1-reach-draft.md) (D235). Its
+runs are recorded in [docs/runs/v0.1-plain-fetch.md](runs/v0.1-plain-fetch.md) and
 [docs/runs/v0.1-browser-rendering.md](runs/v0.1-browser-rendering.md), and its findings led to the
 move to AWS (D34). This file records the verdict on AWS.
 
