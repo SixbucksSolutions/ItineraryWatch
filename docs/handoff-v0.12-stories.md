@@ -81,6 +81,9 @@ Each item is agreed unless it says otherwise; the split into stories is yours.
    is released, a story SHOULD upgrade to it and add `svelte-check`**, before the pages are rebuilt,
    so that their scripts are type-checked from the start. Look up whether it is out when you lay the
    stories out.
+10. **CI lints neither the workflows nor the shell scripts**, though D30 chose `actionlint` and
+    `shellcheck` for them. **A small story SHOULD add it** (D235), from the job saved in
+    [research/workflow-linters.md](research/workflow-linters.md).
 
 ## Questions for Terry
 

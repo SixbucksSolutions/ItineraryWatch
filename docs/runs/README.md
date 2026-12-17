@@ -53,6 +53,8 @@ This folder holds the records of the runs:
   Celebrity's site (E0.3-T03-S01, [docs/epics/v0.3.md](../epics/v0.3.md)).
 - [`v0.2-probe.md`](v0.2-probe.md): the probe Lambda function on AWS, `itinerarywatch-probe`, which
   reads both lines with plain requests (E0.2-T04-S01, [docs/epics/v0.2.md](../epics/v0.2.md)).
+- [`v0.1-reach-draft.md`](v0.1-reach-draft.md): the unfinished verdict of v0.1's T04 on reading the
+  lines from a Cloudflare Worker, kept as history only (D36, D235).
 - [`v0.1-plain-fetch.md`](v0.1-plain-fetch.md) and
   [`v0.1-browser-rendering.md`](v0.1-browser-rendering.md): v0.1's runs of the probe routes on the
   Cloudflare Worker ([docs/epics/v0.1.md](../epics/v0.1.md)), kept as history. That Worker and its

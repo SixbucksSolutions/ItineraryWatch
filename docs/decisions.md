@@ -636,6 +636,7 @@ ItineraryWatch to AWS and D35 made its backend Rust.
   backend's. **T04's unfinished work is kept, unmerged, on three branches for reference:**
   `claude/e0.1-t04-s01-verdict-demo` (the verdict draft, `docs/reach.md`, and the demo page),
   `claude/e0.1-t04-s02-typescript-7` (PR #18) and `claude/e0.1-t04-s03-more-linters`.
+  **(Replaced by D235: the useful parts are in `docs/`, and the three branches are deleted.)**
 - **v0.1's Worker stayed deployed until v0.2 took it down**: its code left the repository with
   E0.2-T02-S03 (PR #21), and on 2026-11-29 Terry deleted the Worker, revoked its token and deleted
   the repository secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `PROBE_KEY`. The
@@ -5015,3 +5016,19 @@ word to raise it if the turn would run late. The amounts are the architect's.
   so the clock ran for about 3.2 hours with no agent working. It MUST sit in Needs Terry for such a
   wait, and the keeper is asked to move it there now. D232's 8 hours would have been enough.
 - **T02's cap is 12 hours, and the epic's 20.75**: T01's 3.75, T02's 12, and D107's 5.
+
+## D235: Four old branches are deleted, the useful parts of two saved first
+
+**Terry, 2026-12-17**: "Save, then delete", on the four branches whose work never reached `main`,
+which v0.11's cleanup (E0.11-T02-S03) brought to them with the architect's advice on each.
+
+| Branch | What it held | What is kept |
+| --- | --- | --- |
+| `claude/e0.1-t04-s01-verdict-demo` (dea7fb1) | v0.1's draft verdict on Cloudflare Workers, and a demo page for a Worker that is gone | The draft, as history: [runs/v0.1-reach-draft.md](runs/v0.1-reach-draft.md) |
+| `claude/e0.1-t04-s03-more-linters` (ce38c9e) | Linting of workflows, shell scripts and Markdown in CI | The first two, whose job never came another way: [research/workflow-linters.md](research/workflow-linters.md) |
+| `claude/e0.1-t04-s02-typescript-7` (70b7e1d) | TypeScript 7 and its linters for the old `backend/` | Nothing. OBE: `backend/` is gone, and `web/` got its own. GitHub keeps the commits with PR #18 |
+| `claude/e0.4-t01-s02-cleanups-wip` (a52f1d1) | An early state of PR #38 | Nothing. OBE: PR #38 replaced and corrected it |
+
+- **This replaces D36's "kept, unmerged, on three branches".**
+- **The branches MUST NOT be deleted before this is on `main`.**
+- **v0.12 SHOULD take up the linting job**, which D30 asked for; it is in v0.12's notes.
