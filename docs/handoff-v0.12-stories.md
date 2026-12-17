@@ -8,27 +8,30 @@ RFC 2119 keywords; the capitals are load-bearing.
 > Where this file and those or [decisions.md](decisions.md) disagree, they win, and the
 > disagreement is a bug to fix here.
 >
-> **Update, 2026-12-16 (D215): v0.12 waits for v0.11.** v0.10 is accepted (D217), v0.11
-> "Loose ends" (card #114, D206) comes next, and this file is followed after that. **An
-> architect MUST NOT start "Start here" below until v0.11 is done or Terry says otherwise.**
+> **Update, 2026-12-17 at about 5:35pm EST: v0.11 is accepted and closed (D237), so this file is
+> the next work.** Terry asked for it to be brought up to date before their `/clear`. **v0.12 is
+> laid out with Terry; no turn starts until Terry says so.** What v0.11 left for v0.12 is items 9
+> to 12 of "What v0.12 holds".
 
 ## Start here
 
 1. **Pull `main`, and tell the keeper in one line with `SendMessage`** that the architect is back and
    is laying out v0.12 (`local_8e090051-42dd-4388-a7c6-07d5e1447fb2`, D78).
-2. **Read D207 to D213 in [decisions.md](decisions.md)**: the epic, the mock, Terry's walk through it,
-   acting as another user, and the chosen look.
+2. **Read D207 to D214 in [decisions.md](decisions.md)**: the epic, the mock, Terry's walk through it,
+   acting as another user, and the chosen look. **Then D222 to D237**, for how v0.11 ran and what it
+   left: above all D224, D230, D233, D234 and D235.
 3. **Open the mock and its notes** ("The mock", below), and read the web app as it is:
    `web/README.md`, `web/src/app.css`, `web/src/App.svelte`, `web/src/router.ts` and
    `web/src/pages/`.
 4. **Settle "Questions for Terry", below, one at a time.**
-5. **Write `docs/epics/v0.12.md`**, in the shape of [docs/epics/v0.10.md](epics/v0.10.md): what it
+5. **Write `docs/epics/v0.12.md`**, in the shape of [docs/epics/v0.11.md](epics/v0.11.md): what it
    delivers, its demo, the rules for every story, the design calls, what Terry provides, the stories
    in turns, and one `agentspace-plan` block. Caps follow D107, and every story is under 3 hours
    (D20). Record the proposal as a D-number, push it, and ask Terry to approve it.
 6. **Only when Terry approves it**: record that, then ask the keeper to put the description and the
    plan block on epic card #115 and to make the story cards, as D149 did for v0.9. Where the epic
-   card goes follows Terry's answer to question 1. **No turn starts until Terry says so** (D149).
+   card is #115, in Backlog, and only Terry moves a card out of Backlog. **No turn starts until Terry
+   says so** (D149).
 
 **Terry wants one question or one step a turn.** They asked for the cards to be laid out; that is
 not approval to build.
@@ -77,13 +80,23 @@ Each item is agreed unless it says otherwise; the split into stories is yours.
 7. **The privacy policy** (D212): that admins can act as you. It MUST ship with the feature or before
    it, with its effective date changed.
 8. **The daily emails are not in the mock.** Whether they get the new look is question 3.
-9. **The web app stays on Svelte; Preact was weighed and not chosen** (D233). **Once TypeScript 7.1
-   is released, a story SHOULD upgrade to it and add `svelte-check`**, before the pages are rebuilt,
-   so that their scripts are type-checked from the start. Look up whether it is out when you lay the
-   stories out.
+9. **The web app stays on Svelte; Preact was weighed and not chosen** (D233). **TypeScript 7.1 is
+   out**: npm's `latest` read 7.1.2 at 5:32pm EST on 2026-12-17, and `svelte-check` 4.8.1 accepts
+   `^7.1.0`. **So an early story SHOULD upgrade the web app to it and add `svelte-check` to its
+   checks**, before the pages are rebuilt, so that their scripts are type-checked from the start.
+   Neither has been tried here; read both again when you lay the stories out.
 10. **CI lints neither the workflows nor the shell scripts**, though D30 chose `actionlint` and
     `shellcheck` for them. **A small story SHOULD add it** (D235), from the job saved in
     [research/workflow-linters.md](research/workflow-linters.md).
+11. **v0.12's first deploy that changes a web file is the live token's last test** (D224, the record
+    in [runs/v0.11-loose-ends.md](runs/v0.11-loose-ends.md)). The live site's token holds Workers
+    Editor, and no deploy with it has yet sent a changed file. **If that deploy is refused for a
+    permission, Terry changes the same token to Workers Admin and it is run again**; the site stays
+    up meanwhile, since the old version keeps serving. The epic SHOULD say which story's merge is
+    that deploy, and its dev lead SHOULD tell the architect to watch it.
+12. **Not for v0.12 unless Terry asks**: a finished teardown deleting the owner's own Cloudflare
+    token (D230), and the setup's time target (D231). Both are on the roadmap's later list or in the
+    record.
 
 ## Questions for Terry
 
@@ -98,8 +111,25 @@ In this order, one a turn, each with your recommendation:
 5. **The demo.** The architect's leaning: Terry opens the real app on a 27-inch 1440p screen, goes
    from home to a changed sailing and back, and acts as a second user to add a watch.
 
+## What v0.11 taught, for v0.12's turns
+
+- **Wait for the keeper's own GO-AHEAD before starting a dev lead** (D222). A relayed "the lease is
+  ready" is not one; read the keeper's words.
+- **While a turn waits on Terry, its In Progress card MUST go to Needs Terry** (D107): on
+  2026-12-17 the architect missed it, and the clock ran 3.2 hours with nobody working (D234).
+- **During a change to the live site, push nothing to `main`** unless it is part of that change: a
+  push of the architect's made Terry wait at Cloudflare's page (D234).
+- **Caps**: D107's formula under-priced T02, whose walk waited almost two hours on one run. Raise a
+  cap when Terry asks or a turn will run late, and record it (D232, D234).
+- **A subagent's brief MUST say**: delete scratch by exact path only (D227), and never call the EC2
+  metadata service.
+
 ## The host
 
-- **The host is up again since about 12:45pm EST on 2026-12-16.** The architect's `s` lease runs to
-  12:44pm EST on 2026-12-17; ask the keeper to renew it before then if it is still needed.
-- **The mock's source is on the host's disk only.** The published page is its other copy.
+- **The host is size `m`** since 7:53am EST on 2026-12-17. The architect's `s` lease runs to 7:56am
+  EST on 2026-12-18; ask the keeper to renew it if it is still needed, or to release it when the day
+  ends. T02's plan lease was asked to be released on 2026-12-17.
+- **The host holds only `main` and the main checkout** (D235): no other worktree or branch, here or
+  on GitHub. `/home/ubuntu/.cache/` holds this project's mock and Clerk schema only.
+- **The mock's source is on the host's disk only**, 939 files, checked at 5:32pm EST on 2026-12-17.
+  The published page is its other copy. **It MUST NOT be deleted.**
