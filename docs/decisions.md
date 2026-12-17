@@ -5115,3 +5115,6 @@ plan block as D239 proposed them, with every design call in it.
 - **No turn starts until Terry says so.** T01's dev lead starts only on the keeper's own GO-AHEAD on
   T01's plan lease (D222), and its milestone is added, and its card moved to In Progress, only once
   the dev lead is running and its model and effort are checked (D94).
+- **v0.12's cards** are epic card #115, carrying the epic's description and plan block, and story
+  cards #123 to #134 in Ready For Work: T01 #123, T02 #124 to #128, T03 #129 to #133, T04 #134. The
+  `v0.12` milestone counts #123 to #134.
