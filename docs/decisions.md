@@ -5179,3 +5179,21 @@ each accepted. Terry MAY overrule any of them.
 components, so **PR #133's merge is the live token's last test** (D224, the epic's design calls),
 not E0.12-T02-S02's. The architect chose to keep the fix over a cast that would have left `dist/`
 unchanged and the two pages unchecked.
+
+## D244: Workers Editor deploys a changed web file; the live token stays as it is
+
+**The architect, 2026-12-17**, on the deploy of PR #133's merge (9fd5d53, E0.12-T01-S01), the live
+token's last test (D224, D243).
+
+- **The deploy was green at 6:31pm EST**, run 50182422492: both jobs succeeded, and the web job's
+  log ends "The web app was deployed." **The live site then served a new script**,
+  `assets/index-CL0pDTXP.js`, 96,043 bytes, answering 200 with its immutable cache rule. The build
+  changed the app's script, as PR #133 showed with `instance.example.json`, so a file was uploaded
+  with the live site's Workers Editor token.
+- **So Workers Editor is enough for the live site's deploy**, assets' upload included, although
+  Cloudflare's API reference lists only Workers Admin and the Legacy `Workers Scripts Write` for
+  starting it. **D224's fallback is not needed**, and the token is not changed.
+- **Still not shown**: that Editor can attach a custom domain not yet attached, or create a Worker,
+  which Cloudflare's own page says it cannot. A new instance's token keeps Workers Admin.
+- **`web/README.md`'s "What those runs do not show" is out of date**; E0.12-T02-S02, which already
+  changes that file's neighbours, MUST bring it up to date and cite this record.
