@@ -77,6 +77,10 @@ Each item is agreed unless it says otherwise; the split into stories is yours.
 7. **The privacy policy** (D212): that admins can act as you. It MUST ship with the feature or before
    it, with its effective date changed.
 8. **The daily emails are not in the mock.** Whether they get the new look is question 3.
+9. **The web app stays on Svelte; Preact was weighed and not chosen** (D233). **Once TypeScript 7.1
+   is released, a story SHOULD upgrade to it and add `svelte-check`**, before the pages are rebuilt,
+   so that their scripts are type-checked from the start. Look up whether it is out when you lay the
+   stories out.
 
 ## Questions for Terry
 

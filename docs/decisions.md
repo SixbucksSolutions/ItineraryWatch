@@ -4988,3 +4988,18 @@ gonna run late". The amounts are the architect's.
 - **T02's cap is 8 hours**, to about 4:19pm EST if its clock never pauses. **The epic's is 16.75**:
   T01's 3.75, T02's 8, and the 5 hours of D107 for what Terry provides and the demo.
 - **The plan block and the leases are unchanged**: T02's plan lease runs until 7:56pm EST.
+
+## D233: The web app stays on Svelte, and gets `svelte-check` once TypeScript 7.1 is out
+
+**Terry, 2026-12-17**: "stay on Svelte, add it to v0.12's notes", on Preact, an alternative they had
+just heard of and wanted weighed. The suggestion came through swimcoach's architect.
+
+- **What spoke for Preact**: TypeScript checks its TSX files by itself, where a `.svelte` component's
+  script goes unchecked here, since `svelte-check` did not support TypeScript 7.0 when v0.8 was laid
+  out.
+- **What decided it**: the gap is small, as a component holds markup and wiring only and its logic is
+  in checked `.ts` modules; the nine components are 598 lines, and a move would rewrite them all; and
+  the gap is about to close. **`svelte-check` 4.8.1 accepts TypeScript `^7.1.0`**, and npm's newest
+  7.1 was the release candidate 7.1.1-rc, both read from npm's registry on 2026-12-17.
+- **v0.12 SHOULD add `svelte-check` to the web app's checks** once TypeScript 7.1 is released, with
+  the upgrade it needs. It has not been tried here.
