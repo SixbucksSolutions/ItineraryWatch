@@ -4,7 +4,9 @@ RFC 2119 keywords; the capitals are load-bearing. The step ends by saying what t
 Cloudflare token the owner made. **Where the `data-table` step kept the table for its items in
 this run, the teardown is not done**, and the `--delete-data` run to come asks for a token again
 (its `check` step, D223, 4): the step says in one line to keep the token, or roll it, until that
-run is done, then delete it. **Otherwise the line is what it was**: delete it now.
+run is done, then delete it. **Otherwise the line says to delete it once the teardown is done**,
+not "now" (D226): the `clerk-application` step runs after this one, and a run that fails there
+asks for the token again.
 
 - **A whole teardown** with a kept table, with an empty one, and with `--delete-data` on a full
   one says the right line, once, and never the other.
@@ -51,6 +53,13 @@ def test_the_two_words_differ_and_the_kept_one_gives_both_halves_in_one_line() -
     assert "--delete-data" not in LAST_WORD
 
 
+def test_the_plain_word_says_once_the_teardown_is_done_and_never_now() -> None:
+    """D226: the `clerk-application` step runs after `tokens`, so "now" would be too early."""
+    assert LAST_WORD.startswith("Once the teardown is done, you MUST delete the Cloudflare token")
+    assert " now" not in LAST_WORD.lower()
+    assert " now" not in KEPT_LAST_WORD.lower()
+
+
 def test_a_whole_teardown_that_keeps_the_table_says_to_keep_the_token(tmp_path: Path) -> None:
     """The table holds items: the line says keep it, once, and never the plain one."""
     instance = whole_instance()
@@ -61,7 +70,7 @@ def test_a_whole_teardown_that_keeps_the_table_says_to_keep_the_token(tmp_path: 
     assert _said(run) == (0, 1)
 
 
-def test_the_run_after_a_kept_table_says_to_delete_the_token_now(tmp_path: Path) -> None:
+def test_the_run_after_a_kept_table_says_to_delete_the_token(tmp_path: Path) -> None:
     """The first run keeps the token; the `--delete-data` run, which is done, says delete it."""
     instance = whole_instance()
     instance.aws.table = FakeTable(items=7)
@@ -73,7 +82,7 @@ def test_the_run_after_a_kept_table_says_to_delete_the_token_now(tmp_path: Path)
 
 
 def test_a_whole_teardown_with_an_empty_table_says_to_delete_the_token(tmp_path: Path) -> None:
-    """No table is kept: the line is the one it always was, once."""
+    """No table is kept: the step says the plain line, once."""
     instance = whole_instance()
     set_up(tmp_path, instance)
     run = teardown(tmp_path, instance)
@@ -132,6 +141,7 @@ def test_the_plan_says_both_words_since_it_cannot_know_the_tables_items(tmp_path
     instance = whole_instance()
     plan = TOKENS.plan(instance.context(tmp_path))
     (line,) = [each for each in plan if "Cloudflare token made for the command" in each]
+    assert "once the teardown is done" in line
     assert "MUST delete" in line
     assert "--delete-data" in line
     assert "kept, or rolled" in line

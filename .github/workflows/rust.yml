@@ -30,10 +30,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # DynamoDB Local, for the store crate's tests (E0.4-T02-S01). It is pinned to an exact tag, and
-    # it is the only DynamoDB a test reaches: no AWS credential or account is involved.
+    # it is the only DynamoDB a test reaches: no AWS credential or account is involved. It comes from
+    # Amazon's public registry, which needs neither, because Docker Hub refused GitHub's runners on
+    # 2026-12-16 (D226).
     services:
       dynamodb:
-        image: amazon/dynamodb-local:3.3.2
+        image: public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local:3.3.2
         ports: ["8000:8000"]
     defaults:
       run:
