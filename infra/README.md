@@ -8,7 +8,8 @@ below; D147 6). Terry's instance is deployed into the Sixbucks Solutions AWS acc
 agentspace shares (D46). **A new instance is set up from [docs/setup.md](../docs/setup.md)**, the
 setup guide, with the setup command ("The setup command (E0.10)", below), from fresh accounts to
 the first scheduled check and the teardown; [docs/setup-by-hand.md](../docs/setup-by-hand.md) is
-the step-by-step guide it replaces (E0.9-T03-S02), kept until the command's walk (D161).
+the step-by-step guide it replaces (E0.9-T03-S02), which stays, since the command's time target was
+missed in both walks (D161, D216).
 
 ## What is here
 

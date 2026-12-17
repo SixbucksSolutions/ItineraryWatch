@@ -31,8 +31,8 @@ his family. **[docs/setup.md](docs/setup.md) sets up a new instance with one com
 `uv run itinerarywatch setup`, from a few values and the owner's own AWS, Cloudflare, Clerk and
 GitHub sign-ins, after a few steps by hand that it lists, with what each account costs; and
 `uv run itinerarywatch teardown` tears it down. The command is proved on Terry's accounts only
-(D171). [docs/setup-by-hand.md](docs/setup-by-hand.md), the step-by-step guide it replaces, is
-kept until its walk proves it.
+(D171). [docs/setup-by-hand.md](docs/setup-by-hand.md), the step-by-step guide it replaces, stays, since
+the command's time target was missed in both walks (D216).
 
 ## Where it stands
 

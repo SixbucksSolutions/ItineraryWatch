@@ -26,7 +26,8 @@ to tear the instance down.
   or a message**: account ids, ARNs, tokens and email addresses (D92). The fork is public, so its
   commits and its Actions logs are too.
 - **[`docs/setup-by-hand.md`](setup-by-hand.md) is the step-by-step guide the command replaces**,
-  kept until E0.10-T04's walk proves the command (D161). **[`infra/README.md`](../infra/README.md)
+  kept, since the command's time target was missed in both walks (D161, D216;
+  [docs/runs/v0.11-loose-ends.md](runs/v0.11-loose-ends.md)). **[`infra/README.md`](../infra/README.md)
   says why each piece is built as it is**, and its "The setup command (E0.10)" what each stage
   does in detail.
 
