@@ -927,8 +927,10 @@ Waitlist, Invite-only and Open, with Invite-only shown selected once chosen.
    JSON type. The API reads the address from `email`, and makes a caller an admin only when `admin`
    is the JSON value `true`.
 2. **On the Account Portal page, Redirects tab, set the three fallbacks**, after sign-up, after
-   sign-in and after a logo click, **to the web app's address, `https://example.com/`** (D120 9):
-   an invitation opens the Account Portal with no redirect of its own, and lands here.
+   sign-in and after a logo click, **to the web app's address, `example.com/`** (D120 9). **Each box
+   already shows `https://` in front, and refuses an address that starts with it**, with Clerk's
+   words: "Please enter the After sign-up fallback without 'https://' at the beginning". An
+   invitation opens the Account Portal with no redirect of its own, and lands here.
 3. **On the API keys page, read the four values**: Developer, then API keys, then **View Clerk
    API keys**. **Enable API keys MUST NOT be chosen**: that page of the same name is Clerk's
    product for an application's own users' keys, which ItineraryWatch does not use
