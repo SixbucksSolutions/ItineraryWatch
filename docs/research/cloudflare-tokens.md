@@ -46,9 +46,13 @@ Each showed `is_selectable` true but `Account API Tokens Write`, which showed fa
 
 ## What is not settled
 
-- **Deploying a Worker with Workers Editor**, which E0.11-T02-S02 shows. **Creating, deploying and
-  deleting a Worker with Workers Admin is settled** by E0.11-T02-S01's walk
-  ([docs/runs/v0.11-loose-ends.md](../runs/v0.11-loose-ends.md)).
+- **Whether Workers Editor can send a changed web file, or attach a custom domain that is not
+  attached yet.** **Deploying an existing Worker with Workers Editor is settled** by
+  E0.11-T02-S02: a green deploy of Terry's live site on 2026-12-17, whose call that starts the
+  assets' upload Cloudflare's API reference does not list for Editor, yet accepted it; the
+  commit had been deployed before, so no new file was sent
+  ([docs/runs/v0.11-loose-ends.md](../runs/v0.11-loose-ends.md)). **Creating, deploying and
+  deleting a Worker with Workers Admin is settled** by E0.11-T02-S01's walk, in the same record.
 - **What `include_expired` changes** for an account's tokens.
 - **An account member with fewer rights than Terry's**: Cloudflare says a member can only grant
   what they hold. The command is best effort, for Terry's accounts (D171).

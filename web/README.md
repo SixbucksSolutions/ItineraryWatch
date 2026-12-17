@@ -440,12 +440,17 @@ minted once by the setup command's `cloudflare` stage (D120 3, D168, D220), or m
 | Account | A new instance's: Workers, Admin (`Workers Admin`) | The instance's account | Creating the Worker, uploading it and its assets, setting its `workers.dev` and preview addresses, attaching its custom domain, and deleting it in the teardown (D190) |
 | Zone | Workers Routes, Edit (`Workers Routes Write`) | The instance's zone | Attaching the custom domain, which is a route in the zone |
 
-**Terry's live site's token is to hold Workers, Editor (`Workers Editor`) in place of Workers,
-Admin**, with the same Workers Routes, Edit, since its Worker exists and nothing tears it down
-(D218). **What is proved, and what is not yet:**
+**Terry's live site's token holds Workers, Editor (`Workers Editor`) in place of Workers, Admin**,
+with the same Workers Routes, Edit, since its Worker exists and nothing tears it down (D218): a new
+Account API token, on the entire account and the live site's zone, with no expiry, which
+deployed the live site on 2026-12-17 (E0.11-T02-S02,
+[docs/runs/v0.11-loose-ends.md](../docs/runs/v0.11-loose-ends.md)). **What is proved, and what is
+not:**
 
 - **The Legacy "Workers Scripts", Edit (`Workers Scripts Write`)**, with Workers Routes, Edit, is
-  what every deploy up to 2026-12-16 was made with. The setup command no longer makes it.
+  what every deploy up to the one that ended at 3:56pm EST on 2026-12-17 was made with. The setup
+  command no longer makes it, and the live site's old token, which held it, was deleted on
+  2026-12-17, after a green deploy with the new one.
 - **Workers Admin was seen to create, deploy and delete a Worker**, in E0.11-T02-S01's walk on
   2026-12-17 ([docs/runs/v0.11-loose-ends.md](../docs/runs/v0.11-loose-ends.md)), with the token
   the setup command made: the first deploy, which creates the Worker, uploads its assets and
@@ -453,10 +458,22 @@ Admin**, with the same Workers Routes, Edit, since its Worker exists and nothing
   and the teardown's `dns-and-worker` step deleted the Worker, after which the Workers list showed
   it gone and the zone held no DNS record. **That is one walk, on a new Worker in a new fork**, and
   it shows nothing of Workers Editor.
-- **Workers Editor has not yet deployed the live site: E0.11-T02-S02 is still to prove it.** Until
-  then the live site's token keeps the Legacy permission. **Cloudflare's pages disagree about it**:
-  its Workers pages say that Editor deploys an existing Worker, and its API reference does not list
-  Editor for the call that starts the assets' upload (below), which this deploy makes.
+- **Workers Editor was seen to deploy the live site's existing Worker**, on 2026-12-17: a
+  `workflow_dispatch` run of `deploy.yml` on `main`, with both jobs green, the log ending "The web
+  app was deployed.", the home page answering 200 and the API 401. **That settles Cloudflare's
+  disagreement about the call that starts the assets' upload** (below): its Workers pages say that
+  Editor deploys an existing Worker, and its API reference lists only Workers Admin and the Legacy
+  `Workers Scripts Write` for that call, yet it accepted Editor. **Why that run reached the call**:
+  in wrangler 4.171.0's published code (the npm package whose hash is in `package-lock.json`,
+  `wrangler-dist/cli.js`, function `syncAssets`), a deploy with assets that is no dry run always
+  makes the call first, with the manifest, and learns only from its answer whether any file is
+  wanted; a refusal fails the deploy. This is from wrangler's code, read for this story, and from
+  the run; no agent ran wrangler.
+- **What that run does not show.** The commit had been deployed already with the old token, so the
+  web app's files were most likely unchanged, and **no new file was sent with this token**: the
+  files themselves go with the upload session's own token, and whether Editor can start a session
+  that wants a changed file is shown by the first deploy with a changed web file. **Nor does it show
+  that Editor can attach a custom domain that is not attached yet**: the live site's was.
 
 Each comes from these pages of Cloudflare's documentation, read on 2026-12-16:
 
@@ -476,7 +493,8 @@ Each comes from these pages of Cloudflare's documentation, read on 2026-12-16:
     <https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/update/>.
   - Starting the assets' upload,
     `POST /accounts/{account_id}/workers/scripts/{script_name}/assets-upload-session`:
-    **`Workers Admin`, and not `Workers Editor`**:
+    **`Workers Admin` and the Legacy `Workers Scripts Write`, and not `Workers Editor`**, which a deploy
+    made with Workers Editor passed all the same on 2026-12-17 (above):
     <https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/assets/subresources/upload/methods/create/>.
     The files themselves are then sent with the session's own token, for which the
     reference lists no permission:
