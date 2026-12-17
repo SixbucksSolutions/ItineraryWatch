@@ -5088,8 +5088,8 @@ recommendation unless it says otherwise.
 - **ESLint stays out of v0.12, in a Blocked card of its own.** D29's card #12 tracked "TypeScript
   7.1 and ESLint"; its first half is now T01's. On 2026-12-17 `typescript-eslint` 8.76.0, published
   that morning, still required TypeScript `>=4.8.4 <6.1.0`, and `eslint-plugin-svelte` needs its
-  parser for a component's TypeScript. The keeper is asked to narrow #12 to ESLint, or to make a new
-  card if #12 is gone.
+  parser for a component's TypeScript. **The card is #122**, "Add ESLint back beside oxlint (D29)",
+  in Blocked, made by the keeper on 2026-12-17: #12 had been archived as OBE on 2026-11-30.
 
 ## D239: v0.12's epic is proposed
 
