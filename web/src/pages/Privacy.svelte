@@ -3,9 +3,8 @@
 <script lang="ts">
   import type { PageProps } from "../pages.ts";
 
-  // The page shows nothing from its props, but `pages.ts` gives every page the same ones, and a
-  // caller MAY give none, as Admin.svelte does.
-  const { context: _context }: Partial<PageProps> = $props();
+  // The page shows nothing from its props, but `pages.ts` gives every page the same ones.
+  const { context: _context }: PageProps = $props();
 </script>
 
 <h1>Privacy policy</h1>

@@ -110,12 +110,13 @@ a finding in any of them MUST fail it (D30).
 | `npm run check:worker` | `wrangler deploy --dry-run --config wrangler.generated.json`: reads the configuration the build wrote and `dist/`, and stops before any call to Cloudflare's account |
 | `npm run check` | All of the above, in that order |
 
-- **TypeScript 7 support in svelte-check is labelled experimental upstream**, and its results MAY
+- **TypeScript 7 support in svelte-check is labelled experimental upstream**, and its results can
   differ from TypeScript 5's and 6's. It checks `.svelte` files through a content mapper,
   `@sveltejs/ts-content-mapper`, which is why `tsconfig.svelte.json` exists: `contentMappers` in
   `tsconfig.json` makes plain `tsc` fail with TS18068, since it wants `--runExternalCode`.
   `tsconfig.svelte.json` extends `tsconfig.json`, adds the components and the mapper, and so keeps
-  every `.ts` file `npm run typecheck` checks.
+  every file `tsconfig.json` checks but `src/svelte-ambient.d.ts`. The scripts are `tsc`'s alone,
+  through `scripts/tsconfig.json`.
 - **`src/svelte-ambient.d.ts` exists because svelte-check 4.8.1 blanks Svelte's own `*.svelte`
   declaration in `node_modules` on every run** (`removeSvelteAmbientDeclarations`, so that a missing
   component is an error). Without the file, `tsc` and oxlint would fail on every `.svelte` import
