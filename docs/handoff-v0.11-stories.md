@@ -27,7 +27,8 @@ RFC 2119 keywords; the capitals are load-bearing.
    pasted as it was it failed.
 2. **Done, 2026-12-17: AWS raised the limit**, approved by an email Terry had by 7:51am EST, and the
    account itself then read 1000.
-3. **Terry says to start T02.**
+3. **Done, 2026-12-17 at about 7:53am EST: Terry said to start T02**, "gooooooooo!". **An architect
+   session that reads this after the restart does step 4.4 once the keeper gives its go-ahead.**
 4. **The leases, in the order agreed with the keeper on 2026-12-16** (D80), since it expects T02's
    plan to need size `m`, which is refused while the architect's `s` lease is live:
    1. The architect brings this file up to date, pushes it, and ends its turn.
