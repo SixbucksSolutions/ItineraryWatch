@@ -109,18 +109,25 @@ def test_the_instance_is_read_in_the_aws_and_web_jobs_env_alone() -> None:
 
 
 @pytest.mark.parametrize(
-    ("workflow", "command"),
+    ("workflow", "commands"),
     [
-        ("web.yml", "npm run build"),
-        ("infra.yml", 'npx --yes "aws-cdk@${CDK_CLI_VERSION}" synth'),
+        # svelte-check loads vite.config.ts as its Svelte config, which reads the instance
+        # (E0.12-T01-S01).
+        ("web.yml", ("npm run check:svelte", "npm run build")),
+        ("infra.yml", ('npx --yes "aws-cdk@${CDK_CLI_VERSION}" synth',)),
     ],
 )
-def test_the_checks_build_with_the_example_instance(workflow: str, command: str) -> None:
-    """A pull request's build and synth read `instance.example.json`, never the variable."""
+def test_the_checks_build_with_the_example_instance(
+    workflow: str, commands: tuple[str, ...]
+) -> None:
+    """A pull request's checks, build and synth read `instance.example.json`, never the variable."""
     text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
     example = 'ITINERARYWATCH_INSTANCE="$(< ../instance.example.json)"'
-    assert f"run: {example} {command}\n" in text
-    assert text.count("ITINERARYWATCH_INSTANCE=") == 1
+    for command in commands:
+        assert f"run: {example} {command}\n" in text, command
+    assert text.count("ITINERARYWATCH_INSTANCE=") == len(commands)
+    assert text.count(example) == len(commands)
+    assert INSTANCE_VARIABLE not in text
 
 
 def test_the_deploy_reads_its_region_and_toolkit_from_the_instance_before_any_aws_step() -> None:
