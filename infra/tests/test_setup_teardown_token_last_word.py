@@ -70,7 +70,7 @@ def test_a_whole_teardown_that_keeps_the_table_says_to_keep_the_token(tmp_path: 
     assert _said(run) == (0, 1)
 
 
-def test_the_run_after_a_kept_table_says_to_delete_the_token_now(tmp_path: Path) -> None:
+def test_the_run_after_a_kept_table_says_to_delete_the_token(tmp_path: Path) -> None:
     """The first run keeps the token; the `--delete-data` run, which is done, says delete it."""
     instance = whole_instance()
     instance.aws.table = FakeTable(items=7)
@@ -82,7 +82,7 @@ def test_the_run_after_a_kept_table_says_to_delete_the_token_now(tmp_path: Path)
 
 
 def test_a_whole_teardown_with_an_empty_table_says_to_delete_the_token(tmp_path: Path) -> None:
-    """No table is kept: the line is the one it always was, once."""
+    """No table is kept: the step says the plain line, once."""
     instance = whole_instance()
     set_up(tmp_path, instance)
     run = teardown(tmp_path, instance)
