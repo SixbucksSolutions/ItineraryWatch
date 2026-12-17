@@ -7,8 +7,9 @@ This folder holds the records of the runs:
 - [`v0.11-loose-ends.md`](v0.11-loose-ends.md): the second walk of the setup command, on 2026-12-16
   and 2026-12-17: Terry setting a throwaway instance up and tearing it down, the demo's first point
   seen in full, the setup's time target missed again and the teardown's met as run, Workers Admin
-  seen to create, deploy and delete a Worker, and five wording gaps, with the live site's token and
-  the cleanup to be added (E0.11-T02-S01, [docs/epics/v0.11.md](../epics/v0.11.md)).
+  seen to create, deploy and delete a Worker, and five wording gaps; and the live site's token on
+  2026-12-17, Workers Editor seen to deploy Terry's live site twice and its old token deleted, with
+  the cleanup to be added (E0.11-T02-S01, E0.11-T02-S02, [docs/epics/v0.11.md](../epics/v0.11.md)).
 - [`v0.10-setup-in-one-command.md`](v0.10-setup-in-one-command.md): the walk of v0.10's setup in one
   command, from 2026-12-14 to 2026-12-16: Terry setting a throwaway instance up with `setup`,
   signing in as its admin, seeing its first watch and its first scheduled check, and removing it

@@ -440,12 +440,17 @@ minted once by the setup command's `cloudflare` stage (D120 3, D168, D220), or m
 | Account | A new instance's: Workers, Admin (`Workers Admin`) | The instance's account | Creating the Worker, uploading it and its assets, setting its `workers.dev` and preview addresses, attaching its custom domain, and deleting it in the teardown (D190) |
 | Zone | Workers Routes, Edit (`Workers Routes Write`) | The instance's zone | Attaching the custom domain, which is a route in the zone |
 
-**Terry's live site's token is to hold Workers, Editor (`Workers Editor`) in place of Workers,
-Admin**, with the same Workers Routes, Edit, since its Worker exists and nothing tears it down
-(D218). **What is proved, and what is not yet:**
+**Terry's live site's token holds Workers, Editor (`Workers Editor`) in place of Workers, Admin**,
+with the same Workers Routes, Edit, since its Worker exists and nothing tears it down (D218): a new
+Account API token, on the entire account and the live site's zone, with no expiry, which
+deployed the live site twice on 2026-12-17 (E0.11-T02-S02,
+[docs/runs/v0.11-loose-ends.md](../docs/runs/v0.11-loose-ends.md)). **What is proved, and what is
+not:**
 
 - **The Legacy "Workers Scripts", Edit (`Workers Scripts Write`)**, with Workers Routes, Edit, is
-  what every deploy up to 2026-12-16 was made with. The setup command no longer makes it.
+  what every deploy up to the one that ended at 3:56pm EST on 2026-12-17 was made with. The setup
+  command no longer makes it, and the live site's old token, which held it, was deleted on
+  2026-12-17, after a green deploy with the new one, and a second green deploy followed.
 - **Workers Admin was seen to create, deploy and delete a Worker**, in E0.11-T02-S01's walk on
   2026-12-17 ([docs/runs/v0.11-loose-ends.md](../docs/runs/v0.11-loose-ends.md)), with the token
   the setup command made: the first deploy, which creates the Worker, uploads its assets and
@@ -453,12 +458,29 @@ Admin**, with the same Workers Routes, Edit, since its Worker exists and nothing
   and the teardown's `dns-and-worker` step deleted the Worker, after which the Workers list showed
   it gone and the zone held no DNS record. **That is one walk, on a new Worker in a new fork**, and
   it shows nothing of Workers Editor.
-- **Workers Editor has not yet deployed the live site: E0.11-T02-S02 is still to prove it.** Until
-  then the live site's token keeps the Legacy permission. **Cloudflare's pages disagree about it**:
-  its Workers pages say that Editor deploys an existing Worker, and its API reference does not list
-  Editor for the call that starts the assets' upload (below), which this deploy makes.
+- **Workers Editor was seen to deploy the live site's existing Worker twice**, on 2026-12-17: two
+  `workflow_dispatch` runs of `deploy.yml` on `main`, of the same commit, the second after the old
+  token was deleted. Each had both jobs green and its log ending "The web app was deployed.", the
+  home page answering 200 and the API 401. **On those runs Cloudflare accepted Editor for the call
+  that starts the assets' upload, on which its own pages disagree** (below): its Workers pages say
+  that Editor deploys an existing Worker, and its API reference lists only Workers Admin and the
+  Legacy `Workers Scripts Write` for that call. **Why the runs reached it**: in wrangler 4.171.0's
+  published code (the npm package whose hash is in `package-lock.json`, `wrangler-dist/cli.js`,
+  function `syncAssets`), a deploy with assets that is no dry run always makes the
+  `assets-upload-session` call, with the manifest, **before it uploads anything**, and learns only
+  from its answer whether any file is wanted; a refusal fails the deploy. This is from wrangler's
+  code, read for this story, and from the runs; no agent ran wrangler.
+- **What those runs do not show.** The commit had been deployed already with the old token, and
+  both builds' logs (the 3:56pm and 4:36pm runs) list the same files, sizes and hashed names, so
+  most likely no file was sent with this token; the log does not say, since wrangler runs at
+  `warn`. **Whether a deploy with a changed web file passes with Editor is not shown until the
+  first one runs.** Nor is it shown that Editor can attach a custom domain that is not attached
+  yet, since the live site's was. **Editor cannot create a Worker**, as Cloudflare's page says
+  (below), so a new instance's token takes Workers, Admin, and so would the live site's if its
+  Worker were renamed or made again. If such a deploy is refused for a permission, D224's fallback
+  is to change the same token to Workers, Admin.
 
-Each comes from these pages of Cloudflare's documentation, read on 2026-12-16:
+Each permission in the table comes from these pages of Cloudflare's documentation, read on 2026-12-16:
 
 - **The roles**: Admin has "Full control over Workers, including creating, reading, updating,
   deploying, deleting, and renaming Workers when granted at the product scope"; Editor "Cannot
@@ -474,9 +496,14 @@ Each comes from these pages of Cloudflare's documentation, read on 2026-12-16:
   - Uploading the Worker,
     `PUT /accounts/{account_id}/workers/scripts/{script_name}`: `Workers Admin` or `Workers Editor`:
     <https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/update/>.
+    **That is a first deploy's call**: for a Worker that exists, wrangler 4.171.0 makes
+    `POST /accounts/{account_id}/workers/scripts/{script_name}/versions` and then
+    `POST /accounts/{account_id}/workers/scripts/{script_name}/deployments`, whose listed
+    permissions were not looked up here.
   - Starting the assets' upload,
     `POST /accounts/{account_id}/workers/scripts/{script_name}/assets-upload-session`:
-    **`Workers Admin`, and not `Workers Editor`**:
+    **`Workers Admin` and the Legacy `Workers Scripts Write`, and not `Workers Editor`**, which a deploy
+    made with Workers Editor passed all the same on 2026-12-17 (above):
     <https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/assets/subresources/upload/methods/create/>.
     The files themselves are then sent with the session's own token, for which the
     reference lists no permission:
@@ -533,7 +560,8 @@ the two permissions above; by hand, it is
 ([docs/setup.md](../docs/setup.md#13-cloudflare-an-account-and-the-domain), step 1):
 Cloudflare names a new account after its owner's address by default, and the name could reach the
 public log in a message from Cloudflare's API that wrangler prints, beyond what `redact` catches.
-Terry made his own instance's by hand on 2026-12-05.
+Terry made the live site's by hand on 2026-12-05, and its Workers token again on 2026-12-17
+(E0.11-T02-S02).
 
 ### A record already at the zone's apex
 

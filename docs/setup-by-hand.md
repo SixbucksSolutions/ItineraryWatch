@@ -825,7 +825,15 @@ permissions:
    **Workers, Admin was seen to create, deploy and delete a Worker** in E0.11-T02-S01's walk on
    2026-12-17, with the token the setup command made
    ([docs/runs/v0.11-loose-ends.md](runs/v0.11-loose-ends.md)); **a token made by hand with these
-   two permissions was not itself walked**.
+   two permissions was not itself walked**. **Terry's live site's token, which holds Workers,
+   Editor, deployed its existing Worker the same day** (E0.11-T02-S02); this guide's token takes
+   Admin. [`web/README.md`](../web/README.md#the-tokens-permissions-from-cloudflares-documentation)
+   says what that shows and does not show.
+   **What the form shows** (as Terry saw it on 2026-12-17): **both Workers and Workers Routes are
+   listed under Developer Platform**. **The Workers row offers four rights**, Metadata Read-only,
+   Content Read-only, Editor and Admin, and this guide takes Admin. **The box for Workers Routes
+   says Edit, and the review page says `Workers Routes Write`**: they are the same right, the
+   dashboard's name and the API's (as in section 4.3, where DNS, Edit reads `DNS Write`).
    **The "Edit Cloudflare Workers" template MUST NOT be used**, and **the token MUST NOT be given User
    Details Read or any DNS permission**
    ([`web/README.md`](../web/README.md#the-tokens-permissions-from-cloudflares-documentation)
