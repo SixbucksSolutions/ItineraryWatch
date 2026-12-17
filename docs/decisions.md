@@ -4959,3 +4959,20 @@ and which epic takes it is Terry's call.
 
 **D229's finding is confirmed**: the mistyped domain's `itinerarywatch-lookup` token was in
 Cloudflare's list, expired, and Terry deleted it by hand.
+
+## D231: v0.11's walk missed the setup target, met the teardown's, and the old guide stays
+
+**The architect, 2026-12-17**, on T02's dev lead's question; Terry MAY overrule it. D170's targets
+are under 30 minutes of the owner's active time for setup and under 10 for teardown.
+
+- **Setup took 33.3 active minutes as walked: missed**, where v0.10's walk took 47.8. Guide 1.1 is
+  counted at Terry's own word, "maybe five seconds", and not at the 8.9 minutes of the session's
+  timestamps.
+- **Two other ways of counting are in the record, and neither changes the verdict.** Without the
+  first watch (guide 4.4) it is 31.7; without the second tries at the two wording gaps too, 29.4. A
+  way of counting chosen after the result MUST NOT turn a miss into a pass, and some of the dev
+  lead's own commands made steps quicker than the guide alone would.
+- **Teardown took 7.7 active minutes: met**, with the setup's Cloudflare token kept for it. With a
+  new one made, it would have been about 9.4 to 11.2, and the record says so.
+- **So `docs/setup-by-hand.md` stays** (D161, D216, D228), and the citations of it with it. No
+  removal pull request is opened in v0.11.
