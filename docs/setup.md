@@ -64,22 +64,22 @@ account that already holds another instance's policies, stacks or table (D168).
 1. **In the AWS Organizations console of your organization's management account**: AWS accounts,
    then Add an AWS account, then Create an AWS account, with a name and a root email address that
    no other AWS account uses. **Expect** it listed as Active within a few minutes.
-2. **Configure an administrator profile for it**, with a name no profile on your computer has yet
-   (`aws configure list-profiles` lists them), such as `itinerarywatch-demo`: `aws configure set`
-   changes a profile that exists without asking. **Set the four names once, with your own values in
-   their place**, and the commands after them paste as they are: `$AwsProfile` is the new profile's
-   name, `$ManagementProfile` a profile whose credentials are in the management account,
-   `$NewAccountId` the new account's 12-digit id (the Organizations console lists it), and
-   `$AwsRegion` the Region the instance will run in. **Set them again in each new terminal**; the
-   commands of this section, of section 1.6 and of section 4.5 use them. **The examples for
-   `$ManagementProfile` and `$NewAccountId` are not real values, and MUST be replaced if you use the
-   role.** **`$AwsRegion` MUST be the Region you will give as `aws_region` in section 2.1**;
-   `eu-west-1` is only an example. `aws configure list-profiles` lists the profiles on your
-   computer; leave out the new one, which is listed too if you have run this step before. **If one
-   is left, and its credentials are in the management account, it is the management profile.** If
-   several are left, or you are not sure, `aws sts get-caller-identity --profile <name> --query
-   Account --output text` prints a profile's account: give the one whose account is the management
-   account. If none is, configure one first, such as with `aws login --profile <name>`. PowerShell:
+2. **Configure an administrator profile for it**, with a name no profile on your computer has yet,
+   such as `itinerarywatch-demo`: `aws configure set` changes a profile that exists without asking.
+   **Set the four names once, with your own values in their place**, and the commands after them
+   paste as they are: `$AwsProfile` is the new profile's name, `$ManagementProfile` a profile whose
+   credentials are in the management account, `$NewAccountId` the new account's 12-digit id (the
+   Organizations console lists it), and `$AwsRegion` the Region the instance will run in. **Set
+   them again in each new terminal**; the commands of this section, of section 1.6 and of section
+   4.5 use them. **The examples for `$ManagementProfile` and `$NewAccountId` are not real values,
+   and MUST be replaced if the profile goes through `OrganizationAccountAccessRole`, as below.**
+   **`$AwsRegion` MUST be the Region you will give as `aws_region` in section 2.1**; `eu-west-1` is
+   only an example. `aws configure list-profiles` lists the profiles on your computer; leave out
+   the new one, which is listed too if you have run this step before. **If one is left, and its
+   credentials are in the management account, it is the management profile.** If several are left,
+   or you are not sure, `aws sts get-caller-identity --profile <name> --query Account --output
+   text` prints a profile's account: give the one whose account is the management account. If none
+   is, configure one first, such as with `aws login --profile <name>`. PowerShell:
 
    ```powershell
    $AwsProfile = "itinerarywatch-demo"
