@@ -5003,3 +5003,15 @@ just heard of and wanted weighed. The suggestion came through swimcoach's archit
   7.1 was the release candidate 7.1.1-rc, both read from npm's registry on 2026-12-17.
 - **v0.12 SHOULD add `svelte-check` to the web app's checks** once TypeScript 7.1 is released, with
   the upgrade it needs. It has not been tried here.
+
+## D234: T02's cap is raised again, to 12 hours, and v0.11's to 20.75
+
+**Terry, 2026-12-17 at about 3:47pm EST**: "do we need more time fo T02?", after D232's standing
+word to raise it if the turn would run late. The amounts are the architect's.
+
+- **T02 had used 7.46 of its 8 hours**, and S02's first step was with Terry since about 12:34pm EST.
+  About 3 hours of work are left: the live site's token, then the cleanup.
+- **The architect missed D107's rule**: card #120 stayed In Progress while the turn waited on Terry,
+  so the clock ran for about 3.2 hours with no agent working. It MUST sit in Needs Terry for such a
+  wait, and the keeper is asked to move it there now. D232's 8 hours would have been enough.
+- **T02's cap is 12 hours, and the epic's 20.75**: T01's 3.75, T02's 12, and D107's 5.

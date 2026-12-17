@@ -38,7 +38,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 5. **S01, the second walk, is done** (2026-12-17): PRs #127, #128 and #129 are merged, and the record
    is [runs/v0.11-loose-ends.md](runs/v0.11-loose-ends.md). The setup's time target was missed and
    the old guide stays (D231). **S02 follows once #129's deploy on `main` is green, then S03.** T02's
-   cap is 8 hours (D232).
+   cap is 12 hours (D234).
 
 **While it runs, the architect** reviews and merges its PRs, starts `deploy.yml` on `main` for S02
 when the dev lead says so, merges nothing else while S02 runs, and settles S03's cleanup list. A

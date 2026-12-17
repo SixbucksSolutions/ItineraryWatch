@@ -3,7 +3,7 @@
     {
       "name": "v0.11",
       "start": "2026-12-16T19:08:34Z",
-      "cap_hours": 16.75,
+      "cap_hours": 20.75,
       "tickets": [
         116,
         117,
@@ -16,7 +16,7 @@
     {
       "name": "v0.11-T02",
       "start": "2026-12-17T13:19:29Z",
-      "cap_hours": 8,
+      "cap_hours": 12,
       "tickets": [
         119,
         120,
