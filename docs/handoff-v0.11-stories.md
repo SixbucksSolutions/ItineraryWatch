@@ -29,13 +29,15 @@ RFC 2119 keywords; the capitals are load-bearing.
    account itself then read 1000.
 3. **Done, 2026-12-17 at about 7:53am EST: Terry said to start T02**, "gooooooooo!". **An architect
    session that reads this after the restart does step 4.4 once the keeper gives its go-ahead.**
-4. **The leases, in the order agreed with the keeper on 2026-12-16** (D80), since it expects T02's
-   plan to need size `m`, which is refused while the architect's `s` lease is live:
-   1. The architect brings this file up to date, pushes it, and ends its turn.
-   2. The keeper tells the architect, then releases the `s` lease, which restarts the host.
-   3. The keeper takes T02's plan lease, then the architect's `s` lease again.
-   4. The keeper resumes the architect with its go-ahead. **Only then is the dev lead started**
-      (D222, D227), from the brief, and its model and effort checked (D94).
+4. **Done, 2026-12-17: the leases and the dev lead.** The keeper gave its go-ahead at 8:17am EST:
+   T02's plan lease, size `m`, until 7:56pm EST that day, and the architect's `s` lease until 7:56am
+   EST on 2026-12-18. **T02's dev lead runs from 8:19am EST**, started by Terry from the architect's
+   card: "ItineraryWatch v0.11 T02 dev lead (EC2)", `local_402bdc05-ef16-4afa-bda2-03b4a4ec365c`, at
+   Opus 5.5/high, checked (D94). The `v0.11-T02` milestone started with it.
+
+**While it runs, the architect** reviews and merges its PRs, starts `deploy.yml` on `main` for S02
+when the dev lead says so, merges nothing else while S02 runs, and settles S03's cleanup list. A
+branch whose work is not on `main` goes to Terry.
 
 ## Start here
 
