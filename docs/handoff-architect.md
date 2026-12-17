@@ -16,10 +16,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 order is v0.10, then v0.11, then v0.12 (D215).
 
 1. **v0.10 is accepted and closed** (D216, D217). Nothing of it is left to do.
-2. **v0.11 is laid out and its T01 is done** (D220, D227). **T02 is done (D236), and the epic
-   waits on Terry's acceptance of its demo**: follow
-   [handoff-v0.11-stories.md](handoff-v0.11-stories.md)'s "T02, when Terry says so".
-3. **Follow the next block only after v0.11.**
+2. **v0.11 is accepted and closed** (D237). Nothing of it is left to do.
+3. **Next: lay out v0.12's stories with Terry**, following the block below.
 
 **If you were an architect session started or cleared after 8:35pm EST on 2026-12-15**: pull
 `main`, read [AGENTS.md](../AGENTS.md), this block and the next, then

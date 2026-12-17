@@ -5048,3 +5048,17 @@ Terry's "Archive it".
   #132. **Only `main` is left, on the host and on GitHub.**
 - **The `v0.11-T02` milestone comes out of `scripts/milestones.json`**, and T02's plan lease is
   released. **v0.11's epic card stays In Progress until Terry accepts the demo** (D218).
+
+## D237: v0.11 is accepted and closed
+
+**Terry, 2026-12-17 at about 5:27pm EST**: "Accept v0.11", after the architect presented its demo
+(D218): the throwaway walk and the live site's new token, both seen that day, and the worktree and
+branch lists on the host and on GitHub holding only `main`.
+
+- **Accepted with two points known**: the setup's time target was missed and `docs/setup-by-hand.md`
+  stays (D231); and a deploy of the live site with a changed web file is still to show that Workers
+  Editor can upload it, and if it is refused, the same token is changed to Workers Admin (D224).
+- **The `v0.11` milestone comes out of `scripts/milestones.json`**, and epic card #114 leaves In
+  Progress. Completing its cards is Terry's.
+- **v0.12, "Beautification", is next** (D215): its stories are laid out with Terry, from
+  [handoff-v0.12-stories.md](handoff-v0.12-stories.md), and no turn starts until Terry says so.
