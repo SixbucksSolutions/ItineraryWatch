@@ -4976,3 +4976,15 @@ are under 30 minutes of the owner's active time for setup and under 10 for teard
   new one made, it would have been about 9.4 to 11.2, and the record says so.
 - **So `docs/setup-by-hand.md` stays** (D161, D216, D228), and the citations of it with it. No
   removal pull request is opened in v0.11.
+
+## D232: T02's milestone cap is raised to 8 hours, and v0.11's to 16.75
+
+**Terry, 2026-12-17 at about 12:13pm EST**: "bump up time limits for 0.11/T02 if we think we're
+gonna run late". The amounts are the architect's.
+
+- **It would have run late**: T02 had used about 3.9 of its 4.5 hours, with the live site's token
+  (S02) and the cleanup (S03) still to do, about 3 hours with their reviews and deploys. Nearly two
+  hours went on the walk's second `setup` run, until Terry came back with its output.
+- **T02's cap is 8 hours**, to about 4:19pm EST if its clock never pauses. **The epic's is 16.75**:
+  T01's 3.75, T02's 8, and the 5 hours of D107 for what Terry provides and the demo.
+- **The plan block and the leases are unchanged**: T02's plan lease runs until 7:56pm EST.
