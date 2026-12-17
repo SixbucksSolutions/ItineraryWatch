@@ -5154,3 +5154,28 @@ MAY overrule it.
 - **`web.yml`'s `svelte-check` step sets `ITINERARYWATCH_INSTANCE` from `instance.example.json`**,
   as its build step does: with no `svelte.config.*`, `svelte-check` loads `vite.config.ts`, which
   needs it. No `svelte.config.ts` is added.
+
+## D243: Three calls for v0.12's T01, and D242 corrected
+
+**The architect, 2026-12-17**, on the T01 dev lead's calls in PR #133 (E0.12-T01-S01, card #123),
+each accepted. Terry MAY overrule any of them.
+
+1. **D242 is corrected: the content mapper brings four packages of its own.** Only
+   `@sveltejs/load-config` was already in the tree through `svelte-check`; `svelte2tsx`,
+   `dedent-js`, `scule` and `vscode-jsonrpc` come in with the mapper. None has an install script, and
+   the call stands.
+2. **`web/src/svelte-ambient.d.ts` keeps Svelte's `*.svelte` declaration for plain `tsc` and
+   oxlint.** `svelte-check` 4.8.1 blanks Svelte's own in `node_modules` on every run, on purpose
+   (`removeSvelteAmbientDeclarations`), with no way to turn it off, after which `tsc` and oxlint fail
+   on every component import. `tsconfig.svelte.json` leaves the file out, so `svelte-check` still
+   refuses an import of a component that does not exist, and the checks MAY run in any order. Not
+   chosen: running `svelte-check` last, which still breaks a `tsc` run by hand afterwards, or a
+   wrapper that writes into `node_modules`.
+3. **`NotFound.svelte` takes `Partial<PageProps>`** and `Privacy.svelte` takes `PageProps`, the
+   typing gap `svelte-check` found; no page did anything wrong at run time. The privacy policy's text
+   is unchanged.
+
+**This changes `dist/`** (the app's script, `index.html` and `_headers`), only through those two
+components, so **PR #133's merge is the live token's last test** (D224, the epic's design calls),
+not E0.12-T02-S02's. The architect chose to keep the fix over a cast that would have left `dist/`
+unchanged and the two pages unchecked.
