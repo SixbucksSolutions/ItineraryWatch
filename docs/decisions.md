@@ -5118,3 +5118,19 @@ plan block as D239 proposed them, with every design call in it.
 - **v0.12's cards** are epic card #115, carrying the epic's description and plan block, and story
   cards #123 to #134 in Ready For Work: T01 #123, T02 #124 to #128, T03 #129 to #133, T04 #134. The
   `v0.12` milestone counts #123 to #134.
+
+## D241: The keeper moves an approved epic's card out of Backlog, and v0.12's milestone starts
+
+**Terry, 2026-12-17**: "Can you not move out of backlog? I thought we fixed that", then "Yeah update
+docs we good". The docs had said that only Terry moves a card out of Backlog, from the first
+handoff's note that Bot is refused with a 403.
+
+- **Bot MAY move a card from Backlog to In Progress on this board**: localswim's card #0618 (its
+  commit e05b4c7, 2026-11-28, "Let Bot move Backlog to In Progress on terry-preset boards") allows
+  it. The keeper moved #114 that way on 2026-12-16, and #115 at 5:54pm EST on 2026-12-17, with no
+  refusal. **Moving a card into Completed is still Terry's alone.**
+- **So, once Terry approves an epic, the keeper moves its card to In Progress**, and Terry need not.
+- **The `v0.12` milestone starts at 2026-12-17T22:54:13Z**, when #115 entered In Progress, with a cap
+  of 16.5 hours and tickets #123 to #134 (D240). **`v0.12-T01` started at 22:53:58Z**, when its dev
+  lead, "ItineraryWatch v0.12 T01 dev lead (EC2)", started, checked at Opus 5.5/high; its cap is 1.5
+  hours and its ticket #123.

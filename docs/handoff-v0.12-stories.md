@@ -34,7 +34,7 @@ RFC 2119 keywords; the capitals are load-bearing.
    (D20). Record the proposal as a D-number, push it, and ask Terry to approve it.
 6. **Only when Terry approves it**: record that, then ask the keeper to put the description and the
    plan block on epic card #115 and to make the story cards, as D149 did for v0.9. Where the epic
-   card is #115, in Backlog, and only Terry moves a card out of Backlog. **No turn starts until Terry
+   card is #115; the keeper MAY move it out of Backlog as Bot (D241). **No turn starts until Terry
    says so** (D149).
 
 **Terry wants one question or one step a turn.** They asked for the cards to be laid out; that is

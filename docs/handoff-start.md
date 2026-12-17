@@ -80,6 +80,8 @@ his:**
 - **`card get <board> <n>` takes a bare ticket number** (`1`, not `#0001`), and `card list` returns
   50 cards a page.
 - **Bot cannot move a card out of Backlog or into Completed** (HTTP 403): those moves are Terry's.
+  **Since localswim's card #0618 (2026-11-28), Bot MAY move a card from Backlog to In Progress on
+  this board (D241)**; Completed is still Terry's.
 - **A card waiting on Terry goes to Needs Terry**, so it reaches his phone.
 - **A PowerShell helper's name MUST NOT match an alias** (`Get-Alias <name>` first): an alias wins
   over a function, and a helper named `H` once ran `Get-History` and leaked a token.
