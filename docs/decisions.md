@@ -5101,3 +5101,17 @@ that are the architect's, each of which Terry MAY overrule, are in the epic: the
 full page loads with CSS's cross-fade, `X-Act-As` and the `USERS` item, the design checks on the host
 and not in CI, and E0.12-T02-S02's merge as the live token's last test (D224). **It MUST NOT start
 until Terry approves it**, and no turn starts until Terry says so (D149).
+
+## D240: Epic v0.12 is approved
+
+**Terry, 2026-12-17**: "Approve v0.12". This approves [docs/epics/v0.12.md](epics/v0.12.md) and its
+plan block as D239 proposed them, with every design call in it.
+
+- **v0.12's epic card, #115, MUST be in In Progress with the epic's description and its one
+  `agentspace-plan` block, and its twelve stories MUST have cards in Ready For Work**, made by the
+  keeper as Bot (D21). **The `v0.12` milestone starts when the epic card enters In Progress** (D84),
+  with a cap of 16.5 hours (D107): the architect adds it to `scripts/milestones.json` once the
+  keeper gives the cards' numbers.
+- **No turn starts until Terry says so.** T01's dev lead starts only on the keeper's own GO-AHEAD on
+  T01's plan lease (D222), and its milestone is added, and its card moved to In Progress, only once
+  the dev lead is running and its model and effort are checked (D94).
