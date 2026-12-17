@@ -2,12 +2,12 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**This is the step-by-step guide that v0.9 proved, and it stays** (D161, D216): the setup
-command's time target of under 30 minutes was missed in both walks, E0.10-T04's and E0.11-T02's
-([docs/runs/v0.11-loose-ends.md](runs/v0.11-loose-ends.md)), and the brief removes this file only
-when both targets are met. **[`docs/setup.md`](setup.md) is the guide**: it sets an instance up
-with `uv run itinerarywatch setup`. Where this file says "this guide", it means itself, and its
-section numbers are its own.
+**This is the step-by-step guide that v0.9 proved, and it stays** (D161, D216, D231): it goes only
+when both of D170's time targets are met (D218), and the setup's, under 30 minutes, was missed in
+both walks, E0.10-T04's and E0.11-T02's
+([docs/runs/v0.11-loose-ends.md](runs/v0.11-loose-ends.md)). **[`docs/setup.md`](setup.md) is the
+guide**: it sets an instance up with `uv run itinerarywatch setup`. Where this file says "this
+guide", it means itself, and its section numbers are its own.
 
 **This guide sets up a new ItineraryWatch instance from nothing**: fresh AWS, Cloudflare, Clerk
 and GitHub accounts and a domain, through the first deploy, the first sign-in, a first watch and
