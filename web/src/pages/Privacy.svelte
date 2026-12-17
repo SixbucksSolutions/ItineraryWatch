@@ -1,4 +1,13 @@
-<!-- The privacy policy at `/privacy` (E0.8-T02-S02, D120 10), signed in or out. Markup only. -->
+<!-- The privacy policy at `/privacy` (E0.8-T02-S02, D120 10), signed in or out. Markup, and the
+     props every page is given. -->
+<script lang="ts">
+  import type { PageProps } from "../pages.ts";
+
+  // The page shows nothing from its props, but `pages.ts` gives every page the same ones, and a
+  // caller MAY give none, as Admin.svelte does.
+  const { context: _context }: Partial<PageProps> = $props();
+</script>
+
 <h1>Privacy policy</h1>
 <p>Effective 2026-12-06.</p>
 <p>

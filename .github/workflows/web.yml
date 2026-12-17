@@ -1,7 +1,7 @@
 # Checks and builds the web app in web/ on each pull request and on each push to main (D13, D30,
-# E0.8-T01-S01): TypeScript 7's type check, oxlint with its type-aware rules, Biome's linter,
-# Prettier, Vitest's tests, Vite's build and wrangler's dry run of the Worker's configuration. A
-# finding in any of them fails the run. web/README.md documents each.
+# E0.8-T01-S01): TypeScript 7.1's type check, svelte-check on the components, oxlint with its
+# type-aware rules, Biome's linter, Prettier, Vitest's tests, Vite's build and wrangler's dry run of
+# the Worker's configuration. A finding in any of them fails the run. web/README.md documents each.
 # This workflow only runs the checks: it uses no secrets, makes no request to any site but npm's
 # registry, and deploys nothing. deploy.yml builds the same sources again and deploys them.
 name: Web
@@ -47,6 +47,11 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
+
+      # svelte-check loads vite.config.ts as its Svelte config, which reads the instance from
+      # ITINERARYWATCH_INSTANCE, as the build does (web/README.md).
+      - name: Check the components with svelte-check
+        run: ITINERARYWATCH_INSTANCE="$(< ../instance.example.json)" npm run check:svelte
 
       - name: Lint with oxlint
         run: npm run lint:oxlint

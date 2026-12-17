@@ -63,6 +63,7 @@ E0.9-T03-S01 added `/admin`, which an admin uses to see and run the instance, an
 | `src/admin-fixtures.ts` | The admin routes' answers, made up, for the admin page's tests |
 | `src/headers.ts` | Cloudflare's `_headers` file: the cache rules and the security headers |
 | `src/App.svelte`, `src/pages/*.svelte` | The components: markup and wiring only |
+| `src/svelte-ambient.d.ts` | The `*.svelte` module's type for plain `tsc` and oxlint's type-aware rules, since svelte-check 4.8.1 removes Svelte's own from `node_modules` on every run; `tsconfig.svelte.json` leaves it out |
 | `src/app.css` | The one stylesheet |
 | `src/*.test.ts` | Vitest's unit tests of the `.ts` modules |
 | `scripts/check-headers.ts` | The build's check that `dist/_headers` gives every hashed file its immutable rule |
@@ -71,7 +72,7 @@ E0.9-T03-S01 added `/admin`, which an admin uses to see and run the instance, an
 | `vite.config.ts` | Vite's and Vitest's configuration, and the plugin that writes `_headers` |
 | `wrangler.jsonc` | The Worker's configuration, but for its one route |
 | `src/worker-config.ts` | Writes `wrangler.generated.json`, not committed: `wrangler.jsonc` with the instance's domain as its one route and its `webWorkerName` as the Worker's name |
-| `tsconfig.json`, `.oxlintrc.json`, `biome.jsonc`, `.prettierrc.json`, `.prettierignore` | The checks' configuration |
+| `tsconfig.json`, `tsconfig.svelte.json`, `.oxlintrc.json`, `biome.jsonc`, `.prettierrc.json`, `.prettierignore` | The checks' configuration |
 
 ## The rules for its code
 
@@ -80,8 +81,9 @@ E0.9-T03-S01 added `/admin`, which an admin uses to see and run the instance, an
   kept, since the Svelte plugin's defaults serve.
 - **A `.svelte` component MUST hold only markup and the wiring of its state to `.ts` modules**
   (D120 11): anything with a branch, a format or a call to the API MUST live in a `.ts` module,
-  which is type-checked and unit-tested. TypeScript 7 has no `svelte-check`, so a component's
-  script is not type-checked.
+  which is type-checked and unit-tested. `svelte-check` now type-checks each component's script
+  too (`npm run check:svelte`), so the rule is no longer there for want of a check: it stays
+  because it is good design.
 - **A page is added in two places**: its name and its path's pattern in `src/router.ts`, with a
   test in `src/router.test.ts`, and its component in `src/pages.ts`. A path no pattern matches is
   the one "Not found" page.
@@ -96,7 +98,8 @@ a finding in any of them MUST fail it (D30).
 
 | Command | Runs |
 | --- | --- |
-| `npm run typecheck` | TypeScript 7's native compiler, `tsc` in the `typescript` package, with `--noEmit`: `tsconfig.json` for the `.ts` modules, their tests and `vite.config.ts`, then `scripts/tsconfig.json` for the scripts |
+| `npm run typecheck` | TypeScript 7.1's native compiler, `tsc` in the `typescript` package, with `--noEmit`: `tsconfig.json` for the `.ts` modules, their tests and `vite.config.ts`, then `scripts/tsconfig.json` for the scripts |
+| `npm run check:svelte` | `svelte-check --tsconfig ./tsconfig.svelte.json --fail-on-warnings`: type-checks each component's script and markup, with the same strictness as `tsconfig.json`, and fails on a Svelte compiler warning such as an a11y one. It needs `ITINERARYWATCH_INSTANCE`, as the build does, since svelte-check loads `vite.config.ts` as its Svelte config |
 | `npm run lint:oxlint` | `oxlint` with its correctness, suspicious, perf and pedantic categories and its type-aware rules, from `oxlint-tsgolint` (D29, D30) |
 | `npm run lint:biome` | Biome's linter with its recommended rules; its formatter is off (D30) |
 | `npm run lint` | Both linters |
@@ -107,6 +110,17 @@ a finding in any of them MUST fail it (D30).
 | `npm run check:worker` | `wrangler deploy --dry-run --config wrangler.generated.json`: reads the configuration the build wrote and `dist/`, and stops before any call to Cloudflare's account |
 | `npm run check` | All of the above, in that order |
 
+- **TypeScript 7 support in svelte-check is labelled experimental upstream**, and its results MAY
+  differ from TypeScript 5's and 6's. It checks `.svelte` files through a content mapper,
+  `@sveltejs/ts-content-mapper`, which is why `tsconfig.svelte.json` exists: `contentMappers` in
+  `tsconfig.json` makes plain `tsc` fail with TS18068, since it wants `--runExternalCode`.
+  `tsconfig.svelte.json` extends `tsconfig.json`, adds the components and the mapper, and so keeps
+  every `.ts` file `npm run typecheck` checks.
+- **`src/svelte-ambient.d.ts` exists because svelte-check 4.8.1 blanks Svelte's own `*.svelte`
+  declaration in `node_modules` on every run** (`removeSvelteAmbientDeclarations`, so that a missing
+  component is an error). Without the file, `tsc` and oxlint would fail on every `.svelte` import
+  after any `check:svelte` run; with it, the checks MAY run in any order. `tsconfig.svelte.json`
+  excludes it, so that svelte-check still refuses an import of a component that does not exist.
 - **`npm ci --ignore-scripts` is enough**: the lifecycle scripts in the tree are esbuild's and
   workerd's, which only check the platform binaries npm installs from their optional dependencies;
   `fsevents`', an optional dependency for macOS that npm does not install on Linux; and two that
