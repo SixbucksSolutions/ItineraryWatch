@@ -4939,3 +4939,23 @@ not look for either.
   tokens page.
 - **It goes in one wording pull request with the walk's other small gaps**: 1.5 names no folder to
   clone into, and 1.7 does not say that its permission is listed under Account & Billing.
+
+## D230: For later, a finished teardown deletes the owner's own Cloudflare token
+
+**Terry, 2026-12-17**, at guide 5.3 of v0.11's second walk, to T02's dev lead, which passed it on:
+why can the token's delete not be automated "like everything else"? They asked for the idea to be
+kept for a later release. **It is not in v0.11**, it is on the roadmap's list of what MAY come later,
+and which epic takes it is Terry's call.
+
+**What a design MUST settle first:**
+
+- **Whether a token can delete itself.** Its permission, Account API Tokens Write, probably allows
+  it; nobody has tried it here, and only a run against the real Cloudflare shows it.
+- **It is the last act of a teardown that finished in full, `--delete-data` included, and of no
+  other run.** A run that stopped partway, or that kept the data table, needs the token again
+  (`docs/setup.md` 5.2 and 5.3), and so does each later `setup`.
+- **A delete that is refused MUST leave today's line**, which tells the owner to delete it by hand
+  (D168), and MUST NOT make a finished teardown fail.
+
+**D229's finding is confirmed**: the mistyped domain's `itinerarywatch-lookup` token was in
+Cloudflare's list, expired, and Terry deleted it by hand.

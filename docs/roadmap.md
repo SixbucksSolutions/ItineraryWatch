@@ -54,3 +54,4 @@ These MAY come later, and the v1.0 design SHOULD NOT rule them out:
 - **Open registration** (D3).
 - **Seeing a ship swap as a change**, not as a sailing removed and another added (D11's known limit).
 - **Making this repository public**, which stays Terry's call.
+- **A finished teardown that deletes the owner's own Cloudflare token as its last act** (D230).
