@@ -26,7 +26,8 @@ to tear the instance down.
   or a message**: account ids, ARNs, tokens and email addresses (D92). The fork is public, so its
   commits and its Actions logs are too.
 - **[`docs/setup-by-hand.md`](setup-by-hand.md) is the step-by-step guide the command replaces**,
-  kept until E0.10-T04's walk proves the command (D161). **[`infra/README.md`](../infra/README.md)
+  kept, since the command's time target was missed in both walks (D161, D216, D231;
+  [docs/runs/v0.11-loose-ends.md](runs/v0.11-loose-ends.md)). **[`infra/README.md`](../infra/README.md)
   says why each piece is built as it is**, and its "The setup command (E0.10)" what each stage
   does in detail.
 
@@ -339,7 +340,9 @@ gives each service's price and its source.
 
 **Prices are the providers' as read on 2026-12-07, and change.** **The time the command aims at is
 under 30 minutes of yours for the setup and 10 for the teardown** (D170), with the command, not
-you, waiting on DNS, the certificates and Clerk; E0.10-T04's walk measures it.
+you, waiting on DNS, the certificates and Clerk. **The two walks took** 47.8 and 33.3 minutes of
+Terry's active time for the setup, and 8.5 (11.4 with a look at the token list) and 7.7 for the
+teardown ([v0.10](runs/v0.10-setup-in-one-command.md), [v0.11](runs/v0.11-loose-ends.md)).
 
 ## 2. The command
 

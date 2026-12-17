@@ -2,10 +2,12 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**This is the step-by-step guide that v0.9 proved, kept until E0.10-T04's walk proves the setup
-command, and then removed** (D161). **[`docs/setup.md`](setup.md) is the guide**: it sets an
-instance up with `uv run itinerarywatch setup`. Where this file says "this guide", it means
-itself, and its section numbers are its own.
+**This is the step-by-step guide that v0.9 proved, and it stays** (D161, D216, D231): it goes only
+when both of D170's time targets are met (D218), and the setup's, under 30 minutes, was missed in
+both walks, E0.10-T04's and E0.11-T02's
+([docs/runs/v0.11-loose-ends.md](runs/v0.11-loose-ends.md)). **[`docs/setup.md`](setup.md) is the
+guide**: it sets an instance up with `uv run itinerarywatch setup`. Where this file says "this
+guide", it means itself, and its section numbers are its own.
 
 **This guide sets up a new ItineraryWatch instance from nothing**: fresh AWS, Cloudflare, Clerk
 and GitHub accounts and a domain, through the first deploy, the first sign-in, a first watch and
@@ -820,7 +822,10 @@ permissions:
    creates the Worker**, which Workers, Editor cannot
    (<https://developers.cloudflare.com/workers/authorization/workers/>, read 2026-12-16). **The
    dashboard labels another group, "Workers Scripts", Legacy**: it MUST NOT be chosen (D220).
-   **No deploy has been shown with Workers, Admin yet**: E0.11-T02-S01's walk is to be the first.
+   **Workers, Admin was seen to create, deploy and delete a Worker** in E0.11-T02-S01's walk on
+   2026-12-17, with the token the setup command made
+   ([docs/runs/v0.11-loose-ends.md](runs/v0.11-loose-ends.md)); **a token made by hand with these
+   two permissions was not itself walked**.
    **The "Edit Cloudflare Workers" template MUST NOT be used**, and **the token MUST NOT be given User
    Details Read or any DNS permission**
    ([`web/README.md`](../web/README.md#the-tokens-permissions-from-cloudflares-documentation)

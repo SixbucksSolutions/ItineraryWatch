@@ -446,8 +446,13 @@ Admin**, with the same Workers Routes, Edit, since its Worker exists and nothing
 
 - **The Legacy "Workers Scripts", Edit (`Workers Scripts Write`)**, with Workers Routes, Edit, is
   what every deploy up to 2026-12-16 was made with. The setup command no longer makes it.
-- **Workers Admin has not yet created, deployed or deleted a Worker here**: E0.11-T02-S01's walk is
-  the first to show it.
+- **Workers Admin was seen to create, deploy and delete a Worker**, in E0.11-T02-S01's walk on
+  2026-12-17 ([docs/runs/v0.11-loose-ends.md](../docs/runs/v0.11-loose-ends.md)), with the token
+  the setup command made: the first deploy, which creates the Worker, uploads its assets and
+  attaches the instance's custom domain, was green, and the web app answered 200 at the domain;
+  and the teardown's `dns-and-worker` step deleted the Worker, after which the Workers list showed
+  it gone and the zone held no DNS record. **That is one walk, on a new Worker in a new fork**, and
+  it shows nothing of Workers Editor.
 - **Workers Editor has not yet deployed the live site: E0.11-T02-S02 is still to prove it.** Until
   then the live site's token keeps the Legacy permission. **Cloudflare's pages disagree about it**:
   its Workers pages say that Editor deploys an existing Worker, and its API reference does not list
