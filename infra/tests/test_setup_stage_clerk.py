@@ -709,8 +709,8 @@ def test_the_redirect_fallbacks_are_printed_as_the_owners_step(tmp_path: Path) -
     assert "Redirects" in line
     for fallback in ("after sign-up", "after sign-in", "after a logo click"):
         assert fallback in line
-    assert f"each to {DOMAIN}/," in line
-    assert "holds https:// already" in line
+    assert f"each to {DOMAIN}/ and without https://" in line
+    assert "which each box already shows and refuses if typed." in line
     assert f"https://{DOMAIN}/" not in line
 
 

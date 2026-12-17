@@ -964,7 +964,8 @@ def _redirect_line(domain: str) -> str:
     return (
         "By hand: in Clerk's dashboard, the production instance's Customization, then Account"
         " Portal, Redirects tab, set the three fallbacks (after sign-up, after sign-in and after"
-        f" a logo click) each to {domain}/, since each box holds https:// already."
+        f" a logo click) each to {domain}/ and without https://, which each box already shows and"
+        " refuses if typed."
     )
 
 

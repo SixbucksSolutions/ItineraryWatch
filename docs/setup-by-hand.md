@@ -157,7 +157,8 @@ Hobby** (D147 7); section 1.6 says what it holds.
 ### 1.5 GitHub: an account and the fork
 
 1. **Fork the upstream repository, `SixbucksSolutions/ItineraryWatch`**, into the account or
-   organization that will own the instance, and clone it, PowerShell and bash:
+   organization that will own the instance, and clone it, PowerShell and bash. **Run these commands
+   from a folder that holds no folder named `ItineraryWatch`**, since the clone makes one there:
 
    ```bash
    gh repo fork SixbucksSolutions/ItineraryWatch --clone
@@ -929,7 +930,8 @@ Waitlist, Invite-only and Open, with Invite-only shown selected once chosen.
 2. **On the Account Portal page, Redirects tab, set the three fallbacks**, after sign-up, after
    sign-in and after a logo click, **to the web app's address, `example.com/`** (D120 9). **Each box
    already shows `https://` in front, and refuses an address that starts with it**, with Clerk's
-   words: "Please enter the After sign-up fallback without 'https://' at the beginning". An
+   words, for the first: "Please enter the After sign-up fallback without 'https://' at the
+   beginning" (seen 2026-12-17). An
    invitation opens the Account Portal with no redirect of its own, and lands here.
 3. **On the API keys page, read the four values**: Developer, then API keys, then **View Clerk
    API keys**. **Enable API keys MUST NOT be chosen**: that page of the same name is Clerk's
