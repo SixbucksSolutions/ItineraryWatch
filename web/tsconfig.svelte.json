@@ -1,0 +1,11 @@
+{
+  // What `svelte-check` reads: `tsconfig.json`'s options and files, plus the `.svelte` components,
+  // which TypeScript 7.1 checks through a content mapper. The mapper cannot sit in `tsconfig.json`:
+  // `tsc` then fails with TS18068, since it wants `--runExternalCode`. `npm run typecheck` reads
+  // `tsconfig.json` alone. `src/svelte-ambient.d.ts` is excluded: it types any `.svelte` import for
+  // `tsc` and oxlint, and here it would hide an import of a component that does not exist.
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*.ts", "src/**/*.svelte", "vite.config.ts"],
+  "exclude": ["src/svelte-ambient.d.ts"],
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper", "include": ["src/**/*"] }]
+}
