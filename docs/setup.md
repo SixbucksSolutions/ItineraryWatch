@@ -79,7 +79,8 @@ account that already holds another instance's policies, stacks or table (D168).
    credentials are in the management account, it is the management profile.** If several are left,
    or you are not sure, `aws sts get-caller-identity --profile <name> --query Account --output
    text` prints a profile's account: give the one whose account is the management account. If none
-   is, configure one first, such as with `aws login --profile <name>`. PowerShell:
+   is, configure one first, such as with `aws login --profile <name>`, signed in as an
+   administrator there and not as the root user, which cannot assume a role. PowerShell:
 
    ```powershell
    $AwsProfile = "itinerarywatch-demo"
