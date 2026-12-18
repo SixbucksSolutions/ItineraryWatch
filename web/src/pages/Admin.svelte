@@ -23,13 +23,8 @@
 </script>
 
 {#snippet pieces(list: readonly Piece[])}
-  {#each list as piece, index (index)}
-    {#if piece.kind === "day"}<time datetime={piece.text}>
-        {piece.text}
-      </time>{:else if piece.kind === "clock"}<span class="nb">
-        {piece.text}
-      </span>{:else}{piece.text}{/if}
-  {/each}
+  <!-- prettier-ignore -->
+  {#each list as piece, index (index)}{#if piece.kind === "day"}<time datetime={piece.text}>{piece.text}</time>{:else if piece.kind === "clock"}<span class="nb">{piece.text}</span>{:else}{piece.text}{/if}{/each}
 {/snippet}
 
 {#snippet said(key: string)}

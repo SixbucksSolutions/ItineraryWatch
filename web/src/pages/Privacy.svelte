@@ -9,11 +9,11 @@
 
 <div class="head">
   <h1 tabindex="-1">Privacy policy</h1>
+  <!-- prettier-ignore -->
   <p class="soft">Effective <time datetime="2026-12-06">2026-12-06</time>.</p>
+  <!-- prettier-ignore -->
   <p>
-    This policy covers the ItineraryWatch instance at <span class="address inline">
-      itinerarywatch.com
-    </span>. ItineraryWatch is open-source software, under the MIT License, that anyone can run for
+    This policy covers the ItineraryWatch instance at <span class="address inline">itinerarywatch.com</span>. ItineraryWatch is open-source software, under the MIT License, that anyone can run for
     themselves. This instance is run by its operator for themselves and their family, and its
     accounts are by invitation only. An instance of ItineraryWatch run by someone else is theirs,
     and this policy does not cover it.
@@ -23,10 +23,9 @@
   <h2>What ItineraryWatch keeps about you</h2>
   <div class="stack">
     <ul>
+      <!-- prettier-ignore -->
       <li>
-        Your email address. ItineraryWatch receives it from Clerk, its <span class="nb">
-          sign-in
-        </span> service, each time you sign in, and uses it to send your watches' summaries and to show
+        Your email address. ItineraryWatch receives it from Clerk, its <span class="nb">sign-in</span> service, each time you sign in, and uses it to send your watches' summaries and to show
         it to you.
       </li>
       <li>Your time zone, if you set one, for showing times to you.</li>
@@ -78,6 +77,7 @@
   <h2>Who handles it</h2>
   <div class="stack">
     <ul>
+      <!-- prettier-ignore -->
       <li>
         Clerk runs <span class="nb">sign-in</span> and your session. It keeps your email address,
         your password if you set one, your Google account's email address, name and picture if you
@@ -85,7 +85,7 @@
         approximate place it came from. It sends your invitation and your
         <span class="nb">sign-in</span>
         codes. Its <span class="nb">sign-in</span> pages are at
-        <span class="address inline"> accounts.itinerarywatch.com </span>.
+        <span class="address inline">accounts.itinerarywatch.com</span>.
       </li>
       <li>Google, if you sign in with Google, confirms to Clerk who you are.</li>
       <li>
@@ -94,10 +94,9 @@
         While this instance's email sending is in Amazon SES's sandbox, the operator registers your
         email address with Amazon SES, which emails you once to confirm it.
       </li>
+      <!-- prettier-ignore -->
       <li>
-        Cloudflare serves the web app's pages at <span class="address inline">
-          itinerarywatch.com
-        </span> and runs the domain's DNS. It sees each request for a page, including your IP address;
+        Cloudflare serves the web app's pages at <span class="address inline">itinerarywatch.com</span> and runs the domain's DNS. It sees each request for a page, including your IP address;
         your calls to the API and to Clerk go to AWS and Clerk directly. It also receives email sent to
         the contact address below, and forwards it to the operator.
       </li>
@@ -111,17 +110,15 @@
 <section class="part">
   <h2>Cookies and tracking</h2>
   <div class="stack">
+    <!-- prettier-ignore -->
     <p>
       ItineraryWatch sets no cookie of its own and tracks no one: it has no analytics and no
-      advertising, and its pages load no script from anywhere but <span class="address inline">
-        itinerarywatch.com
-      </span>. Your browser keeps a copy of the sailing histories you open until the next day's
+      advertising, and its pages load no script from anywhere but <span class="address inline">itinerarywatch.com</span>. Your browser keeps a copy of the sailing histories you open until the next day's
       check, in its ordinary cache.
     </p>
+    <!-- prettier-ignore -->
     <p>
-      Clerk sets the cookies it needs to keep you signed in, on <span class="address inline">
-        itinerarywatch.com
-      </span>
+      Clerk sets the cookies it needs to keep you signed in, on <span class="address inline">itinerarywatch.com</span>
       and on
       <span class="address inline">clerk.itinerarywatch.com</span>, its own address. Clerk says they
       are required for <span class="nb">sign-in</span> to work, and that it does not use them to
@@ -137,12 +134,9 @@
 <section class="part">
   <h2>Emails</h2>
   <div class="stack">
+    <!-- prettier-ignore -->
     <p>
-      Each watch's daily summary is sent to the watch's owner only, from <span
-        class="address inline"
-      >
-        summaries@itinerarywatch.com
-      </span>, on a day when one of its searches changed. Nothing is sent on a quiet day.
+      Each watch's daily summary is sent to the watch's owner only, from <span class="address inline">summaries@itinerarywatch.com</span>, on a day when one of its searches changed. Nothing is sent on a quiet day.
     </p>
   </div>
 </section>
@@ -165,6 +159,7 @@
         The database keeps backups for 35 days, so a removed record can stay in them for up to 35
         days.
       </li>
+      <!-- prettier-ignore -->
       <li>
         The logs are kept for 30 days. They name records by their ids, and hold no email address, no
         search URL and no <span class="nb">sign-in</span> token.
@@ -186,6 +181,7 @@
 <section class="part">
   <h2>Contact</h2>
   <div class="stack">
+    <!-- prettier-ignore -->
     <p>
       For a question about this policy, or to ask for a copy of your records or for their removal,
       email
