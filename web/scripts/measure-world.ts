@@ -45,21 +45,47 @@ export function sailingId(line: Line, n: number): string {
 }
 
 /**
- * A sailing's `changeDays` and `lastChangeDay` (`crates/README.md`, `api-lambda`, E0.12-T02-S03,
- * D247, D251): the UTC days of its changes in the last 7 UTC days counting today, newest first and
- * each once, and the newest of them, else the day of an older change, else `null`. The walk's
- * "today" is 2026-12-17, the day the other made-up dates are about.
+ * What changed from each version of a sailing to the next, in the API's words (`summary`'s), as the
+ * walk's sailing's history and every changed sailing's `changes` give them.
  */
-function changesOf(n: number): { changeDays: string[]; lastChangeDay: string | null } {
+const CHANGE_WORDS = [
+  "Day 3: Marseille replaces Genoa.",
+  "Day 5: Rome (Civitavecchia) departure changed from 18:00 to 19:30.",
+] as const;
+
+/** A sailing's changes on `days`, newest first: each `changed`, or `removed` once it is not listed. */
+function changesOn(days: readonly string[], listed: boolean): Record<string, unknown>[] {
+  return days.map((day) =>
+    listed
+      ? { day, kind: "changed", words: [...CHANGE_WORDS] }
+      : { day, kind: "removed", words: [] },
+  );
+}
+
+/**
+ * A sailing's `changeDays`, `changes` and `lastChangeDay` (`crates/README.md`, `api-lambda`,
+ * E0.12-T02-S03, E0.12-T04-S01, D247, D251, D269): the UTC days of its changes in the last 7 UTC
+ * days counting today, newest first and each once; one change for each of those days, its kind and
+ * its words; and the newest of them, else the day of an older change, else `null`. **Every sailing
+ * was first listed before the window**, so none is new in it; one listed is changed, and one no
+ * longer listed (last listed 2026-12-12) was removed on a day after it. The walk's "today" is
+ * 2026-12-17, the day the other made-up dates are about.
+ */
+function changesOf(n: number, listed: boolean): Record<string, unknown> {
+  const of = (days: readonly string[], lastChangeDay: string | null) => ({
+    changeDays: days,
+    changes: changesOn(days, listed),
+    lastChangeDay,
+  });
   switch (n % 4) {
     case 0:
-      return { changeDays: ["2026-12-17", "2026-12-14"], lastChangeDay: "2026-12-17" };
+      return of(["2026-12-17", "2026-12-14"], "2026-12-17");
     case 1:
-      return { changeDays: ["2026-12-15"], lastChangeDay: "2026-12-15" };
+      return of(["2026-12-15"], "2026-12-15");
     case 2:
-      return { changeDays: [], lastChangeDay: "2026-12-02" };
+      return of([], "2026-12-02");
     default:
-      return { changeDays: [], lastChangeDay: null };
+      return of([], null);
   }
 }
 
@@ -77,7 +103,7 @@ export function listedSailing(line: Line, n: number): Record<string, unknown> {
     firstListed: "2026-11-30",
     lastListed: listed ? "2026-12-17" : "2026-12-12",
     latestVersion: 1 + (n % 3),
-    ...changesOf(n),
+    ...changesOf(n, listed),
   };
 }
 
@@ -127,13 +153,7 @@ function sailingVersion(number: number): Record<string, unknown> {
     },
     firstRead: `2026-12-0${number}T09:31:${String(10 + number).padStart(2, "0")}Z`,
     lastRead: number === 3 ? "2026-12-17T09:31:20Z" : `2026-12-0${number + 3}T09:31:14Z`,
-    changes:
-      number === 1
-        ? []
-        : [
-            "Day 3: Marseille replaces Genoa.",
-            "Day 5: Rome (Civitavecchia) departure changed from 18:00 to 19:30.",
-          ],
+    changes: number === 1 ? [] : [...CHANGE_WORDS],
   };
 }
 

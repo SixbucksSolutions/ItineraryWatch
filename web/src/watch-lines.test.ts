@@ -85,6 +85,7 @@ describe("answerOf", () => {
       firstListed: "2028-10-01",
       lastListed: "2028-12-01",
       changeDays: [],
+      changes: [],
       lastChangeDay: "2028-11-03",
     };
     const said = answerOf(answer([search({ sailings: [listed] })]));

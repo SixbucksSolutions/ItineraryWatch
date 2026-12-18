@@ -1,11 +1,11 @@
-// A watch's page at `/watches/{id}` (E0.8-T03-S01, E0.12-T03-S02, D67, D120 6, D140, D247, D259),
-// opened on its news (the mock's ruling 7). RFC 2119 keywords; the capitals are load-bearing.
+// A watch's page at `/watches/{id}` (E0.8-T03-S01, E0.12-T03-S02, E0.12-T04-S01, D67, D120 6,
+// D140, D247, D259, D266, D269), opened on its news (the mock's ruling 7). RFC 2119 keywords; the
+// capitals are load-bearing.
 //
-// - **It reads `GET /watches/{id}` and `GET /sailings?watch={id}` at once, then
-//   `GET /sailings/{id}?user=` for each sailing changed in the last 7 days, all at once, and draws
-//   the page once** (D259). A history the browser has cached costs no request (D83, D120). **A
-//   history that cannot be read leaves that sailing's row with its link and its change days, and
-//   the rest of the page is drawn.**
+// - **It reads `GET /watches/{id}` and `GET /sailings?watch={id}` at once, then draws the page
+//   once** (D259). **It MUST NOT read any sailing's history** (`GET /sailings/{id}`): what each
+//   change was, its kind and its words, is in the second answer's `changes` (D266, D269), which
+//   took D259's second round of reads away.
 // - **Nothing is drawn that depends on the session until the session is known** (the mock's ruling
 //   7), and the loading shapes appear only after 250ms, in CSS.
 // - **Checks that have stopped are said first** (D247): "ItineraryWatch has not checked since …",
@@ -20,11 +20,9 @@
 //   removal itself is on the change page (`watch-form.ts`).
 // - **A watch that is not found shows the one "Not found" page** (D113, D137 2), told by
 //   `notFound`, never by words. **No address and no raw id is shown**: an id is only in a path.
-import type { Result } from "./api.ts";
 import { type Context, signIn } from "./context.ts";
 import { watchHref } from "./home.ts";
 import { resolve } from "./router.ts";
-import type { SailingHistory } from "./sailing-history.ts";
 import type { Zones } from "./time.ts";
 import type { Watch, WatchSailings } from "./watch-api.ts";
 import {
@@ -36,7 +34,7 @@ import {
   stoppedOf,
   topOf,
 } from "./watch-lines.ts";
-import { changedIds, type Histories, type NewsDay, newsDays } from "./watch-news.ts";
+import { type NewsDay, newsDays } from "./watch-news.ts";
 import type { Words } from "./watch-words.ts";
 
 // `/admin` words a search's check as a watch's page did before E0.12-T03-S02 (`admin-view.ts`).
@@ -96,16 +94,15 @@ export const UNKNOWN: WatchPageView = {
   lines: [],
 };
 
-/** The page drawn from the watch, its sailings if they were read, and the histories read. */
+/** The page drawn from the watch and its sailings, if they were read. */
 export function readyView(
   id: string,
   watch: Watch,
   sailings: WatchSailings | undefined,
-  histories: Histories,
   zones: Zones,
 ): WatchPageView {
   const searches = sailings?.searches ?? [];
-  const news = newsDays(searches, histories);
+  const news = newsDays(searches);
   return {
     ...UNKNOWN,
     phase: "ready",
@@ -120,24 +117,10 @@ export function readyView(
         cruiseLine,
         url,
         searches.find((search) => search.cruiseLine === cruiseLine),
-        histories,
         zones,
       ),
     ),
   };
-}
-
-/** The histories read, by id, leaving out any that could not be read. */
-export function historiesOf(
-  ids: readonly string[],
-  results: readonly Result<SailingHistory>[],
-): Histories {
-  return Object.fromEntries(
-    results.flatMap((result, index) => {
-      const id = ids[index];
-      return id !== undefined && result.ok ? [[id, result.value] as const] : [];
-    }),
-  );
 }
 
 /** The watch's page. */
@@ -188,11 +171,9 @@ export class WatchPage {
       return;
     }
     const read = sailings.ok ? sailings.value : undefined;
-    const ids = read === undefined ? [] : changedIds(read.searches);
-    const results = await Promise.all(ids.map((id) => session.api.sailing(id, session.user.id)));
     const zones = { stored: session.user.timeZone, browser: this.#context.browserZone() };
     this.#set({
-      ...readyView(this.id, watch.value, read, historiesOf(ids, results), zones),
+      ...readyView(this.id, watch.value, read, zones),
       canSignIn: sailings.ok ? false : sailings.signIn,
       error: sailings.ok ? null : sailings.error,
     });

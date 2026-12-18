@@ -14,10 +14,14 @@
 //   boolean), and **an answer without either, or with one of another shape, is refused whole**, as
 //   the client's "unexpected" failure. **So MUST an answer of `GET /sailings?watch=` whose search
 //   lacks `lastReadDay` (a day or `null`), or whose sailing lacks `changeDays` (a list of days,
-//   each once, newest first) or `lastChangeDay` (a day or `null`)**. No page shows them yet.
+//   each once, newest first) or `lastChangeDay` (a day or `null`)**.
+//   **So MUST one whose sailing lacks `changes`** (E0.12-T04-S01, D269; `watch-changes.ts`).
 import type { Result } from "./api.ts";
-import { type ChecksFacts, changeDaysOf, checksFactsOf, DATE, dayOrNull } from "./checks-facts.ts";
+import { type ChecksFacts, checksFactsOf, DATE, dayOrNull } from "./checks-facts.ts";
 import { isUuidV4 } from "./uuid.ts";
+import { type SailingDays, sailingDaysOf } from "./watch-changes.ts";
+
+export type { ChangeKind, SailingChange } from "./watch-changes.ts";
 
 /** A cruise line, as the API's `cruiseLine` names it (the `watch` crate's JSON). */
 export type CruiseLine = "celebrity" | "norwegian";
@@ -62,8 +66,11 @@ export type LatestCheck =
       readonly reason: string;
     };
 
-/** A sailing a search has a listing of, and the days it was first and last listed. */
-export interface ListedSailing {
+/**
+ * A sailing a search has a listing of, the days it was first and last listed, and its days of
+ * change and its changes (`SailingDays`).
+ */
+export interface ListedSailing extends SailingDays {
   /** The sailing's id, a UUIDv4 (D140), or `null` for a sailing that has none. */
   readonly id: string | null;
   readonly line: CruiseLine;
@@ -72,13 +79,6 @@ export interface ListedSailing {
   readonly listed: boolean;
   readonly firstListed: string | null;
   readonly lastListed: string | null;
-  /**
-   * The UTC days, `YYYY-MM-DD`, of the sailing's changes in the last 7 UTC days (today and the 6
-   * before), newest first, each once (E0.12-T02-S03, D247).
-   */
-  readonly changeDays: readonly string[];
-  /** The day of the sailing's newest change, of any age, or `null` for none (D247). */
-  readonly lastChangeDay: string | null;
 }
 
 /** One of a watch's searches, as `GET /sailings?watch={id}` answers it. */
@@ -212,13 +212,13 @@ export function listedSailingOf(value: unknown): ListedSailing | undefined {
     firstListed: first,
     lastListed: last,
     changeDays: changed,
+    changes: told,
     lastChangeDay: lastChange,
   } = fieldsOf(value);
   const line = lineOf(lineText);
   const firstListed = dayOrNull(first);
   const lastListed = dayOrNull(last);
-  const changeDays = changeDaysOf(changed);
-  const lastChangeDay = dayOrNull(lastChange);
+  const days = sailingDaysOf(changed, told, lastChange);
   if (
     (id !== null && !isUuidV4(id)) ||
     line === undefined ||
@@ -229,12 +229,11 @@ export function listedSailingOf(value: unknown): ListedSailing | undefined {
     typeof listed !== "boolean" ||
     firstListed === undefined ||
     lastListed === undefined ||
-    changeDays === undefined ||
-    lastChangeDay === undefined
+    days === undefined
   ) {
     return undefined;
   }
-  return { id, line, ship, date, listed, firstListed, lastListed, changeDays, lastChangeDay };
+  return { id, line, ship, date, listed, firstListed, lastListed, ...days };
 }
 
 /** One search's sailings from `value`, or `undefined` when it is not that. */

@@ -28,7 +28,7 @@ export function dayOrNull(value: unknown): string | null | undefined {
 }
 
 /** Whether `value` is a JSON object, whose fields are each still to be checked. */
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+export function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

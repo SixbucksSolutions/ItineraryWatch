@@ -41,8 +41,15 @@ const SAILING = {
   lastListed: "2028-12-01",
   latestVersion: 2,
   changeDays: ["2028-12-01", "2028-11-29"],
+  changes: [
+    { day: "2028-12-01", kind: "changed", words: ["Nassau is now Bimini."] },
+    { day: "2028-11-29", kind: "new", words: ["12 Night Made Up Voyage"] },
+  ],
   lastChangeDay: "2028-12-01",
 };
+
+/** `SAILING` without `changes`, as the API answered before E0.12-T04-S01. */
+const { changes: _changes, ...SAILING_BEFORE } = SAILING;
 
 describe("the watch routes", () => {
   it("reads a watch with GET /watches/{id}, its id one path segment", async () => {
@@ -263,6 +270,38 @@ describe("the readers", () => {
     { ...SAILING, lastChangeDay: undefined },
     { ...SAILING, lastChangeDay: "soon" },
     { ...SAILING, lastChangeDay: 1 },
+    // Its changes (E0.12-T04-S01, D269): a list of exactly {day, kind, words}, their days its
+    // `changeDays`.
+    SAILING_BEFORE,
+    { ...SAILING, changes: undefined },
+    { ...SAILING, changes: null },
+    { ...SAILING, changes: {} },
+    { ...SAILING, changes: "changed" },
+    { ...SAILING, changes: [null, SAILING.changes[1]] },
+    { ...SAILING, changes: [[], SAILING.changes[1]] },
+    { ...SAILING, changes: [{ day: "2028-12-01", kind: "changed" }, SAILING.changes[1]] },
+    { ...SAILING, changes: [{ day: "2028-12-01", words: [] }, SAILING.changes[1]] },
+    { ...SAILING, changes: [{ kind: "changed", words: [] }, SAILING.changes[1]] },
+    {
+      ...SAILING,
+      changes: [{ ...SAILING.changes[0], extra: true }, SAILING.changes[1]],
+    },
+    { ...SAILING, changes: [{ ...SAILING.changes[0], day: "2028-12-1" }, SAILING.changes[1]] },
+    { ...SAILING, changes: [{ ...SAILING.changes[0], day: null }, SAILING.changes[1]] },
+    { ...SAILING, changes: [{ ...SAILING.changes[0], day: 1 }, SAILING.changes[1]] },
+    { ...SAILING, changes: [{ ...SAILING.changes[0], kind: "gone" }, SAILING.changes[1]] },
+    { ...SAILING, changes: [{ ...SAILING.changes[0], kind: "Changed" }, SAILING.changes[1]] },
+    { ...SAILING, changes: [{ ...SAILING.changes[0], kind: null }, SAILING.changes[1]] },
+    { ...SAILING, changes: [{ ...SAILING.changes[0], words: null }, SAILING.changes[1]] },
+    { ...SAILING, changes: [{ ...SAILING.changes[0], words: "Words" }, SAILING.changes[1]] },
+    { ...SAILING, changes: [{ ...SAILING.changes[0], words: [1] }, SAILING.changes[1]] },
+    { ...SAILING, changes: [{ ...SAILING.changes[0], words: [null] }, SAILING.changes[1]] },
+    // Days that are not its `changeDays`: one short, one more, and out of order.
+    { ...SAILING, changes: [SAILING.changes[0]] },
+    { ...SAILING, changes: [] },
+    { ...SAILING, changes: [...SAILING.changes, SAILING.changes[1]] },
+    { ...SAILING, changes: [SAILING.changes[1], SAILING.changes[0]] },
+    { ...SAILING, changeDays: [], lastChangeDay: null },
   ])("refuses the sailing %j", (value: unknown) => {
     expect(listedSailingOf(value)).toBeUndefined();
   });
@@ -274,18 +313,30 @@ describe("the readers", () => {
         lastChangeDay: "2028-12-01",
       }),
     );
-    expect(listedSailingOf({ ...SAILING, changeDays: [], lastChangeDay: null })).toEqual(
-      expect.objectContaining({ changeDays: [], lastChangeDay: null }),
+    const none = { changeDays: [], changes: [] };
+    expect(listedSailingOf({ ...SAILING, ...none, lastChangeDay: null })).toEqual(
+      expect.objectContaining({ changeDays: [], changes: [], lastChangeDay: null }),
     );
     // A change older than the last 7 days has a last day and no day among them.
-    expect(listedSailingOf({ ...SAILING, changeDays: [], lastChangeDay: "2028-10-01" })).toEqual(
+    expect(listedSailingOf({ ...SAILING, ...none, lastChangeDay: "2028-10-01" })).toEqual(
       expect.objectContaining({ changeDays: [], lastChangeDay: "2028-10-01" }),
     );
   });
 
-  // The rollout (E0.12-T04-S01, D266, D269): a page already open when the API gains each sailing's
-  // `changes` runs this reader against the new answer, and MUST read it as it reads the old one.
-  it("reads an answer whose sailings carry changes as it reads one without them", () => {
+  it("reads a sailing's changes, each of the three kinds, with words or none", () => {
+    const changes = [
+      { day: "2028-12-01", kind: "removed", words: [] },
+      { day: "2028-11-30", kind: "changed", words: ["One.", "Two."] },
+      { day: "2028-11-29", kind: "new", words: [] },
+    ] as const;
+    const changeDays = changes.map(({ day }) => day);
+    expect(listedSailingOf({ ...SAILING, changeDays, changes })?.changes).toStrictEqual(changes);
+  });
+
+  // The rollout (E0.12-T04-S01, D266, D269). The reader before it read an answer whose sailings
+  // carry `changes` as it read one without them, which a test committed on its own held; this one
+  // holds that the reader now reads that same answer, its changes kept.
+  it("reads an answer whose sailings carry changes, and keeps them", () => {
     const search = {
       cruiseLine: "celebrity",
       url: CELEBRITY,
@@ -293,17 +344,20 @@ describe("the readers", () => {
       lastReadDay: null,
       sailings: [SAILING],
     };
-    const changes = [
-      { day: "2028-12-01", kind: "changed", words: ["Nassau is now Bimini."] },
-      { day: "2028-11-29", kind: "new", words: ["12 Night Made Up Voyage"] },
-    ];
-    const without = watchSailingsOf({ searches: [search], ...FACTS });
-    const withChanges = watchSailingsOf({
-      searches: [{ ...search, sailings: [{ ...SAILING, changes }] }],
-      ...FACTS,
-    });
-    expect(without).toBeDefined();
-    expect(withChanges).toEqual(without);
+    const read = watchSailingsOf({ searches: [search], ...FACTS });
+    expect(read).toBeDefined();
+    expect(read?.searches[0]?.sailings[0]?.changes).toStrictEqual(SAILING.changes);
+  });
+
+  it("refuses an answer whose sailing lacks its changes, as the API answered before", () => {
+    const search = {
+      cruiseLine: "celebrity",
+      url: CELEBRITY,
+      latestCheck: null,
+      lastReadDay: null,
+      sailings: [SAILING_BEFORE],
+    };
+    expect(watchSailingsOf({ searches: [search], ...FACTS })).toBeUndefined();
   });
 
   it("refuses a list of searches that is not one", () => {
