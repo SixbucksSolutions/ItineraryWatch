@@ -5515,3 +5515,22 @@ Terry MAY overrule any of them.
   open (D257 to D260), the one lock that makes the stories' measurements wait their turn on a
   4-core host (D257), and pages larger than the plan's budget, each with every state the mock shows.
 - **The turn's lease, to 9:34pm EST, is unchanged.**
+
+## D262: The shell waits only where the page does
+
+**The architect, 2026-12-18**, on E0.12-T03-S01's calls (card #129). Terry MAY overrule them.
+
+- **The shell's shift came from the session arriving**: the header gained its links, a second row
+  on a phone, and pushed the page down. **The header MUST hold its signed-in height before the
+  session is known**, and a page that does not depend on the session, such as the privacy policy
+  or "Not found", is drawn at once. If that cannot reach CLS 0 in the time S01 has, the shell MAY
+  hide the page and footer until the session is known, as S01 built it, with its cost to those
+  pages' LCP stated, for E0.12-T04-S01 to take up.
+- **`measure.ts` measures what is drawn**: it skips text hidden for screen readers alone (D260), as
+  `look-check` does.
+- **"Not found" has the mock's one button back**, "Go to your watches" signed in and "Go to the home
+  page" otherwise. D256's rule for a link inside a sentence is in `look.ts` all the same.
+- **Home says "in the last 7 days"**, since a sailing's change days count back from today (D251),
+  and **says no "It will try again tomorrow." when checks have stopped**, since that is not true
+  then.
+- **Each story measures once, at its end**, since the measuring lock (D257) makes runs wait.
