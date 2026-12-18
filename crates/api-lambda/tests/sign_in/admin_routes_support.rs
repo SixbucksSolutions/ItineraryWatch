@@ -8,8 +8,8 @@
 //! "yesterday" is `day_ago(1)`. **A watch is made through `POST /watches`**, so that a search is
 //! held as a real one is, and its search id is the adapter's (`checker::line_search_id`).
 
-use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use account::{AccountStore, Identity, MadeUser, TimeZone, User, UserId};
 use dispatcher_lambda::{Delivery, Message, Queue};
@@ -253,17 +253,34 @@ pub(crate) fn assert_holds_none(body: &str, texts: &[String]) {
     }
 }
 
+/// A count of calls that threads MAY add to at once: the history is read from several threads
+/// (E0.12-T02-S03), so a `Cell` will not do.
+#[derive(Debug, Default)]
+pub(crate) struct Calls(AtomicUsize);
+
+impl Calls {
+    /// The calls counted.
+    pub(crate) fn get(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    /// Counts one call.
+    pub(crate) fn add_one(&self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
 /// A store, a history and a queue that count every call made to them, and fail each one, so that
 /// a test can prove a non-admin's request makes none.
 #[derive(Debug, Default)]
 pub(crate) struct Untouchable {
-    pub(crate) calls: Cell<usize>,
+    pub(crate) calls: Calls,
 }
 
 impl Untouchable {
     /// Counts one call, and fails it.
     fn touched<T>(&self) -> Result<T, Touched> {
-        self.calls.set(self.calls.get() + 1);
+        self.calls.add_one();
         Err(Touched)
     }
 }
@@ -470,7 +487,7 @@ impl history::SailingIds for Untouchable {
 
 impl Queue for Untouchable {
     fn send_batch(&mut self, _batch: &[Message]) -> Result<Vec<Delivery>, String> {
-        self.calls.set(self.calls.get() + 1);
+        self.calls.add_one();
         Err("touched".to_owned())
     }
 }

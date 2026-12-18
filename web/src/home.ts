@@ -97,7 +97,7 @@ export class Home {
       });
       return;
     }
-    const links = watches.value.map(({ id, title }) => ({ title, href: watchHref(id) }));
+    const links = watches.value.watches.map(({ id, title }) => ({ title, href: watchHref(id) }));
     this.#set({
       ...done,
       signedIn: true,

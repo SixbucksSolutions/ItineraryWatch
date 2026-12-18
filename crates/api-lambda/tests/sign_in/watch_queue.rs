@@ -531,12 +531,20 @@ fn a_write_with_nothing_to_queue_never_reads_the_settings() {
         "/watches",
         Some(body("", &[search("norwegian", NORWEGIAN)])),
     );
-    let read = send(&mut harness, &mut settings, "GET", "/watches", None);
     assert_eq!(
-        [titled.status, held.status, refused.status, read.status],
-        [200, 201, 400, 200]
+        [titled.status, held.status, refused.status],
+        [200, 201, 400]
     );
     assert_eq!(settings.reads.get(), 0, "No read of the settings was made");
+    // The list reads them once, for whether the checks have stopped (D247), and queues nothing.
+    let read = send(&mut harness, &mut settings, "GET", "/watches", None);
+    assert_eq!(read.status, 200);
+    assert_eq!(
+        settings.reads.get(),
+        1,
+        "The list's one read of the settings"
+    );
+    settings.reads.set(0);
 
     // A write with a new search reads them once, whatever it holds.
     let added = send(

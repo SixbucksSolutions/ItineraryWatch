@@ -9,7 +9,14 @@
 //   search's latest check and listed sailings, never a sailing's latest version's number.
 // - **A listed sailing's `id` MUST be a UUIDv4 or `null`** (D140, D143 6): a sailing with none is
 //   shown with no link, and an answer holding any other id is refused whole.
+// - **Every answer of `GET /watches` and `GET /sailings?watch=` MUST hold the checks' two facts**
+//   (E0.12-T02-S03, D247), `lastCheckDay` (a `YYYY-MM-DD` day or `null`) and `checksStopped` (a
+//   boolean), and **an answer without either, or with one of another shape, is refused whole**, as
+//   the client's "unexpected" failure. **So MUST an answer of `GET /sailings?watch=` whose search
+//   lacks `lastReadDay` (a day or `null`), or whose sailing lacks `changeDays` (a list of days,
+//   each once, newest first) or `lastChangeDay` (a day or `null`)**. No page shows them yet.
 import type { Result } from "./api.ts";
+import { type ChecksFacts, changeDaysOf, checksFactsOf, DATE, dayOrNull } from "./checks-facts.ts";
 import { isUuidV4 } from "./uuid.ts";
 
 /** A cruise line, as the API's `cruiseLine` names it (the `watch` crate's JSON). */
@@ -65,6 +72,13 @@ export interface ListedSailing {
   readonly listed: boolean;
   readonly firstListed: string | null;
   readonly lastListed: string | null;
+  /**
+   * The UTC days, `YYYY-MM-DD`, of the sailing's changes in the last 7 UTC days (today and the 6
+   * before), newest first, each once (E0.12-T02-S03, D247).
+   */
+  readonly changeDays: readonly string[];
+  /** The day of the sailing's newest change, of any age, or `null` for none (D247). */
+  readonly lastChangeDay: string | null;
 }
 
 /** One of a watch's searches, as `GET /sailings?watch={id}` answers it. */
@@ -73,7 +87,14 @@ export interface SearchSailings {
   readonly url: string;
   /** Its latest check, or `null` before its first. */
   readonly latestCheck: LatestCheck | null;
+  /** The day of its latest check that read, or `null` for none (E0.12-T02-S03, D247). */
+  readonly lastReadDay: string | null;
   readonly sailings: readonly ListedSailing[];
+}
+
+/** `GET /sailings?watch={id}`'s answer: each search's sailings, and the checks' two facts. */
+export interface WatchSailings extends ChecksFacts {
+  readonly searches: readonly SearchSailings[];
 }
 
 /** The watch routes the client calls. */
@@ -87,7 +108,7 @@ export interface WatchApi {
   /** `DELETE /watches/{id}`: removes the watch; its searches' history is kept. */
   readonly removeWatch: (id: string) => Promise<Result<true>>;
   /** `GET /sailings?watch={id}`: each search's latest check and the sailings it has listed. */
-  readonly watchSailings: (id: string) => Promise<Result<readonly SearchSailings[]>>;
+  readonly watchSailings: (id: string) => Promise<Result<WatchSailings>>;
 }
 
 /** The client's one way to send a call and read its answer with `read` (`api.ts`). */
@@ -98,7 +119,6 @@ export type Call = <T>(
   read: (value: unknown) => T | undefined,
 ) => Promise<Result<T>>;
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/u;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T[^\s]+$/u;
 
 /** Whether `value` is a JSON object, whose fields are each still to be checked. */
@@ -160,14 +180,6 @@ export function watchOf(value: unknown): Watch | undefined {
   return { id, title, searches: read };
 }
 
-/** A day, `YYYY-MM-DD`, or `null`, from `value`; `undefined` when it is neither. */
-function dayOrNull(value: unknown): string | null | undefined {
-  if (value === null) {
-    return null;
-  }
-  return typeof value === "string" && DATE.test(value) ? value : undefined;
-}
-
 /** A latest check from `value`, `null` before the first, or `undefined` when it is neither. */
 export function checkOf(value: unknown): LatestCheck | null | undefined {
   if (value === null) {
@@ -199,10 +211,14 @@ export function listedSailingOf(value: unknown): ListedSailing | undefined {
     listed,
     firstListed: first,
     lastListed: last,
+    changeDays: changed,
+    lastChangeDay: lastChange,
   } = fieldsOf(value);
   const line = lineOf(lineText);
   const firstListed = dayOrNull(first);
   const lastListed = dayOrNull(last);
+  const changeDays = changeDaysOf(changed);
+  const lastChangeDay = dayOrNull(lastChange);
   if (
     (id !== null && !isUuidV4(id)) ||
     line === undefined ||
@@ -212,30 +228,43 @@ export function listedSailingOf(value: unknown): ListedSailing | undefined {
     !DATE.test(date) ||
     typeof listed !== "boolean" ||
     firstListed === undefined ||
-    lastListed === undefined
+    lastListed === undefined ||
+    changeDays === undefined ||
+    lastChangeDay === undefined
   ) {
     return undefined;
   }
-  return { id, line, ship, date, listed, firstListed, lastListed };
+  return { id, line, ship, date, listed, firstListed, lastListed, changeDays, lastChangeDay };
 }
 
 /** One search's sailings from `value`, or `undefined` when it is not that. */
 function searchSailingsOf(value: unknown): SearchSailings | undefined {
   const fields = fieldsOf(value);
   const search = searchOf(fields);
-  const { latestCheck: check, sailings: listings } = fields;
+  const { latestCheck: check, lastReadDay: read, sailings: listings } = fields;
   const latestCheck = checkOf(check);
+  const lastReadDay = dayOrNull(read);
   const sailings = listOf(listings, listedSailingOf);
-  if (search === undefined || latestCheck === undefined || sailings === undefined) {
+  if (
+    search === undefined ||
+    latestCheck === undefined ||
+    lastReadDay === undefined ||
+    sailings === undefined
+  ) {
     return undefined;
   }
-  return { ...search, latestCheck, sailings };
+  return { ...search, latestCheck, lastReadDay, sailings };
 }
 
-/** The searches from `value`, `GET /sailings?watch=`'s JSON, or `undefined` when it is not that. */
-export function watchSailingsOf(value: unknown): readonly SearchSailings[] | undefined {
+/**
+ * The searches and the checks' two facts from `value`, `GET /sailings?watch=`'s JSON, or
+ * `undefined` when it is not that, **an answer without the facts included**.
+ */
+export function watchSailingsOf(value: unknown): WatchSailings | undefined {
   const { searches } = fieldsOf(value);
-  return listOf(searches, searchSailingsOf);
+  const read = listOf(searches, searchSailingsOf);
+  const facts = checksFactsOf(value);
+  return read === undefined || facts === undefined ? undefined : { searches: read, ...facts };
 }
 
 /** The API's path of the watch `id`, its id one encoded path segment. */

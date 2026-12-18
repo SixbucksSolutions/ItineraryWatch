@@ -24,7 +24,7 @@
 
 use history::{Attempt, AttemptClaim, AttemptStore, SearchId, Store};
 use sailing::{CruiseLine, Date};
-use watch::{UnreadableWatch, WatchStore};
+use watch::{UnreadableWatch, Watch, WatchStore};
 
 use crate::Clock;
 use crate::lines::{line_name, line_search_id};
@@ -86,12 +86,20 @@ impl DaysSearches {
 ///
 /// When the watches cannot be read at all. One unreadable item is not an error.
 pub fn days_searches<W: WatchStore>(watches: &W) -> Result<DaysSearches, W::Error> {
+    Ok(days_searches_of(&watches.watches()?))
+}
+
+/// The same as [`days_searches`], over watches a caller has already read, so that a route which
+/// needs both the watches and their searches makes the one `Query` of `WATCHES` (E0.12-T02-S03,
+/// D247).
+#[must_use]
+pub fn days_searches_of(watches: &[Result<Watch, UnreadableWatch>]) -> DaysSearches {
     let mut day = DaysSearches::default();
-    for watch in watches.watches()? {
+    for watch in watches {
         let watch = match watch {
             Ok(watch) => watch,
             Err(unreadable) => {
-                day.unreadable.push(unreadable);
+                day.unreadable.push(unreadable.clone());
                 continue;
             }
         };
@@ -125,7 +133,7 @@ pub fn days_searches<W: WatchStore>(watches: &W) -> Result<DaysSearches, W::Erro
             }
         }
     }
-    Ok(day)
+    day
 }
 
 /// Claims `search`'s attempt on the UTC day `day`, at the time `clock` reads, before it is read.

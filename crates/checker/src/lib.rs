@@ -38,7 +38,10 @@ use sha2::{Digest, Sha256};
 mod day;
 mod lines;
 
-pub use day::{DaySearch, DaysSearches, RefusedSearch, all_checked, claim_attempt, days_searches};
+pub use day::{
+    DaySearch, DaysSearches, RefusedSearch, all_checked, claim_attempt, days_searches,
+    days_searches_of,
+};
 pub use lines::{adapter_of, line_name, line_search_id};
 
 /// The search's id (`docs/history-table.md`): the SHA-256 of its canonical form's UTF-8 bytes,

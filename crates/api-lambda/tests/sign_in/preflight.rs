@@ -3,7 +3,6 @@
 //! reads no token, no store, no history and no queue. Every other method on an unknown path stays
 //! the one 404, and every other method's 405 and `Allow` are unchanged.
 
-use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use account::{AccountStore, Identity, MadeUser, TimeZone, User, UserId};
@@ -17,6 +16,7 @@ use watch::{
     ResultWrite, UnreadableWatch, Watch, WatchId, WatchStore, WatchWrite,
 };
 
+use crate::admin_routes_support::Calls;
 use crate::common::{
     Harness, NOW, Token, check_every_response, other_key, random_id, request, settings,
 };
@@ -186,13 +186,13 @@ fn every_method_a_route_answers_still_needs_a_token() {
 /// the preflight's tests can prove it makes none.
 #[derive(Debug, Default)]
 struct Untouchable {
-    calls: Cell<usize>,
+    calls: Calls,
 }
 
 impl Untouchable {
     /// Counts one call, and fails it.
     fn touched<T>(&self) -> Result<T, Touched> {
-        self.calls.set(self.calls.get() + 1);
+        self.calls.add_one();
         Err(Touched)
     }
 }
@@ -411,7 +411,7 @@ impl store::SettingsStore for Untouchable {
 
 impl Queue for Untouchable {
     fn send_batch(&mut self, _batch: &[Message]) -> Result<Vec<Delivery>, String> {
-        self.calls.set(self.calls.get() + 1);
+        self.calls.add_one();
         Err("touched".to_owned())
     }
 }
