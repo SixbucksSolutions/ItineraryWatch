@@ -44,7 +44,7 @@ import { serveSignedIn, signIn, type SignedIn } from "./look-signed-in.ts";
 /** The mock's tools on the host, whose fonts and libraries the browser needs, read-only. */
 const TOOLS = "/home/ubuntu/.cache/itinerarywatch-mock/tools";
 
-/** The header's navigation for a signed-in admin (D250 (a): "Sign out" stays until T03-S04). */
+/** The header's navigation for a signed-in admin (D250: "Sign out" stays until T03-S04). */
 const ADMIN_NAV = ["Your watches", "Settings", "Admin", "Sign out"];
 
 /** A page drawn signed out, which T03 has not rebuilt yet. */

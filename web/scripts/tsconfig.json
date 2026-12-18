@@ -1,6 +1,6 @@
 {
   // The build's scripts run on Node, so they see Node's types. The look check's measuring and its
-  // planted faults run in the page (look-measure.ts, look-check.ts' `plant*`), as the measuring
+  // planted faults run in the page (look-measure.ts, look-plant.ts), as the measuring
   // tool's recorder does (measure-page.ts), so the browser's types are here too.
   "extends": "../tsconfig.json",
   "compilerOptions": {
