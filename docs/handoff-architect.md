@@ -3,7 +3,7 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 > **Written 2026-11-29 by ItineraryWatch's first architect on the host, and kept up to date by each
-> architect since; last on 2026-12-16 at about 5:10pm EST, when v0.11's T01 was
+> architect since; last on 2026-12-17 at about 10:15pm EST, when v0.12's T02 was
 > done.** One architect session works a full day (D64), and Terry runs
 > `/clear` on it between epics (D65), so this file is how the architect starts each epic, in the
 > same session or a new one. It assumes you have read [AGENTS.md](../AGENTS.md). Where this file
@@ -11,6 +11,35 @@ RFC 2119 keywords; the capitals are load-bearing.
 > here.
 
 ## Start here
+
+**First, if you are an architect session started or cleared after 10:15pm EST on 2026-12-17**, do
+this before anything below, which is history:
+
+1. **Pull `main`, then read [AGENTS.md](../AGENTS.md), this block, [docs/epics/v0.12.md](epics/v0.12.md)
+   and D238 to D255 in [docs/decisions.md](decisions.md).** v0.12 is approved (D240) and its
+   milestone `v0.12` still reports; its epic card stays In Progress until Terry accepts its demo.
+2. **T01 and T02 are done and closed** (D245, D255): every story merged and deployed, cards #123 to
+   #128 and #133 in Ready For Review, both dev leads archived, both turn milestones stopped, and no
+   T02 branch, worktree or build directory left. **The site now serves the design system** (ff3cc34):
+   tokens, Inter 4.1 from the app itself, the shell and the look check. The pages themselves are
+   not yet rebuilt.
+3. **Next: T03, the pages, only when Terry says to start it.** Write its brief,
+   `docs/briefs/v0.12-T03.md`, from the epic and from what T02 left for it:
+   - **D250**: "Sign out" moves from the header to Settings in T03-S04; the look check's
+     exemptions, listed page by page in PR #138, are turned on as each page is rebuilt; the
+     privacy policy's long addresses are made breakable in CSS, never by changing its words.
+   - **D251 and D247**: the pages read `changeDays`, `lastChangeDay`, `lastReadDay`,
+     `lastCheckDay` and `checksStopped`; "in the last 7 days" is today and the six UTC days
+     before it.
+   - **D252**: the API's acting is live; T03-S05 builds the web app's side, and **Terry MUST
+     approve the privacy wording before T03-S05 starts** (the epic's "What Terry provides"). His
+     second, non-admin account is listed by `GET /admin/users` once it next signs in.
+   - **D253**: the warm 1.0s load target has about 0.2s to spare once a page draws nothing until
+     its session is known; the baseline is in `docs/runs/v0.12-beautification.md`.
+4. **For T04**: D253's font-swap gap (the measuring tool cannot see one), and D250's question of
+   subsetting Inter, 352,240 bytes, from the numbers.
+5. **On the board**: card #135, in Backlog, is the history bug D251 found; which epic takes it is
+   Terry's call. D254's Cloudflare connector is removed, and D116 holds again.
 
 **First, if you are an architect session started or cleared after 12:50pm EST on 2026-12-16**: the
 order is v0.10, then v0.11, then v0.12 (D215).
