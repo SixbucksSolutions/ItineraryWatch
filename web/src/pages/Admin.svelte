@@ -112,10 +112,8 @@
       {/if}
     </div>
   </section>
-  {#if view.people !== null}
-    <!-- Whom to act as, under what is failing (E0.12-T03-S05, the mock). -->
-    <ActAs people={view.people} {context} />
-  {/if}
+  <!-- Whom to act as, under what is failing (E0.12-T03-S05, the mock). -->
+  <ActAs people={view.people} {context} />
   {#if view.others.length > 0 || view.emptySearches !== null}
     <section class="part">
       <h2>Other searches</h2>

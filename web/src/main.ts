@@ -2,7 +2,7 @@
 // address shows (E0.8-T01-S01, E0.8-T02-S01). Wiring only: each step is a tested module's.
 import { mount } from "svelte";
 
-import { actingStoreOf, type StorageLike } from "./acting.ts";
+import { actingStoreOf, type PageShow, reloadIfRestored, type StorageLike } from "./acting.ts";
 import { apiClient } from "./api.ts";
 import "./app.css";
 import App from "./App.svelte";
@@ -26,7 +26,14 @@ function tabStorage(): StorageLike | undefined {
   }
 }
 const send = globalThis.fetch.bind(globalThis);
-const acting = actingStoreOf(tabStorage());
+const reload = (): void => {
+  globalThis.location.reload();
+};
+// A page restored from the back-forward cache, or left behind by acting's change, is loaded again.
+globalThis.addEventListener("pageshow", (event: PageShow) => {
+  reloadIfRestored(event, reload);
+});
+const acting = actingStoreOf(tabStorage(), reload);
 const session = startSession(
   () => loadClerk(instance),
   (auth) => apiClient(instance.apiOrigin, auth.token, send, acting),

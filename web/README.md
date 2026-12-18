@@ -62,7 +62,7 @@ check](#the-look-check)).
 | `src/sailing-history.ts` | A sailing's path, `/sailings/{id}`, on the web app and the API, the API's query, and the reader that checks its answer whole |
 | `src/admin-api.ts` | The client's admin routes (`/admin/searches`, `/admin/lines`, `/admin/settings` and `/admin/users`), and the readers that check each answer whole |
 | `src/acting.ts`, `src/acting-ended.ts`, `src/acting-dom.ts` | Acting as another user: whom the tab acts as, kept in its `sessionStorage`, the bar's words, the note when the API's 404 ended it, and the bar's height and the list's place, measured in the page ([Acting as another user](#acting-as-another-user)) |
-| `src/act-as.ts`, `src/act-as-words.ts`, `src/act-as-place.ts` | "Act as someone else" on `/admin`: the field and its list, their words, and where the list goes |
+| `src/act-as.ts`, `src/act-as-words.ts`, `src/act-as-place.ts`, `src/act-as-people.ts` | "Act as someone else" on `/admin`: the field and its list, their words, where the list goes, and the people, or the note that they could not be loaded |
 | `src/admin-view.ts`, `src/admin-lead.ts`, `src/admin.ts` | The admin page's words for a search, a line's use, a time taken and the reminder setting; its opening sentence, where checks have stopped and what a change said; and its state |
 | `src/uuid.ts` | The one check of a sailing's id, a UUIDv4 in lowercase with hyphens (D140) |
 | `src/time.ts` | The dates and times a person reads (D67, D120 6) |
@@ -619,8 +619,9 @@ over the API's four admin routes (`crates/api-lambda/src/admin.rs`): `GET /admin
 - **Under the searches, "Act as someone else"** (E0.12-T03-S05) lists, from `GET /admin/users`,
   read at once with the others, everyone an admin can act as
   ([Acting as another user](#acting-as-another-user)). Its 404 or an ended sign-in is the one
-  "Not found" page, as the other reads'; any other failure leaves that part out, and the page still
-  draws.
+  "Not found" page, as the other reads'; any other failure keeps the part and its heading, with a
+  calm note in place of the field, "The list of people could not be loaded.", and "Try again",
+  which reads `GET /admin/users` alone again (D264, `src/act-as-people.ts`).
 - **A change of either setting MUST be one `PATCH /admin/settings` of the whole item**, built from
   the settings the page last read or stored, and the page then shows what the answer says was
   stored, its switches and labels included. The last write wins: no version is checked (the epic).
@@ -655,7 +656,13 @@ D212, D214, D238, D252, D256), from `/admin`. The API's side is `crates/README.m
   shell shows it as a calm note at the top of the page, "You are no longer acting as
   `<address>`. ItineraryWatch could not find them as someone you can act as.", then clears
   it. A page drawn as the flag is set, as when the session's own read of the acted user is the 404,
-  shows it at once; a flag that does not parse is ignored.
+  shows it once the session is known; a flag that does not parse is ignored, and a caller who is no
+  admin never sees it.
+- **A page left behind by acting's change in its tab is loaded again, and sends nothing** (D264):
+  a page restored from the back-forward cache reloads on `pageshow`, and the API's client holds the
+  acting the page was drawn for, so that a call made once the tab's acting has changed, as when
+  Back returns to a form filled in for the acted user after Stop, sends nothing and reloads the page
+  (`src/acting.ts`' `reloadIfStale` and `reloadIfRestored`). That reload leaves no note.
 - **Every API call while acting sends `X-Act-As: <their id>`, except `POST /login`, which MUST
   never carry it** (D252, `src/api-send.ts`), and `GET /sailings/{id}`'s `?user=` names them. The
   session is then theirs, never an admin's: `POST /login` and `GET /users/{id}` for them are sent at

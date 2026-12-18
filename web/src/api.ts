@@ -17,7 +17,7 @@
 
 import type { ActingStore } from "./acting.ts";
 import { type AdminApi, adminCalls } from "./admin-api.ts";
-import { type Fetch, initOf, sendOnce } from "./api-send.ts";
+import { type Fetch, initOf, type Request, sendOnce } from "./api-send.ts";
 import { type ChecksFacts, checksFactsOf } from "./checks-facts.ts";
 import { type Call, type WatchApi, watchCalls } from "./watch-api.ts";
 import { type SailingHistory, sailingHistoryPath, sailingOfId } from "./sailing-history.ts";
@@ -234,15 +234,6 @@ function outcomeOf<T>(
     : { ok: true, value };
 }
 
-/** A call as the client makes it: `Call`'s, with whom it acts as, or `null` for nobody. */
-type Request = <T>(
-  method: string,
-  path: string,
-  body: unknown,
-  read: (value: unknown) => T | undefined,
-  actAs: string | null,
-) => Promise<Result<T>>;
-
 /**
  * The client's one way to call the API at `origin`, with a fresh token from `tokens`, through
  * `send`; a 404 to a call that acted as someone ends `acting` (D256).
@@ -254,6 +245,10 @@ function requestOf(
   acting: ActingStore | undefined,
 ): Request {
   return async (method, path, body, read, actAs) => {
+    if (acting?.reloadIfStale() === true) {
+      // A page left behind by acting's change in the tab sends nothing: it is loaded again (D264).
+      return new Promise(() => {});
+    }
     const sent = await sendOnce(`${origin}${path}`, tokens, send, initOf(method, body, actAs));
     if (sent.kind !== "answer") {
       const signIn = sent.kind !== "network";

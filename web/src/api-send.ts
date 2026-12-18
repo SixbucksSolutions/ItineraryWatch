@@ -10,6 +10,17 @@
 //   `acting-ended.ts`): the API answers every refused act-as request with the one 404, and the web
 //   app cannot tell which it was.
 
+import type { Result } from "./api.ts";
+
+/** A call as the client makes it: `Call`'s, with whom it acts as, or `null` for nobody. */
+export type Request = <T>(
+  method: string,
+  path: string,
+  body: unknown,
+  read: (value: unknown) => T | undefined,
+  actAs: string | null,
+) => Promise<Result<T>>;
+
 /**
  * The headers the client sends: the token, with a body its type, and while an admin acts as another
  * user, that user's id.

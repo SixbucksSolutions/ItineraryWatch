@@ -72,6 +72,12 @@ export interface ActingStore {
   readonly lose: () => void;
   /** The address acting was lost for, once, if the note waits to be shown; it is then cleared. */
   readonly takeEnded: () => string | null;
+  /**
+   * Whether the tab's acting is no longer what this page was drawn for (D264): it changed in
+   * another page of the tab, as after Stop and the Back button. Such a page is loaded again, and
+   * this is `true`: the caller MUST send nothing.
+   */
+  readonly reloadIfStale: () => boolean;
   /** Calls `listener` with acting each time it changes; gives back what stops it. */
   readonly listen: (listener: (acting: Acting | null) => void) => () => void;
 }
@@ -100,18 +106,39 @@ function readFrom(storage: StorageLike | undefined): Acting | null {
   return acting;
 }
 
-/** The store of acting kept in `storage`, or of none when the browser gives no storage. */
-export function actingStoreOf(storage?: StorageLike): ActingStore {
+/** The listeners to acting's changes: who to tell, and how to listen. */
+function listenersOf(): Pick<ActingStore, "listen"> & {
+  readonly tell: (acting: Acting | null) => void;
+} {
   const listeners = new Set<(acting: Acting | null) => void>();
-  const tell = (acting: Acting | null): void => {
-    for (const listener of listeners) {
-      listener(acting);
-    }
+  return {
+    tell: (acting) => {
+      for (const listener of listeners) {
+        listener(acting);
+      }
+    },
+    listen: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
   };
+}
+
+/**
+ * The store of acting kept in `storage`, or of none when the browser gives no storage. It keeps the
+ * page's own snapshot of acting, taken as it loads and changed only by this page, and calls
+ * `reload` when the storage no longer matches it.
+ */
+export function actingStoreOf(storage?: StorageLike, reload: () => void = () => {}): ActingStore {
+  const { tell, listen } = listenersOf();
+  let mine = readFrom(storage);
   /** Ends acting, if any, after `before` with whom it was, then tells the listeners. */
   const end = (before: ((was: Acting) => void) | null): void => {
     const was = readFrom(storage);
     removeFrom(storage);
+    mine = null;
     if (was !== null) {
       before?.(was);
       tell(null);
@@ -125,7 +152,8 @@ export function actingStoreOf(storage?: StorageLike): ActingStore {
       } catch {
         // A storage the browser refuses keeps nothing: the next page is the admin's own.
       }
-      tell(readFrom(storage));
+      mine = readFrom(storage);
+      tell(mine);
     },
     end: () => {
       end(null);
@@ -136,13 +164,32 @@ export function actingStoreOf(storage?: StorageLike): ActingStore {
       });
     },
     takeEnded: () => takeEnded(storage),
-    listen: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+    reloadIfStale: () => {
+      if (readFrom(storage)?.id === mine?.id) {
+        return false;
+      }
+      reload();
+      return true;
     },
+    listen,
   };
+}
+
+/** What a page restored from the back-forward cache says: that it came from there. */
+export interface PageShow {
+  readonly persisted: boolean;
+}
+
+/**
+ * Loads the page again, with `reload`, when the `pageshow` event `event` restored it from the
+ * back-forward cache (D264): it was drawn for the tab's acting as it then was, which MAY have
+ * changed since, as when Stop was pressed on a later page and Back brings back a form filled in for
+ * the acted user. The API's client guards a page the browser did not cache (`reloadIfStale`).
+ */
+export function reloadIfRestored(event: PageShow, reload: () => void): void {
+  if (event.persisted) {
+    reload();
+  }
 }
 
 /** The bar's words before the address (the mock). */
