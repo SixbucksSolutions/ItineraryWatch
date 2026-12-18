@@ -93,8 +93,9 @@
     {:else if view.phase === "loading" || view.phase === "ready"}
       <a class="back" href="/"><Icon name="back" />Your watches</a>
       {#if view.phase === "loading"}
-        <!-- Shapes alone, and no words, so that nothing drawn is replaced by other words. -->
-        <div class="waiting" role="status" aria-label={LOADING_WORDS}>
+        <!-- Its words for a screen reader alone, and only shapes drawn (D260). -->
+        <p class="hidden-text" role="status">{LOADING_WORDS}</p>
+        <div class="waiting" aria-hidden="true">
           <div class="head"><div class="bone title"></div></div>
           {#each [0, 1, 2, 3] as bone (bone)}
             <div class="bones">

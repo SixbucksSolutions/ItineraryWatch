@@ -486,7 +486,9 @@ for styling", in its UI. The `no-rhc` build's code names none of those hosts and
 the design**, as the mock draws them. Each page asks a signed-out visitor to sign in, comes back to
 the page after, and calls no API; a sign-in that ends mid-page offers "Sign in", as on `/` and
 `/settings`. **Nothing that depends on the session is drawn until the session is known**, and the
-loading shapes appear only after 250ms (the mock's ruling 7).
+loading shapes appear only after 250ms (the mock's ruling 7). **A loading state's words are for a
+screen reader alone**, visually hidden with `role="status"`, and it holds the first screen's height
+with the footer not drawn, so that nothing drawn moves or is replaced (D260).
 
 - **A watch's page, at `/watches/{id}`, opens on its news** (`src/watch-page.ts`). It reads
   `GET /watches/{id}` and `GET /sailings?watch={id}` at once, then **`GET /sailings/{id}?user=` for

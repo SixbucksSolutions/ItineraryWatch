@@ -818,8 +818,13 @@ details > .inside {
 /* E0.12-T03-S02, a watch and its form: `/watches/{id}`, `/watches/new` and
    `/watches/{id}/change`. Each rule is held to those pages by their own root, .watch-page or
    .watch-form, so that no other page's block meets it. */
-/* While a watch's page or its form waits for its session or its data, the footer is not drawn: the
-   page is then drawn whole, the footer with it, and nothing already drawn moves. */
+/* While a watch's page or its form waits for its session or its data, it holds the first screen's
+   height and the footer is not drawn (D260): the page is then drawn whole, the footer with it, and
+   nothing already drawn moves. */
+:is(.watch-page, .watch-form).pending {
+  min-height: 100dvh;
+}
+
 .app:has(main > :is(.watch-page, .watch-form).pending) > footer {
   display: none;
 }

@@ -48,8 +48,9 @@
         {/if}
       </div>
       {#if view.phase === "loading"}
-        <!-- Shapes alone, and no words, so that nothing drawn is replaced by other words. -->
-        <div class="waiting" role="status" aria-label="Loading this watch">
+        <!-- Its words for a screen reader alone, and only shapes drawn (D260). -->
+        <p class="hidden-text" role="status">Loading this watch</p>
+        <div class="waiting" aria-hidden="true">
           {#each [0, 1] as bone (bone)}
             <div class="bones">
               <div class="bone"></div>
