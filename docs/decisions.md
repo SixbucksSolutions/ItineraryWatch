@@ -5474,7 +5474,7 @@ overrule it.
   `GET /watches` itself (D247). A failed read of one watch shows on its row alone.
 - **A watch's "What changed" shows each change's words**, as the mock does: after
   `GET /sailings?watch=`, `GET /sailings/{id}` for each sailing changed in the last 7 days, at once,
-  then one drawing. A history the browser has cached costs no request (D251). A failed read falls
+  then one drawing. A history the browser has cached costs no request (D83, D120). A failed read falls
   back to that sailing's link and change days.
 - **This is one more round trip before each page's first data**, against D253's thin margin. **S01
   and S02 state their numbers in their PRs.** A warm load over the 1.0s target is brought to Terry
