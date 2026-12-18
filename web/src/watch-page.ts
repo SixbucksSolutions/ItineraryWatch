@@ -100,7 +100,7 @@ export const LOADING: WatchPageView = {
 };
 
 /** A few words for each D9 reason, as the summaries word them (`summary`'s `failure_words`). */
-const REASONS: ReadonlyMap<string, string> = new Map([
+export const REASONS: ReadonlyMap<string, string> = new Map([
   ["unreachable", "the site could not be reached"],
   ["refused", "the site refused the request"],
   ["challenge", "the site answered with a bot challenge"],

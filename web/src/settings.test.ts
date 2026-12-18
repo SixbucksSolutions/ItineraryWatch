@@ -2,15 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import { type Fetch, WORDS } from "./api.ts";
 import type { ClerkLike } from "./auth.ts";
+import { SWITCH_FAILED } from "./context.ts";
 import { FakeClerk } from "./fake-clerk.ts";
 import { UNAVAILABLE } from "./session.ts";
 import {
-  ENTER_A_ZONE,
+  DEFAULT_ZONE,
+  deviceSentence,
   LOADING,
-  SIGN_IN_PROMPT,
+  placeName,
+  savedWords,
   Settings,
   type SettingsView,
-  storedSentence,
+  zoneGroups,
 } from "./settings.ts";
 import { APP_ORIGIN, FakeFetch, fakeContext, ignore, USER_ID, userJson } from "./testing.ts";
 
@@ -20,6 +23,7 @@ interface Started {
   readonly settings: Settings;
   readonly views: SettingsView[];
   readonly fake: FakeFetch;
+  readonly clerk: FakeClerk;
 }
 
 /** The page for a signed-in user whose stored zone is `stored`, in a browser in `browserZone`. */
@@ -29,17 +33,18 @@ async function started(
 ): Promise<Started> {
   const fake = new FakeFetch(LOGIN, { status: 200, body: userJson(stored) });
   const views: SettingsView[] = [];
+  const clerk = new FakeClerk(true);
   const settings = new Settings(
-    fakeContext(new FakeClerk(true), fake.fetch, "/settings", browserZone),
+    fakeContext(clerk, fake.fetch, "/settings", browserZone),
     (view) => {
       views.push(view);
     },
   );
   await settings.start();
-  return { settings, views, fake };
+  return { settings, views, fake, clerk };
 }
 
-/** Every view a page for `clerk` and `fake` shows as it starts. */
+/** Every view a page for `clerk` and `send` shows as it starts. */
 async function startViews(clerk: ClerkLike | "unavailable", send: Fetch): Promise<SettingsView[]> {
   const views: SettingsView[] = [];
   await new Settings(fakeContext(clerk, send, "/settings"), (view) => {
@@ -52,47 +57,98 @@ function submission(): Event {
   return new Event("submit", { cancelable: true });
 }
 
-describe("Settings", () => {
-  it("shows the stored zone, read with GET /users/{id}", async () => {
-    const { views, fake } = await started("Europe/Lisbon");
-    expect(views).toEqual([
-      {
-        ...LOADING,
-        loading: false,
-        ready: true,
-        stored: "Your time zone is Europe/Lisbon.",
-        canClear: true,
-        browserZone: "Asia/Tokyo",
-      },
+/** The places in `view`'s list, by zone. */
+function zonesOf(view: SettingsView | undefined): string[] {
+  return view?.groups.flatMap((group) => group.zones.map(({ value }) => value)) ?? [];
+}
+
+describe("the words of a place", () => {
+  it.each([
+    ["America/New_York", "New York"],
+    ["America/Argentina/Buenos_Aires", "Buenos Aires, Argentina"],
+    ["Europe/Lisbon", "Lisbon"],
+    ["UTC", "UTC"],
+  ])("says %s as %s", (zone: string, words: string) => {
+    expect(placeName(zone)).toBe(words);
+  });
+
+  it("says what the device is on, and falls back to UTC", () => {
+    expect(deviceSentence("Asia/Tokyo")).toBe("This one is on Tokyo time.");
+    expect(deviceSentence()).toBe("This one is on UTC time.");
+  });
+
+  it("says what was saved", () => {
+    expect(savedWords("America/New_York")).toBe("Saved. Times are now shown for New York.");
+    expect(savedWords(null)).toBe("Saved. Times now follow the device you are using.");
+  });
+});
+
+describe("zoneGroups", () => {
+  it("groups places by region, in order, with the extra ones, and leaves out a zone with no region", () => {
+    const groups = zoneGroups(
+      ["Europe/Lisbon", "America/Chicago", "UTC", "Europe/Berlin"],
+      ["America/New_York"],
+      null,
+    );
+    expect(groups.map(({ region }) => region)).toEqual(["America", "Europe"]);
+    expect(groups[1]?.zones).toEqual([
+      { value: "Europe/Berlin", label: "Berlin" },
+      { value: "Europe/Lisbon", label: "Lisbon" },
     ]);
+    expect(groups[0]?.zones.map(({ value }) => value)).toEqual([
+      "America/Chicago",
+      "America/New_York",
+    ]);
+  });
+
+  it("keeps a stored zone that has no region, in a group of its own", () => {
+    const groups = zoneGroups(["Europe/Lisbon"], [], "UTC");
+    expect(groups.map(({ region }) => region)).toEqual(["Europe", "Other"]);
+    expect(groups[1]?.zones).toEqual([{ value: "UTC", label: "UTC" }]);
+  });
+});
+
+describe("Settings", () => {
+  it("shows the device's time when no zone is stored, read with GET /users/{id}", async () => {
+    const { views, fake } = await started(null);
+    expect(views).toHaveLength(1);
+    expect(views[0]).toEqual(
+      expect.objectContaining({
+        phase: "ready",
+        kind: "device",
+        zone: DEFAULT_ZONE,
+        device: "This one is on Tokyo time.",
+        busy: false,
+        said: null,
+        signOutError: null,
+      }),
+    );
+    expect(zonesOf(views[0])).toContain("Asia/Tokyo");
+    expect(zonesOf(views[0])).toContain(DEFAULT_ZONE);
     expect(fake.sent.map(({ method, url }) => `${method} ${url}`)).toEqual([
       "POST https://api.example.com/login",
       `GET https://api.example.com/users/${USER_ID}`,
     ]);
   });
 
-  it("says when no zone is stored, and offers no clearing", async () => {
-    const { views } = await started(null);
+  it("shows a stored zone as the place chosen, even one the browser does not list", async () => {
+    const { views } = await started("Europe/Lisbon");
     expect(views.at(-1)).toEqual(
-      expect.objectContaining({ stored: storedSentence(null), canClear: false }),
+      expect.objectContaining({ phase: "ready", kind: "fixed", zone: "Europe/Lisbon" }),
     );
+    const utc = await started("UTC");
+    expect(zonesOf(utc.views.at(-1))).toContain("UTC");
   });
 
-  it("does not offer the browser's zone when it is the one stored", async () => {
-    const { views } = await started("Asia/Tokyo");
-    expect(views.at(-1)?.browserZone).toBeNull();
-  });
-
-  it("does not offer the browser's zone when the browser names none", async () => {
-    const { views } = await started(null, null);
-    expect(views.at(-1)?.browserZone).toBeNull();
-  });
-
-  it("sets a typed zone, trimmed, with PATCH /users/{id}", async () => {
+  it("stores the place chosen with PATCH /users/{id}, and says so", async () => {
     const { settings, fake, views } = await started(null);
+    settings.chooseZone("Europe/Lisbon");
+    expect(views.at(-1)).toEqual(expect.objectContaining({ kind: "fixed", zone: "Europe/Lisbon" }));
     fake.answer({ status: 200, body: userJson("Europe/Lisbon") });
     const event = submission();
-    await settings.submit(event, "  Europe/Lisbon ");
+    const sending = settings.submit(event);
+    expect(views.at(-1)?.busy).toBe(true);
+    await sending;
     expect(event.defaultPrevented).toBe(true);
     expect(fake.sent.at(-1)).toEqual(
       expect.objectContaining({
@@ -103,66 +159,60 @@ describe("Settings", () => {
     );
     expect(views.at(-1)).toEqual(
       expect.objectContaining({
-        stored: "Your time zone is Europe/Lisbon.",
-        canClear: true,
+        kind: "fixed",
+        zone: "Europe/Lisbon",
         busy: false,
-        notice: "Your time zone is now Europe/Lisbon.",
-        error: null,
+        said: { ok: true, words: "Saved. Times are now shown for Lisbon." },
       }),
     );
   });
 
-  it("shows the API's refusal of an unknown zone in words", async () => {
+  it("clears the stored zone with a null when the device's time is chosen", async () => {
+    const { settings, fake, views } = await started("Europe/Lisbon");
+    settings.chooseKind("device");
+    fake.answer({ status: 200, body: userJson(null) });
+    await settings.submit(submission());
+    expect(fake.sent.at(-1)?.body).toEqual({ timeZone: null });
+    expect(views.at(-1)).toEqual(
+      expect.objectContaining({
+        kind: "device",
+        zone: "Europe/Lisbon",
+        said: { ok: true, words: "Saved. Times now follow the device you are using." },
+      }),
+    );
+  });
+
+  it("chooses a place by choosing it in the list, and the device again by its own choice", async () => {
+    const { settings, views } = await started(null);
+    settings.chooseZone("Asia/Tokyo");
+    expect(views.at(-1)?.kind).toBe("fixed");
+    settings.chooseKind("device");
+    expect(views.at(-1)).toEqual(expect.objectContaining({ kind: "device", zone: "Asia/Tokyo" }));
+  });
+
+  it("shows the API's refusal in words beside the button, keeping the choice made", async () => {
     const { settings, fake, views } = await started("Europe/Lisbon");
     fake.answer({
       status: 400,
       body: { error: "invalid_time_zone", message: "The time zone is not a name." },
     });
-    await settings.submit(submission(), "Mars/Olympus_Mons");
+    settings.chooseZone("Asia/Tokyo");
+    await settings.submit(submission());
     expect(views.at(-1)).toEqual(
       expect.objectContaining({
-        stored: "Your time zone is Europe/Lisbon.",
+        kind: "fixed",
+        zone: "Asia/Tokyo",
         busy: false,
-        error: WORDS.invalidTimeZone,
+        canSignIn: false,
+        said: { ok: false, words: WORDS.invalidTimeZone },
       }),
-    );
-  });
-
-  it("sends nothing for an empty entry, and says what to enter", async () => {
-    const { settings, fake, views } = await started(null);
-    await settings.submit(submission(), "   ");
-    expect(fake.sent).toHaveLength(2);
-    expect(views.at(-1)?.error).toBe(ENTER_A_ZONE);
-  });
-
-  it("clears the stored zone with a null", async () => {
-    const { settings, fake, views } = await started("Europe/Lisbon");
-    fake.answer({ status: 200, body: userJson(null) });
-    await settings.clear();
-    expect(fake.sent.at(-1)?.body).toEqual({ timeZone: null });
-    expect(views.at(-1)).toEqual(
-      expect.objectContaining({
-        stored: storedSentence(null),
-        canClear: false,
-        notice: "Your time zone is cleared.",
-      }),
-    );
-  });
-
-  it("stores the browser's zone", async () => {
-    const { settings, fake, views } = await started(null);
-    fake.answer({ status: 200, body: userJson("Asia/Tokyo") });
-    await settings.useBrowserZone();
-    expect(fake.sent.at(-1)?.body).toEqual({ timeZone: "Asia/Tokyo" });
-    expect(views.at(-1)).toEqual(
-      expect.objectContaining({ stored: "Your time zone is Asia/Tokyo.", browserZone: null }),
     );
   });
 
   it("is busy while a change is sent, and sends no second one meanwhile", async () => {
     const { settings, fake, views } = await started(null);
-    fake.answer({ status: 200, body: userJson("Asia/Tokyo") });
-    await Promise.all([settings.useBrowserZone(), settings.clear()]);
+    fake.answer({ status: 200, body: userJson(null) });
+    await Promise.all([settings.submit(submission()), settings.submit(submission())]);
     expect(fake.sent.filter(({ method }) => method === "PATCH")).toHaveLength(1);
     expect(views.some(({ busy }) => busy)).toBe(true);
     expect(views.at(-1)?.busy).toBe(false);
@@ -171,48 +221,69 @@ describe("Settings", () => {
   it("shows a failed change in words, keeping what is stored", async () => {
     const { settings, fake, views } = await started("Europe/Lisbon");
     fake.answer("offline");
-    await settings.clear();
+    settings.chooseKind("device");
+    await settings.submit(submission());
     expect(views.at(-1)).toEqual(
       expect.objectContaining({
-        stored: "Your time zone is Europe/Lisbon.",
         busy: false,
-        error: WORDS.network,
+        kind: "device",
+        said: { ok: false, words: WORDS.network },
       }),
     );
   });
 
-  it("offers sign-in again when Clerk gives no token for the read", async () => {
-    const clerk = new FakeClerk(true);
-    clerk.tokensLeft = 1;
-    const views = await startViews(clerk, new FakeFetch(LOGIN).fetch);
-    expect(views).toEqual([
-      { ...LOADING, loading: false, canSignIn: true, error: WORDS.signedOut },
-    ]);
-  });
-
-  it("offers sign-in again when Clerk refuses a token for a change, keeping the form", async () => {
-    const clerk = new FakeClerk(true);
-    clerk.tokensLeft = 2;
+  it("offers Sign in beside a change when Clerk refuses a token for it, keeping the choice", async () => {
+    const { settings, fake, views, clerk } = await started("Europe/Lisbon");
+    clerk.tokensLeft = 0;
     clerk.endByRejecting = true;
-    const fake = new FakeFetch(LOGIN, { status: 200, body: userJson("Europe/Lisbon") });
-    const views: SettingsView[] = [];
-    const settings = new Settings(fakeContext(clerk, fake.fetch, "/settings"), (view) => {
-      views.push(view);
-    });
-    await settings.start();
-    await settings.clear();
+    settings.chooseKind("device");
+    await settings.submit(submission());
     expect(views.at(-1)).toEqual(
       expect.objectContaining({
-        ready: true,
-        stored: "Your time zone is Europe/Lisbon.",
-        busy: false,
+        phase: "ready",
+        kind: "device",
         canSignIn: true,
-        error: WORDS.sessionEnded,
+        said: { ok: false, words: WORDS.sessionEnded },
       }),
     );
     expect(fake.sent).toHaveLength(2);
     await settings.signIn();
     expect(clerk.signInsTo).toEqual([`${APP_ORIGIN}/settings`]);
+  });
+
+  it("offers no sign-in for a failed change that is not a sign-out", async () => {
+    const { settings, fake, views } = await started("Europe/Lisbon");
+    fake.answer({ status: 429 });
+    settings.chooseKind("device");
+    await settings.submit(submission());
+    expect(views.at(-1)).toEqual(
+      expect.objectContaining({ canSignIn: false, said: { ok: false, words: WORDS.busy } }),
+    );
+  });
+
+  it("signs out, to the signed-out home page, from here", async () => {
+    const { settings, clerk, views } = await started(null);
+    await settings.signOut();
+    expect(clerk.signOutsTo).toEqual([`${APP_ORIGIN}/`]);
+    expect(views.at(-1)?.signOutError).toBeNull();
+  });
+
+  it("says in words that signing out failed, and stays on the page", async () => {
+    const { settings, clerk, views } = await started(null);
+    clerk.failRedirects = true;
+    await settings.signOut();
+    expect(views.at(-1)).toEqual(
+      expect.objectContaining({ phase: "ready", signOutError: SWITCH_FAILED }),
+    );
+  });
+
+  it("is the page that could not be loaded when Clerk gives no token for the read", async () => {
+    const clerk = new FakeClerk(true);
+    clerk.tokensLeft = 1;
+    const views = await startViews(clerk, new FakeFetch(LOGIN).fetch);
+    expect(views).toEqual([
+      { ...LOADING, phase: "failed", canSignIn: true, error: WORDS.signedOut },
+    ]);
   });
 
   it("offers sign-in again when Clerk refuses the login's token", async () => {
@@ -221,23 +292,28 @@ describe("Settings", () => {
     clerk.endByRejecting = true;
     const views = await startViews(clerk, new FakeFetch().fetch);
     expect(views).toEqual([
-      { ...LOADING, loading: false, canSignIn: true, error: WORDS.sessionEnded },
+      { ...LOADING, phase: "failed", canSignIn: true, error: WORDS.sessionEnded },
     ]);
   });
 
-  it("offers no sign-in for a failed change that is not a sign-out", async () => {
-    const { settings, fake, views } = await started("Europe/Lisbon");
-    fake.answer({ status: 429 });
-    await settings.clear();
-    expect(views.at(-1)).toEqual(expect.objectContaining({ canSignIn: false, error: WORDS.busy }));
-  });
-
-  it("shows a failed read in words", async () => {
+  it("shows a failed read in words, with no sign-in", async () => {
     const views = await startViews(
       new FakeClerk(true),
       new FakeFetch(LOGIN, { status: 404 }).fetch,
     );
-    expect(views).toEqual([{ ...LOADING, loading: false, error: WORDS.notFound }]);
+    expect(views).toEqual([{ ...LOADING, phase: "failed", error: WORDS.notFound }]);
+  });
+
+  it("loads the page again when it could not be loaded", () => {
+    const paths: string[] = [];
+    const settings = new Settings(
+      fakeContext(new FakeClerk(true), new FakeFetch().fetch, "/settings", null, (path) => {
+        paths.push(path);
+      }),
+      ignore,
+    );
+    settings.tryAgain();
+    expect(paths).toEqual(["/settings"]);
   });
 
   it("asks a signed-out visitor to sign in, and comes back to /settings", async () => {
@@ -250,9 +326,7 @@ describe("Settings", () => {
       },
     );
     await settings.start();
-    expect(views).toEqual([
-      { ...LOADING, loading: false, canSignIn: true, prompt: SIGN_IN_PROMPT },
-    ]);
+    expect(views).toEqual([{ ...LOADING, phase: "signedOut" }]);
     await settings.signIn();
     expect(clerk.signInsTo).toEqual([`${APP_ORIGIN}/settings`]);
   });
@@ -264,19 +338,17 @@ describe("Settings", () => {
       ignore,
     );
     await settings.start();
-    await settings.clear();
-    await settings.useBrowserZone();
-    await settings.submit(submission(), "Europe/Lisbon");
+    await settings.submit(submission());
     expect(fake.sent).toEqual([]);
   });
 
   it("says, in words, that signing in is not available when Clerk could not load", async () => {
     const views = await startViews("unavailable", new FakeFetch().fetch);
-    expect(views).toEqual([{ ...LOADING, loading: false, error: UNAVAILABLE }]);
+    expect(views).toEqual([{ ...LOADING, phase: "failed", error: UNAVAILABLE }]);
   });
 
   it("shows a failed login in words", async () => {
     const views = await startViews(new FakeClerk(true), new FakeFetch({ status: 401 }).fetch);
-    expect(views).toEqual([{ ...LOADING, loading: false, error: WORDS.unauthorized }]);
+    expect(views).toEqual([{ ...LOADING, phase: "failed", error: WORDS.unauthorized }]);
   });
 });
