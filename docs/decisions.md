@@ -5504,3 +5504,14 @@ Terry MAY overrule any of them.
 - **A page whose heading does not depend on the session draws it at once and keeps it in every
   state**, such as "Settings" or "Make a new watch": signed out and a failed page put their words
   under it as its lead, so that the heading is never replaced.
+
+## D261: T03's cap rises to 7 hours
+
+**Terry, 2026-12-18 at about 12:15pm EST: "yes"**, to the architect's proposal to raise T03's cap.
+
+- **`v0.12-T03`'s cap is 7 hours**, from D107's 4.5, and **`v0.12`'s is 19**, from 16.5.
+- **Why**: at 2.5 hours, no T03 story had merged and three were still in their first build. The
+  architect estimated 6 to 6.5 hours, for three reasons: design calls the mock and the epic left
+  open (D257 to D260), the one lock that makes the stories' measurements wait their turn on a
+  4-core host (D257), and pages larger than the plan's budget, each with every state the mock shows.
+- **The turn's lease, to 9:34pm EST, is unchanged.**
