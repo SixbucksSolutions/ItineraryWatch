@@ -13,6 +13,7 @@ import {
   watchSailingsOf,
 } from "./watch-api.ts";
 
+const FACTS = { lastCheckDay: "2028-12-01", checksStopped: false };
 const WATCH_ID = "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b";
 const CELEBRITY = "https://www.celebritycruises.com/cruise-search?made-up=1";
 const NORWEGIAN = "https://www.ncl.com/vacations?made-up=2";
@@ -39,6 +40,8 @@ const SAILING = {
   firstListed: "2028-11-02",
   lastListed: "2028-12-01",
   latestVersion: 2,
+  changeDays: ["2028-12-01", "2028-11-29"],
+  lastChangeDay: "2028-12-01",
 };
 
 describe("the watch routes", () => {
@@ -106,27 +109,35 @@ describe("the watch routes", () => {
               outcome: "read",
               sailings: 1,
             },
+            lastReadDay: "2028-12-01",
             sailings: [SAILING],
           },
         ],
+        lastCheckDay: "2028-12-01",
+        checksStopped: true,
       },
     });
     const { latestVersion: _dropped, ...shown } = SAILING;
     expect(await api(fake.fetch).watchSailings(WATCH_ID)).toEqual({
       ok: true,
-      value: [
-        {
-          cruiseLine: "celebrity",
-          url: CELEBRITY,
-          latestCheck: {
-            day: "2028-12-01",
-            readAt: "2028-12-01T10:00:05Z",
-            outcome: "read",
-            sailings: 1,
+      value: {
+        searches: [
+          {
+            cruiseLine: "celebrity",
+            url: CELEBRITY,
+            latestCheck: {
+              day: "2028-12-01",
+              readAt: "2028-12-01T10:00:05Z",
+              outcome: "read",
+              sailings: 1,
+            },
+            lastReadDay: "2028-12-01",
+            sailings: [shown],
           },
-          sailings: [shown],
-        },
-      ],
+        ],
+        lastCheckDay: "2028-12-01",
+        checksStopped: true,
+      },
     });
     expect(fake.sent[0]?.url).toBe(`${API_ORIGIN}/sailings?watch=${WATCH_ID}`);
   });
@@ -239,13 +250,78 @@ describe("the readers", () => {
     { ...SAILING, listed: "yes" },
     { ...SAILING, firstListed: "soon" },
     { ...SAILING, lastListed: undefined },
+    // The days of change (E0.12-T02-S03, D247): each a day, each once, newest first.
+    { ...SAILING, changeDays: undefined },
+    { ...SAILING, changeDays: null },
+    { ...SAILING, changeDays: "2028-12-01" },
+    { ...SAILING, changeDays: [20_281_201] },
+    { ...SAILING, changeDays: ["2028-12-1"] },
+    { ...SAILING, changeDays: [null] },
+    { ...SAILING, changeDays: ["2028-11-29", "2028-12-01"] },
+    { ...SAILING, changeDays: ["2028-12-01", "2028-12-01"] },
+    { ...SAILING, changeDays: ["2028-12-03", "2028-12-01", "2028-12-02"] },
+    { ...SAILING, lastChangeDay: undefined },
+    { ...SAILING, lastChangeDay: "soon" },
+    { ...SAILING, lastChangeDay: 1 },
   ])("refuses the sailing %j", (value: unknown) => {
     expect(listedSailingOf(value)).toBeUndefined();
   });
 
+  it("reads a sailing's days of change, newest first, and none", () => {
+    expect(listedSailingOf(SAILING)).toEqual(
+      expect.objectContaining({
+        changeDays: ["2028-12-01", "2028-11-29"],
+        lastChangeDay: "2028-12-01",
+      }),
+    );
+    expect(listedSailingOf({ ...SAILING, changeDays: [], lastChangeDay: null })).toEqual(
+      expect.objectContaining({ changeDays: [], lastChangeDay: null }),
+    );
+    // A change older than the last 7 days has a last day and no day among them.
+    expect(listedSailingOf({ ...SAILING, changeDays: [], lastChangeDay: "2028-10-01" })).toEqual(
+      expect.objectContaining({ changeDays: [], lastChangeDay: "2028-10-01" }),
+    );
+  });
+
   it("refuses a list of searches that is not one", () => {
-    expect(watchSailingsOf({ searches: {} })).toBeUndefined();
-    expect(watchSailingsOf({ searches: [] })).toEqual([]);
+    expect(watchSailingsOf({ searches: {}, ...FACTS })).toBeUndefined();
+    expect(watchSailingsOf({ searches: [], ...FACTS })).toEqual({ searches: [], ...FACTS });
+  });
+
+  it("reads no check yet, a null day that is not stopped", () => {
+    const none = { lastCheckDay: null, checksStopped: false };
+    expect(watchSailingsOf({ searches: [], ...none })).toEqual({ searches: [], ...none });
+  });
+
+  it.each([
+    { searches: [] },
+    { searches: [], lastCheckDay: "2028-12-01" },
+    { searches: [], checksStopped: false },
+    { searches: [], lastCheckDay: undefined, checksStopped: false },
+    { searches: [], lastCheckDay: "2028-12-1", checksStopped: false },
+    { searches: [], lastCheckDay: 1, checksStopped: false },
+    { searches: [], lastCheckDay: "2028-12-01", checksStopped: "true" },
+    { searches: [], lastCheckDay: "2028-12-01", checksStopped: null },
+    { searches: [], lastCheckDay: "2028-12-01", checksStopped: 1 },
+  ])("refuses the answer %j, whose facts are missing or of another shape", (value: unknown) => {
+    expect(watchSailingsOf(value)).toBeUndefined();
+  });
+
+  it("refuses a search without its last read day, or with one of another shape", () => {
+    const search = {
+      cruiseLine: "celebrity",
+      url: CELEBRITY,
+      latestCheck: null,
+      lastReadDay: null,
+      sailings: [],
+    };
+    expect(watchSailingsOf({ searches: [search], ...FACTS })).toEqual({
+      searches: [search],
+      ...FACTS,
+    });
+    for (const lastReadDay of [undefined, "2028-12-1", 1, false]) {
+      expect(watchSailingsOf({ searches: [{ ...search, lastReadDay }], ...FACTS })).toBeUndefined();
+    }
   });
 
   it("names each line as a person reads it", () => {

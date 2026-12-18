@@ -53,13 +53,14 @@
 use std::cmp::Reverse;
 
 use checker::days_searches;
-use history::{CheckRecord, CheckResult, SailingIds, UtcSeconds};
+use history::{CheckRecord, CheckResult, SailingIds};
 use sailing::{CruiseLine, Date};
 use serde_json::{Value, json};
 use store::{Settings, SettingsError, SettingsStore};
 use watch::WatchStore;
 
 use crate::api::{Answer, Failure};
+use crate::checks::day_of;
 use crate::sailings::check_json;
 
 /// Every supported cruise line, in the `sailing` crate's order of lines, which `GET /admin/lines`
@@ -185,13 +186,25 @@ struct Standing {
     last_read_day: Option<Date>,
 }
 
+/// Where the latest read check is in `checks`, oldest day first: the one place a search's last
+/// read check is decided, for `GET /admin/searches` and `GET /sailings?watch=` alike (D247).
+fn last_read_at(checks: &[CheckRecord]) -> Option<usize> {
+    checks
+        .iter()
+        .rposition(|check| matches!(check.result, CheckResult::Read { .. }))
+}
+
+/// The day of the latest read check of `checks`, oldest day first, or none: a search's
+/// `lastReadDay` as `GET /admin/searches` decides it.
+pub(crate) fn last_read_day(checks: &[CheckRecord]) -> Option<Date> {
+    last_read_at(checks).map(|at| checks[at].day)
+}
+
 /// The standing of a search whose checks are `checks`, oldest day first, as
 /// [`history::Store::checks`] gives them (D152). **A search whose line is `paused` is never
 /// failing** (D147, 5): it has no `failing_since`, and keeps its last read day.
 fn standing(checks: &[CheckRecord], paused: bool) -> Standing {
-    let last_read = checks
-        .iter()
-        .rposition(|check| matches!(check.result, CheckResult::Read { .. }));
+    let last_read = last_read_at(checks);
     let failing = !paused
         && checks
             .last()
@@ -295,7 +308,7 @@ where
     H: SailingIds,
     S: SettingsStore,
 {
-    let today = utc_day(now).ok_or(Failure::Store)?;
+    let today = day_of(now)?;
     let settings = read_settings(settings)?;
     let held = days_searches(watches).map_err(|_| Failure::Store)?;
     let mut used = [LineUse::default(); LINES.len()];
@@ -322,13 +335,6 @@ where
         })
         .collect();
     Ok(Answer::Admin(json!({ "day": today, "lines": lines })))
-}
-
-/// The UTC day of `now`, in Unix seconds, through the one UTC formatter.
-fn utc_day(now: u64) -> Option<Date> {
-    i64::try_from(now)
-        .ok()
-        .and_then(|seconds| checker_lambda::utc_day(UtcSeconds(seconds)))
 }
 
 #[cfg(test)]

@@ -531,7 +531,17 @@ impl Rig {
     }
 
     /// A sailing's entry in `GET /sailings?watch=`, with its id and the days as day numbers.
-    fn entry(&self, sailing: &Sailing, listed: bool, first: u8, last: u8, latest: u32) -> Value {
+    /// `changes` are the day numbers of its changes, newest first, all of them inside the 7 days
+    /// before [`NOW`]; its last change is the first of them.
+    fn entry(
+        &self,
+        sailing: &Sailing,
+        listed: bool,
+        first: u8,
+        last: u8,
+        latest: u32,
+        changes: &[u8],
+    ) -> Value {
         json!({
             "id": self.sailing_id_of(sailing).hyphenated().to_string(),
             "line": serde_json::to_value(sailing.cruise_line).expect("A line"),
@@ -541,6 +551,8 @@ impl Rig {
             "firstListed": day(first).to_string(),
             "lastListed": day(last).to_string(),
             "latestVersion": latest,
+            "changeDays": changes.iter().map(|&number| day(number).to_string()).collect::<Vec<_>>(),
+            "lastChangeDay": changes.first().map(|&number| day(number).to_string()),
         })
     }
 }
@@ -942,6 +954,7 @@ fn a_watch_lists_its_searches_in_id_order_with_their_latest_checks_and_sailings(
     let celebrity_search = json!({
         "cruiseLine": "celebrity",
         "url": CELEBRITY,
+        "lastReadDay": day(4).to_string(),
         "latestCheck": {
             "day": day(4).to_string(),
             "readAt": stamp(day(4), CELEBRITY_READ),
@@ -949,26 +962,27 @@ fn a_watch_lists_its_searches_in_id_order_with_their_latest_checks_and_sailings(
             "sailings": celebrity_read(3).len(),
         },
         "sailings": [
-            rig.entry(&beyond(), true, 1, 4, 1),
-            rig.entry(&removed(), false, 1, 2, 1),
-            rig.entry(&eclipse("Curacao"), true, 1, 4, 2),
-            rig.entry(&hash_ship(), true, 1, 4, 1),
-            rig.entry(&relisted(), true, 1, 4, 1),
-            rig.entry(&shared(), true, 1, 4, 1),
-            rig.entry(&percent_ship(), true, 1, 4, 1),
-            rig.entry(&literal_ship(), true, 1, 4, 1),
+            rig.entry(&beyond(), true, 1, 4, 1, &[]),
+            rig.entry(&removed(), false, 1, 2, 1, &[3]),
+            rig.entry(&eclipse("Curacao"), true, 1, 4, 2, &[2]),
+            rig.entry(&hash_ship(), true, 1, 4, 1, &[]),
+            rig.entry(&relisted(), true, 1, 4, 1, &[3, 2]),
+            rig.entry(&shared(), true, 1, 4, 1, &[]),
+            rig.entry(&percent_ship(), true, 1, 4, 1, &[]),
+            rig.entry(&literal_ship(), true, 1, 4, 1, &[]),
         ],
     });
     let norwegian_search = json!({
         "cruiseLine": "norwegian",
         "url": NORWEGIAN,
+        "lastReadDay": day(2).to_string(),
         "latestCheck": {
             "day": day(3).to_string(),
             "readAt": stamp(day(3), NORWEGIAN_READ),
             "outcome": "failed",
             "reason": "unreachable",
         },
-        "sailings": [rig.entry(&norwegian(), true, 1, 2, 1)],
+        "sailings": [rig.entry(&norwegian(), true, 1, 2, 1, &[])],
     });
     let ids = ids();
     let mut ordered = vec![
@@ -977,7 +991,14 @@ fn a_watch_lists_its_searches_in_id_order_with_their_latest_checks_and_sailings(
     ];
     ordered.sort_by(|a, b| a.0.cmp(&b.0));
     let searches: Vec<Value> = ordered.into_iter().map(|(_, search)| search).collect();
-    assert_eq!(reply.json(), json!({"searches": searches}));
+    assert_eq!(
+        reply.json(),
+        json!({
+            "searches": searches,
+            "lastCheckDay": day(4).to_string(),
+            "checksStopped": true,
+        })
+    );
 }
 
 #[test]
@@ -987,11 +1008,20 @@ fn a_watch_field_is_named_exactly() {
 
     let body = rig.alice_gets(&watch_path(&watch)).json();
 
-    assert_eq!(keys_of(&body), ["searches"]);
+    assert_eq!(
+        keys_of(&body),
+        ["checksStopped", "lastCheckDay", "searches"]
+    );
     for search in body["searches"].as_array().expect("Searches") {
         assert_eq!(
             keys_of(search),
-            ["cruiseLine", "latestCheck", "sailings", "url"]
+            [
+                "cruiseLine",
+                "lastReadDay",
+                "latestCheck",
+                "sailings",
+                "url"
+            ]
         );
         let check = &search["latestCheck"];
         match check["outcome"].as_str().expect("An outcome") {
@@ -1003,9 +1033,11 @@ fn a_watch_field_is_named_exactly() {
             assert_eq!(
                 keys_of(sailing),
                 [
+                    "changeDays",
                     "date",
                     "firstListed",
                     "id",
+                    "lastChangeDay",
                     "lastListed",
                     "latestVersion",
                     "line",
@@ -1030,9 +1062,10 @@ fn a_search_never_checked_has_a_null_latest_check_and_no_sailings() {
         json!({"searches": [{
             "cruiseLine": "celebrity",
             "url": CELEBRITY_NEVER,
+            "lastReadDay": null,
             "latestCheck": null,
             "sailings": [],
-        }]})
+        }], "lastCheckDay": day(4).to_string(), "checksStopped": true})
     );
 }
 
@@ -1049,14 +1082,15 @@ fn a_search_lists_the_sailings_it_has_a_listing_of_and_no_other() {
         json!({"searches": [{
             "cruiseLine": "celebrity",
             "url": CELEBRITY_OTHER,
+            "lastReadDay": day(4).to_string(),
             "latestCheck": {
                 "day": day(4).to_string(),
                 "readAt": stamp(day(4), OTHER_READ),
                 "outcome": "read",
                 "sailings": 1,
             },
-            "sailings": [rig.entry(&eclipse("Curacao"), true, 3, 4, 2)],
-        }]})
+            "sailings": [rig.entry(&eclipse("Curacao"), true, 3, 4, 2, &[])],
+        }], "lastCheckDay": day(4).to_string(), "checksStopped": true})
     );
 }
 
@@ -1247,6 +1281,7 @@ fn each_user_lists_only_their_own_searches_and_sailings() {
         json!({"searches": [{
             "cruiseLine": "celebrity",
             "url": CELEBRITY_BOB,
+            "lastReadDay": day(4).to_string(),
             "latestCheck": {
                 "day": day(4).to_string(),
                 "readAt": stamp(day(4), BOB_READ),
@@ -1254,10 +1289,10 @@ fn each_user_lists_only_their_own_searches_and_sailings() {
                 "sailings": 2,
             },
             "sailings": [
-                rig.entry(&shared(), true, 2, 4, 1),
-                rig.entry(&bobs_sailing(), true, 2, 4, 1),
+                rig.entry(&shared(), true, 2, 4, 1, &[]),
+                rig.entry(&bobs_sailing(), true, 2, 4, 1, &[]),
             ],
-        }]})
+        }], "lastCheckDay": day(4).to_string(), "checksStopped": true})
     );
     for text in [
         "Celebrity Eclipse",

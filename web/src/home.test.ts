@@ -40,6 +40,8 @@ describe("Home", () => {
           { id: WATCH_ID, title: "2029-03 (Mediterranean)", searches: [] },
           { id: "odd/id", title: "Second", searches: [] },
         ],
+        lastCheckDay: "2028-12-01",
+        checksStopped: false,
       },
     });
     expect(await started(new FakeClerk(true), fake.fetch)).toEqual([
@@ -63,7 +65,7 @@ describe("Home", () => {
   it("shows the link to /admin to an admin, with no second call", async () => {
     const fake = new FakeFetch(
       { status: 200, body: userJson(null, true) },
-      { status: 200, body: { watches: [] } },
+      { status: 200, body: { watches: [], lastCheckDay: "2028-12-01", checksStopped: false } },
     );
     expect(await started(new FakeClerk(true), fake.fetch)).toEqual([
       expect.objectContaining({ signedIn: true, admin: true }),
@@ -76,7 +78,7 @@ describe("Home", () => {
     async (admin: unknown) => {
       const fake = new FakeFetch(
         { status: 200, body: userJson(null, admin) },
-        { status: 200, body: { watches: [] } },
+        { status: 200, body: { watches: [], lastCheckDay: "2028-12-01", checksStopped: false } },
       );
       expect(await started(new FakeClerk(true), fake.fetch)).toEqual([
         expect.objectContaining({ signedIn: true, admin: false }),
@@ -94,7 +96,10 @@ describe("Home", () => {
   });
 
   it("says a user has no watches yet", async () => {
-    const fake = new FakeFetch(LOGIN, { status: 200, body: { watches: [] } });
+    const fake = new FakeFetch(LOGIN, {
+      status: 200,
+      body: { watches: [], lastCheckDay: "2028-12-01", checksStopped: false },
+    });
     expect(await started(new FakeClerk(true), fake.fetch)).toEqual([
       expect.objectContaining({ signedIn: true, watches: [], empty: NO_WATCHES }),
     ]);
