@@ -16,6 +16,7 @@ export const RULES: readonly Rule[] = [
   (await import("./look-rule-fill-padding.ts")).rule,
   (await import("./look-rule-fill-reach.ts")).rule,
   (await import("./look-rule-nothing-changed.ts")).rule,
+  (await import("./look-rule-select-text.ts")).rule,
   (await import("./look-rule-type-scale.ts")).rule,
 ];
 

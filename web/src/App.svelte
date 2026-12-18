@@ -29,15 +29,12 @@
   void header.start();
 </script>
 
-<!-- The header's links and "Sign out"; in the reserve, with no `signOut`, its links go nowhere, so
-     that nothing can follow one that is not seen. -->
-{#snippet items(links: readonly NavLink[], signOut: (() => void) | undefined)}
+<!-- The header's links; in the reserve, which is not `live`, they go nowhere, so that nothing can
+     follow one that is not seen. -->
+{#snippet items(links: readonly NavLink[], live: boolean)}
   {#each links as link (link.href)}
-    <a href={signOut === undefined ? undefined : link.href} aria-current={link.current}>
-      {link.text}
-    </a>
+    <a href={live ? link.href : undefined} aria-current={link.current}>{link.text}</a>
   {/each}
-  <button type="button" class="signout" onclick={signOut}>Sign out</button>
 {/snippet}
 
 <div class="app" class:unknown={waits && !view.known}>
@@ -48,16 +45,13 @@
          the links themselves (D262): its height never changes, so nothing below it moves. -->
     <div class="links">
       <div class="reserve" aria-hidden="true" inert>
-        {@render items(reservedLinks(context.pathname), undefined)}
+        {@render items(reservedLinks(context.pathname), false)}
       </div>
       {#if view.signedIn}
-        <nav aria-label="Pages">{@render items(view.links, header.signOut)}</nav>
+        <nav aria-label="Pages">{@render items(view.links, true)}</nav>
       {/if}
     </div>
   </header>
-  {#if view.error}
-    <p role="alert">{view.error}</p>
-  {/if}
   <main id="main">
     <Page {context} />
   </main>

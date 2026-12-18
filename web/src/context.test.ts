@@ -32,7 +32,6 @@ async function shown(clerk: ClerkLike, send: Fetch, pathname = "/"): Promise<Hea
     views.push(view);
   });
   await header.start();
-  await header.signOut();
   return views;
 }
 
@@ -106,12 +105,13 @@ describe("navLinks", () => {
 });
 
 describe("Header", () => {
-  it("offers its links and signing out to a signed-in user, and signs them out", async () => {
+  it("offers its links to a signed-in user, and no way to sign out", async () => {
     const clerk = new FakeClerk(true);
     expect(await shown(clerk, new FakeFetch(LOGIN).fetch)).toEqual([
-      { known: true, signedIn: true, links: USER_LINKS, error: null },
+      { known: true, signedIn: true, links: USER_LINKS },
     ]);
-    expect(clerk.signOutsTo).toEqual([`${APP_ORIGIN}/`]);
+    expect(clerk.signOutsTo).toEqual([]);
+    expect(USER_LINKS.map((link) => link.text)).not.toContain("Sign out");
   });
 
   it("links to Admin only for a user whose login said they are an admin", async () => {
@@ -121,9 +121,9 @@ describe("Header", () => {
     expect(user[0]?.links).toEqual(navLinks("/admin", false));
   });
 
-  it("offers signing out when the login failed, without Admin", async () => {
+  it("offers its links when the login failed, without Admin", async () => {
     const views = await shown(new FakeClerk(true), new FakeFetch({ status: 500 }).fetch);
-    expect(views[0]).toEqual({ known: true, signedIn: true, links: USER_LINKS, error: null });
+    expect(views[0]).toEqual({ known: true, signedIn: true, links: USER_LINKS });
   });
 
   it("holds the space of an admin's links, the most a header holds (D262)", () => {
@@ -158,18 +158,6 @@ describe("Header", () => {
       views.push(view);
     }).start();
     expect(views).toEqual([HEADER_SIGNED_OUT]);
-  });
-
-  it("shows a failed sign-out in words", async () => {
-    const clerk = new FakeClerk(true);
-    clerk.failRedirects = true;
-    const views = await shown(clerk, new FakeFetch(LOGIN).fetch);
-    expect(views.at(-1)).toEqual({
-      known: true,
-      signedIn: true,
-      links: USER_LINKS,
-      error: SWITCH_FAILED,
-    });
   });
 });
 

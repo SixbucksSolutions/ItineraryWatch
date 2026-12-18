@@ -26,7 +26,7 @@ const INK: Rgba = [16, 24, 32, 255];
 const PAGE: Rgba = [255, 255, 255, 255];
 const SHELL: PageSpec = { path: "/", signedIn: false, nav: [], rebuilt: true };
 const OLD: PageSpec = { ...SHELL, rebuilt: false };
-const ADMIN_NAV = ["Your watches", "Settings", "Admin", "Sign out"];
+const ADMIN_NAV = ["Your watches", "Settings", "Admin"];
 
 const LINK: TargetSample = {
   name: "Privacy policy",
@@ -177,7 +177,7 @@ describe("findings", () => {
     const admin = { ...SHELL, signedIn: true, nav: ADMIN_NAV };
     expect(findings({ ...CLEAN, nav: ADMIN_NAV }, admin, PHONE)).toEqual([]);
     expect(findings({ ...CLEAN, nav: ADMIN_NAV.slice(1) }, admin, PHONE)).toEqual([
-      "The header's navigation is [Settings, Admin, Sign out], not [Your watches, Settings, Admin, Sign out]",
+      "The header's navigation is [Settings, Admin], not [Your watches, Settings, Admin]",
     ]);
     expect(findings({ ...CLEAN, nav: ADMIN_NAV }, SHELL, PHONE)).toHaveLength(1);
   });

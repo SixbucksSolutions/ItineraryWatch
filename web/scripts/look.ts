@@ -16,9 +16,10 @@
 //   words of the same block. A link that stands alone, a button and a field are never exempt.
 // - **Overflow**: nothing MAY reach past the window's right edge, and no word MAY be broken.
 // - **Words**: each line a person reads MUST start with a capital, a digit or an address (AGENTS.md).
-// - **The shell**: one `h1`; the header's links, and "Sign out", exactly as the page's session
-//   gives them; the wordmark and the footer's link on the column's left edge, and the header's last
-//   item on its right edge on a wide screen; the skip link shown when it has the focus.
+// - **The shell**: one `h1`; the header's links exactly as the page's session gives them, which
+//   never hold "Sign out" (it is on `/settings` alone, D250); the wordmark and the footer's link on
+//   the column's left edge, and the header's last item on its right edge on a wide screen; the skip
+//   link shown when it has the focus.
 // - **The Content Security Policy**: a page MUST NOT break it, nor throw.
 
 /** A color as the browser draws it: red, green, blue from 0 to 255, and alpha from 0 to 255. */

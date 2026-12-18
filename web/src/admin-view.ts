@@ -10,11 +10,22 @@
 //   pause shows on its line and its searches at once. A search's failing and its order stay as the
 //   API answered them; a search is shown failing only while its line is not paused (D155).
 // - **No watch's title, owner, user id or address is shown**; a search's id is its item's key only.
+// - **The words are the mock's** (E0.12-T03-S04): a day and the time of a read are pieces of their
+//   own, so that the page draws each whole on one line.
 import type { AdminLine, AdminSearch, AdminSettings, Caps } from "./admin-api.ts";
 import { MAX_REMINDER_DAYS, MIN_REMINDER_DAYS } from "./admin-api.ts";
-import type { Zones } from "./time.ts";
-import { checkSentence } from "./watch-page.ts";
+import { instant, type Zones } from "./time.ts";
 import { type CruiseLine, LINES, lineName } from "./watch-api.ts";
+import { REASONS } from "./watch-page.ts";
+
+/** A piece of a sentence: words, a day (drawn whole) or a time of day (drawn whole). */
+export interface Piece {
+  readonly kind: "text" | "day" | "clock";
+  readonly text: string;
+}
+
+export const words = (text: string): Piece => ({ kind: "text", text });
+export const dayPiece = (text: string): Piece => ({ kind: "day", text });
 
 /** A search as `/admin` shows it. */
 export interface AdminSearchView {
@@ -23,31 +34,27 @@ export interface AdminSearchView {
   /** Its line's name, such as "Celebrity Cruises". */
   readonly line: string;
   readonly url: string;
-  /** Its latest check in words, or that it has had none. */
-  readonly check: string;
-  /** Its last successful day, in words. */
-  readonly lastRead: string;
-  /** The day it started failing, in words, while it is failing and its line is not paused. */
-  readonly failing: string | null;
+  /** The words of the link to the search on its cruise line's site. */
+  readonly outside: string;
+  /** "Failing since" and its day, while it is failing and its line is not paused; else `null`. */
+  readonly failing: readonly Piece[] | null;
   /** That its line is paused, or `null`. */
   readonly paused: string | null;
+  /** Its latest check and its last successful day, in words. */
+  readonly status: readonly Piece[];
 }
 
-/** A cruise line's use today, as `/admin` shows it, with its pause switch. */
+/** A cruise line's use on the day, as `/admin` shows it, with its pause switch. */
 export interface AdminLineView {
   readonly cruiseLine: CruiseLine;
   readonly name: string;
   /** Whether the line is paused in the page's settings. */
   readonly paused: boolean;
-  /** Whether it is paused, in words. */
-  readonly state: string;
-  /** Its checks and their requests today, in words. */
-  readonly use: string;
-  /** The time its checks took today, in words, or `null` with no check today. */
-  readonly time: string | null;
-  /** Its fixed caps on one read (D57, D89), each in words. */
-  readonly caps: readonly string[];
-  /** The pause switch's label: "Pause" or "Resume". */
+  /** Whether it is being read, paused, or has not been read since a day, in words. */
+  readonly state: readonly Piece[];
+  /** Its checks and requests, the time they took, and its caps on a read, each one sentence. */
+  readonly facts: readonly string[];
+  /** The pause switch's label: "Pause" or "Resume", and the line's name. */
   readonly toggle: string;
 }
 
@@ -63,9 +70,12 @@ export const NEVER = "never";
 /** The sentence for an instance whose watches hold no search. */
 export const NO_SEARCHES = "No watch holds a search yet.";
 
-/** `count` of `one`, `1 search` or `2 searches`, with `many` the plural. */
-function counted(count: number, one: string, many: string): string {
-  return `${String(count)} ${count === 1 ? one : many}`;
+/**
+ * `count` of `one`, `1 search` or `2 searches`, with `many` the plural, **held to one line** by a
+ * no-break space, as the mock has it.
+ */
+export function counted(count: number, one: string, many: string): string {
+  return `${String(count)}\u00A0${count === 1 ? one : many}`;
 }
 
 /**
@@ -141,17 +151,48 @@ export function withPaused(
   };
 }
 
-/** The sentence that says what the API stored: the reminder setting and the paused lines. */
-export function storedNotice(settings: AdminSettings): string {
-  const reminders =
-    settings.reminderDays === null
-      ? "admins are never reminded of a search that keeps failing"
-      : `admins are reminded of a search that keeps failing ${reminderText(settings.reminderDays).toLowerCase()}`;
-  const paused =
-    settings.pausedLines.length === 0
-      ? "no cruise line is paused"
-      : `paused: ${settings.pausedLines.map(lineName).join(", ")}`;
-  return `Stored: ${reminders}; ${paused}.`;
+/** The short name of each line, as the link to its own site says it. */
+const SHORT: ReadonlyMap<CruiseLine, string> = new Map([
+  ["celebrity", "Celebrity"],
+  ["norwegian", "Norwegian"],
+]);
+
+/** `time`, an instant such as `2029-03-07 10:00am EST`, as a day and a time of day, each whole. */
+function instantPieces(time: string): readonly Piece[] {
+  const [day = "", ...rest] = time.split(" ");
+  return [dayPiece(day), words(" "), { kind: "clock", text: rest.join(" ") }];
+}
+
+/** The reason a check failed, as a sentence, or that this page does not know it. */
+function reasonSentence(reason: string): string {
+  const why = REASONS.get(reason);
+  return why === undefined
+    ? "It could not be read, for a reason this page does not know."
+    : `${why.charAt(0).toUpperCase()}${why.slice(1)}.`;
+}
+
+/** The latest check of a search, and its last successful day, as the mock words them. */
+export function statusPieces(search: AdminSearch, zones: Zones): readonly Piece[] {
+  const check = search.latestCheck;
+  if (check === null) {
+    return [words("Not checked yet. Never read successfully.")];
+  }
+  const when = instant(check.readAt, zones);
+  if (check.outcome === "failed") {
+    const checked =
+      when === undefined
+        ? [words(" Checked for "), dayPiece(check.day), words(".")]
+        : [words(" Checked "), ...instantPieces(when), words(".")];
+    const last =
+      search.lastReadDay === null
+        ? [words(" Never read successfully.")]
+        : [words(" Last read successfully for "), dayPiece(search.lastReadDay), words(".")];
+    return [words(reasonSentence(check.reason)), ...checked, ...last];
+  }
+  const found = `${counted(check.sailings, "sailing", "sailings")} found`;
+  return when === undefined
+    ? [words(`${found}.`)]
+    : [words(`${found}, read `), ...instantPieces(when), words(".")];
 }
 
 /** `search` as the page shows it, its times in `zones`, paused as `settings` say. */
@@ -165,64 +206,84 @@ export function searchView(
     key: search.id,
     line: lineName(search.cruiseLine),
     url: search.url,
-    check: checkSentence(search.latestCheck, zones),
-    lastRead:
-      search.lastReadDay === null
-        ? "Never read successfully."
-        : `Last read successfully for ${search.lastReadDay}.`,
+    outside: `See this search on ${SHORT.get(search.cruiseLine) ?? lineName(search.cruiseLine)}'s site`,
     failing:
       !paused && search.failing && search.failingSince !== null
-        ? `Failing since ${search.failingSince}.`
+        ? [words("Failing since "), dayPiece(search.failingSince)]
         : null,
-    paused: paused ? "Paused: its cruise line's checks are paused." : null,
+    paused: paused ? "Paused with its cruise line." : null,
+    status: statusPieces(search, zones),
   };
 }
 
-/** Each of `caps` in words, the ones this page knows by name, and any other by its name. */
-export function capsTexts(caps: Caps): readonly string[] {
-  const texts: string[] = [];
-  for (const { name, value } of caps) {
-    if (name === "maxPages") {
-      texts.push(`At most ${counted(value, "page", "pages")} a read.`);
-    } else if (name === "pageSize") {
-      texts.push(`${counted(value, "cruise", "cruises")} a page.`);
-    } else if (name === "maxRequests") {
-      texts.push(`At most ${counted(value, "request", "requests")} a read.`);
-    } else if (name === "deadlineSeconds") {
-      texts.push(`A read stops after ${durationText(value * 1000)}.`);
-    } else {
-      texts.push(`${name}: ${String(value)}.`);
+/** `caps` as one sentence or two, as the mock words them: pages and their size go together. */
+export function capsText(caps: Caps): string {
+  const value = (name: string): number | undefined => caps.find((cap) => cap.name === name)?.value;
+  const pages = value("maxPages");
+  const size = value("pageSize");
+  const requests = value("maxRequests");
+  const deadline = value("deadlineSeconds");
+  const known = new Set(["maxPages", "pageSize", "maxRequests", "deadlineSeconds"]);
+  const sentences: string[] = [];
+  if (pages !== undefined) {
+    const rest = size === undefined ? "" : `, ${counted(size, "cruise", "cruises")} a page`;
+    sentences.push(`At most ${counted(pages, "page", "pages")} a read${rest}.`);
+  } else if (size !== undefined) {
+    sentences.push(`${counted(size, "cruise", "cruises")} a page.`);
+  }
+  if (requests !== undefined) {
+    sentences.push(`At most ${counted(requests, "request", "requests")} a read.`);
+  }
+  if (deadline !== undefined) {
+    sentences.push(`A read stops after ${durationText(deadline * 1000)}.`);
+  }
+  for (const { name, value: other } of caps) {
+    if (!known.has(name)) {
+      sentences.push(`${name}: ${String(other)}.`);
     }
   }
-  return texts;
+  return sentences.join(" ");
 }
 
-/** The time a line's checks took today, in words; `null` with no check today. */
+/** The time a line's checks took, in words; `null` with no check on the day. */
 export function timeText(line: AdminLine): string | null {
   if (line.checks === 0) {
     return null;
   }
   return line.elapsedMs === null
-    ? "Time taken: not known, since a check today did not record it."
+    ? "Time taken: not known, since a check did not record it."
     : `Time taken: ${durationText(line.elapsedMs)}.`;
 }
 
-/** `line`'s use today as the page shows it, paused as `settings` say. */
-export function lineView(line: AdminLine, settings: AdminSettings): AdminLineView {
+/**
+ * `line`'s use as the page shows it, paused as `settings` say. **Where checks have stopped**,
+ * `stoppedDay` is the last day any was made, and an unpaused line says it has not been read since.
+ */
+export function lineView(
+  line: AdminLine,
+  settings: AdminSettings,
+  stoppedDay: string | null,
+): AdminLineView {
   const paused = settings.pausedLines.includes(line.cruiseLine);
+  const name = lineName(line.cruiseLine);
+  const state = paused
+    ? [words("Paused. Its searches are not read from the next day on.")]
+    : stoppedDay === null
+      ? [words("Being read every day.")]
+      : [words("Not read since "), dayPiece(stoppedDay), words(".")];
+  const facts = [
+    line.checks === 0
+      ? "No search was checked."
+      : `${counted(line.checks, "search", "searches")} checked, with ${counted(line.requests, "request", "requests")}.`,
+    timeText(line),
+    capsText(line.caps),
+  ];
   return {
     cruiseLine: line.cruiseLine,
-    name: lineName(line.cruiseLine),
+    name,
     paused,
-    state: paused
-      ? "Paused: its searches are not queued from the next day's dispatch."
-      : "Not paused.",
-    use:
-      line.checks === 0
-        ? "No search checked today."
-        : `${counted(line.checks, "search", "searches")} checked today, with ${counted(line.requests, "request", "requests")}.`,
-    time: timeText(line),
-    caps: capsTexts(line.caps),
-    toggle: paused ? "Resume" : "Pause",
+    state,
+    facts: facts.filter((fact): fact is string => fact !== null && fact !== ""),
+    toggle: `${paused ? "Resume" : "Pause"} ${name}`,
   };
 }
