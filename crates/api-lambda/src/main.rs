@@ -25,14 +25,18 @@
 //!   routes read) and the queue are given, so that the function answers before API
 //!   Gateway's 29 seconds (E0.7-T04-S02).
 //! - **Each request MUST be logged in one line holding its method, its route's pattern (such as
-//!   `/users/{id}`, never the raw path), its status, on a 401 the refusal's name, and the count of
-//!   searches it queued, and nothing else**: no address, token, `sub`, body, header, URL, queue
-//!   address or client address. **Each search the queue did not take is one warning more**, with
-//!   its search's id and its error's code only.
+//!   `/users/{id}`, never the raw path), its status, on a 401 the refusal's name, the count of
+//!   searches it queued, and, while an admin acts as another user, the admin's user id and the
+//!   acted user's id (E0.12-T02-S05, D212, D252), and nothing else**: no address, token, `sub`,
+//!   body, header but those two ids, URL, queue address or client address. **Each search the queue
+//!   did not take is one warning more**, with its search's id and its error's code only. The
+//!   library makes the lines (`api_lambda::Handled::log_lines`), so that its tests hold their text.
 
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use api_lambda::{Api, ApiResponse, Handled, Payload, REQUEST_DEADLINE, config_from};
+use api_lambda::{
+    Api, ApiResponse, Handled, Level, Payload, REQUEST_DEADLINE, config_from, method_name,
+};
 use checker_lambda::dynamodb_config;
 use dispatcher_lambda::{SqsQueue, sqs_config};
 use lambda_runtime::{Error, LambdaEvent, service_fn, tracing};
@@ -120,49 +124,13 @@ async fn handle(event: LambdaEvent<Value>) -> Result<Value, Error> {
     Ok(handled.response.to_event())
 }
 
-/// The method for the log line: one of the methods HTTP defines, or `other`, so that no text a
-/// caller chose reaches the log.
-fn method_name(method: &str) -> &'static str {
-    [
-        "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT",
-    ]
-    .into_iter()
-    .find(|known| *known == method)
-    .unwrap_or("other")
-}
-
-/// Writes the request's one log line, and a warning for each search the queue did not take.
+/// Writes the request's log lines (`Handled::log_lines`), each at its level.
 fn log(method: &str, handled: &Handled) {
-    let status = handled.response.status;
-    let route = handled.route;
-    let queued = handled.queued;
-    match handled.refusal {
-        Some(refusal) => {
-            tracing::info!("Request {method} {route}: status {status}, refusal {refusal}");
+    for line in handled.log_lines(method) {
+        match line.level {
+            Level::Info => tracing::info!("{}", line.text),
+            Level::Warn => tracing::warn!("{}", line.text),
+            Level::Error => tracing::error!("{}", line.text),
         }
-        None if status >= 500 => tracing::error!("Request {method} {route}: status {status}"),
-        None if queued > 0 => {
-            tracing::info!("Request {method} {route}: status {status}, queued {queued}");
-        }
-        None => tracing::info!("Request {method} {route}: status {status}"),
-    }
-    if handled.held_back > 0 {
-        tracing::info!(
-            "Request {method} {route}: {} new searches held back for the next day's dispatcher",
-            handled.held_back
-        );
-    }
-    if handled.paused > 0 {
-        tracing::info!(
-            "Request {method} {route}: {} new searches of a paused line not queued",
-            handled.paused
-        );
-    }
-    for failed in &handled.unqueued {
-        tracing::warn!(
-            "Request {method} {route}: search {} was not queued: code {}",
-            failed.search_id,
-            failed.code
-        );
     }
 }

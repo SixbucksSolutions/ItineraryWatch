@@ -39,6 +39,10 @@
 //!   [`AccountStore::admins`] finds every admin with one `Query`. [`AccountStore::set_admin`]
 //!   writes the flag first and the admins' item last, on every call, so that the next call puts
 //!   right one cut off between them.
+//! - **Every user who signs in is named by a users' item** (E0.12-T02-S05, D252), `USERS`,
+//!   `USER#<uuid>`, holding the user's id and nothing else, so that [`AccountStore::users`] finds
+//!   them with one `Query` and no scan. [`AccountStore::list_user`] puts it with no condition, last
+//!   on every login. A user's address is read from their own user item, never from this one.
 
 mod error;
 mod identity;

@@ -460,6 +460,14 @@ impl AccountStore for Users {
         // order is what a test sees.
         Ok(ids.into_iter().rev().collect())
     }
+
+    fn list_user(&mut self, _: &UserId) -> Result<(), UsersDown> {
+        unreachable!("The notifier lists no user")
+    }
+
+    fn users(&self) -> Result<Vec<UserId>, UsersDown> {
+        unreachable!("The notifier reads no list of users")
+    }
 }
 
 /// Everything a day's run reads and writes, with the rehearsal's two searches configured and one

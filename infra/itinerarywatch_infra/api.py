@@ -103,8 +103,9 @@ API_THROTTLE_RATE = 10
 API_THROTTLE_BURST = 20
 # The DynamoDB actions the API's stores call (`store::DynamoStore` as `AccountStore`,
 # `OwnedWatchStore` and `WatchStore`, and as the history's `Store`, which the sailings' routes
-# only read, E0.8-T01-S02), and no other: `GetItem` and `Query` to read, `PutItem` to make or
-# change a user, its identity, a watch and an admin's `ADMINS` item, and `DeleteItem` to delete a
+# only read, E0.8-T01-S02), and no other: `GetItem` and `Query` to read (the users' `USERS` items
+# among them, E0.12-T02-S05), `PutItem` to make or change a user, its identity, a watch, an admin's
+# `ADMINS` item and a user's `USERS` item (E0.12-T02-S05, D252), and `DeleteItem` to delete a
 # watch, an `ADMINS` item (E0.9-T01-S03), or the user item of a login that lost its race (D108).
 # It scans nothing. `tests/test_api.py` reads the crates' source.
 API_TABLE_ACTIONS = (
@@ -118,16 +119,16 @@ API_TABLE_ACTIONS = (
 API_QUEUE_ACTIONS = ("sqs:SendMessage",)
 
 # API Gateway's CORS for the web app (E0.8-T01-S01, v0.8's design calls): the one origin,
-# `webOrigin`; the methods the API's routes take; the two headers the web app sends, its Bearer
-# token and its JSON body's type; no credentials, since the token is a header and never a cookie
-# (D106); and a preflight cached a day.
+# `webOrigin`; the methods the API's routes take; the three headers the web app sends, its Bearer
+# token, its JSON body's type, and `X-Act-As`, the user an admin acts as (E0.12-T02-S05, D252); no
+# credentials, since the token is a header and never a cookie (D106); and a preflight cached a day.
 API_CORS_METHODS = (
     apigateway.CorsHttpMethod.GET,
     apigateway.CorsHttpMethod.POST,
     apigateway.CorsHttpMethod.PATCH,
     apigateway.CorsHttpMethod.DELETE,
 )
-API_CORS_HEADERS = ("Authorization", "Content-Type")
+API_CORS_HEADERS = ("Authorization", "Content-Type", "X-Act-As")
 API_CORS_MAX_AGE = Duration.days(1)
 
 # The warming schedule (E0.8-T02-S03, D129): every 3 minutes, which leaves two minutes of margin

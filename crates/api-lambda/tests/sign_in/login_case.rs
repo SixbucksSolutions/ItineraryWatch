@@ -96,6 +96,14 @@ impl AccountStore for CountingStore {
     fn admins(&self) -> Result<Vec<UserId>, Self::Error> {
         self.inner.admins()
     }
+
+    fn list_user(&mut self, id: &UserId) -> Result<(), Self::Error> {
+        self.inner.list_user(id)
+    }
+
+    fn users(&self) -> Result<Vec<UserId>, Self::Error> {
+        self.inner.users()
+    }
 }
 
 fn identity() -> Identity {
