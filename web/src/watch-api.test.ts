@@ -283,6 +283,29 @@ describe("the readers", () => {
     );
   });
 
+  // The rollout (E0.12-T04-S01, D266, D269): a page already open when the API gains each sailing's
+  // `changes` runs this reader against the new answer, and MUST read it as it reads the old one.
+  it("reads an answer whose sailings carry changes as it reads one without them", () => {
+    const search = {
+      cruiseLine: "celebrity",
+      url: CELEBRITY,
+      latestCheck: null,
+      lastReadDay: null,
+      sailings: [SAILING],
+    };
+    const changes = [
+      { day: "2028-12-01", kind: "changed", words: ["Nassau is now Bimini."] },
+      { day: "2028-11-29", kind: "new", words: ["12 Night Made Up Voyage"] },
+    ];
+    const without = watchSailingsOf({ searches: [search], ...FACTS });
+    const withChanges = watchSailingsOf({
+      searches: [{ ...search, sailings: [{ ...SAILING, changes }] }],
+      ...FACTS,
+    });
+    expect(without).toBeDefined();
+    expect(withChanges).toEqual(without);
+  });
+
   it("refuses a list of searches that is not one", () => {
     expect(watchSailingsOf({ searches: {}, ...FACTS })).toBeUndefined();
     expect(watchSailingsOf({ searches: [], ...FACTS })).toEqual({ searches: [], ...FACTS });
