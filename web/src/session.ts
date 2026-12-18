@@ -87,7 +87,9 @@ export async function startSession(
     return { kind: "signedIn", auth, api, user: login.value };
   }
   if (!acted.ok && acted.notFound) {
-    // The API's one 404 has ended acting already, leaving its note (`api.ts`, D256, D264).
+    // The API's one 404 has ended acting already, leaving its note (`api.ts`, D256, D264). The page
+    // is drawn as the admin's own, so it takes that as what it is drawn for, and is not reloaded.
+    acting?.adopt();
     return { kind: "signedIn", auth, api, user: login.value };
   }
   if (!acted.ok) {

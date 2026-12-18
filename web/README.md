@@ -621,7 +621,8 @@ over the API's four admin routes (`crates/api-lambda/src/admin.rs`): `GET /admin
   ([Acting as another user](#acting-as-another-user)). Its 404 or an ended sign-in is the one
   "Not found" page, as the other reads'; any other failure keeps the part and its heading, with a
   calm note in place of the field, "The list of people could not be loaded.", and "Try again",
-  which reads `GET /admin/users` alone again (D264, `src/act-as-people.ts`).
+  which reads `GET /admin/users` alone again (D264, `src/act-as-people.ts`); that read's 404 or an
+  ended sign-in is the one "Not found" page too.
 - **A change of either setting MUST be one `PATCH /admin/settings` of the whole item**, built from
   the settings the page last read or stored, and the page then shows what the answer says was
   stored, its switches and labels included. The last write wins: no version is checked (the epic).
@@ -663,6 +664,12 @@ D212, D214, D238, D252, D256), from `/admin`. The API's side is `crates/README.m
   acting the page was drawn for, so that a call made once the tab's acting has changed, as when
   Back returns to a form filled in for the acted user after Stop, sends nothing and reloads the page
   (`src/acting.ts`' `reloadIfStale` and `reloadIfRestored`). That reload leaves no note.
+- **A page whose own call got the API's 404 while acting is loaded again on its next call, and
+  sends nothing**: the 404 ends the tab's acting but MUST NOT change the acting the page was drawn
+  for, so that a second "Save" on a form drawn for the acted user is never sent as the admin. The
+  page loaded again is the admin's own, and shows the note. Only the session's own read of the
+  acted user, whose 404 draws the page as the admin's own, takes the tab's acting as the page's
+  (`adopt`), so that page is not loaded again.
 - **Every API call while acting sends `X-Act-As: <their id>`, except `POST /login`, which MUST
   never carry it** (D252, `src/api-send.ts`), and `GET /sailings/{id}`'s `?user=` names them. The
   session is then theirs, never an admin's: `POST /login` and `GET /users/{id}` for them are sent at

@@ -70,6 +70,11 @@ export interface ActingStore {
    * note that says so for the next page drawn (`acting-ended.ts`, D264).
    */
   readonly lose: () => void;
+  /**
+   * Takes the tab's acting, as it is now, as what this page is drawn for: the session's, once its
+   * own read of the acted user was the 404 and the page is drawn as the admin's own (D264).
+   */
+  readonly adopt: () => void;
   /** The address acting was lost for, once, if the note waits to be shown; it is then cleared. */
   readonly takeEnded: () => string | null;
   /**
@@ -128,19 +133,20 @@ function listenersOf(): Pick<ActingStore, "listen"> & {
 
 /**
  * The store of acting kept in `storage`, or of none when the browser gives no storage. It keeps the
- * page's own snapshot of acting, taken as it loads and changed only by this page, and calls
- * `reload` when the storage no longer matches it.
+ * page's own snapshot of acting, taken as it loads, and calls `reload` when the storage no longer
+ * matches it (D264). **Only `start`, `end` and `adopt` change the snapshot**: `lose` keeps it, so
+ * that a page whose call got the API's 404 MUST NOT act again for anyone, the admin included, and
+ * is loaded again on its next call.
  */
-export function actingStoreOf(storage?: StorageLike, reload: () => void = () => {}): ActingStore {
+export function actingStoreOf(storage: StorageLike | undefined, reload: () => void): ActingStore {
   const { tell, listen } = listenersOf();
   let mine = readFrom(storage);
   /** Ends acting, if any, after `before` with whom it was, then tells the listeners. */
-  const end = (before: ((was: Acting) => void) | null): void => {
+  const end = (before: (was: Acting) => void): void => {
     const was = readFrom(storage);
     removeFrom(storage);
-    mine = null;
     if (was !== null) {
-      before?.(was);
+      before(was);
       tell(null);
     }
   };
@@ -156,12 +162,16 @@ export function actingStoreOf(storage?: StorageLike, reload: () => void = () => 
       tell(mine);
     },
     end: () => {
-      end(null);
+      mine = null;
+      end(() => {});
     },
     lose: () => {
       end((was) => {
         markEnded(storage, was.email);
       });
+    },
+    adopt: () => {
+      mine = readFrom(storage);
     },
     takeEnded: () => takeEnded(storage),
     reloadIfStale: () => {
