@@ -632,6 +632,49 @@ fn a_sailings_change_days_are_its_last_7_utc_days_newest_first_of_every_kind() {
     );
 }
 
+/// The window is 7 UTC days counting today (D247): a change on today minus 6 is kept in
+/// `changeDays` and one on today minus 7 is dropped, at the first and the last second of the day.
+#[test]
+fn a_change_on_today_minus_6_is_in_the_window_and_one_on_today_minus_7_is_out_of_it() {
+    let mut harness = Harness::new();
+    let watch = alice_with(&mut harness, &[("celebrity", CELEBRITY)]);
+    let id = id_of(CruiseLine::Celebrity, CELEBRITY);
+    // Ship 1 changes on today minus 7 only, ship 2 on today minus 6 only, ship 3 on both.
+    read(
+        &mut harness,
+        &id,
+        10,
+        vec![ship(1, "Nassau"), ship(2, "Nassau"), ship(3, "Nassau")],
+    );
+    read(
+        &mut harness,
+        &id,
+        7,
+        vec![ship(1, "Aruba"), ship(2, "Nassau"), ship(3, "Aruba")],
+    );
+    read(
+        &mut harness,
+        &id,
+        6,
+        vec![ship(1, "Aruba"), ship(2, "Aruba"), ship(3, "Bonaire")],
+    );
+    let path = format!("/sailings?watch={watch}");
+    for now in [today_start(), today_start() + 86_399] {
+        let body = get_at(&mut harness, &path, Token::alice(), now).json();
+        assert_eq!(
+            change_days(entry(&body, "Ship 1")),
+            Vec::<String>::new(),
+            "{now}"
+        );
+        assert_eq!(change_days(entry(&body, "Ship 2")), days(&[6]), "{now}");
+        assert_eq!(change_days(entry(&body, "Ship 3")), days(&[6]), "{now}");
+    }
+    // A day on, the change of today minus 6 is today minus 7, and is out of it too.
+    let body = get_at(&mut harness, &path, Token::alice(), today_start() + 86_400).json();
+    assert_eq!(change_days(entry(&body, "Ship 2")), Vec::<String>::new());
+    assert_eq!(change_days(entry(&body, "Ship 3")), Vec::<String>::new());
+}
+
 #[test]
 fn the_window_moves_with_the_utc_day() {
     let mut harness = Harness::new();

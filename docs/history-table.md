@@ -615,7 +615,7 @@ by three functions more**, each through `SettingsStore::settings`, which is one 
 | A search's listings | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `LISTED#` |
 | A search's listing of one sailing | `GetItem` of `SEARCH#<id>`, `LISTED#<sailing key>` |
 | A search's changes on one day | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `CHANGE#<YYYY-MM-DD>#` |
-| A search's changes from one day on (E0.12-T02-S03, D247) | `Query`, consistent, on `pk = SEARCH#<id>` and `sk` from `CHANGE#<YYYY-MM-DD>` to `CHANGE$`, every page: every change item of that day and later, and no other item, since `$` is the character after `#` and every change's sort key begins with `CHANGE#` and a day (`history::Store::changes_since`) |
+| A search's changes from one day on (E0.12-T02-S03, D247) | `Query`, consistent, on `pk = SEARCH#<id>` and `sk BETWEEN CHANGE#<first day> AND CHANGE$`, every page (`history::Store::changes_since`). **`CHANGE$` is the first key after every `CHANGE#` key**, because `$` (0x24) is the byte after `#` (0x23) in DynamoDB's byte order of the sort key, so the range holds exactly the change items from that day on, and nothing of `CHECK#`, `LISTED#`, `ATTEMPT#`, `ALERT` or `META` |
 | A sailing's latest version | `Query` on `pk = SAILING#<sailing key>`, `sk` beginning with `V#`, newest first, limit 1 |
 | A sailing's versions, oldest first | `Query` on `pk = SAILING#<sailing key>`, `sk` beginning with `V#` |
 | A sailing's id, by its key | `GetItem`, consistent, of `SAILING#<sailing key>`, `ID` |

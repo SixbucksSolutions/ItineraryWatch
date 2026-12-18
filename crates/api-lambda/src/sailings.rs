@@ -55,8 +55,8 @@
 //!   read already: **when it was read, its day is the answer and nothing more is read**; when it
 //!   failed, the search's checks are read whole (`Store::checks`, one `Query`) to find the latest
 //!   read one; with no check there is none.
-//! - **A sailing's `changeDays` are the UTC days of its changes in the last 7 UTC days**, today
-//!   and the 6 before it by the function's UTC day, **newest first, each day once** (D247, the
+//! - **A sailing's `changeDays` are the UTC days of its changes in the last 7 UTC days, counting
+//!   today**: today and the 6 days before it by the function's UTC day, **newest first, each day once** (D247, the
 //!   mock's "last 7 days"). **Every kind counts, `new`, `changed` and `removed`**, each by the UTC
 //!   day of the check that reported it, so a sailing no longer listed still has its days. They are
 //!   read from the search's `CHANGE#` items from the window's first day on (`Store::changes_since`,
