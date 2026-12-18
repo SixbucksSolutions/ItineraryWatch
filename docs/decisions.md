@@ -5534,6 +5534,10 @@ Terry MAY overrule any of them.
   and **says no "It will try again tomorrow." when checks have stopped**, since that is not true
   then.
 - **Each story measures once, at its end**, since the measuring lock (D257) makes runs wait.
+- **A page waits at most 10 seconds for the session**, then is drawn as when Clerk is unavailable,
+  so that a Clerk that never answers cannot hide a page and its footer for good.
+- **Beside a failed search, the other search is "checked on `<day>`, with no changes" only when it had
+  none that day**; otherwise the last words are left out, since they would be untrue.
 
 ## D263: A watch's page, its "Saved" note, and a warm load over the target
 
