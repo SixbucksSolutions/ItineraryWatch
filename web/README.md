@@ -182,7 +182,7 @@ node scripts/measure.ts compare <first file> <second file>
   so its pin and the host's browser MUST be moved together.
 - **Two runs of one build agree within the noise**: `compare` lists each cell and metric whose
   ranges do not overlap and whose medians differ by more than 100ms of LCP, 0.005 of CLS or 2% of
-  bytes, and any count of replaced texts that differs.
+  bytes, and each count of replaced texts whose ranges do not overlap and whose medians differ.
 - **The pure parts have unit tests** (`scripts/measure-*.test.ts`): the throttle, the statistics,
   the `_headers` rules, the text analysis, the build's instance, the report, and both fakes, which
   the app's own readers must accept.
