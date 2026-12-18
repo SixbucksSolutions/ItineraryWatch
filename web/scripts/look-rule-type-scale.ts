@@ -50,7 +50,7 @@ function measure(): readonly Sized[] {
         const words = (element.textContent ?? "").trim().slice(0, 30);
         sized.push({
           group,
-          what: `${element.tagName.toLowerCase()}.${element.getAttribute("class") ?? ""} "${words}"`,
+          what: `${[element.tagName.toLowerCase(), ...element.classList].join(".")} "${words}"`,
           size: Number(getComputedStyle(element).fontSize.slice(0, -2)),
         });
       }
