@@ -19,7 +19,9 @@ export interface SelectSample {
 
 /** The finding for a select whose chosen text is wider than its room, else none. */
 export function judge(samples: readonly SelectSample[]): readonly string[] {
-  return samples.filter(({ width, room }) => width > room).map(({ text }) => `cut off ${text}`);
+  return samples
+    .filter(({ width, room }) => width > room)
+    .map(({ text }) => `A select's chosen text is cut off: "${text}"`);
 }
 
 export const rule = ruleOf<readonly SelectSample[]>({

@@ -6,7 +6,7 @@
   import type { Context } from "../context.ts";
   import Icon from "../Icon.svelte";
   import {
-    FAILED_HEADING,
+    FAILED_TITLE,
     LOADING,
     LOADING_WORDS,
     NOT_SAVED,
@@ -27,41 +27,71 @@
   void settings.start();
 </script>
 
-{#if view.phase === "loading"}
-  <div class="head">
-    <h1 tabindex="-1">Settings</h1>
-    <p class="soft waiting" role="status">{LOADING_WORDS}</p>
-  </div>
-  <div class="waiting" aria-hidden="true">
-    <div class="bones">
-      <div class="bone"></div>
-      <div class="bone short"></div>
+{#snippet signOutPart()}
+  <section class="part">
+    <h2>Sign out</h2>
+    <div class="stack">
+      <p>
+        You do not need to sign out on your own phone or computer. Your emails keep coming either
+        way.
+      </p>
+      {#if view.signOutError !== null}
+        <div role="alert">
+          <div class="note bad">
+            <Icon name="bad" />
+            <div>
+              <strong>{NOT_SIGNED_OUT}</strong>
+              <p>{view.signOutError}</p>
+            </div>
+          </div>
+        </div>
+      {/if}
+      <button class="button" type="button" onclick={settings.signOut}>Sign out</button>
     </div>
-    <div class="bones">
-      <div class="bone"></div>
-      <div class="bone short"></div>
-    </div>
-  </div>
-{:else if view.phase === "signedOut"}
-  <div class="head">
-    <h1 tabindex="-1">{SIGNED_OUT_HEADING}</h1>
-    <p class="lead">{SIGNED_OUT_LEAD}</p>
+  </section>
+{/snippet}
+
+<div class="head">
+  <h1 tabindex="-1">Settings</h1>
+  {#if view.phase === "loading"}
+    <p class="hidden-text" role="status">{LOADING_WORDS}</p>
+  {:else if view.phase === "signedOut"}
+    <p class="lead">{SIGNED_OUT_HEADING}</p>
+    <p>{SIGNED_OUT_LEAD}</p>
     <button class="button main" type="button" onclick={settings.signIn}>Sign in</button>
-  </div>
-{:else if view.phase === "failed"}
-  <div class="head" role="alert">
-    <h1 tabindex="-1">{FAILED_HEADING}</h1>
-    <p class="lead">{view.error}</p>
+  {:else if view.phase === "failed"}
+    <div role="alert">
+      <div class="note bad">
+        <Icon name="bad" />
+        <div>
+          <strong>{FAILED_TITLE}</strong>
+          <p>{view.error}</p>
+        </div>
+      </div>
+    </div>
     {#if view.canSignIn}
       <button class="button main" type="button" onclick={settings.signIn}>Sign in</button>
     {:else}
       <button class="button main" type="button" onclick={settings.tryAgain}>Try again</button>
     {/if}
+  {/if}
+</div>
+{#if view.phase === "loading"}
+  <div class="waiting loading settings-page" aria-hidden="true">
+    <div class="bones">
+      <div class="bone"></div>
+      <div class="bone short"></div>
+    </div>
+    <div class="bones">
+      <div class="bone"></div>
+      <div class="bone short"></div>
+    </div>
   </div>
-{:else}
-  <div class="head">
-    <h1 tabindex="-1">Settings</h1>
-  </div>
+{:else if view.phase === "failed"}
+  {#if view.canSignOut}
+    {@render signOutPart()}
+  {/if}
+{:else if view.phase === "ready"}
   <section class="part">
     <h2>Time zone</h2>
     <div class="stack">
@@ -138,6 +168,9 @@
                 <div>
                   <strong>{NOT_SAVED}</strong>
                   <p>{view.said.words}</p>
+                  {#if view.canSignIn}
+                    <button class="button" type="button" onclick={settings.signIn}>Sign in</button>
+                  {/if}
                 </div>
               </div>
             </div>
@@ -151,25 +184,5 @@
       </form>
     </div>
   </section>
-  <section class="part">
-    <h2>Sign out</h2>
-    <div class="stack">
-      <p>
-        You do not need to sign out on your own phone or computer. Your emails keep coming either
-        way.
-      </p>
-      {#if view.signOutError !== null}
-        <div role="alert">
-          <div class="note bad">
-            <Icon name="bad" />
-            <div>
-              <strong>{NOT_SIGNED_OUT}</strong>
-              <p>{view.signOutError}</p>
-            </div>
-          </div>
-        </div>
-      {/if}
-      <button class="button" type="button" onclick={settings.signOut}>Sign out</button>
-    </div>
-  </section>
+  {@render signOutPart()}
 {/if}

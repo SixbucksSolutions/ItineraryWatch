@@ -88,7 +88,7 @@ describe("zoneGroups", () => {
     const groups = zoneGroups(
       ["Europe/Lisbon", "America/Chicago", "UTC", "Europe/Berlin"],
       ["America/New_York"],
-      null,
+      [],
     );
     expect(groups.map(({ region }) => region)).toEqual(["America", "Europe"]);
     expect(groups[1]?.zones).toEqual([
@@ -102,7 +102,7 @@ describe("zoneGroups", () => {
   });
 
   it("keeps a stored zone that has no region, in a group of its own", () => {
-    const groups = zoneGroups(["Europe/Lisbon"], [], "UTC");
+    const groups = zoneGroups(["Europe/Lisbon"], [], ["UTC"]);
     expect(groups.map(({ region }) => region)).toEqual(["Europe", "Other"]);
     expect(groups[1]?.zones).toEqual([{ value: "UTC", label: "UTC" }]);
   });
@@ -164,6 +164,44 @@ describe("Settings", () => {
         busy: false,
         said: { ok: true, words: "Saved. Times are now shown for Lisbon." },
       }),
+    );
+  });
+
+  it("keeps the place in the list when a stored zone with no region is cleared", async () => {
+    const { settings, fake, views } = await started("UTC");
+    settings.chooseKind("device");
+    fake.answer({ status: 200, body: userJson(null) });
+    await settings.submit(submission());
+    expect(views.at(-1)).toEqual(expect.objectContaining({ kind: "device", zone: "UTC" }));
+    expect(zonesOf(views.at(-1))).toContain("UTC");
+  });
+
+  it("keeps a choice made while a save is being sent", async () => {
+    const { settings, fake, views } = await started(null);
+    settings.chooseZone("Europe/Lisbon");
+    fake.answer({ status: 200, body: userJson("Europe/Lisbon") });
+    const sending = settings.submit(submission());
+    settings.chooseZone("Asia/Tokyo");
+    await sending;
+    expect(views.at(-1)).toEqual(
+      expect.objectContaining({
+        kind: "fixed",
+        zone: "Asia/Tokyo",
+        busy: false,
+        said: { ok: true, words: "Saved. Times are now shown for Lisbon." },
+      }),
+    );
+  });
+
+  it("keeps the device's time chosen while a place was being sent", async () => {
+    const { settings, fake, views } = await started(null);
+    settings.chooseZone("Europe/Lisbon");
+    fake.answer({ status: 200, body: userJson("Europe/Lisbon") });
+    const sending = settings.submit(submission());
+    settings.chooseKind("device");
+    await sending;
+    expect(views.at(-1)).toEqual(
+      expect.objectContaining({ kind: "device", zone: "Europe/Lisbon" }),
     );
   });
 
@@ -282,7 +320,7 @@ describe("Settings", () => {
     clerk.tokensLeft = 1;
     const views = await startViews(clerk, new FakeFetch(LOGIN).fetch);
     expect(views).toEqual([
-      { ...LOADING, phase: "failed", canSignIn: true, error: WORDS.signedOut },
+      { ...LOADING, phase: "failed", canSignOut: true, canSignIn: true, error: WORDS.signedOut },
     ]);
   });
 
@@ -292,7 +330,7 @@ describe("Settings", () => {
     clerk.endByRejecting = true;
     const views = await startViews(clerk, new FakeFetch().fetch);
     expect(views).toEqual([
-      { ...LOADING, phase: "failed", canSignIn: true, error: WORDS.sessionEnded },
+      { ...LOADING, phase: "failed", canSignOut: true, canSignIn: true, error: WORDS.sessionEnded },
     ]);
   });
 
@@ -301,7 +339,31 @@ describe("Settings", () => {
       new FakeClerk(true),
       new FakeFetch(LOGIN, { status: 404 }).fetch,
     );
-    expect(views).toEqual([{ ...LOADING, phase: "failed", error: WORDS.notFound }]);
+    expect(views).toEqual([
+      { ...LOADING, phase: "failed", canSignOut: true, error: WORDS.notFound },
+    ]);
+  });
+
+  it("lets a user whose login failed sign out, as the words of their failure say", async () => {
+    const clerk = new FakeClerk(true);
+    const views: SettingsView[] = [];
+    const settings = new Settings(
+      fakeContext(clerk, new FakeFetch({ status: 401 }).fetch, "/settings"),
+      (view) => {
+        views.push(view);
+      },
+    );
+    await settings.start();
+    expect(views.at(-1)).toEqual(
+      expect.objectContaining({ phase: "failed", canSignOut: true, error: WORDS.unauthorized }),
+    );
+    await settings.signOut();
+    expect(clerk.signOutsTo).toEqual([`${APP_ORIGIN}/`]);
+  });
+
+  it("offers no sign-out when Clerk could not load, since no one is signed in there", async () => {
+    const views = await startViews("unavailable", new FakeFetch().fetch);
+    expect(views[0]?.canSignOut).toBe(false);
   });
 
   it("loads the page again when it could not be loaded", () => {
@@ -349,6 +411,8 @@ describe("Settings", () => {
 
   it("shows a failed login in words", async () => {
     const views = await startViews(new FakeClerk(true), new FakeFetch({ status: 401 }).fetch);
-    expect(views).toEqual([{ ...LOADING, phase: "failed", error: WORDS.unauthorized }]);
+    expect(views).toEqual([
+      { ...LOADING, phase: "failed", canSignOut: true, error: WORDS.unauthorized },
+    ]);
   });
 });

@@ -2,8 +2,9 @@
 // opens with, where checks have stopped, and what a change said. RFC 2119 keywords; the capitals are load-bearing.
 //
 // - **The lead sentence says how many searches are failing and which cruise lines are paused**,
-//   failing first, and **MUST say "was" and "then" once checks have stopped**, since what it counts
-//   is what was so on the last day they ran.
+//   failing first. Once checks have stopped and none is failing it says "No search was failing
+//   then.", since what it counts is what was so on the last day they ran; with searches failing it
+//   counts them as it always does.
 // - **A day is a piece of its own**, so that the page draws it whole on one line.
 import { counted, dayPiece, type Piece, words } from "./admin-view.ts";
 import { type CruiseLine, lineName } from "./watch-api.ts";

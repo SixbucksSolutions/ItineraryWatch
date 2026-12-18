@@ -1033,6 +1033,29 @@ fieldset {
   border-top: 1px solid var(--line);
 }
 
+/* A page that is loading holds the height of the page that comes (D260), so that the footer is not
+   pushed down when it arrives: at least the first screen, and on Settings the height its content
+   has, in rem, which follows the text size and the column. */
+main:has(> .loading) {
+  min-height: 100dvh;
+}
+
+main:has(> .loading.settings-page) {
+  min-height: 73rem;
+}
+
+@container page (max-width: 30rem) {
+  main:has(> .loading.settings-page) {
+    min-height: 76rem;
+  }
+}
+
+@container page (max-width: 16rem) {
+  main:has(> .loading.settings-page) {
+    min-height: 96rem;
+  }
+}
+
 /* A narrow column: a button that nearly fills it fills it. */
 @container page (max-width: 34rem) {
   .searches .button {

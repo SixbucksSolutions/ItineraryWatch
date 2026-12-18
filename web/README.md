@@ -53,7 +53,7 @@ check](#the-look-check)).
 | `src/auth.ts` | The sign-in, `Auth`, behind a small interface over Clerk's package: whether a user is signed in, the session's token, sign-in and sign-out |
 | `src/api.ts`, `src/api-send.ts` | The API's client: a fresh token before each call, `X-Act-As` while acting, and every failure mapped to words |
 | `src/session.ts` | The page load's session: Clerk loaded, then `POST /login` when a user is signed in |
-| `src/context.ts` | What every page is given, the sign-in and sign-out every page offers, and the header's state and links |
+| `src/context.ts` | What every page is given, the sign-in every page offers, the sign-out that only `/settings` draws, and the header's state and links |
 | `src/home.ts`, `src/settings.ts` | The state of `/` and of `/settings`, its places by region and its words |
 | `src/watch-api.ts` | The client's watch routes and `GET /sailings?watch={id}`, the supported lines and their names, and the readers that check each answer's shape |
 | `src/checks-facts.ts` | The readers of the checks' two facts, `lastCheckDay` and `checksStopped`, and of a day and a list of days, which `src/api.ts` and `src/watch-api.ts` use (E0.12-T02-S03, D247) |
@@ -470,8 +470,11 @@ form of its own.
   region), stored with `PATCH /users/{id}`, a `null` for the device's (D120 6). The API's refusal of
   a zone is shown in words beside the button. Then "Sign out", alone in its own part. A signed-out
   visit to `/settings` asks the visitor to sign in, and comes back to it. A user's address is not
-  shown. **While it loads it draws the mock's shapes after 250ms**, and a page that could not be
-  loaded says so, with "Try again" or, when the sign-in ended, "Sign in".
+  shown. **Its heading is "Settings" in every state** (D260): a signed-out visitor's "Sign in to see
+  your settings", and a failed page's note ("This page could not be loaded" and the API's words,
+  with "Try again" or, when the sign-in ended, "Sign in") go under it, and **a failed session
+  still gets "Sign out"**. While it loads it draws the mock's shapes after 250ms and says
+  "Loading your settings" to a screen reader alone.
 - **The tests use a fake Clerk and a fake `fetch`** (`src/fake-clerk.ts`, `src/testing.ts`): no
   test loads Clerk's package or makes a request.
 
@@ -619,9 +622,11 @@ over the API's four admin routes (`crates/api-lambda/src/admin.rs`): `GET /admin
   known, never shown as 0.** Then the reminder setting: every day, every 2 to 30 days, or never
   (D147, 4). **A day and the time of a read are each drawn whole on one line**, and a change says
   what it did beside its button ("Saved. ..."), or why it was not saved.
-- **A page that could not be loaded** says so ("This page could not be loaded", the API's words in
-  its lead, "Try again"), unless the cause is a 404 or an ended sign-in, which are the one "Not
-  found" page.
+- **A page that could not be loaded** says so under its "Admin" heading ("This page could not be
+  loaded", the API's words, "Try again"), unless the cause is a 404 or an ended sign-in, which are
+  the one "Not found" page. **A failed `GET /watches` drops the "Checks have stopped" tag alone**
+  (D260): the page is drawn from its three admin reads. **While it loads it draws shapes alone**,
+  after 250ms, and says "Loading" to a screen reader alone (D260).
 - **Under the searches, "Act as someone else"** (E0.12-T03-S05) lists, from `GET /admin/users`,
   read at once with the others, everyone an admin can act as
   ([Acting as another user](#acting-as-another-user)). Its 404 or an ended sign-in is the one

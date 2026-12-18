@@ -87,8 +87,8 @@ export interface AdminView {
 /** The sentence for a reminder choice the select does not offer. */
 export const CHOOSE_A_REMINDER = "Choose how often to remind the admins.";
 
-/** The heading of a page that could not be loaded (the mock). */
-export const FAILED_HEADING = "This page could not be loaded";
+/** The title of the note of a page that could not be loaded (the mock's heading). */
+export const FAILED_TITLE = "This page could not be loaded";
 
 /** The words of a page that is loading, which name nothing: shown after 250ms. */
 export const LOADING_WORDS = "Loading";
@@ -151,7 +151,7 @@ export class Admin {
   };
 
   /** The page showing `read` with `settings`, and what the last change `said`. */
-  #ready(read: Read, settings: AdminSettings, said: Said | null): AdminView {
+  #ready(read: Read, settings: AdminSettings, said: Said | null, choice: string): AdminView {
     const views = read.searches.map((search) => searchView(search, settings, read.zones));
     const failing = views.filter((view) => view.failing !== null);
     const others = views.filter((view) => view.failing === null);
@@ -168,7 +168,7 @@ export class Admin {
       emptySearches: views.length === 0 ? NO_SEARCHES : null,
       use: useWords(read.lines.day),
       lines: read.lines.lines.map((line) => lineView(line, settings, stoppedDay)),
-      reminderChoice: choiceOf(settings.reminderDays),
+      reminderChoice: choice,
       said,
       people: this.#people,
     };
@@ -189,35 +189,28 @@ export class Admin {
       api.watches(),
       api.adminUsers(),
     ]);
-    const people = users.ok || !(users.notFound || users.signIn) ? [] : [users];
     this.#people = users.ok ? users.value : null;
-    if (!searches.ok || !lines.ok || !settings.ok || !watches.ok || people.length > 0) {
-      // **A 404 or an ended sign-in on any of the reads is the one "Not found" page**, even when
-      // another read failed first in some other way, so that a caller the API no longer takes for
-      // an admin is never shown the page's heading.
-      const failures = [searches, lines, settings, watches, ...people].flatMap((result) =>
-        result.ok ? [] : [result],
-      );
-      const [first] = failures;
-      const lost = failures.some(({ notFound, signIn: ended }) => notFound || ended);
-      if (first === undefined || lost) {
-        this.lost();
-        return;
-      }
-      this.#set({ ...LOADING, phase: "failed", error: first.error });
+    // **A 404 or an ended sign-in on any read is the one "Not found" page**, so a caller the API no
+    // longer takes for an admin never sees the heading; the people failing otherwise keep the page.
+    const failures = [searches, lines, settings, users].filter((result) => !result.ok);
+    if (failures.some(({ notFound, signIn: ended }) => notFound || ended)) {
+      this.lost();
+      return;
+    }
+    if (!searches.ok || !lines.ok || !settings.ok) {
+      this.#set({ ...LOADING, phase: "failed", error: failures[0]?.error ?? null });
       return;
     }
     this.#api = api;
     const zones = { stored: session.user.timeZone, browser: this.#context.browserZone() };
-    const { lastCheckDay, checksStopped } = watches.value;
-    this.#read = {
-      searches: searches.value,
-      lines: lines.value,
-      facts: { lastCheckDay, checksStopped },
-      zones,
-    };
+    // **A failed `GET /watches` drops the "Checks have stopped" tag alone** (D260): the page is
+    // still drawn from its own three reads.
+    const facts = watches.ok
+      ? { lastCheckDay: watches.value.lastCheckDay, checksStopped: watches.value.checksStopped }
+      : { lastCheckDay: null, checksStopped: false };
+    this.#read = { searches: searches.value, lines: lines.value, facts, zones };
     this.#settings = settings.value;
-    this.#set(this.#ready(this.#read, settings.value, null));
+    this.#set(this.#ready(this.#read, settings.value, null, choiceOf(settings.value.reminderDays)));
   }
 
   /** Sends `next`, the whole settings item, for `key`, and shows what was stored. */
@@ -246,8 +239,15 @@ export class Admin {
       });
       return;
     }
+    // A pause keeps a reminder the person chose and has not stored; the reminder's own change, and
+    // a choice never made, show what was stored.
+    const chosen = this.#view.reminderChoice;
+    const kept = key !== "reminder" && chosen !== choiceOf(this.#settings?.reminderDays ?? null);
+    const choice = kept ? chosen : choiceOf(stored.value.reminderDays);
     this.#settings = stored.value;
-    this.#set(this.#ready(read, stored.value, { key, ok: true, words: said(stored.value) }));
+    this.#set(
+      this.#ready(read, stored.value, { key, ok: true, words: said(stored.value) }, choice),
+    );
   }
 
   /** Pauses `line` if the page's settings have it running, or resumes it if they have it paused. */
