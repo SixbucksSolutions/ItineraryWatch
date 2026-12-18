@@ -4,7 +4,14 @@
 // `main.ts` builds one `Context` for the page load; `App.svelte` and each page wire their state to
 // it. **Signing in comes back to the page it started on, and signing out to the signed-out `/`**,
 // each on the app's own origin (`auth.ts`' `returnUrl`).
-import type { Acting, ActingStore } from "./acting.ts";
+import {
+  type Acting,
+  type ActingStore,
+  actingStoreOf,
+  type PageShow,
+  reloadIfRestored,
+  type StorageLike,
+} from "./acting.ts";
 import { returnUrl } from "./auth.ts";
 import type { Session } from "./session.ts";
 
@@ -80,6 +87,32 @@ export function stopActing(context: Context): void {
   context.navigate("/admin");
 }
 
+/** Loads the page again. */
+function reload(): void {
+  globalThis.location.reload();
+}
+
+/** The tab's `sessionStorage`, or `undefined` when the browser refuses it (E0.12-T03-S05). */
+function tabStorage(): StorageLike | undefined {
+  try {
+    return globalThis.sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The tab's acting, for `main.ts` (E0.12-T03-S05, D264): kept in its `sessionStorage`, it loads the
+ * page again when the page is restored from the back-forward cache, or is left behind by acting's
+ * change in the tab.
+ */
+export function tabActing(): ActingStore {
+  globalThis.addEventListener("pageshow", (event: PageShow) => {
+    reloadIfRestored(event, reload);
+  });
+  return actingStoreOf(tabStorage(), reload);
+}
+
 /** The browser's time zone from `Intl`, or `undefined` when it names none. */
 export function intlZone(): string | undefined {
   const zone: unknown = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -109,24 +142,41 @@ export function navLinks(pathname: string, admin: boolean): readonly NavLink[] {
   return admin ? [...links, link("/admin", "Admin")] : links;
 }
 
-/** The header's state: whether its links are drawn, and the links. */
+/**
+ * The links whose space the header holds from the start, drawn but not seen (D262): an admin's, the
+ * most a header holds. So the header's height is the signed-in one before the session is known, at
+ * every width and text size, and stays so for anyone signed out or not an admin: nothing moves.
+ */
+export function reservedLinks(pathname: string): readonly NavLink[] {
+  return navLinks(pathname, true);
+}
+
+/** The header's state: whether the session is known, whether its links are drawn, and the links. */
 export interface HeaderView {
+  /**
+   * Whether the session is known. Until it is, the shell lays out neither a page that waits for
+   * it nor the footer (E0.12-T03-S01, D262; `shell.ts`).
+   */
+  readonly known: boolean;
   readonly signedIn: boolean;
   readonly links: readonly NavLink[];
 }
 
 /** The header before the session is known: the wordmark alone, so that nothing is drawn twice. */
-export const HEADER_LOADING: HeaderView = { signedIn: false, links: [] };
+export const HEADER_LOADING: HeaderView = { known: false, signedIn: false, links: [] };
+
+/** The header of a visitor who is not signed in: the wordmark alone. */
+export const HEADER_SIGNED_OUT: HeaderView = { known: true, signedIn: false, links: [] };
 
 /** The header's state for `session` on `pathname`. */
 export function headerOf(session: Session, pathname: string): HeaderView {
   if (session.kind === "signedIn") {
-    return { signedIn: true, links: navLinks(pathname, session.user.admin) };
+    return { known: true, signedIn: true, links: navLinks(pathname, session.user.admin) };
   }
   if (session.kind === "failed") {
-    return { signedIn: true, links: navLinks(pathname, false) };
+    return { known: true, signedIn: true, links: navLinks(pathname, false) };
   }
-  return HEADER_LOADING;
+  return HEADER_SIGNED_OUT;
 }
 
 /**

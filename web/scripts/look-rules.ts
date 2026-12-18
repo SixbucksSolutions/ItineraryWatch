@@ -13,9 +13,15 @@ export const RULES: readonly Rule[] = [
   // One line each, in the order of their names: `(await import("./look-rule-<name>.ts")).rule,`.
   (await import("./look-rule-acting-bar.ts")).rule,
   (await import("./look-rule-button-edge.ts")).rule,
+  (await import("./look-rule-column-edges.ts")).rule,
+  (await import("./look-rule-date-whole.ts")).rule,
   (await import("./look-rule-day-heading.ts")).rule,
+  (await import("./look-rule-fill-padding.ts")).rule,
+  (await import("./look-rule-fill-reach.ts")).rule,
   (await import("./look-rule-first-now.ts")).rule,
+  (await import("./look-rule-nothing-changed.ts")).rule,
   (await import("./look-rule-select-text.ts")).rule,
+  (await import("./look-rule-type-scale.ts")).rule,
 ];
 
 /** Each registered rule's faults, by name: `look-check.ts`' `--plant` takes these too. */

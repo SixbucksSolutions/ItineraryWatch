@@ -75,7 +75,7 @@
 {/snippet}
 
 {#if view.phase === "notFound"}
-  <NotFound />
+  <NotFound {context} />
 {:else}
   <div class="watch-page" class:pending={view.phase === "unknown" || view.phase === "loading"}>
     {#if view.phase === "loading" || view.phase === "ready"}

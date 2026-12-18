@@ -266,7 +266,7 @@
 
 <!-- The one "Not found" page is drawn bare; every other state is the sailing page's own. -->
 {#if view.kind === "notFound"}
-  <NotFound />
+  <NotFound {context} />
 {:else}
   <div class="sailing-page">{@render page()}</div>
 {/if}

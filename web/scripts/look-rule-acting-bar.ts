@@ -147,12 +147,18 @@ export const rule = ruleOf<BarSample>({
   measure: () => {
     // The bar, or the note that takes its place once a page's own read ended acting (D264).
     const bar = document.querySelector<HTMLElement>(".acting, .held-note");
-    // As check.mjs: no "Admin" anywhere in the header's text, nor a link to `/admin`.
-    const site = document.querySelector(".site");
+    // As check.mjs: no "Admin" anywhere in the header's text, nor a link to `/admin`. The header's
+    // reserve of an admin's links (D262, E0.12-T03-S01) is hidden and inert, so it is not
+    // navigation: it is left out.
+    const site = document.querySelector(".site")?.cloneNode(true);
+    const shown = site instanceof Element ? site : null;
+    for (const hidden of shown?.querySelectorAll('[aria-hidden="true"]') ?? []) {
+      hidden.remove();
+    }
     const adminInNav =
-      site !== null &&
-      ((site.textContent ?? "").includes("Admin") ||
-        site.querySelector('a[href="/admin"]') !== null);
+      shown !== null &&
+      ((shown.textContent ?? "").includes("Admin") ||
+        shown.querySelector('a[href="/admin"]') !== null);
     const text = (bar?.textContent ?? "").replaceAll(/\s+/gu, " ").trim();
     const none = {
       shown: false,

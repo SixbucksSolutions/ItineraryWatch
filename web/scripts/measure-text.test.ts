@@ -2,8 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { analyze, brief, type TextFrame, type TextNode } from "./measure-text.ts";
 
-function node(id: number, text: string, font = "sans-serif", inView = true): TextNode {
-  return { id, text, font, inView };
+function node(
+  id: number,
+  text: string,
+  font = "sans-serif",
+  inView = true,
+  drawn = true,
+): TextNode {
+  return { id, text, font, inView, drawn };
 }
 
 function frame(t: number, ...nodes: readonly TextNode[]): TextFrame {
@@ -25,6 +31,15 @@ describe("analyze", () => {
       frame(200, node(2, "Footer")),
     ]);
     expect(report.replaced).toEqual([{ before: "Sign in", after: null, t: 200 }]);
+  });
+
+  // D262: `.hidden-text` is for a screen reader, and not drawn, as the look check has it.
+  it("does not count words in .hidden-text, which are not drawn", () => {
+    const report = analyze([
+      frame(100, node(1, "Loading your watches", "sans-serif", true, false), node(2, "Footer")),
+      frame(200, node(2, "Footer")),
+    ]);
+    expect(report.replaced).toEqual([]);
   });
 
   it("finds a drawn text whose words changed, and the words that replaced it", () => {

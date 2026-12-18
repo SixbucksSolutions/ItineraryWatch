@@ -97,3 +97,28 @@ export async function startSession(
   }
   return { kind: "signedIn", auth, api, user: { ...acted.value, admin: false }, acting: as };
 }
+
+/** How long a page waits for the session, in milliseconds (D262). */
+export const SESSION_WAIT_MS = 10_000;
+
+/**
+ * `session`, or, if it has not settled within `wait` milliseconds, Clerk unavailable, with its
+ * words (D262): a Clerk that never answers then cannot hide a page and its footer for good, and
+ * the page is drawn as when Clerk could not be loaded, with no "Sign in".
+ */
+export async function boundedSession(
+  session: Readonly<Promise<Session>>,
+  wait = SESSION_WAIT_MS,
+): Promise<Session> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<Session>((settle) => {
+    timer = setTimeout(() => {
+      settle({ kind: "unavailable", error: UNAVAILABLE });
+    }, wait);
+  });
+  try {
+    return await Promise.race([session, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
