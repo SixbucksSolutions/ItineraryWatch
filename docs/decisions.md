@@ -5211,3 +5211,27 @@ deployed**: PR #133, 9fd5d53, its deploy the live token's last test (D244).
 - **The `v0.12-T01` milestone comes out of `scripts/milestones.json`**, before the keeper stops it,
   and T01's plan lease is released. **The `v0.12` milestone runs on.** T02 starts only when Terry
   says so.
+
+## D246: How v0.12's load numbers are measured
+
+**The architect, 2026-12-17**, on E0.12-T02-S01's design (card #124), sent by T02's dev lead before
+building. Terry MAY overrule any of it.
+
+- **`web/scripts/measure.ts`**, with `playwright-core` pinned in `web/` and the host's Chromium, run
+  on the host only. Signed out on the live site (home, the privacy policy, "Not found"); signed in on
+  a local build served with `dist/_headers` applied and every unknown path answered with
+  `index.html`, as the Worker does, with Clerk's Frontend API and the instance's API faked by
+  intercepting the browser's requests, each answer's shape cited and checked by the app's own
+  readers in a unit test.
+- **A live signed-out load MAY make the calls Clerk's script makes for any anonymous visitor.** No
+  agent signs in, sends a credential, or calls Clerk or the API from its own code (D116 stands).
+- **The local build's Clerk key is a `pk_live_` key derived at run time from the example's Frontend
+  API origin**, so that it takes the production path the live site takes; it is no real key, and
+  nothing new is committed.
+- **Throttling is Lighthouse's desktop profile as its DevTools method applies it**: 150ms of latency
+  and 9,216 Kbps each way, CPU 1x, with the raw values (40ms, 10,240 Kbps) recorded beside them and
+  their source. **The warm runs, reached by a link with a warm cache, are throttled the same way**,
+  since an unthrottled run against fakes at no latency would flatter the 1.0-second target. A
+  faked answer is delayed by the latency where the browser's emulation does not apply to it.
+- **Each cell runs 5 times**, with its median, minimum and maximum recorded, so that T04 can tell a
+  change from noise. The record is `docs/runs/v0.12-beautification.md`.
