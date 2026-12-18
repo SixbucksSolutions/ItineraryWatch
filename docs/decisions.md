@@ -5258,3 +5258,57 @@ building. Terry MAY overrule any of it.
   from the search's `CHANGE#` items: new, changed and removed) **and `lastChangeDay`** (its newest
   change's day, or `null`), the latter MAY be read from the listing where a test shows the two
   sources agree; **per search, `lastReadDay`**, as `/admin/searches` decides it.
+
+## D248: CI lints the workflows and the shell scripts
+
+**The architect, 2026-12-17**, on E0.12-T02-S04 (card #127), merged as PR #134. Each call is the
+dev lead's, accepted; Terry MAY overrule any of them.
+
+- **`.github/workflows/lint-files.yml` is a workflow of its own**, one a concern as the repository
+  has them, on `ubuntu-24.04` as `markdown.yml`, `web.yml` and `rust.yml` are. It runs actionlint
+  1.7.12 over every tracked workflow and shellcheck 0.12.0 over every tracked shell script, found
+  by its extension or its first line's shebang, **each tool a pinned release checked against its
+  SHA-256 before it runs**, and each first shown to fail on a planted fault. shellcheck's hash is
+  GitHub's digest for the asset, since its release publishes no checksum file.
+- **This replaces D30's "`shellcheck`, on `scripts/*.sh`"**: every tracked shell script is linted,
+  wherever it is. PowerShell scripts have no linter here.
+- **The saved job is no longer kept in [research/workflow-linters.md](research/workflow-linters.md)**,
+  which now points to git history for it, so that the workflow is its one copy; this changes D235's
+  "What is kept" for that branch.
+- **Neither tool found anything** in the 10 workflows and 2 shell scripts of that day.
+
+## D249: The store reads a search's changes from a day on, in one ranged `Query`
+
+**The architect, 2026-12-17**, on three changes to shared crates in E0.12-T02-S03 (card #126). The
+first was built before it was asked, against the dev lead's brief, and is accepted on its merits.
+Terry MAY overrule any of them.
+
+- **`history::Store::changes_since(search, first)`**: a default method on the history trait that
+  filters `changes()`, and in `store`'s `DynamoStore` one consistent, paged `Query` on
+  `pk = SEARCH#<id>` with `sk BETWEEN CHANGE#<first day> AND CHANGE$`, `$` being the character after
+  `#`, so the range holds exactly the change items from that day on. It feeds `changeDays`'s 7-day
+  window. Not chosen: one `Query` a day, 7 a search, or `changes()` filtered, which reads every
+  change a search ever had on every page load. Same action on the same table: no IAM change, no new
+  item, no write. Its DynamoDB test runs in CI's `rust` job, against DynamoDB Local.
+- **`checker::days_searches_of`**, so that a route reuses the one `WATCHES` `Query` it already makes;
+  `days_searches` calls it.
+- **The per-search reads run on scoped threads, at most 8 at once**, within the request's 20-second
+  deadline (D247), so `Api::handle` and `respond` require their handler to be `Sync`.
+
+## D250: Three calls for the design system
+
+**The architect, 2026-12-17**, on E0.12-T02-S02 (card #125), asked by T02's dev lead before its PR.
+Terry MAY overrule any of them.
+
+- **"Sign out" stays in the header, after its three links, until E0.12-T03-S04 moves it to
+  Settings** (the mock's ruling 8). Taking it out first would leave the live site with no way to
+  sign out until then.
+- **`look-check.ts` counts every rule on the shell of every page, and on a page T03 has not rebuilt
+  it lists that page's own boxes and broken words as not counted**; T03 turns each page's flag on as
+  it rebuilds it. WCAG 2.5.5's exception for a link inside a sentence, and the privacy policy's long
+  addresses at 200% text, are T03's to settle, the latter in CSS and never by changing the policy's
+  words.
+- **Inter is the release's whole variable `woff2`**, Inter 4.1, 352,240 bytes, served immutable
+  under a name holding its SHA-256's prefix, with `font-display: optional`, so a throttled first
+  visit MAY draw in the system font. **Whether to subset it is E0.12-T04-S01's call**, with the
+  baseline's and T04's numbers.
