@@ -44,19 +44,32 @@ describe("the API's fakes, read by the app's own readers", () => {
 
   it("answers GET /watches and GET /watches/{id}", () => {
     const watches = watchesOf(body(apiAnswer(request("GET", "/watches"))));
-    expect(watches).toEqual(WATCHES.map(({ id, title }) => ({ id, title })));
+    expect(watches).toEqual({
+      watches: WATCHES.map(({ id, title }) => ({ id, title })),
+      lastCheckDay: "2026-12-17",
+      checksStopped: false,
+    });
     const one = watchOf(body(apiAnswer(request("GET", `/watches/${WATCH_ID}`))));
     expect(one).toMatchObject({ id: WATCH_ID, searches: [{ cruiseLine: "celebrity" }, {}] });
   });
 
   it("answers GET /sailings?watch= with sailings the reader keeps, the walk's among them", () => {
-    const searches = watchSailingsOf(
+    const answer = watchSailingsOf(
       body(apiAnswer(request("GET", "/sailings", { watch: WATCH_ID }))),
     );
+    expect(answer).toMatchObject({ lastCheckDay: "2026-12-17", checksStopped: false });
+    const searches = answer?.searches ?? [];
     expect(searches).toHaveLength(2);
-    const sailings = (searches ?? []).flatMap((search) => search.sailings);
+    expect(searches.map(({ lastReadDay }) => lastReadDay)).toEqual(["2026-12-17", "2026-12-17"]);
+    const sailings = searches.flatMap((search) => search.sailings);
     expect(sailings).toHaveLength(24);
-    expect(sailings[0]).toMatchObject({ id: SAILING_ID, line: "celebrity" });
+    expect(sailings[0]).toMatchObject({
+      id: SAILING_ID,
+      line: "celebrity",
+      changeDays: ["2026-12-17", "2026-12-14"],
+      lastChangeDay: "2026-12-17",
+    });
+    expect(sailings.map(({ lastChangeDay }) => lastChangeDay)).toContain(null);
     const ids = sailings.map(({ id }) => id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toSatisfy((all: readonly (string | null)[]) =>

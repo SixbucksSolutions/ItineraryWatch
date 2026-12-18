@@ -16,6 +16,7 @@ import {
   adminLines,
   adminSearches,
   adminSettings,
+  CHECKS_FACTS,
   SAILING_ID,
   sailingHistory,
   USER_ID,
@@ -112,9 +113,10 @@ function getAnswer(
   headers: Readonly<Record<string, string>>,
 ): FakeAnswer | undefined {
   if (pathname === "/watches") {
-    // `GET /watches`: `{"watches": [{"id", "title", "searches"}]}`; `src/api.ts`' `watchesOf`.
+    // `GET /watches`: `{"watches": [{"id", "title", "searches"}], "lastCheckDay",
+    // "checksStopped"}` (`crates/README.md`, E0.12-T02-S03, D247); `src/api.ts`' `watchesOf`.
     const watches = WATCHES.map(({ id, title }) => ({ id, title, searches: [] }));
-    return json(200, { watches }, headers);
+    return json(200, { watches, ...CHECKS_FACTS }, headers);
   }
   if (pathname === `/watches/${WATCH_ID}`) {
     return json(200, watch(), headers);

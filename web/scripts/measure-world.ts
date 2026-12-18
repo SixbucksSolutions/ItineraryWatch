@@ -44,6 +44,25 @@ export function sailingId(line: Line, n: number): string {
   return `e5f6a7b8-c9d0-4e1f-8a3b-${tail.toString(16).padStart(12, "0")}`;
 }
 
+/**
+ * A sailing's `changeDays` and `lastChangeDay` (`crates/README.md`, `api-lambda`, E0.12-T02-S03,
+ * D247, D251): the UTC days of its changes in the last 7 UTC days counting today, newest first and
+ * each once, and the newest of them, else the day of an older change, else `null`. The walk's
+ * "today" is 2026-12-17, the day the other made-up dates are about.
+ */
+function changesOf(n: number): { changeDays: string[]; lastChangeDay: string | null } {
+  switch (n % 4) {
+    case 0:
+      return { changeDays: ["2026-12-17", "2026-12-14"], lastChangeDay: "2026-12-17" };
+    case 1:
+      return { changeDays: ["2026-12-15"], lastChangeDay: "2026-12-15" };
+    case 2:
+      return { changeDays: [], lastChangeDay: "2026-12-02" };
+    default:
+      return { changeDays: [], lastChangeDay: null };
+  }
+}
+
 /** One listed sailing of a search, as `GET /sailings?watch=` gives it. */
 export function listedSailing(line: Line, n: number): Record<string, unknown> {
   const ship = SHIPS[line][n % SHIPS[line].length] ?? "Ship";
@@ -58,8 +77,16 @@ export function listedSailing(line: Line, n: number): Record<string, unknown> {
     firstListed: "2026-11-30",
     lastListed: listed ? "2026-12-17" : "2026-12-12",
     latestVersion: 1 + (n % 3),
+    ...changesOf(n),
   };
 }
+
+/**
+ * The checks' two facts that `GET /watches` and `GET /sailings?watch=` give beside their lists
+ * (`crates/README.md`, `api-lambda`, E0.12-T02-S03, D247): the newest day of a check, and whether
+ * the checks have stopped, which they have not.
+ */
+export const CHECKS_FACTS = { lastCheckDay: "2026-12-17", checksStopped: false } as const;
 
 const PORTS = [
   "Barcelona",
@@ -132,6 +159,7 @@ export function sailingHistory(): Record<string, unknown> {
 /** `GET /sailings?watch=`'s answer for the walk's watch: its two searches and their sailings. */
 export function watchSailings(): Record<string, unknown> {
   return {
+    ...CHECKS_FACTS,
     searches: (["celebrity", "norwegian"] as const).map((line) => ({
       cruiseLine: line,
       url: SEARCH_URLS[line],
@@ -141,6 +169,7 @@ export function watchSailings(): Record<string, unknown> {
         outcome: "read",
         sailings: 12,
       },
+      lastReadDay: "2026-12-17",
       sailings: Array.from({ length: 12 }, (_, n) => listedSailing(line, n)),
     })),
   };
