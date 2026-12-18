@@ -5,7 +5,8 @@
 //   404 or an ended sign-in is the one "Not found" page, as theirs is.
 // - **Any other failure keeps the part and its heading** (D264): in place of the field, a calm
 //   note says the list could not be loaded, with "Try again", which reads `GET /admin/users` alone
-//   again. A try that fails again keeps the note.
+//   again. A try that fails again keeps the note; **its 404 or an ended sign-in is the one "Not
+//   found" page**, as the first read's is (`lost`).
 import type { AdminUser } from "./admin-api.ts";
 import type { Session } from "./session.ts";
 
@@ -18,19 +19,25 @@ export type PeopleView =
   | { readonly phase: "ready"; readonly people: readonly AdminUser[] }
   | { readonly phase: "failed"; readonly trying: boolean };
 
-/** The people over the page's session, from Admin's first read, `null` when it failed. */
+/**
+ * The people over the page's session, from Admin's first read, `null` when it failed; `lost` shows
+ * the one "Not found" page in place of Admin's.
+ */
 export class People {
   readonly #session: () => Promise<Session>;
   readonly #show: (view: PeopleView) => void;
+  readonly #lost: () => void;
   #view: PeopleView;
 
   public constructor(
     session: () => Promise<Session>,
     people: readonly AdminUser[] | null,
     show: (view: PeopleView) => void,
+    lost: () => void,
   ) {
     this.#session = session;
     this.#show = show;
+    this.#lost = lost;
     this.#view = people === null ? { phase: "failed", trying: false } : { phase: "ready", people };
   }
 
@@ -51,11 +58,17 @@ export class People {
     }
     this.#set({ phase: "failed", trying: true });
     const session = await this.#session();
-    const users = session.kind === "signedIn" ? await session.api.adminUsers() : undefined;
+    if (session.kind !== "signedIn") {
+      this.#lost();
+      return;
+    }
+    const users = await session.api.adminUsers();
+    if (!users.ok && (users.notFound || users.signIn)) {
+      this.#lost();
+      return;
+    }
     this.#set(
-      users?.ok === true
-        ? { phase: "ready", people: users.value }
-        : { phase: "failed", trying: false },
+      users.ok ? { phase: "ready", people: users.value } : { phase: "failed", trying: false },
     );
   };
 }

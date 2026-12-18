@@ -11,8 +11,10 @@
   import type { Context } from "./context.ts";
   import Icon from "./Icon.svelte";
 
-  // The people Admin read, `null` when they could not be, and the context, read once.
-  const props: { people: readonly AdminUser[] | null; context: Context } = $props();
+  // The people Admin read, `null` when they could not be, the context, read once, and what shows
+  // the one "Not found" page.
+  const props: { people: readonly AdminUser[] | null; context: Context; lost: () => void } =
+    $props();
   const context = untrack(() => props.context);
   const people = new People(
     context.session,
@@ -20,6 +22,7 @@
     (next) => {
       view = next;
     },
+    untrack(() => props.lost),
   );
   let view: PeopleView = $state(people.view);
 </script>

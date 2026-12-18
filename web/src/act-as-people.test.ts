@@ -10,13 +10,23 @@ import { type Answer, FakeFetch, fakeApi, USER_ID } from "./testing.ts";
 
 const SERVER_ERROR: Answer = { status: 500, body: { error: "internal_error", message: "No." } };
 
-/** The part over a signed-in admin's session, whose API answers `answers`, and what it drew. */
+/**
+ * The part over a signed-in admin's session, whose API answers `answers`, what it drew, and the
+ * times it showed the one "Not found" page.
+ */
 function part(
   first: readonly AdminUser[] | null,
   ...answers: readonly Answer[]
-): { readonly people: People; readonly views: PeopleView[]; readonly fake: FakeFetch } {
+): {
+  readonly people: People;
+  readonly views: PeopleView[];
+  readonly fake: FakeFetch;
+  readonly lost: () => number;
+  readonly clerk: FakeClerk;
+} {
   const fake = new FakeFetch(...answers);
-  const auth = authOf(new FakeClerk(true));
+  const clerk = new FakeClerk(true);
+  const auth = authOf(clerk);
   const session: Session = {
     kind: "signedIn",
     auth,
@@ -24,14 +34,18 @@ function part(
     user: { id: USER_ID, timeZone: null, admin: true },
   };
   const views: PeopleView[] = [];
+  let lost = 0;
   const people = new People(
     () => Promise.resolve(session),
     first,
     (view) => {
       views.push(view);
     },
+    () => {
+      lost += 1;
+    },
   );
-  return { people, views, fake };
+  return { people, views, fake, lost: () => lost, clerk };
 }
 
 describe("the people to act as", () => {
@@ -65,6 +79,24 @@ describe("the people to act as", () => {
     await Promise.all([first, second]);
     expect(views.at(-1)).toStrictEqual({ phase: "failed", trying: false });
     expect(fake.sent).toHaveLength(1);
+  });
+
+  it("show the one Not found page when Try again gets a 404, as the first read's does", async () => {
+    const { people, views, lost } = part(null, {
+      status: 404,
+      body: { error: "not_found", message: "None." },
+    });
+    await people.tryAgain();
+    expect(lost()).toBe(1);
+    expect(views).toStrictEqual([{ phase: "failed", trying: true }]);
+  });
+
+  it("show the one Not found page when the sign-in ended before Try again, as the first read's does", async () => {
+    const { people, clerk, fake, lost } = part(null);
+    clerk.tokensLeft = 0;
+    await people.tryAgain();
+    expect(lost()).toBe(1);
+    expect(fake.sent).toStrictEqual([]);
   });
 
   it("do nothing with Try again once they are read", async () => {

@@ -113,7 +113,7 @@
     </div>
   </section>
   <!-- Whom to act as, under what is failing (E0.12-T03-S05, the mock). -->
-  <ActAs people={view.people} {context} />
+  <ActAs people={view.people} {context} lost={admin.lost} />
   {#if view.others.length > 0 || view.emptySearches !== null}
     <section class="part">
       <h2>Other searches</h2>
