@@ -5312,3 +5312,22 @@ Terry MAY overrule any of them.
   under a name holding its SHA-256's prefix, with `font-display: optional`, so a throttled first
   visit MAY draw in the system font. **Whether to subset it is E0.12-T04-S01's call**, with the
   baseline's and T04's numbers.
+
+## D251: A sailing's last change day prefers the change items in the 7-day window
+
+**The architect, 2026-12-17**, on a finding of E0.12-T02-S03's review (card #126), which D247 made
+the condition for reading `lastChangeDay` from the listing. Terry MAY overrule it.
+
+- **The finding**: after a check is cut off between writing a listing with a pending change and
+  committing it, the next check that finds no net change retracts the pending change and writes the
+  listing with `lastChange` `null` (history's `compare`), though an earlier committed change is
+  still stored as a `CHANGE#` item. The listing and the change items then disagree. It is rare: it
+  needs a cut-off check.
+- **`lastChangeDay` is the newest day in `changeDays` when that is not empty, else the listing's
+  `lastChange` day if that is older than the window, else `null`**: a listing day inside the window
+  that `changeDays` lacks is a change not yet committed. No read is added, and within the 7-day
+  window, all that the pages mark, the two never disagree. **Outside it, after a cut-off check, an
+  older change MAY read `null`**, which `crates/README.md` says. Not chosen: reading every change
+  item a search has on every page load (what D249 avoided), or changing `compare` in this story.
+- **`compare` dropping a committed `lastChange` is a history bug of its own**, card #135 in
+  Backlog for later; which epic takes it is Terry's call.
