@@ -487,8 +487,9 @@ the design**, as the mock draws them. Each page asks a signed-out visitor to sig
 the page after, and calls no API; a sign-in that ends mid-page offers "Sign in", as on `/` and
 `/settings`. **Nothing that depends on the session is drawn until the session is known**, and the
 loading shapes appear only after 250ms (the mock's ruling 7). **A loading state's words are for a
-screen reader alone**, visually hidden with `role="status"`, and it holds the first screen's height
-with the footer not drawn, so that nothing drawn moves or is replaced (D260). **The form's heading,
+screen reader alone**, visually hidden with `role="status"`, and it holds the first screen's height,
+so that nothing drawn moves or is replaced (D260); the footer and main's padding are the shell's
+(D262). **The form's heading,
 "Make a new watch" or "Change this watch", is drawn from the first and kept in every state**, the
 sign-in's words or the failure's note under it; a watch's page, whose heading is the watch's name,
 draws a shape in its place until the watch is read (D260).
@@ -508,7 +509,8 @@ draws a shape in its place until the watch is read (D260).
   checked on …", with the day of the last change.
 - **A search that could not be read says so, calm and uncolored**, with the day it was last read,
   and the page MUST NOT say "Nothing changed" for it (`src/watch-lines.ts`). A failed check's
-  reason is a sentence, never its code.
+  reason is a sentence, never its code, and **each sentence of a failed check is marked
+  `.failed-check`**, which the look check's "Nothing changed" rule reads.
 - **Each cruise line is one short block**: its name, one sentence on its last check and count, and
   a fold, always folded at first, holding its sailings, those no longer listed, the link to the
   search on the line's site and "Show the search's address" (the mock's tie 4). **The folds a person
@@ -522,13 +524,17 @@ draws a shape in its place until the watch is read (D260).
 - **The form, at `/watches/new`**, has a name and one search's address for each line
   `src/watch-api.ts` names, Celebrity Cruises and Norwegian Cruise Line, each optional: a watch
   holds at most one search a line (D2). It sends `POST /watches` with the name and the lines filled
-  in, each trimmed, and the browser goes to the new watch's page on the 201. "How do I find a
-  search's address?" is a fold under the searches' heading (the mock's agreed 11).
+  in, each trimmed, and the browser goes to the new watch's page on the 201. **That page says "Your
+  new watch is saved." once**, or "Your changes are saved." after a change, from a one-shot flag in
+  the tab's `sessionStorage` keyed by the watch, cleared as the page reads it (`src/watch-saved.ts`,
+  D263); a flag that is not one of the two, or storage that is refused, shows nothing. "How do I
+  find a search's address?" is a fold under the searches' heading (the mock's agreed 11).
 - **The same form, at `/watches/{id}/change`**, is filled in from `GET /watches/{id}`, and sends
   `PATCH /watches/{id}` with the name and the whole list of searches, so an emptied field removes
   its line's search. The browser goes back to the watch's page on the 200.
 - **What the form can tell before sending is said beside each field and in a summary before the
-  form**, each line of it a link to its field, and the focus moves to the summary
+  form**, each line of it a link that brings its whole field into view and focuses its input, and
+  the focus moves to the summary once, never again as the person types
   (`src/watch-fields.ts`, the mock's agreed 9): an empty name, one over 100 characters, one holding
   a control character, an address that is not a whole `https` address, one from another line's
   site, and no search at all, which is tied to the first line's field. Nothing is sent while any is

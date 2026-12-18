@@ -153,12 +153,12 @@ interface Started {
  * answered written to `log` in order: a page that awaits each history in turn asks the next only
  * after the last is answered.
  */
-function held(fetch: Fetch, log: string[]): Fetch {
+function held(fetch: Fetch, log: { readonly push: (line: string) => void }): Fetch {
   return async (url, init) => {
-    const history = url.includes("?user=");
+    const isHistory = url.includes("?user=");
     log.push(`asked ${url}`);
     const answer = await fetch(url, init);
-    if (history) {
+    if (isHistory) {
       await new Promise((resolve) => {
         setTimeout(resolve, 0);
       });
@@ -169,7 +169,7 @@ function held(fetch: Fetch, log: string[]): Fetch {
 }
 
 /** The page at `/watches/{id}`, started for `clerk`, the fake API giving `answers`. */
-async function started(
+function started(
   clerk: ClerkLike | "unavailable",
   ...answers: readonly Answer[]
 ): Promise<Started> {
@@ -282,7 +282,9 @@ describe("WatchPage", () => {
     expect(fake.sent).toHaveLength(3);
     const view = last(views);
     expect(view.news).toStrictEqual([]);
-    expect(view.answer?.lines.map(plain)).toStrictEqual(["Nothing changed on 2028-12-01."]);
+    expect(view.answer?.lines.map(({ words }) => plain(words))).toStrictEqual([
+      "Nothing changed on 2028-12-01.",
+    ]);
   });
 
   it("opens on its news: each day newest first, each row told by its kind and words", async () => {
@@ -367,7 +369,9 @@ describe("WatchPage", () => {
     );
     const view = last(views);
     expect(plain(view.stopped)).toBe("ItineraryWatch has not checked since 2028-11-28.");
-    expect(view.answer?.lines.map(plain)).toStrictEqual(["Last checked on 2028-11-28."]);
+    expect(view.answer?.lines.map(({ words }) => plain(words))).toStrictEqual([
+      "Last checked on 2028-11-28.",
+    ]);
   });
 
   it("says where a search could not be read, calmly, above the news, and not Nothing changed", async () => {
@@ -394,12 +398,15 @@ describe("WatchPage", () => {
       { status: 200, body: history(THIRD_ID, "Celebrity Gone") },
     );
     const view = last(views);
-    expect(view.top.map(plain)).toStrictEqual([
+    expect(view.top.map(({ words }) => plain(words))).toStrictEqual([
       "ItineraryWatch could not check Norwegian Cruise Line on 2028-12-01, and last checked it on 2028-11-30. It will try again tomorrow.",
     ]);
     expect(plain(view.lines[1]?.state)).toBe(
       "The site showed a maintenance page. It listed 0\u00A0sailings when it was last checked, on 2028-11-30.",
     );
+    // Each sentence of a failed check is marked `.failed-check`, for S01's look rule.
+    expect(view.top.map(({ failed }) => failed)).toStrictEqual([true]);
+    expect(view.lines.map(({ failed }) => failed)).toStrictEqual([false, true]);
   });
 
   it("shows the watch and its sailings' failure in words when only they could not be read", async () => {

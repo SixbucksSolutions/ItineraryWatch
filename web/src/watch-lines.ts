@@ -31,6 +31,8 @@ export interface LineView {
   readonly name: string;
   /** One sentence on its last check and its count, or `null` when the sailings were not read. */
   readonly state: Words | null;
+  /** Whether its last check failed: its sentence is marked `.failed-check` (S01's look rule). */
+  readonly failed: boolean;
   /** The fold that holds its sailings, its link and its address. */
   readonly fold: FoldView;
   readonly rows: readonly RowView[];
@@ -43,11 +45,17 @@ export interface LineView {
   readonly address: FoldView;
 }
 
+/** A sentence on one search, and whether it says that the search's last check failed. */
+export interface SaidLine {
+  readonly words: Words;
+  readonly failed: boolean;
+}
+
 /** "What changed" when nothing is news: what is known of each search, and the last change. */
 export interface AnswerView {
   /** Whether a check failed or could not be read: the answer is a calm, outlined note. */
   readonly calm: boolean;
-  readonly lines: readonly Words[];
+  readonly lines: readonly SaidLine[];
   /** "The last change was on …", or `null`. */
   readonly last: Words | null;
 }
@@ -174,6 +182,7 @@ export function lineView(
     cruiseLine,
     name: lineName(cruiseLine),
     state: search === undefined ? null : stateOf(search, listed.length, zones),
+    failed: search?.latestCheck?.outcome === "failed",
     fold: { name: `${cruiseLine}-sailings`, label: foldLabel(listed.length) },
     rows: listed.map((sailing, n) => listRow(sailing, `${cruiseLine}-${String(n)}`, histories)),
     gone:
@@ -200,6 +209,23 @@ function newest(days: readonly (string | null)[]): string | null {
   );
 }
 
+/** `words`, a sentence on a search whose check did not fail. */
+function said(sentence: Words): SaidLine {
+  return { words: sentence, failed: false };
+}
+
+/** That `search`'s last check failed, marked so. */
+function failedLine(search: SearchSailings): readonly SaidLine[] {
+  const check = search.latestCheck;
+  return check === null ? [] : [{ words: notChecked(search, check), failed: true }];
+}
+
+/** That `search` was checked on its day with no changes. */
+function quietLine(search: SearchSailings): SaidLine {
+  const day = date(search.latestCheck?.day ?? "");
+  return said(words(`${lineName(search.cruiseLine)} was checked on `, day, ", with no changes."));
+}
+
 /**
  * "What changed" when there is no news (the mock's `answers`): each failed search's words and that
  * each read one had no changes; or no sailings found; or the day the checks last ran, when they
@@ -220,39 +246,31 @@ export function answerOf(sailings: WatchSailings): AnswerView | null {
     return {
       calm: true,
       lines: [
-        ...failed.flatMap((search) =>
-          search.latestCheck === null ? [] : [notChecked(search, search.latestCheck)],
-        ),
-        ...read.map((search) =>
-          words(
-            `${lineName(search.cruiseLine)} was checked on `,
-            date(search.latestCheck?.day ?? ""),
-            ", with no changes.",
-          ),
-        ),
+        ...failed.flatMap((search) => failedLine(search)),
+        ...read.map((search) => quietLine(search)),
       ],
       last,
     };
   }
   const day = readDay ?? "";
   if (all.length === 0) {
-    return { calm: false, lines: [words("No sailings found on ", date(day), ".")], last };
+    return { calm: false, lines: [said(words("No sailings found on ", date(day), "."))], last };
   }
   if (sailings.checksStopped && sailings.lastCheckDay !== null) {
     return {
       calm: false,
-      lines: [words("Last checked on ", date(sailings.lastCheckDay), ".")],
+      lines: [said(words("Last checked on ", date(sailings.lastCheckDay), "."))],
       last,
     };
   }
-  return { calm: false, lines: [words("Nothing changed on ", date(day), ".")], last };
+  return { calm: false, lines: [said(words("Nothing changed on ", date(day), "."))], last };
 }
 
 /**
  * What stands above the news: each search that could not be read, and that each other one with
  * no news had no changes, so that nothing says "Nothing changed" beside a failure.
  */
-export function topOf(searches: readonly SearchSailings[]): readonly Words[] {
+export function topOf(searches: readonly SearchSailings[]): readonly SaidLine[] {
   const failed = searches.filter((search) => search.latestCheck?.outcome === "failed");
   if (failed.length === 0) {
     return [];
@@ -263,16 +281,8 @@ export function topOf(searches: readonly SearchSailings[]): readonly Words[] {
       search.sailings.every((sailing) => sailing.changeDays.length === 0),
   );
   return [
-    ...failed.flatMap((search) =>
-      search.latestCheck === null ? [] : [notChecked(search, search.latestCheck)],
-    ),
-    ...quiet.map((search) =>
-      words(
-        `${lineName(search.cruiseLine)} was checked on `,
-        date(search.latestCheck?.day ?? ""),
-        ", with no changes.",
-      ),
-    ),
+    ...failed.flatMap((search) => failedLine(search)),
+    ...quiet.map((search) => quietLine(search)),
   ];
 }
 

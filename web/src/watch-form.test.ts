@@ -7,6 +7,7 @@ import { UNAVAILABLE } from "./session.ts";
 import { type Answer, APP_ORIGIN, FakeFetch, fakeContext, ignore, userJson } from "./testing.ts";
 import { WatchForm } from "./watch-form.ts";
 import { IDS, SIGN_IN, type WatchFormView } from "./watch-form-view.ts";
+import { type SavedStorage, savedKey } from "./watch-saved.ts";
 
 const LOGIN = { status: 200, body: userJson(null) } as const;
 const WATCH_ID = "7c6b5a4f-3e2d-4c1b-9a0f-8e7d6c5b4a3f";
@@ -23,6 +24,23 @@ interface Started {
   readonly views: WatchFormView[];
   readonly fake: FakeFetch;
   readonly navigated: string[];
+  /** The tab's `sessionStorage`, in memory. */
+  readonly stored: ReadonlyMap<string, string>;
+}
+
+/** A storage in memory, as `sessionStorage` is for one tab. */
+class MemoryStorage implements SavedStorage {
+  public readonly items = new Map<string, string>();
+
+  public readonly getItem = (key: string): string | null => this.items.get(key) ?? null;
+
+  public readonly setItem = (key: string, value: string): void => {
+    this.items.set(key, value);
+  };
+
+  public readonly removeItem = (key: string): void => {
+    this.items.delete(key);
+  };
 }
 
 /** The form at `pathname`, started for `clerk`, the fake API giving `answers` after the login. */
@@ -37,11 +55,16 @@ async function started(
   const context = fakeContext(clerk, fake.fetch, pathname, "Asia/Tokyo", (path) => {
     navigated.push(path);
   });
-  const form = new WatchForm(context, (view) => {
-    views.push(view);
-  });
+  const storage = new MemoryStorage();
+  const form = new WatchForm(
+    context,
+    (view) => {
+      views.push(view);
+    },
+    () => storage,
+  );
   await form.start();
-  return { form, views, fake, navigated };
+  return { form, views, fake, navigated, stored: storage.items };
 }
 
 /** The last view the form showed. */
@@ -99,10 +122,11 @@ describe("WatchForm, new", () => {
   });
 
   it("sends only the lines filled in, trimmed, and goes to the new watch's page", async () => {
-    const { form, fake, navigated, views } = await started("/watches/new", new FakeClerk(true), [
-      LOGIN,
-      { status: 201, body: WATCH },
-    ]);
+    const { form, fake, navigated, views, stored } = await started(
+      "/watches/new",
+      new FakeClerk(true),
+      [LOGIN, { status: 201, body: WATCH }],
+    );
     form.setField("title", "  2029-03 (Mediterranean) ");
     form.setField("norwegian", ` ${NORWEGIAN}\n`);
     form.setField("celebrity", "   ");
@@ -121,6 +145,7 @@ describe("WatchForm, new", () => {
     );
     expect(last(views)).toMatchObject({ saving: true, saveText: "Saving" });
     expect(navigated).toStrictEqual([`/watches/${WATCH_ID}`]);
+    expect([...stored]).toStrictEqual([[savedKey(WATCH_ID), "new"]]);
   });
 
   it("says what is wrong beside each field and in a summary first, and sends nothing", async () => {
@@ -308,7 +333,7 @@ describe("WatchForm, change", () => {
   });
 
   it("sends the title and the whole list with PATCH, and goes back to the watch", async () => {
-    const { form, fake, navigated } = await started(PATH, new FakeClerk(true), [
+    const { form, fake, navigated, stored } = await started(PATH, new FakeClerk(true), [
       LOGIN,
       { status: 200, body: WATCH },
       { status: 200, body: WATCH },
@@ -330,10 +355,11 @@ describe("WatchForm, change", () => {
       }),
     );
     expect(navigated).toStrictEqual([`/watches/${WATCH_ID}`]);
+    expect([...stored]).toStrictEqual([[savedKey(WATCH_ID), "changed"]]);
   });
 
   it("says a change was not saved, in words, and stays", async () => {
-    const { form, views, navigated } = await started(PATH, new FakeClerk(true), [
+    const { form, views, navigated, stored } = await started(PATH, new FakeClerk(true), [
       LOGIN,
       { status: 200, body: WATCH },
       { status: 400, body: { error: "two_searches_for_one_line", message: "Not shown." } },
@@ -343,6 +369,7 @@ describe("WatchForm, change", () => {
     expect(last(views)).toMatchObject({ saving: false, notSaved: WORDS.twoSearchesForOneLine });
     expect(last(views).title.value).toBe("Renamed");
     expect(navigated).toStrictEqual([]);
+    expect(stored.size).toBe(0);
   });
 
   it("removes a line's search when its field is emptied", async () => {

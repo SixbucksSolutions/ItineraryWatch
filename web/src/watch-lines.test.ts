@@ -50,7 +50,7 @@ describe("answerOf", () => {
   });
 
   it("says no sailings were found, with the day", () => {
-    expect(answerOf(answer([search({})]))?.lines.map(plain)).toStrictEqual([
+    expect(answerOf(answer([search({})]))?.lines.map(({ words }) => plain(words))).toStrictEqual([
       "No sailings found on 2028-12-01.",
     ]);
   });
@@ -68,10 +68,11 @@ describe("answerOf", () => {
     });
     const said = answerOf(answer([search({}), failed]));
     expect(said?.calm).toBe(true);
-    expect(said?.lines.map(plain)).toStrictEqual([
+    expect(said?.lines.map(({ words }) => plain(words))).toStrictEqual([
       "ItineraryWatch could not check Norwegian Cruise Line on 2028-12-01. It will try again tomorrow.",
       "Celebrity Cruises was checked on 2028-12-01, with no changes.",
     ]);
+    expect(said?.lines.map(({ failed: marked }) => marked)).toStrictEqual([true, false]);
   });
 
   it("gives the last change's day beside Nothing changed and its date", () => {
@@ -87,7 +88,9 @@ describe("answerOf", () => {
       lastChangeDay: "2028-11-03",
     };
     const said = answerOf(answer([search({ sailings: [listed] })]));
-    expect(said?.lines.map(plain)).toStrictEqual(["Nothing changed on 2028-12-01."]);
+    expect(said?.lines.map(({ words }) => plain(words))).toStrictEqual([
+      "Nothing changed on 2028-12-01.",
+    ]);
     expect(plain(said?.last)).toBe("The last change was on 2028-11-03.");
   });
 });

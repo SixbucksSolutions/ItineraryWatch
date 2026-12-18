@@ -116,8 +116,9 @@ describe("the form's checks", () => {
         },
       }),
     };
-    toField("title", (id) => (id === "title" ? input : null));
-    toField("missing", () => null);
+    const inputs = new Map([["title", input]]);
+    toField("title", (id) => inputs.get(id));
+    toField("missing", (id) => inputs.get(id));
     expect(done).toStrictEqual(["focus true", "scroll .field"]);
   });
 });

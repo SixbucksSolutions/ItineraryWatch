@@ -19,6 +19,7 @@
     WatchPage,
     type WatchPageView,
   } from "../watch-page.ts";
+  import { takeSaved } from "../watch-saved.ts";
   import NotFound from "./NotFound.svelte";
 
   // The context is the page load's, and never changes, so its first value is the one kept.
@@ -29,6 +30,8 @@
     view = next;
   });
   const folds = new Folds(() => globalThis.sessionStorage, page.id);
+  // "Your changes are saved.", once, after the form saved this watch (D263): taken as the page starts.
+  const saved = takeSaved(() => globalThis.sessionStorage, page.id);
   void page.start();
 </script>
 
@@ -122,6 +125,12 @@
             </div>
           {/if}
         </div>
+        {#if saved}
+          <div class="note good top" role="status">
+            <Icon name="good" />
+            <div><strong>{saved}</strong></div>
+          </div>
+        {/if}
         {#if view.error}
           <div class="note calm top" role="alert">
             <Icon name="bad" />
@@ -138,7 +147,7 @@
             <Icon name="bad" />
             <div>
               {#each view.top as line, index (index)}
-                <p><Pieces words={line} /></p>
+                <p class:failed-check={line.failed}><Pieces words={line.words} /></p>
               {/each}
             </div>
           </div>
@@ -164,13 +173,13 @@
                   <Icon name="bad" />
                   <div>
                     {#each view.answer.lines as line, index (index)}
-                      <p><Pieces words={line} /></p>
+                      <p class:failed-check={line.failed}><Pieces words={line.words} /></p>
                     {/each}
                   </div>
                 </div>
               {:else}
                 {#each view.answer.lines as line, index (index)}
-                  <p><Pieces words={line} /></p>
+                  <p class:failed-check={line.failed}><Pieces words={line.words} /></p>
                 {/each}
               {/if}
               {#if view.answer.last}
@@ -184,7 +193,7 @@
             <h2>{line.name}</h2>
             <div class="stack">
               {#if line.state}
-                <p><Pieces words={line.state} /></p>
+                <p class:failed-check={line.failed}><Pieces words={line.state} /></p>
               {/if}
               <details
                 open={folds.isOpen(line.fold.name)}

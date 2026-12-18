@@ -32,6 +32,7 @@ import {
   type AnswerView,
   type LineView,
   lineView,
+  type SaidLine,
   stoppedOf,
   topOf,
 } from "./watch-lines.ts";
@@ -58,7 +59,7 @@ export interface WatchPageView {
   /** "ItineraryWatch has not checked since …", or `null` while checks run. */
   readonly stopped: Words | null;
   /** The searches that could not be read, said above the news, or none. */
-  readonly top: readonly Words[];
+  readonly top: readonly SaidLine[];
   /** "What changed" in the last 7 days, one group a day, or none. */
   readonly news: readonly NewsDay[];
   /** "What changed" when there is no news, or `null` when nothing has been checked. */

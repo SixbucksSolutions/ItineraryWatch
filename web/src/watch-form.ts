@@ -42,6 +42,7 @@ import {
   type WatchFormView,
   YES,
 } from "./watch-form-view.ts";
+import { markSaved, type SavedStorage } from "./watch-saved.ts";
 
 /** The form: a new watch's, or, at `/watches/{id}/change`, that watch's, filled in. */
 export class WatchForm {
@@ -52,10 +53,20 @@ export class WatchForm {
   #view: WatchFormView = UNKNOWN;
   #api: Api | undefined;
   #focuses = 0;
+  readonly #storage: () => SavedStorage | undefined;
 
-  public constructor(context: Context, show: (view: WatchFormView) => void) {
+  /**
+   * `storage` gives `sessionStorage`, where a saved watch's note is left for its page
+   * (`watch-saved.ts`); it MAY throw, or give `undefined`, when there is none.
+   */
+  public constructor(
+    context: Context,
+    show: (view: WatchFormView) => void,
+    storage: () => SavedStorage | undefined = () => globalThis.sessionStorage,
+  ) {
     this.#context = context;
     this.#show = show;
+    this.#storage = storage;
     const route = resolve(context.pathname);
     this.#id = route.page === "watchChange" ? route.params["id"] : undefined;
     this.#view = knownView(this.#id);
@@ -178,7 +189,8 @@ export class WatchForm {
       });
       return;
     }
-    // The page is left, so the button keeps waiting.
+    // The page is left, so the button keeps waiting, and the watch's page says it was saved.
+    markSaved(this.#storage, sent.value.id, id === undefined ? "new" : "changed");
     this.#context.navigate(watchHref(sent.value.id));
   };
 
