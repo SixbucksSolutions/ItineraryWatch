@@ -664,11 +664,11 @@ details > .inside {
   animation: appear 1ms step-end 250ms both;
 }
 
-/* A page's loading state holds the first screen's height (D260), so that nothing below it moves
-   when the page arrives: one rule for every page, whose loading state is main's child `.waiting`
-   or `.loading` (E0.12-T03-S01, E0.12-T03-S04). */
+/* A page's loading state holds the first screen's height (D260), in svh on every page (D265), so
+   that nothing below it moves when the page arrives: one rule for every page, whose loading
+   state is main's child `.waiting` or `.loading` (E0.12-T03-S01, E0.12-T03-S04). */
 .app > main:has(> .waiting, > .loading) {
-  min-height: 100dvh;
+  min-height: 100svh;
 }
 
 @keyframes appear {

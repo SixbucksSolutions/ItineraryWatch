@@ -72,7 +72,7 @@ export function plantMarkup(fault: string): void {
   const inMain: Readonly<Record<string, string>> = {
     "lone-link": '<p><a href="/">Planted alone</a>.</p>',
     "link-pair": '<p><a href="/">Change</a> · <a href="/">Remove</a></p>',
-    "sentence-link": '<p>Read the <a href="/">planted policy</a> before you start.</p>',
+    "sentence-link": '<p>Read the <a href="/">Policy</a> first.</p>',
   };
   if (inMain[fault] !== undefined) {
     document.querySelector("main")?.insertAdjacentHTML("afterbegin", inMain[fault]);

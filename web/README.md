@@ -287,10 +287,11 @@ beside its button; `.note.stopped`, the checks-stopped message; and `.bones` and
 loading shapes, in a `.waiting` element. **A page that waits for its session or its data MUST hold a
 `.pending` element meanwhile**: the footer is not drawn while it does, so that nothing drawn moves
 when the page arrives. **A page's loading state, `main`'s child `.waiting` or `.loading`, holds the
-first screen's height by one shared rule**, `.app > main:has(> .waiting, > .loading)` (D260), which
-every page relies on and none repeats. **A page that says a check failed MUST mark that line
-`.failed-check`**: the look check's `nothing-changed` rule reads it there. `src/Icon.svelte` draws
-an icon of `src/icons.ts` in the text's color, hidden from a screen reader.
+first screen's height by one shared rule**, `.app > main:has(> .waiting, > .loading)` at
+`min-height: 100svh` (D260, D265; svh on every page), which every page relies on and none repeats.
+**A page that says a check failed MUST mark that line `.failed-check`**: the look check's
+`nothing-changed` rule reads it there. `src/Icon.svelte` draws an icon of `src/icons.ts` in the
+text's color, hidden from a screen reader.
 
 **A page T03 has not rebuilt is drawn unstyled but sound**: its elements carry no class, so they
 get the type, the colors, the links, and the button's and field's look and size, and plain flow
