@@ -13,7 +13,7 @@
 //!   It is `null` when no such search has a check: a new instance, every line paused, or no
 //!   watches.
 //! - **`checksStopped` is true when `lastCheckDay` is before yesterday**, by the UTC day of the
-//!   request ([`stopped`]): a run missed on the day before yesterday is said from 00:00 UTC. **No
+//!   request ([`stopped`]): a day's missed run is said from 00:00 UTC the next day. **No
 //!   check at all is not stopped.** It is never true for one failing search, one paused line or one
 //!   search that has no check yet.
 //! - **It is read as `GET /admin/lines` reads**: the settings (one consistent `Query`), the watches

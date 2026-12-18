@@ -699,8 +699,8 @@ cargo lambda build --release --arm64 --locked
     counted**) **over every distinct search the watches hold, everyone's, leaving out each search
     whose line the settings' `pausedLines` name**, as `YYYY-MM-DD`, or `null` when no such search
     has a check: a new instance, every line paused, or no watches. **`checksStopped` is true when
-    `lastCheckDay` is before yesterday by the function's UTC day**, so that a run missed on the day
-    before yesterday is said from 00:00 UTC, and **it is false with no check at all**. It is never
+    `lastCheckDay` is before yesterday by the function's UTC day**, so that a day's missed run is
+    said from 00:00 UTC the next day, and **it is false with no check at all**. It is never
     true for one failing search, one paused line or one search that has no check yet. A caller with
     no user yet gets both on `GET /watches`. **An answer tells a user nothing of another user's
     watches but that date and that flag**: no title, search, URL or id, and a test holds it.
