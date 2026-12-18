@@ -5258,3 +5258,21 @@ building. Terry MAY overrule any of it.
   from the search's `CHANGE#` items: new, changed and removed) **and `lastChangeDay`** (its newest
   change's day, or `null`), the latter MAY be read from the listing where a test shows the two
   sources agree; **per search, `lastReadDay`**, as `/admin/searches` decides it.
+
+## D248: CI lints the workflows and the shell scripts
+
+**The architect, 2026-12-17**, on E0.12-T02-S04 (card #127), merged as PR #134. Each call is the
+dev lead's, accepted; Terry MAY overrule any of them.
+
+- **`.github/workflows/lint-files.yml` is a workflow of its own**, one a concern as the repository
+  has them, on `ubuntu-24.04` as `markdown.yml`, `web.yml` and `rust.yml` are. It runs actionlint
+  1.7.12 over every tracked workflow and shellcheck 0.12.0 over every tracked shell script, found
+  by its extension or its first line's shebang, **each tool a pinned release checked against its
+  SHA-256 before it runs**, and each first shown to fail on a planted fault. shellcheck's hash is
+  GitHub's digest for the asset, since its release publishes no checksum file.
+- **This replaces D30's "`shellcheck`, on `scripts/*.sh`"**: every tracked shell script is linted,
+  wherever it is. PowerShell scripts have no linter here.
+- **The saved job is no longer kept in [research/workflow-linters.md](research/workflow-linters.md)**,
+  which now points to git history for it, so that the workflow is its one copy; this changes D235's
+  "What is kept" for that branch.
+- **Neither tool found anything** in the 10 workflows and 2 shell scripts of that day.
