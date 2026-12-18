@@ -17,7 +17,9 @@ import {
   adminSearches,
   adminSettings,
   CHECKS_FACTS,
+  listedSailing,
   SAILING_ID,
+  SEARCH_URLS,
   sailingHistory,
   USER_ID,
   user,
@@ -147,14 +149,57 @@ function getAnswer(
   if (pathname === "/sailings" && WATCHES.some(({ id }) => id === query["watch"])) {
     return json(200, watchSailings(), headers);
   }
-  if (pathname === `/sailings/${SAILING_ID}` && query["user"] === USER_ID) {
+  const history = pathname.startsWith("/sailings/") ? historyOf(pathname.slice(10)) : undefined;
+  if (history !== undefined && query["user"] === USER_ID) {
     // Cached by the browser until the next 12:00 UTC (`private, max-age`), as the route is.
-    return json(200, sailingHistory(), { ...headers, "cache-control": "private, max-age=3600" });
+    return json(200, history, { ...headers, "cache-control": "private, max-age=3600" });
   }
   if (pathname === `/users/${USER_ID}`) {
     return json(200, user(), headers);
   }
   return adminAnswer(pathname, headers);
+}
+
+/**
+ * `GET /sailings/{id}?user=`'s history (`src/sailing-history.ts`' `sailingOf`) for `id`: the walk's
+ * sailing's, or, for each other sailing `GET /sailings?watch=` lists, the walk's history given that
+ * sailing's id, line, ship, date and search (E0.12-T03-S02), since a watch's page reads the history
+ * of each sailing changed in the last 7 days (D259). `measure-world.ts` is not changed for it.
+ */
+function historyOf(id: string): unknown {
+  if (id === SAILING_ID) {
+    return sailingHistory();
+  }
+  const lines = ["celebrity", "norwegian"] as const;
+  const found = lines
+    .flatMap((line) => Array.from({ length: 12 }, (_, n) => listedSailing(line, n)))
+    .find((sailing: Readonly<Record<string, unknown>>) => sailing["id"] === id);
+  if (found === undefined) {
+    return undefined;
+  }
+  const line = found["line"] === "norwegian" ? "norwegian" : "celebrity";
+  const { ship, date } = found;
+  const versions: unknown = JSON.parse(
+    JSON.stringify(sailingHistory()["versions"])
+      .replaceAll('"cruiseLine":"celebrity"', JSON.stringify({ cruiseLine: line }).slice(1, -1))
+      .replaceAll('"ship":"Celebrity Beyond"', JSON.stringify({ ship }).slice(1, -1))
+      .replaceAll('"departure":"2027-04-10"', JSON.stringify({ departure: date }).slice(1, -1)),
+  );
+  return {
+    id,
+    line,
+    ship,
+    date,
+    versions,
+    listings: [
+      {
+        cruiseLine: line,
+        url: SEARCH_URLS[line],
+        listed: found["listed"],
+        spans: [{ first: found["firstListed"], last: found["lastListed"] }],
+      },
+    ],
+  };
 }
 
 function adminAnswer(

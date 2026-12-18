@@ -16,7 +16,7 @@ import type { AdminLine, AdminSearch, AdminSettings, Caps } from "./admin-api.ts
 import { MAX_REMINDER_DAYS, MIN_REMINDER_DAYS } from "./admin-api.ts";
 import { instant, type Zones } from "./time.ts";
 import { type CruiseLine, LINES, lineName } from "./watch-api.ts";
-import { REASONS } from "./watch-page.ts";
+import { REASONS } from "./watch-lines.ts";
 
 /** A piece of a sentence: words, a day (drawn whole) or a time of day (drawn whole). */
 export interface Piece {
