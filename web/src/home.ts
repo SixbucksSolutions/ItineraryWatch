@@ -118,18 +118,22 @@ interface WatchRead {
   readonly read: Result<WatchSailings>;
 }
 
-/** The sentence for a search that could not be read on its latest check's day. */
-function notChecked(search: SearchSailings, day: string): Line {
+/**
+ * The sentence for a search that could not be read on its latest check's day. It promises another
+ * try tomorrow only while checks run: once they have stopped, nothing will try (D262).
+ */
+function notChecked(search: SearchSailings, day: string, stopped: boolean): Line {
   const name = lineName(search.cruiseLine);
+  const end = stopped ? "." : ". It will try again tomorrow.";
   const words: Sentence =
     search.lastReadDay === null
-      ? [`ItineraryWatch could not check ${name} on `, { day }, ". It will try again tomorrow."]
+      ? [`ItineraryWatch could not check ${name} on `, { day }, end]
       : [
           `ItineraryWatch could not check ${name} on `,
           { day },
           ", and last checked it on ",
           { day: search.lastReadDay },
-          ". It will try again tomorrow.",
+          end,
         ];
   return { words, failed: true };
 }
@@ -152,7 +156,9 @@ export function answerOf(
   stopped: boolean,
 ): readonly Line[] {
   const failed = searches.flatMap((search) =>
-    search.latestCheck?.outcome === "failed" ? [notChecked(search, search.latestCheck.day)] : [],
+    search.latestCheck?.outcome === "failed"
+      ? [notChecked(search, search.latestCheck.day, stopped)]
+      : [],
   );
   const read = searches.flatMap((search): readonly ReadSearch[] =>
     search.latestCheck?.outcome === "read" ? [{ search, check: search.latestCheck }] : [],

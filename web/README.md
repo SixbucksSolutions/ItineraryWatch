@@ -30,7 +30,7 @@ check](#the-look-check)).
 | `/watches/{id}/change` | `watchChange` | `src/pages/WatchForm.svelte`: the form, filled in from the watch | E0.8-T03-S01 |
 | `/sailings/{id}` | `sailing` | `src/pages/Sailing.svelte`: a sailing's versions, newest first, and the caller's searches that listed it; a 404 is `NotFound.svelte` itself | E0.8-T03-S02, E0.8-T06-S01 |
 | `/admin` | `admin` | `src/pages/Admin.svelte`: for an admin, every search the instance checks, failing first, each line's use today with its pause switch, and the reminder setting; to anyone else, `NotFound.svelte` itself | E0.9-T03-S01 |
-| Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page, with a way back to the caller's watches or to the home page, as the session gives it | E0.8-T01-S01, E0.12-T03-S01 |
+| Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page, with the mock's button back to the caller's watches or to the home page, as the session gives it (D262); a link inside one of its sentences would still be held by D256's rule in `scripts/look.ts`, which every page shares | E0.8-T01-S01, E0.12-T03-S01 |
 
 - **Every page MUST link to `/privacy`**, from the footer in `src/App.svelte`, signed in or out:
   Google asks that an OAuth app's privacy policy be prominent in its interface (E0.8-T02-S02).

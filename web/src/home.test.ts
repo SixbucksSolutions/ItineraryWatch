@@ -483,11 +483,22 @@ describe("answerOf", () => {
     ]);
   });
 
-  it("says a failed check, never 'Nothing changed', while checks have stopped too", () => {
+  it("says a failed check, never 'Nothing changed' nor another try, while checks have stopped", () => {
     const searches = [search("norwegian", failed("2028-11-27"), "2028-11-26")];
-    const lines = answerOf(searches, null, true);
-    expect(lines.map(({ failed: bad }) => bad)).toEqual([true]);
-    expect(JSON.stringify(lines)).not.toMatch(/Nothing changed/u);
+    expect(answerOf(searches, null, true)).toEqual([
+      {
+        words: [
+          "ItineraryWatch could not check Norwegian Cruise Line on ",
+          { day: "2028-11-27" },
+          ", and last checked it on ",
+          { day: "2028-11-26" },
+          ".",
+        ],
+        failed: true,
+      },
+    ]);
+    const never = [search("norwegian", failed("2028-11-27"), null)];
+    expect(answerOf(never, null, true)[0]?.words.at(-1)).toBe(".");
   });
 
   it("says a watch not checked yet", () => {
