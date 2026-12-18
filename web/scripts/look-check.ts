@@ -152,6 +152,26 @@ async function pageAt(
   return page;
 }
 
+/** Opens every fold. Runs in the page: self-contained. */
+function openEveryFold(): void {
+  for (const fold of document.querySelectorAll("details")) {
+    fold.open = true;
+  }
+}
+
+/**
+ * Load `url` in `page`, wait for it to be drawn, and open every fold before it is measured, as the
+ * mock's check opens them (E0.12-T03-S03): what a fold holds is measured too, and nothing hidden
+ * in a closed one is measured as if it were shown.
+ */
+// oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Playwright's own type.
+async function load(page: Page, url: string): Promise<void> {
+  await page.goto(url, { waitUntil: "networkidle" });
+  await page.waitForSelector("h1");
+  await page.waitForTimeout(300);
+  await page.evaluate(openEveryFold);
+}
+
 /** Measure `spec` in `page`, at `size`, and print what it finds. */
 // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Playwright's own type.
 async function check(page: Page, spec: PageSpec, size: Size, label: string): Promise<void> {
@@ -170,9 +190,7 @@ async function check(page: Page, spec: PageSpec, size: Size, label: string): Pro
     errors.push(`The page threw: ${error.message.slice(0, 110)}`);
   });
   const base = spec.signedIn ? (signedIn?.origins.app ?? origin) : origin;
-  await page.goto(`${base}${spec.path}`, { waitUntil: "networkidle" });
-  await page.waitForSelector("h1");
-  await page.waitForTimeout(300);
+  await load(page, `${base}${spec.path}`);
   await page.evaluate(plantStyle, fault);
   await page.evaluate(plantMarkup, fault);
   const plantRule = RULE_PLANTS.get(fault);

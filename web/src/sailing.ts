@@ -1,207 +1,50 @@
-// A sailing's history page's state at `/sailings/{id}` (E0.8-T03-S02, E0.8-T06-S01, D120, D140).
-// RFC 2119 keywords; the capitals are load-bearing.
+// A sailing's page's state at `/sailings/{id}` (E0.8-T03-S02, E0.8-T06-S01, D120, D140), in the
+// mock's design (E0.12-T03-S03, D209, D210, D213). RFC 2119 keywords; the capitals are load-bearing.
 //
 // - **The page's id is the router's** (`router.ts`), a UUIDv4 resolved from `context.pathname`
 //   again (D137 3). **The API is called with `sailingHistoryPath`**, with `?user=` the id
-//   `POST /login` returned (D125), which is never logged or shown. **The page's heading is the
-//   answer's line, ship and date**, since the path no longer names them.
-// - **Its versions are shown newest first**, each with its days and stops in D67's form, a port's
-//   or a scenic cruising's time the line's local time with no zone (`localTime`), when it was first
-//   and last read in the zone D120, 6 sets (`instant`), and what changed from the version before,
-//   in the API's words (D97); then each of the caller's searches that has listed the sailing.
+//   `POST /login` returned (D125), which is never logged or shown. **The page reads nothing else**:
+//   no round trip is added before its first data (D253). What it shows of the sailing is
+//   `sailing-found.ts`'.
 // - **A 404 is the one "Not found" page** (D113), the same as for a path the router does not know,
 //   and so is a path whose id the router refused, which calls nothing. **Every other failure is
-//   shown in words** (`api.ts`' `WORDS`), never as the API's JSON.
-// - **Signed out, the page asks the user to sign in**, comes back here after, and calls nothing.
-//   **"Sign in" MUST also be offered when a call finds no one signed in any more**, mid-page.
-import type {
-  SailingHistory,
-  SailingListing,
-  SailingVersion,
-  Span,
-  Stop,
-} from "./sailing-history.ts";
+//   shown in words** (`api.ts`' `WORDS`), never as the API's JSON, with "Try again".
+// - **Nothing drawn is replaced by other words** (the mock's ruling 7): until the session and the
+//   sailing are known the page draws only loading shapes, which wait 250ms (`app.css`), and nothing
+//   that depends on the session. **Signed out, the page asks the visitor to sign in**, comes back
+//   here after, and calls nothing; "Sign in" is also offered when a call finds no one signed in.
 import { type Context, signIn } from "./context.ts";
 import { resolve } from "./router.ts";
-import { lineName as nameOfLine, lineOf } from "./watch-api.ts";
-import { instant, localTime, type Zones } from "./time.ts";
-
-/** A day of a version, as the page shows it. */
-export interface DayView {
-  readonly date: string;
-  readonly stops: readonly string[];
-}
-
-/** A version of the sailing, as the page shows it. */
-export interface VersionView {
-  readonly number: number;
-  readonly heading: string;
-  readonly itinerary: string;
-  readonly read: string;
-  /** What changed from the version before, in the API's words; empty for the first. */
-  readonly changes: readonly string[];
-  /** The sentence before the changes, or the one that says this is the first version. */
-  readonly changesNote: string;
-  readonly days: readonly DayView[];
-}
-
-/** One of the caller's searches that has listed the sailing, as the page shows it. */
-export interface ListingView {
-  readonly line: string;
-  readonly url: string;
-  readonly now: string;
-  readonly days: string;
-}
+import { type FoundView, historyView } from "./sailing-found.ts";
+import type { Zones } from "./time.ts";
 
 /** The sailing page's state. */
-export interface SailingView {
-  /** Whether the session or the sailing is still being read. */
-  readonly loading: boolean;
-  /** Whether the page is the one "Not found" page. */
-  readonly notFound: boolean;
-  /** Whether "Sign in" is offered. */
-  readonly canSignIn: boolean;
-  /** The sentence that asks a signed-out user to sign in, or `null`. */
-  readonly prompt: string | null;
-  /** Whether the sailing was read: its versions and listings are shown. */
-  readonly found: boolean;
-  /** The page's heading: the sailing's ship, line and date once it is read. */
-  readonly title: string;
-  /** Its versions, newest first. */
-  readonly versions: readonly VersionView[];
-  /** The caller's searches' listings of it, in the API's order. */
-  readonly listings: readonly ListingView[];
-  /** The last failure, in words, or `null`. */
-  readonly error: string | null;
-}
+export type SailingView =
+  | { readonly kind: "loading" }
+  | { readonly kind: "notFound" }
+  | { readonly kind: "signIn"; readonly error: string | null }
+  | { readonly kind: "failed"; readonly error: string; readonly canSignIn: boolean }
+  | FoundView;
 
-/** The sentence that asks a signed-out user to sign in. */
-export const SIGN_IN_PROMPT = "Sign in to see this sailing's history.";
-
-/** The sentence for the first version, which has nothing before it to differ from. */
-export const FIRST_VERSION = "The first version read.";
-
-/** The sailing page's state before the session is known. */
-export const LOADING: SailingView = {
-  loading: true,
-  notFound: false,
-  canSignIn: false,
-  prompt: null,
-  found: false,
-  title: "A sailing's history",
-  versions: [],
-  listings: [],
-  error: null,
-};
+/** The sailing page's state before the session and the sailing are known. */
+export const LOADING: SailingView = { kind: "loading" };
 
 /** The one "Not found" page. */
-export const NOT_FOUND: SailingView = { ...LOADING, loading: false, notFound: true };
+export const NOT_FOUND: SailingView = { kind: "notFound" };
 
-/** The line's name for a person, or its own name for a line this page does not know. */
-export function lineName(line: string): string {
-  const known = lineOf(line);
-  return known === undefined ? line : nameOfLine(known);
-}
-
-/** `value`, a time of day or `null`, as `h:mmam`, or `undefined` when there is none. */
-function clock(value: string | null): string | undefined {
-  return value === null ? undefined : localTime(value);
-}
-
-/**
- * A stop as a summary words it (D67, D97): "At sea"; a port's name, then "arrives" and "departs"
- * with each time it has; a scenic cruising's name, "(scenic cruising)", then "starts" and "ends".
- * A time the record does not hold is left out, never guessed.
- */
-export function stopText(stop: Stop): string {
-  if (stop.kind === "at_sea") {
-    return "At sea";
-  }
-  const [name, clauses] =
-    stop.kind === "port"
-      ? [stop.name, [["arrives", stop.arrival] as const, ["departs", stop.departure] as const]]
-      : [
-          `${stop.name} (scenic cruising)`,
-          [["starts", stop.start] as const, ["ends", stop.end] as const],
-        ];
-  const parts = [name];
-  for (const [verb, value] of clauses) {
-    const time = clock(value);
-    if (time !== undefined) {
-      parts.push(`${verb} ${time}`);
-    }
-  }
-  return parts.join(", ");
-}
-
-/** A span of days as "first to last", or the one day when they are the same. */
-function spanText({ first, last }: Span): string {
-  return first === last ? first : `${first} to ${last}`;
-}
-
-/**
- * `iso`, an instant, in the zones. The reader has checked it is one; were it not, its UTC day alone
- * is shown, never ISO 8601's `T` (D67).
- */
-function readAt(iso: string, zones: Zones): string {
-  return instant(iso, zones) ?? iso.slice(0, "YYYY-MM-DD".length);
-}
-
-/**
- * The sentence before a version's changes: the first version's, or what it changed from the one
- * before, followed by the API's words when it gave any.
- */
-function changesNote(number: number, changes: readonly string[]): string {
-  if (number === 1) {
-    return FIRST_VERSION;
-  }
-  const before = String(number - 1);
-  return changes.length === 0
-    ? `Changed from version ${before}.`
-    : `Changed from version ${before}:`;
-}
-
-/** A version as the page shows it, its times in `zones`. */
-export function versionView(version: SailingVersion, zones: Zones): VersionView {
-  const { number, sailing, firstRead, lastRead, changes } = version;
-  return {
-    number,
-    heading: `Version ${String(number)}`,
-    itinerary: `${sailing.itinerary.title} (${sailing.itinerary.code})`,
-    read: `First read ${readAt(firstRead, zones)}, last read ${readAt(lastRead, zones)}.`,
-    changes,
-    changesNote: changesNote(number, changes),
-    days: sailing.days.map(({ date, stops }) => ({
-      date,
-      stops: stops.map((stop) => stopText(stop)),
-    })),
-  };
-}
-
-/** A listing as the page shows it. */
-export function listingView(listing: SailingListing): ListingView {
-  return {
-    line: lineName(listing.cruiseLine),
-    url: listing.url,
-    now: listing.listed ? "It lists this sailing now." : "It no longer lists this sailing.",
-    days:
-      listing.spans.length === 0
-        ? "No day listed."
-        : `Listed ${listing.spans.map((span) => spanText(span)).join("; ")} (UTC days).`,
-  };
-}
-
-/** The page's state for `history`, its times in `zones`. */
-export function historyView(history: SailingHistory, zones: Zones): SailingView {
-  return {
-    ...LOADING,
-    loading: false,
-    found: true,
-    title: `${history.ship}, ${lineName(history.line)}, departs ${history.date}`,
-    versions: history.versions.map((version) => versionView(version, zones)).toReversed(),
-    listings: history.listings.map((listing) => listingView(listing)),
-  };
-}
+/** The page's words that do not depend on the sailing (the mock's). */
+export const SAILING_WORDS = {
+  loading: "Loading this sailing",
+  signIn: "Sign in to see this sailing",
+  comeBack: "You will come straight back to this page.",
+  failed: "This page could not be loaded",
+  timesLocal: "Times are local to each port.",
+  noTimes: "No times given",
+  scenic: "Scenic cruising from the ship",
+  lastOne: "The itinerary below is the last one ItineraryWatch read.",
+  more: "More about this sailing",
+  address: "Show the search's address",
+} as const;
 
 /** The sailing's id the page's path names, or `undefined` when it names no sailing. */
 export function sailingId(pathname: string): string | undefined {
@@ -210,15 +53,26 @@ export function sailingId(pathname: string): string | undefined {
   return route.page === "sailing" ? id : undefined;
 }
 
+/** Today's UTC day, `YYYY-MM-DD`, from the browser's clock. */
+export function utcToday(): string {
+  return new Date().toISOString().slice(0, "YYYY-MM-DD".length);
+}
+
 /** The sailing page. */
 export class Sailing {
   readonly #context: Context;
   readonly #show: (view: SailingView) => void;
+  readonly #today: () => string;
   #view: SailingView = LOADING;
 
-  public constructor(context: Context, show: (view: SailingView) => void) {
+  public constructor(
+    context: Context,
+    show: (view: SailingView) => void,
+    today: () => string = utcToday,
+  ) {
     this.#context = context;
     this.#show = show;
+    this.#today = today;
   }
 
   #set(view: SailingView): void {
@@ -234,24 +88,25 @@ export class Sailing {
       return;
     }
     const session = await this.#context.session();
-    const done = { ...LOADING, loading: false };
     if (session.kind === "unavailable") {
-      this.#set({ ...done, error: session.error });
+      this.#set({ kind: "failed", error: session.error, canSignIn: false });
       return;
     }
     if (session.kind === "failed") {
-      this.#set({ ...done, canSignIn: session.signIn, error: session.error });
+      this.#set({ kind: "failed", error: session.error, canSignIn: session.signIn });
       return;
     }
     if (session.kind === "signedOut") {
-      this.#set({ ...done, canSignIn: true, prompt: SIGN_IN_PROMPT });
+      this.#set({ kind: "signIn", error: null });
       return;
     }
     const history = await session.api.sailing(id, session.user.id);
     if (!history.ok) {
       // The API's one 404 is the one page (D113), told by its flag, never its words (D137 2).
       this.#set(
-        history.notFound ? NOT_FOUND : { ...done, canSignIn: history.signIn, error: history.error },
+        history.notFound
+          ? NOT_FOUND
+          : { kind: "failed", error: history.error, canSignIn: history.signIn },
       );
       return;
     }
@@ -259,14 +114,21 @@ export class Sailing {
       stored: session.user.timeZone,
       browser: this.#context.browserZone(),
     };
-    this.#set(historyView(history.value, zones));
+    this.#set(historyView(history.value, zones, this.#today()));
   }
 
   /** Sends the browser to sign in, to come back here; shows the failure, if any. */
   public readonly signIn = async (): Promise<void> => {
     const error = await signIn(this.#context);
-    if (error !== null) {
-      this.#set({ ...this.#view, error });
+    if (error === null) {
+      return;
     }
+    const view = this.#view;
+    this.#set(view.kind === "failed" ? { ...view, error } : { kind: "signIn", error });
+  };
+
+  /** Loads the page again, as a full page load. */
+  public readonly again = (): void => {
+    this.#context.navigate(this.#context.pathname);
   };
 }
