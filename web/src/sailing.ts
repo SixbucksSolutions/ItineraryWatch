@@ -13,6 +13,7 @@
 //   sailing are known the page draws only loading shapes, which wait 250ms (`app.css`), and nothing
 //   that depends on the session. **Signed out, the page asks the visitor to sign in**, comes back
 //   here after, and calls nothing; "Sign in" is also offered when a call finds no one signed in.
+import { WORDS } from "./api.ts";
 import { type Context, signIn } from "./context.ts";
 import { resolve } from "./router.ts";
 import { type FoundView, historyView } from "./sailing-found.ts";
@@ -56,6 +57,19 @@ export function sailingId(pathname: string): string | undefined {
 /** Today's UTC day, `YYYY-MM-DD`, from the browser's clock. */
 export function utcToday(): string {
   return new Date().toISOString().slice(0, "YYYY-MM-DD".length);
+}
+
+/**
+ * The sailing's view, or "an answer this page does not understand" when it cannot be drawn, such
+ * as for a date the reader's pattern passes and no calendar holds (`2027-13-01`), so that the page
+ * never stays on its loading shapes.
+ */
+function foundOrFailed(view: () => FoundView): SailingView {
+  try {
+    return view();
+  } catch {
+    return { kind: "failed", error: WORDS.unexpected, canSignIn: false };
+  }
 }
 
 /** The sailing page. */
@@ -114,7 +128,7 @@ export class Sailing {
       stored: session.user.timeZone,
       browser: this.#context.browserZone(),
     };
-    this.#set(historyView(history.value, zones, this.#today()));
+    this.#set(foundOrFailed(() => historyView(history.value, zones, this.#today())));
   }
 
   /** Sends the browser to sign in, to come back here; shows the failure, if any. */

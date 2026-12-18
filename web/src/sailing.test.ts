@@ -197,6 +197,21 @@ describe("Sailing, its states", () => {
     expect(views).toStrictEqual([{ kind: "failed", error: words, canSignIn: false }]);
   });
 
+  it("shows a date no calendar holds as an answer it does not understand, never loading for good", async () => {
+    const listings = [
+      {
+        ...HISTORY.listings[0],
+        listed: false,
+        spans: [{ first: "2027-11-01", last: "2027-13-01" }],
+      },
+    ];
+    const views = await started(
+      new FakeClerk(true),
+      new FakeFetch(LOGIN, { status: 200, body: { ...HISTORY, listings } }).fetch,
+    );
+    expect(views).toStrictEqual([{ kind: "failed", error: WORDS.unexpected, canSignIn: false }]);
+  });
+
   it("loads the page again on Try again", async () => {
     const went: string[] = [];
     const context = fakeContext(
@@ -293,7 +308,7 @@ describe("a sailing that was read", () => {
     expect(view.returns).toStrictEqual({ weekday: "Wednesday", date: "2028-01-19" });
     expect(view.status).toStrictEqual([
       { kind: "text", text: "Listed now. Last checked " },
-      { kind: "instant", date: "2027-11-16", time: "7:00pm GMT+9" },
+      { kind: "instant", date: "2027-11-16", time: "7:00pm GMT+9", className: "wd" },
       { kind: "text", text: "." },
     ]);
     expect(view.gone).toBeNull();
@@ -301,7 +316,12 @@ describe("a sailing that was read", () => {
 
   it("gives times in the stored zone, unlabelled, over the browser's", async () => {
     const view = await found(HISTORY, { status: 200, body: userJson("Europe/Lisbon") });
-    expect(view.status[1]).toStrictEqual({ kind: "instant", date: "2027-11-16", time: "10:00am" });
+    expect(view.status[1]).toStrictEqual({
+      kind: "instant",
+      date: "2027-11-16",
+      time: "10:00am",
+      className: "wd dt",
+    });
   });
 
   it("says it was listed when last checked, when that was before today", () => {
@@ -422,7 +442,7 @@ describe("a sailing that was read", () => {
       { kind: "text", text: "." },
     ]);
     expect(gone.gone).toStrictEqual({
-      className: "part panel news",
+      className: "part gone panel news",
       words: [
         {
           kind: "text",
@@ -434,9 +454,11 @@ describe("a sailing that was read", () => {
     });
     // It went on 2027-11-17, so it is news to 2027-11-23 and plain from 2027-11-24.
     expect(historyView(history({ listings }), TOKYO, "2027-11-23").gone?.className).toBe(
-      "part panel news",
+      "part gone panel news",
     );
-    expect(historyView(history({ listings }), TOKYO, "2027-11-24").gone?.className).toBe("part");
+    expect(historyView(history({ listings }), TOKYO, "2027-11-24").gone?.className).toBe(
+      "part gone",
+    );
   });
 
   it("draws no part on the itinerary staying the same for a sailing no longer listed", () => {
@@ -452,9 +474,9 @@ describe("a sailing that was read", () => {
       summary: "The itinerary before that change",
       read: [
         { kind: "text", text: "Read from " },
-        { kind: "instant", date: "2027-11-01", time: "7:00pm GMT+9" },
+        { kind: "instant", date: "2027-11-01", time: "7:00pm GMT+9", className: "wd" },
         { kind: "text", text: " to " },
-        { kind: "instant", date: "2027-11-14", time: "7:00pm GMT+9" },
+        { kind: "instant", date: "2027-11-14", time: "7:00pm GMT+9", className: "wd" },
         { kind: "text", text: "." },
       ],
       days: expect.any(Array) as unknown,
@@ -562,6 +584,11 @@ describe("a sailing that was read", () => {
       "See this search on seabourn's site",
     ]);
     expect(view.itinerary).toBe("seabourn. 12 Night Southern Caribbean.");
+  });
+
+  it("leaves out the listed line when no listing holds a span", () => {
+    const listings = [{ ...HISTORY.listings[0], spans: [] }];
+    expect(historyView(history({ listings }), TOKYO, TODAY).listed).toStrictEqual([]);
   });
 
   it("leaves out the code's sentence when the API gives no code", () => {

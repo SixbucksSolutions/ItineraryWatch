@@ -136,6 +136,67 @@ describe("differences", () => {
     ]);
   });
 
+  it("shows the time that is left when a port loses its arrival (D265)", () => {
+    const [change] = differences(
+      record([port("Roatán", "08:00", "17:00")]),
+      record([port("Roatán", null, "17:00")]),
+    );
+    expect(change).toStrictEqual({
+      head: "A different time",
+      date: "2028-01-15",
+      was: [{ name: "Roatán", times: [{ verb: "Arrives", time: "8:00am", out: false }] }],
+      now: [{ name: "Roatán", times: [{ verb: "Departs", time: "5:00pm", out: true }] }],
+    });
+  });
+
+  it("shows the time that is left when a port loses its departure (D265)", () => {
+    const [change] = differences(
+      record([port("Roatán", "08:00", "17:00")]),
+      record([port("Roatán", "08:00", null)]),
+    );
+    expect(change?.now).toStrictEqual([
+      { name: "Roatán", times: [{ verb: "Arrives", time: "8:00am", out: false }] },
+    ]);
+    expect(change?.was).toStrictEqual([
+      { name: "Roatán", times: [{ verb: "Departs", time: "5:00pm", out: true }] },
+    ]);
+  });
+
+  it("gives no times, only when a port loses both (D265)", () => {
+    const [change] = differences(
+      record([port("Roatán", "08:00", "17:00")]),
+      record([port("Roatán", null, null)]),
+    );
+    expect(change?.head).toBe("Times taken out");
+    expect(change?.now).toStrictEqual([{ name: "Roatán", times: [] }]);
+  });
+
+  it("shows the time that is left when a scenic cruising loses its end", () => {
+    const [change] = differences(
+      record([{ kind: "scenic_cruising", name: "Gatun Lake", start: "06:30", end: "11:00" }]),
+      record([{ kind: "scenic_cruising", name: "Gatun Lake", start: "06:30", end: null }]),
+    );
+    expect(change?.now).toStrictEqual([
+      {
+        name: "Gatun Lake (scenic cruising)",
+        times: [{ verb: "Starts", time: "6:30am", out: false }],
+      },
+    ]);
+  });
+
+  it("shows the times there were when a port gains one, on the Was side", () => {
+    const [change] = differences(
+      record([port("Roatán", null, "17:00")]),
+      record([port("Roatán", "08:00", "17:00")]),
+    );
+    expect(change?.was).toStrictEqual([
+      { name: "Roatán", times: [{ verb: "Departs", time: "5:00pm", out: true }] },
+    ]);
+    expect(change?.now).toStrictEqual([
+      { name: "Roatán", times: [{ verb: "Arrives", time: "8:00am", out: false }] },
+    ]);
+  });
+
   it.each<[readonly Stop[], readonly Stop[], string]>([
     [[port("Cozumel", "08:00", "17:00")], [SEA], "A day at sea instead of a port"],
     [[SEA], [port("Cozumel", "08:00", "17:00")], "A port instead of a day at sea"],
@@ -172,6 +233,60 @@ describe("differences", () => {
     expect(
       differences(long, short).map(({ head, was, now }) => [head, was.length, now.length]),
     ).toStrictEqual([["A day taken out", 1, 0]]);
+  });
+
+  it("says a day added in the middle of the itinerary, on its own date", () => {
+    const shorter: SailingRecord = {
+      ...record([SEA]),
+      days: [
+        { date: "2028-01-14", stops: [port("Miami, Florida", null, "16:00")] },
+        { date: "2028-01-15", stops: [SEA] },
+        { date: "2028-01-17", stops: [port("Miami, Florida", "07:00", null)] },
+      ],
+    };
+    const middle: SailingRecord = {
+      ...shorter,
+      days: [
+        { date: "2028-01-14", stops: [port("Miami, Florida", null, "16:00")] },
+        { date: "2028-01-15", stops: [SEA] },
+        { date: "2028-01-16", stops: [port("Nassau", "08:00", "17:00")] },
+        { date: "2028-01-17", stops: [port("Miami, Florida", "07:00", null)] },
+      ],
+    };
+    expect(
+      differences(shorter, middle).map(({ head, date, was, now }) => [head, date, was, now]),
+    ).toStrictEqual([
+      [
+        "A day added",
+        "2028-01-16",
+        [],
+        [
+          {
+            name: "Nassau",
+            times: [
+              { verb: "Arrives", time: "8:00am", out: false },
+              { verb: "Departs", time: "5:00pm", out: true },
+            ],
+          },
+        ],
+      ],
+    ]);
+  });
+
+  it("names an itinerary with no code without brackets", () => {
+    const before = record([SEA]);
+    const after: SailingRecord = {
+      ...before,
+      itinerary: { code: " ", title: "7 Night Western Caribbean" },
+    };
+    expect(differences(before, after)).toStrictEqual([
+      {
+        head: "A different itinerary name",
+        date: null,
+        was: [{ name: "7 Night Caribbean (AU07C114)", times: null }],
+        now: [{ name: "7 Night Western Caribbean", times: null }],
+      },
+    ]);
   });
 
   it("says the itinerary's name first, with no date, then the days in date order", () => {

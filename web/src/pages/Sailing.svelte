@@ -27,7 +27,7 @@
         {part.date}
       </time>{:else if part.kind === "day"}<span class="wd">
         {part.weekday} <time datetime={part.date}>{part.date}</time>
-      </span>{:else}<span class="wd dt">
+      </span>{:else}<span class={part.className}>
         <time datetime={part.date}>{part.date}</time> <span class="nb">{part.time}</span>
       </span>{/if}
   {/each}
@@ -39,7 +39,10 @@
 
 {#snippet times(list: readonly Chunk[])}
   <span class="times">
-    {#each list as chunk (chunk.verb)}<span class="chunk" class:out={chunk.out}>
+    {#each list as chunk, index (chunk.verb)}{#if index > 0}{" "}{/if}<span
+        class="chunk"
+        class:out={chunk.out}
+      >
         {chunk.verb} <b>{chunk.time}</b>
       </span>{:else}<span class="none">{SAILING_WORDS.noTimes}</span>{/each}
   </span>
@@ -108,7 +111,9 @@
           {/each}
           {#each one.before as was, index (index)}
             <p class="before">
-              <span>Was: {was.name}</span>{#if was.times !== null}{@render times(was.times)}{/if}
+              <span>Was: {was.name}</span>{#if was.times !== null}{" "}{@render times(
+                  was.times,
+                )}{/if}
             </p>
           {/each}
         </div>
@@ -124,134 +129,144 @@
   </details>
 {/snippet}
 
+{#snippet page()}
+  {#if view.kind === "loading"}
+    <!-- The words are a screen reader's alone, and only shapes are drawn, after 250ms (D260). The
+       part holds the first screen's height, so that nothing moves when the sailing comes. -->
+    <p class="hidden-text" role="status">{SAILING_WORDS.loading}</p>
+    <div class="waiting holds-screen" aria-hidden="true">
+      <div class="head">
+        <div class="bone title"></div>
+      </div>
+      {#each [0, 1, 2, 3] as shape (shape)}
+        <div class="bones">
+          <div class="bone"></div>
+          <div class="bone short"></div>
+        </div>
+      {/each}
+    </div>
+  {:else if view.kind === "signIn"}
+    <div class="head">
+      <h1 tabindex="-1">{SAILING_WORDS.signIn}</h1>
+      <p class="lead">{SAILING_WORDS.comeBack}</p>
+      <button class="button main" type="button" onclick={sailing.signIn}>Sign in</button>
+      {#if view.error}
+        <p role="alert">{view.error}</p>
+      {/if}
+    </div>
+  {:else if view.kind === "failed"}
+    <div class="head">
+      <h1 tabindex="-1">{SAILING_WORDS.failed}</h1>
+      <p class="lead" role="alert">{view.error}</p>
+      {#if view.canSignIn}
+        <button class="button main" type="button" onclick={sailing.signIn}>Sign in</button>
+      {:else}
+        <button class="button main" type="button" onclick={sailing.again}>Try again</button>
+      {/if}
+    </div>
+  {:else if view.kind === "found"}
+    {@const found = view}
+    <a class="back" href="/"><Icon name="back" />Your watches</a>
+    <div class="head">
+      <h1 tabindex="-1">{view.ship}</h1>
+      <p class="lead">
+        Departs {@render day(view.departs.weekday, view.departs.date)}{#if view.returns}<br
+          />Returns
+          {@render day(view.returns.weekday, view.returns.date)}{/if}
+      </p>
+      <p class="soft">{@render words(view.status)}</p>
+    </div>
+    {#if view.gone}
+      <section class={view.gone.className}>
+        <h2>No longer listed</h2>
+        <div class="stack">
+          <p class="lead">{@render words(view.gone.words)}</p>
+          <p>{SAILING_WORDS.lastOne}</p>
+        </div>
+      </section>
+    {/if}
+    {#if view.top?.kind === "changed"}
+      <section class={view.top.className}>
+        <h2>What changed on <time datetime={view.top.date}>{view.top.date}</time></h2>
+        <div class="stack">{@render changes(view.top.changes, 3)}</div>
+      </section>
+    {:else if view.top?.kind === "same"}
+      <section class="part">
+        <h2>What changed</h2>
+        <div class="stack">
+          <p>
+            The itinerary stayed the same from <time datetime={view.top.from}>{view.top.from}</time>
+            to
+            <time datetime={view.top.to}>{view.top.to}</time>.
+          </p>
+        </div>
+      </section>
+    {/if}
+    <section class="part">
+      <h2>Day by day</h2>
+      <div class="stack">
+        <p class="soft">{view.itinerary}<br />{SAILING_WORDS.timesLocal}</p>
+        {@render days(view.days)}
+      </div>
+    </section>
+    <div class="folds">
+      {#if view.earlier.kind === "one"}
+        {@const earlier = view.earlier}
+        {#snippet one()}
+          <p class="soft">{@render words(earlier.read)}</p>
+          {@render days(earlier.days)}
+        {/snippet}
+        {@render fold(earlier.summary, one)}
+      {:else if view.earlier.kind === "many"}
+        {@const earlier = view.earlier}
+        {#snippet many()}
+          <ol class="timeline">
+            {#each earlier.versions as version (version.number)}
+              <li>
+                <h3>{version.heading} <time datetime={version.date}>{version.date}</time></h3>
+                {#if version.changes.length > 0}
+                  {@render changes(version.changes, 4)}
+                {:else}
+                  <p>{version.title}</p>
+                {/if}
+                {#snippet whole()}
+                  <p class="soft">{@render words(version.read)}</p>
+                  {@render days(version.days)}
+                {/snippet}
+                {@render fold(version.fold, whole)}
+              </li>
+            {/each}
+          </ol>
+        {/snippet}
+        {@render fold(earlier.summary, many)}
+      {/if}
+      {#snippet more()}
+        <div class="stack">
+          {#if found.listed.length > 0}
+            <p>{@render words(found.listed)}</p>
+          {/if}
+          {#if found.code !== null}
+            <p>{found.code}</p>
+          {/if}
+          {#each found.searches as search, index (index)}
+            <div class="tight wide">
+              <p><a class="outside" href={search.url} rel="noreferrer">{search.words}</a></p>
+              {#snippet address()}
+                <p class="address">{search.url}</p>
+              {/snippet}
+              {@render fold(SAILING_WORDS.address, address)}
+            </div>
+          {/each}
+        </div>
+      {/snippet}
+      {@render fold(SAILING_WORDS.more, more)}
+    </div>
+  {/if}
+{/snippet}
+
+<!-- The one "Not found" page is drawn bare; every other state is the sailing page's own. -->
 {#if view.kind === "notFound"}
   <NotFound />
-{:else if view.kind === "loading"}
-  <!-- The words are a screen reader's alone, and only shapes are drawn, after 250ms (D260). The
-       part holds the first screen's height, so that nothing moves when the sailing comes. -->
-  <p class="hidden-text" role="status">{SAILING_WORDS.loading}</p>
-  <div class="waiting holds-screen" aria-hidden="true">
-    <div class="head">
-      <div class="bone title"></div>
-    </div>
-    {#each [0, 1, 2, 3] as shape (shape)}
-      <div class="bones">
-        <div class="bone"></div>
-        <div class="bone short"></div>
-      </div>
-    {/each}
-  </div>
-{:else if view.kind === "signIn"}
-  <div class="head">
-    <h1 tabindex="-1">{SAILING_WORDS.signIn}</h1>
-    <p class="lead">{SAILING_WORDS.comeBack}</p>
-    <button class="button main" type="button" onclick={sailing.signIn}>Sign in</button>
-    {#if view.error}
-      <p role="alert">{view.error}</p>
-    {/if}
-  </div>
-{:else if view.kind === "failed"}
-  <div class="head">
-    <h1 tabindex="-1">{SAILING_WORDS.failed}</h1>
-    <p class="lead" role="alert">{view.error}</p>
-    {#if view.canSignIn}
-      <button class="button main" type="button" onclick={sailing.signIn}>Sign in</button>
-    {:else}
-      <button class="button main" type="button" onclick={sailing.again}>Try again</button>
-    {/if}
-  </div>
 {:else}
-  {@const found = view}
-  <a class="back" href="/"><Icon name="back" />Your watches</a>
-  <div class="head">
-    <h1 tabindex="-1">{view.ship}</h1>
-    <p class="lead">
-      Departs {@render day(view.departs.weekday, view.departs.date)}{#if view.returns}<br />Returns
-        {@render day(view.returns.weekday, view.returns.date)}{/if}
-    </p>
-    <p class="soft">{@render words(view.status)}</p>
-  </div>
-  {#if view.gone}
-    <section class={view.gone.className}>
-      <h2>No longer listed</h2>
-      <div class="stack">
-        <p class="lead">{@render words(view.gone.words)}</p>
-        <p>{SAILING_WORDS.lastOne}</p>
-      </div>
-    </section>
-  {/if}
-  {#if view.top?.kind === "changed"}
-    <section class={view.top.className}>
-      <h2>What changed on <time datetime={view.top.date}>{view.top.date}</time></h2>
-      <div class="stack">{@render changes(view.top.changes, 3)}</div>
-    </section>
-  {:else if view.top?.kind === "same"}
-    <section class="part">
-      <h2>What changed</h2>
-      <div class="stack">
-        <p>
-          The itinerary stayed the same from <time datetime={view.top.from}>{view.top.from}</time>
-          to
-          <time datetime={view.top.to}>{view.top.to}</time>.
-        </p>
-      </div>
-    </section>
-  {/if}
-  <section class="part">
-    <h2>Day by day</h2>
-    <div class="stack">
-      <p class="soft">{view.itinerary}<br />{SAILING_WORDS.timesLocal}</p>
-      {@render days(view.days)}
-    </div>
-  </section>
-  <div class="folds">
-    {#if view.earlier.kind === "one"}
-      {@const earlier = view.earlier}
-      {#snippet one()}
-        <p class="soft">{@render words(earlier.read)}</p>
-        {@render days(earlier.days)}
-      {/snippet}
-      {@render fold(earlier.summary, one)}
-    {:else if view.earlier.kind === "many"}
-      {@const earlier = view.earlier}
-      {#snippet many()}
-        <ol class="timeline">
-          {#each earlier.versions as version (version.number)}
-            <li>
-              <h3>{version.heading} <time datetime={version.date}>{version.date}</time></h3>
-              {#if version.changes.length > 0}
-                {@render changes(version.changes, 4)}
-              {:else}
-                <p>{version.title}</p>
-              {/if}
-              {#snippet whole()}
-                <p class="soft">{@render words(version.read)}</p>
-                {@render days(version.days)}
-              {/snippet}
-              {@render fold(version.fold, whole)}
-            </li>
-          {/each}
-        </ol>
-      {/snippet}
-      {@render fold(earlier.summary, many)}
-    {/if}
-    {#snippet more()}
-      <div class="stack">
-        <p>{@render words(found.listed)}</p>
-        {#if found.code !== null}
-          <p>{found.code}</p>
-        {/if}
-        {#each found.searches as search, index (index)}
-          <div class="tight wide">
-            <p><a class="outside" href={search.url} rel="noreferrer">{search.words}</a></p>
-            {#snippet address()}
-              <p class="address">{search.url}</p>
-            {/snippet}
-            {@render fold(SAILING_WORDS.address, address)}
-          </div>
-        {/each}
-      </div>
-    {/snippet}
-    {@render fold(SAILING_WORDS.more, more)}
-  </div>
+  <div class="sailing-page">{@render page()}</div>
 {/if}

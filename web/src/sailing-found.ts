@@ -9,7 +9,7 @@
 // - **"Day by day" is open**, its changed days marked, with how they were before (the rulings,
 //   agreed 1 to 3); **"Earlier changes" and "More about this sailing" are folded** (ruling 9).
 import { type Change, differences, isNews, plusDays, weekdayOf } from "./sailing-changes.ts";
-import type { SailingHistory, SailingListing, SailingVersion, Span } from "./sailing-history.ts";
+import type { SailingHistory, SailingVersion, Span } from "./sailing-history.ts";
 import {
   type ChangeView,
   changeView,
@@ -18,13 +18,16 @@ import {
   dayOf,
   type DayView,
   dayViews,
-  type Part,
+  listedWords,
+  mergedSpans,
   text,
   when,
   type Words,
 } from "./sailing-parts.ts";
 import type { Zones } from "./time.ts";
 import { lineName as nameOfLine, lineOf } from "./watch-api.ts";
+
+export { mergedSpans } from "./sailing-parts.ts";
 
 /** The part that comes first, under the page's head. */
 export type TopView =
@@ -99,51 +102,6 @@ const SHORT: Readonly<Record<string, string>> = { celebrity: "Celebrity", norweg
 export function lineName(line: string): string {
   const known = lineOf(line);
   return known === undefined ? line : nameOfLine(known);
-}
-
-/** The later of two days, `YYYY-MM-DD`. */
-function laterOf(one: string, other: string): string {
-  if (one > other) {
-    return one;
-  }
-  return other;
-}
-
-/** The spans of all the listings, in order, each overlapping or adjoining pair made one. */
-export function mergedSpans(listings: readonly SailingListing[]): readonly Span[] {
-  const sorted = listings
-    .flatMap((listing) => listing.spans)
-    .toSorted((a, b) => (a.first < b.first ? -1 : a.first > b.first ? 1 : 0));
-  const merged: Span[] = [];
-  for (const span of sorted) {
-    const last = merged.at(-1);
-    if (last !== undefined && span.first <= plusDays(last.last, 1)) {
-      merged[merged.length - 1] = {
-        first: last.first,
-        last: laterOf(span.last, last.last),
-      };
-    } else {
-      merged.push(span);
-    }
-  }
-  return merged;
-}
-
-/** "Listed on 2027-11-09" or "Listed 2027-11-01 to 2027-11-05 and …", with its full stop. */
-function listedWords(spans: readonly Span[]): Words {
-  const parts: Part[] = [text("Listed ")];
-  spans.forEach((span, index) => {
-    if (index > 0) {
-      parts.push(text(index === spans.length - 1 ? " and " : ", "));
-    }
-    if (span.first === span.last) {
-      parts.push(text("on "), date(span.first));
-    } else {
-      parts.push(date(span.first), text(" to "), date(span.last));
-    }
-  });
-  parts.push(text("."));
-  return parts;
 }
 
 /** "Read from … to …." for a version, its instants in the zones. */
@@ -245,7 +203,7 @@ function goneView(listing: Listing, line: string, today: string): FoundView["gon
     return null;
   }
   return {
-    className: isNews(plusDays(listing.last, 1), today) ? "part panel news" : "part",
+    className: isNews(plusDays(listing.last, 1), today) ? "part gone panel news" : "part gone",
     words: [
       text(`${line} stopped listing this sailing in your search. It was last listed on `),
       date(listing.last),

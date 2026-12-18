@@ -142,11 +142,13 @@ function dayChanges(date: string, old: readonly Stop[], now: readonly Stop[]): C
     if (sameTimes(before, after)) {
       continue;
     }
-    // Only the times that moved are shown, each side without the ones the other side holds too.
-    const moved = (list: readonly Chunk[], other: readonly Chunk[]): Place => ({
-      name: nameOf(stop),
-      times: list.filter((chunk) => !other.some((that) => sameChunk(that, chunk))),
-    });
+    // Only the times that moved are shown, each side without the ones the other side holds too;
+    // a side whose times did not move, such as a port that lost one of its two, shows the times it
+    // has (D265), and "No times given" only when it has none.
+    const moved = (list: readonly Chunk[], other: readonly Chunk[]): Place => {
+      const changed = list.filter((chunk) => !other.some((that) => sameChunk(that, chunk)));
+      return { name: nameOf(stop), times: changed.length > 0 ? changed : list };
+    };
     found.push({
       head: after.length > 0 ? "A different time" : "Times taken out",
       date,
@@ -157,9 +159,10 @@ function dayChanges(date: string, old: readonly Stop[], now: readonly Stop[]): C
   return found;
 }
 
-/** The itinerary's name and code as one phrase, as a change of them is said. */
+/** The itinerary's name and code as one phrase, as a change of them is said; no code, no brackets. */
 function itineraryName({ itinerary }: SailingRecord): string {
-  return `${itinerary.title} (${itinerary.code})`;
+  const code = itinerary.code.trim();
+  return code === "" ? itinerary.title : `${itinerary.title} (${code})`;
 }
 
 /** What differs from `before` to `after`, the itinerary's name first, then day by day. */

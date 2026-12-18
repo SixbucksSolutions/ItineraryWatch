@@ -2,8 +2,15 @@
 // of an itinerary, and a change as "Was" and "Now". RFC 2119 keywords; the capitals are
 // load-bearing. **A date, and a date with its time, MUST be kept whole on their line** (the
 // rulings' "Also"), so each is a piece of its own, which the component puts in a `<time>`.
-import { type Change, type Chunk, type Place, timesOf, weekdayOf } from "./sailing-changes.ts";
-import type { SailingDay } from "./sailing-history.ts";
+import {
+  type Change,
+  type Chunk,
+  type Place,
+  plusDays,
+  timesOf,
+  weekdayOf,
+} from "./sailing-changes.ts";
+import type { SailingDay, SailingListing, Span } from "./sailing-history.ts";
 import { instant, type Zones } from "./time.ts";
 
 /**
@@ -14,7 +21,13 @@ export type Part =
   | { readonly kind: "text"; readonly text: string }
   | { readonly kind: "date"; readonly date: string }
   | { readonly kind: "day"; readonly weekday: string; readonly date: string }
-  | { readonly kind: "instant"; readonly date: string; readonly time: string };
+  | {
+      readonly kind: "instant";
+      readonly date: string;
+      readonly time: string;
+      /** The class that keeps the date and its time on one line, or none (the mock's `.dt`). */
+      readonly className: string;
+    };
 
 /** A sentence as its pieces. */
 export type Words = readonly Part[];
@@ -73,7 +86,15 @@ export function when(iso: string, zones: Zones): Part {
     return date(dayOf(iso));
   }
   const space = shown.indexOf(" ");
-  return { kind: "instant", date: shown.slice(0, space), time: shown.slice(space + 1) };
+  // A time in the stored zone has no label (D120 6), so the date and the time are short enough
+  // to keep together at 200% text; a labelled one may part from its date, as in the mock.
+  const stored = zones.stored !== null && !shown.slice(space + 1).includes(" ");
+  return {
+    kind: "instant",
+    date: shown.slice(0, space),
+    time: shown.slice(space + 1),
+    className: stored ? "wd dt" : "wd",
+  };
 }
 
 /** `count` and its noun, one or many, joined by a space that does not break. */
@@ -128,4 +149,55 @@ export function changeView(change: Change): ChangeView {
     was: change.was,
     now: change.now,
   };
+}
+
+/** The later of two days, `YYYY-MM-DD`. */
+function laterOf(one: string, other: string): string {
+  if (one > other) {
+    return one;
+  }
+  return other;
+}
+
+/** The spans of all the listings, in order, each overlapping or adjoining pair made one. */
+export function mergedSpans(listings: readonly SailingListing[]): readonly Span[] {
+  const sorted = listings
+    .flatMap((listing) => listing.spans)
+    .toSorted((a, b) => (a.first < b.first ? -1 : a.first > b.first ? 1 : 0));
+  const merged: Span[] = [];
+  for (const span of sorted) {
+    const last = merged.at(-1);
+    if (last !== undefined && span.first <= plusDays(last.last, 1)) {
+      merged[merged.length - 1] = {
+        first: last.first,
+        last: laterOf(span.last, last.last),
+      };
+    } else {
+      merged.push(span);
+    }
+  }
+  return merged;
+}
+
+/**
+ * "Listed on 2027-11-09" or "Listed 2027-11-01 to 2027-11-05 and …", with its full stop; none at
+ * all, so no line, when no listing holds a span.
+ */
+export function listedWords(spans: readonly Span[]): Words {
+  if (spans.length === 0) {
+    return [];
+  }
+  const parts: Part[] = [text("Listed ")];
+  spans.forEach((span, index) => {
+    if (index > 0) {
+      parts.push(text(index === spans.length - 1 ? " and " : ", "));
+    }
+    if (span.first === span.last) {
+      parts.push(text("on "), date(span.first));
+    } else {
+      parts.push(date(span.first), text(" to "), date(span.last));
+    }
+  });
+  parts.push(text("."));
+  return parts;
 }

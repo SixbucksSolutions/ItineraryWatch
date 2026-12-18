@@ -2,14 +2,16 @@
 // the capitals are load-bearing.
 //
 // The walk's world holds one sailing, whose changes are weeks old (`measure-world.ts`, which MUST
-// NOT change). **This fixture adds three, each answered by `GET /sailings/{id}?user=` alone**, with
+// NOT change). **This fixture adds four, each answered by `GET /sailings/{id}?user=` alone**, with
 // made-up ids and the shapes of `crates/README.md`'s `api-lambda` section:
 //
 // - **`FRESH_SAILING_ID`**: three versions, the newest read yesterday (a change in the last 7
 //   days, so yellow) and the one before two weeks ago (an earlier change, plain), with a scenic
 //   cruising, a day of two stops, a port with no times, and every kind of time change.
-// - **`GONE_SAILING_ID`**: one version, no longer listed since yesterday (yellow), with a port that
-//   gives no itinerary code.
+// - **`GONE_SAILING_ID`**: one version, last listed the day before yesterday, so no longer listed
+//   since yesterday (yellow), with an itinerary that has no code.
+// - **`GONE_CHANGED_SAILING_ID`**: two versions, changed yesterday and last listed yesterday, so
+//   that "No longer listed" comes before "What changed" (D265).
 // - **`ONCE_SAILING_ID`**: two versions, listed, its one change three weeks old (plain), so that
 //   its earlier itinerary is the one fold "The itinerary before that change".
 //
@@ -27,6 +29,9 @@ export const GONE_SAILING_ID = "7a2e3d4c-5b6f-4071-9283-a4b5c6d7e8f9";
 
 /** The sailing with one change, weeks old, a made-up UUIDv4. */
 export const ONCE_SAILING_ID = "8b3f4e5d-6c70-4182-a394-b5c6d7e8f9a0";
+
+/** The sailing no longer listed and changed yesterday, a made-up UUIDv4. */
+export const GONE_CHANGED_SAILING_ID = "9c4a5f6e-7d81-4293-b4a5-c6d7e8f9a0b1";
 
 /** The `YYYY-MM-DD` UTC day `days` after `today`, or before it when `days` is negative. */
 function dayFrom(today: string, days: number): string {
@@ -204,12 +209,43 @@ function once(today: string): Record<string, unknown> {
   };
 }
 
+/** The sailing changed yesterday and no longer listed since today, on `today`. */
+function goneChanged(today: string): Record<string, unknown> {
+  const yesterday = dayFrom(today, -1);
+  return {
+    id: GONE_CHANGED_SAILING_ID,
+    line: "norwegian",
+    ship: "Norwegian Wren",
+    date: "2027-06-22",
+    versions: [
+      version(1, goneRecord("Norwegian Wren", false), dayFrom(today, -40), dayFrom(today, -2)),
+      version(2, goneRecord("Norwegian Wren", true), yesterday, yesterday),
+    ],
+    listings: [
+      {
+        cruiseLine: "norwegian",
+        url: SEARCH_URLS.norwegian,
+        listed: false,
+        spans: [{ first: dayFrom(today, -40), last: yesterday }],
+      },
+    ],
+  };
+}
+
+/** Each sailing's history on a day, by its path. */
+const HISTORIES: Readonly<Record<string, (today: string) => Record<string, unknown>>> = {
+  [`/sailings/${FRESH_SAILING_ID}`]: fresh,
+  [`/sailings/${GONE_SAILING_ID}`]: gone,
+  [`/sailings/${ONCE_SAILING_ID}`]: once,
+  [`/sailings/${GONE_CHANGED_SAILING_ID}`]: goneChanged,
+};
+
 /** The UTC day of now. */
 function utcToday(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-/** The three sailings' histories, for the fake user alone (D125); anything else is the world's. */
+/** The four sailings' histories, for the fake user alone (D125); anything else is the world's. */
 export const fixture: Fixture = (
   request: Readonly<FakeRequest>,
   headers: Readonly<Record<string, string>>,
@@ -217,14 +253,6 @@ export const fixture: Fixture = (
   if (request.method !== "GET" || request.query["user"] !== USER_ID) {
     return undefined;
   }
-  const today = utcToday();
-  if (request.pathname === `/sailings/${FRESH_SAILING_ID}`) {
-    return json(200, fresh(today), headers);
-  }
-  if (request.pathname === `/sailings/${GONE_SAILING_ID}`) {
-    return json(200, gone(today), headers);
-  }
-  return request.pathname === `/sailings/${ONCE_SAILING_ID}`
-    ? json(200, once(today), headers)
-    : undefined;
+  const history = HISTORIES[request.pathname];
+  return history === undefined ? undefined : json(200, history(utcToday()), headers);
 };

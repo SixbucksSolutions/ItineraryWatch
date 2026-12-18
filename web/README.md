@@ -383,10 +383,13 @@ own files and touch a shared list in one line:
   rules of one name, a rule with no fault, and a fault's name that another already holds.
 - **The rules ported so far** (E0.12-T03-S03): `day-heading`, each day's heading in "Day by day" on
   one line, but at 200% text; and `first-now`, the first change's "Now" ending within the first
-  screen at 390 pixels (844px) and at 2560 (1300px), the mock's numbers, on a sailing's page. The
-  fixture `scripts/look-fixture-sailing.ts` adds three sailings, its dates counted from the day it
-  runs: one changed yesterday and earlier, one no longer listed since the day before yesterday,
-  and one changed once, weeks ago.
+  screen at 390 pixels (844px) and at 2560 (1300px), the mock's numbers, on a sailing's page, or,
+  on a sailing no longer listed, its "No longer listed" part starting within it. The
+  fixture `scripts/look-fixture-sailing.ts` adds four sailings, its dates counted from the day it
+  runs: one changed yesterday and earlier; one last listed the day before yesterday, so no longer
+  listed since yesterday; one changed once, weeks ago; and one changed yesterday and no longer
+  listed since today, whose "No longer listed" part comes first and so is the one `first-now`
+  checks (D265).
 
 ## Signing in
 
