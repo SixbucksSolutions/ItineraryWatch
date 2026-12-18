@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { WORDS } from "./api.ts";
+import { type Fetch, WORDS } from "./api.ts";
 import type { ClerkLike } from "./auth.ts";
 import { FakeClerk } from "./fake-clerk.ts";
 import { UNAVAILABLE } from "./session.ts";
@@ -148,15 +148,44 @@ interface Started {
   readonly navigated: string[];
 }
 
+/**
+ * `fetch`, each history's answer held for a turn of the event loop, with what was asked and
+ * answered written to `log` in order: a page that awaits each history in turn asks the next only
+ * after the last is answered.
+ */
+function held(fetch: Fetch, log: string[]): Fetch {
+  return async (url, init) => {
+    const history = url.includes("?user=");
+    log.push(`asked ${url}`);
+    const answer = await fetch(url, init);
+    if (history) {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    }
+    log.push(`answered ${url}`);
+    return answer;
+  };
+}
+
 /** The page at `/watches/{id}`, started for `clerk`, the fake API giving `answers`. */
 async function started(
   clerk: ClerkLike | "unavailable",
   ...answers: readonly Answer[]
 ): Promise<Started> {
+  return startedWith(clerk, (fetch) => fetch, ...answers);
+}
+
+/** As `started`, the fake API's `fetch` wrapped by `wrap`. */
+async function startedWith(
+  clerk: ClerkLike | "unavailable",
+  wrap: (fetch: Fetch) => Fetch,
+  ...answers: readonly Answer[]
+): Promise<Started> {
   const fake = new FakeFetch(...answers);
   const views: WatchPageView[] = [];
   const navigated: string[] = [];
-  const context = fakeContext(clerk, fake.fetch, PATH, "Asia/Tokyo", (path) => {
+  const context = fakeContext(clerk, wrap(fake.fetch), PATH, "Asia/Tokyo", (path) => {
     navigated.push(path);
   });
   const page = new WatchPage(context, (view) => {
@@ -172,9 +201,10 @@ const LOGIN: Answer = { status: 200, body: userJson("Europe/Lisbon") };
 const THIRD: Answer = { status: 200, body: history(THIRD_ID, "Celebrity Gone") };
 
 /** The page with the watch, its sailings and the three histories, the third's `third`. */
-function shown(third: Answer = THIRD) {
-  return started(
+function shown(third: Answer = THIRD, wrap: (fetch: Fetch) => Fetch = (fetch) => fetch) {
+  return startedWith(
     new FakeClerk(true),
+    wrap,
     LOGIN,
     { status: 200, body: WATCH },
     { status: 200, body: SAILINGS },
@@ -219,6 +249,21 @@ describe("WatchPage", () => {
       `https://api.example.com/sailings/${OTHER_SAILING_ID}?user=${USER_ID}`,
       `https://api.example.com/sailings/${THIRD_ID}?user=${USER_ID}`,
     ]);
+  });
+
+  it("asks for every history before any is answered (D259)", async () => {
+    const log: string[] = [];
+    const { views } = await shown(THIRD, (fetch) => held(fetch, log));
+    const histories = log.filter((line) => line.includes("?user="));
+    expect(histories.map((line) => line.split(" ")[0])).toStrictEqual([
+      "asked",
+      "asked",
+      "asked",
+      "answered",
+      "answered",
+      "answered",
+    ]);
+    expect(last(views).phase).toBe("ready");
   });
 
   it("reads no history when nothing changed in the last 7 days", async () => {
@@ -422,7 +467,7 @@ describe("WatchPage", () => {
     const { changeHref, lines, news, ...rest } = view;
     const text = JSON.stringify({ ...rest, lines, news });
     expect(text).not.toContain("someone@example.com");
-    expect(text.replaceAll(`/sailings/`, "")).not.toContain(WATCH_ID);
+    expect(text).not.toContain(WATCH_ID);
     expect(changeHref).toContain(WATCH_ID);
   });
 });

@@ -10,6 +10,7 @@ import {
   problemsOf,
   TITLE_FIELD,
   titleError,
+  toField,
   urlError,
   urlFields,
 } from "./watch-fields.ts";
@@ -83,9 +84,40 @@ describe("the form's checks", () => {
     const focused: string[] = [];
     const there = new Map([["there", { focus: () => focused.push("there") }]]);
     const find = (id: string) => there.get(id);
-    focusOn(null, find);
-    focusOn({ id: "missing", n: 1 }, find);
-    focusOn({ id: "there", n: 2 }, find);
+    expect(focusOn(null, find, 0)).toBe(0);
+    expect(focusOn({ id: "missing", n: 1 }, find, 0)).toBe(1);
+    expect(focusOn({ id: "there", n: 2 }, find, 1)).toBe(2);
     expect(focused).toStrictEqual(["there"]);
+  });
+
+  it("moves a focus once, so that typing after it keeps the focus in its field", () => {
+    const focused: string[] = [];
+    const find = (id: string) => ({
+      focus: () => {
+        focused.push(id);
+      },
+    });
+    const focus = { id: "problems", n: 3 };
+    const applied = focusOn(focus, find, 2);
+    expect(focusOn(focus, find, applied)).toBe(3);
+    expect(focusOn({ id: "older", n: 1 }, find, applied)).toBe(3);
+    expect(focused).toStrictEqual(["problems"]);
+  });
+
+  it("brings a field into view, its label and error with it, then focuses its input", () => {
+    const done: string[] = [];
+    const input = {
+      focus: (options: { readonly preventScroll: boolean }) => {
+        done.push(`focus ${String(options.preventScroll)}`);
+      },
+      closest: (selector: string) => ({
+        scrollIntoView: () => {
+          done.push(`scroll ${selector}`);
+        },
+      }),
+    };
+    toField("title", (id) => (id === "title" ? input : null));
+    toField("missing", () => null);
+    expect(done).toStrictEqual(["focus true", "scroll .field"]);
   });
 });

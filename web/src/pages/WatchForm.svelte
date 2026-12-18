@@ -5,7 +5,7 @@
 
   import type { Context } from "../context.ts";
   import Icon from "../Icon.svelte";
-  import { focusOn } from "../watch-fields.ts";
+  import { focusOn, toField } from "../watch-fields.ts";
   import { WatchForm } from "../watch-form.ts";
   import { FAILED_HEADING, IDS, SIGN_IN, type WatchFormView } from "../watch-form-view.ts";
   import NotFound from "./NotFound.svelte";
@@ -19,8 +19,10 @@
   // Its heading, and the new form's link back, are drawn from the first (D260).
   let view: WatchFormView = $state(form.view);
   const find = (id: string): HTMLElement | null => document.querySelector(`#${id}`);
+  // The number of the last focus moved, so that a view drawn again by a keystroke moves none.
+  let applied = 0;
   $effect(() => {
-    focusOn(view.focus, find);
+    applied = focusOn(view.focus, find, applied);
   });
   void form.start();
 </script>
@@ -78,8 +80,9 @@
                 <li>
                   <a
                     href={problem.href}
-                    onclick={() => {
-                      focusOn({ id: problem.field, n: 0 }, find);
+                    onclick={(event) => {
+                      event.preventDefault();
+                      toField(problem.field, find);
                     }}
                   >
                     {problem.text}

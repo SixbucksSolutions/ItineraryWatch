@@ -198,12 +198,35 @@ export function inputOf(view: Fields): WatchInput {
   return { title: view.title.value.trim(), searches };
 }
 
-/** Moves the focus to the element `focus` names, found by `find`, if it is there. */
+/**
+ * Moves the focus to the element `focus` names, found by `find`, if it is there and `focus` is newer
+ * than `applied`, the number of the last focus moved. Returns the number of the last focus moved:
+ * the page draws again on every keystroke, and a focus already moved MUST NOT be moved again.
+ */
 export function focusOn(
   focus: FocusView | null,
   find: (id: string) => { readonly focus: () => void } | null | undefined,
-): void {
-  if (focus !== null) {
-    find(focus.id)?.focus();
+  applied: number,
+): number {
+  if (focus === null || focus.n <= applied) {
+    return applied;
   }
+  find(focus.id)?.focus();
+  return focus.n;
+}
+
+/** An input on the page, as `toField` uses it. */
+export interface FieldElement {
+  readonly focus: (options: { readonly preventScroll: boolean }) => void;
+  readonly closest: (selector: string) => { readonly scrollIntoView: () => void } | null;
+}
+
+/**
+ * Brings the field of the input `id`, found by `find`, into view, its label and error with it, then
+ * moves the focus to the input, as a link in the summary of errors does (the mock's).
+ */
+export function toField(id: string, find: (id: string) => FieldElement | null | undefined): void {
+  const input = find(id);
+  input?.focus({ preventScroll: true });
+  input?.closest(".field")?.scrollIntoView();
 }
