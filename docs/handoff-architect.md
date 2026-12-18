@@ -15,11 +15,9 @@ RFC 2119 keywords; the capitals are load-bearing.
 **First, if you are an architect session started or cleared after 4:00pm EST on 2026-12-18**, do
 this before anything below, which is history:
 
-1. **T03 is done** (D267): all five stories merged and deployed, D256 to D266 their calls. **Its dev
-   lead and the `v0.12-T03` milestone wait on Terry's word to archive and stop them**; when he gives
-   it, archive "ItineraryWatch v0.12 T03 dev lead (EC2)",
-   `local_78e05f5a-3267-40f2-8fee-7505e2bce001`, take `v0.12-T03` out of `scripts/milestones.json`,
-   push, and tell the keeper to send `stop` and settle T03's `m` lease.
+1. **T03 is done and closed** (D267): all five stories merged and deployed, D256 to D266 their
+   calls, its dev lead archived and `v0.12-T03` stopped. Terry asked the keeper to keep T03's `m`
+   lease to 12:58am EST on 2026-12-19.
 2. **T04 is next, and starts only when Terry says so.** Its brief MUST carry D266: `GET
    /sailings?watch=` carries each recently changed sailing's was and now, so that a watch's page
    reads no history, with its cost in reads stated.

@@ -5632,5 +5632,6 @@ stop of about 15 minutes when Terry's spend limit was reached.
   Every load meets its target but one: a watch's page reached from home takes about 1.12s against
   1.0s (D263), which T04 fixes by D266.
 - **The privacy policy is live in D258's approved words**, effective 2026-12-18.
-- **The dev lead's stories left no worktree, local branch, scratch or lock file on the host.** Its
-  own worktree remains until it is archived.
+- **Terry said "Archive and stop"**: T03's dev lead is archived, its worktree and every story's
+  worktree, branch, scratch and lock file are gone from the host, and `v0.12-T03` is out of
+  `scripts/milestones.json` and stopped by the keeper.
