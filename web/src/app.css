@@ -1085,6 +1085,374 @@ main:has(> .loading.settings-page) {
   }
 }
 
+/* E0.12-T03-S02, a watch and its form: `/watches/{id}`, `/watches/new` and
+   `/watches/{id}/change`. Each rule is held to those pages by their own root, .watch-page or
+   .watch-form, so that no other page's block meets it. */
+/* While a watch's page or its form waits for its session or its data, it holds the first screen's
+   height (D260, in svh as D265 rules), so that what is drawn under it does not move when the page
+   is drawn whole. The footer and main's own padding are the shell's (D262, E0.12-T03-S01). */
+:is(.watch-page, .watch-form).pending {
+  min-height: 100svh;
+}
+
+:is(.watch-page, .watch-form) .back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: var(--target);
+  margin-bottom: 1rem;
+}
+
+:is(.watch-page, .watch-form) .back svg {
+  margin-left: -0.35em;
+}
+
+/* Until its link back is drawn, its line is held, so that nothing moves after. */
+:is(.watch-page, .watch-form) span.back {
+  display: block;
+}
+
+:is(.watch-page, .watch-form) .head .button {
+  justify-self: start;
+  margin-top: 0.5rem;
+}
+
+:is(.watch-page, .watch-form) .stack > :is(ul, ol, details, .tight) {
+  width: 100%;
+}
+
+.watch-page .tight {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.watch-page .foot {
+  padding-block: 1rem;
+}
+
+.watch-page .group {
+  width: 100%;
+}
+
+.watch-page .dates {
+  gap: 2.5rem;
+}
+
+:is(.watch-page, .watch-form) .note.top {
+  margin-bottom: 2.5rem;
+}
+
+:is(.watch-page, .watch-form) .note p {
+  max-width: 38em;
+}
+
+/* The loading shapes: quiet bars, the heading's held at its own height. */
+:is(.watch-page, .watch-form) .bone {
+  width: 100%;
+  max-width: 30rem;
+  height: 1.5rem;
+  border-radius: 0.5rem;
+  background: var(--quiet);
+}
+
+:is(.watch-page, .watch-form) .bone.title {
+  height: 2.25rem;
+  max-width: 24rem;
+}
+
+:is(.watch-page, .watch-form) .bone.short {
+  max-width: 14rem;
+}
+
+:is(.watch-page, .watch-form) .bones {
+  display: grid;
+  gap: 0.875rem;
+  padding-block: 2rem;
+}
+
+:is(.watch-page, .watch-form) .bones + .bones {
+  border-top: 1px solid var(--line);
+}
+
+/* The form: its fields, their words, and its notices. */
+.watch-form form {
+  display: grid;
+  gap: 2.25rem;
+  max-width: 44rem;
+}
+
+.watch-form form [role]:not(.hidden-text) {
+  width: 100%;
+}
+
+.watch-form .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+}
+
+.watch-form .field {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.watch-form :is(.field label, legend) {
+  padding: 0;
+  font-size: var(--h3);
+  font-weight: 660;
+  line-height: 1.3;
+}
+
+.watch-form .wrong {
+  display: flex;
+  gap: 0.5rem;
+  max-width: 38em;
+  color: var(--bad);
+  font-weight: 620;
+}
+
+.watch-form .wrong svg {
+  margin-top: 0.15em;
+}
+
+.watch-form fieldset {
+  display: grid;
+  gap: 1.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.watch-form fieldset > .help {
+  margin-top: 0.5rem;
+}
+
+.watch-form textarea {
+  overflow-wrap: anywhere;
+}
+
+.watch-form .note ul {
+  display: grid;
+}
+
+.watch-form .note li a {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+  padding-block: 0.375rem;
+}
+
+.watch-form .steps {
+  counter-reset: step;
+  display: grid;
+  gap: 1.25rem;
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: a list with a class never meets S04's
+   `.stack > ul:not([class])` rule, so the two cannot compete. */
+.watch-form .steps li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 2.5rem 1fr;
+  gap: 0.75rem;
+  max-width: 38em;
+}
+
+.watch-form .steps li::before {
+  content: counter(step);
+  color: var(--link);
+  font-size: 1.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.watch-form .inside {
+  display: grid;
+  gap: 1rem;
+}
+
+.watch-form .after-form {
+  margin-top: 4rem;
+}
+
+/* The rows: the whole row is the link, and its name still looks like one. */
+/* biome-ignore lint/style/noDescendingSpecificity: a list with a class never meets S04's
+   `.stack > ul:not([class])` rule, so the two cannot compete. */
+.watch-page .rows > li {
+  border-top: 1px solid var(--line);
+}
+
+.watch-page .rows > li:first-child {
+  border-top: 0;
+}
+
+.watch-page .panel .rows > li {
+  border-color: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+
+.watch-page .rows .over {
+  display: grid;
+  gap: 0.25rem 1.5rem;
+  align-content: center;
+  min-height: 4.5rem;
+  padding: 1.25rem 0.75rem;
+  margin-inline: -0.75rem;
+  border-radius: var(--radius);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.watch-page .rows .name {
+  font-size: var(--h3);
+  font-weight: 640;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+
+.watch-page .rows a .name {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.22em;
+}
+
+.watch-page .rows a:hover {
+  background: color-mix(in srgb, var(--link) 8%, transparent);
+}
+
+.watch-page .rows a:hover .name {
+  color: var(--link-strong);
+  text-decoration-thickness: 3px;
+}
+
+.watch-page .rows a:focus-visible {
+  outline-offset: -3px;
+  border-radius: var(--radius);
+}
+
+.watch-page .rows .facts {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
+}
+
+.watch-page .rows .facts > span {
+  text-wrap: pretty;
+}
+
+.watch-page .rows .tag {
+  margin-block: 0.25rem;
+}
+
+.watch-page .leaves time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* A date with its weekday stays on one line where the line can hold it. */
+:is(.watch-page, .watch-form) .wd {
+  white-space: nowrap;
+}
+
+.watch-page .outside {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+:is(.watch-page, .watch-form) .address {
+  font-size: var(--small);
+  overflow-wrap: anywhere;
+}
+
+/* A phone's column: buttons side by side share the line, and a watch's back link sits closer to
+   what it leads back from. */
+@container page (max-width: 30rem) {
+  .watch-form .row .button {
+    flex: 1 1 auto;
+  }
+
+  :is(.watch-page, .watch-form) .back {
+    margin-bottom: 0.25rem;
+  }
+
+  .watch-page .head:has(+ .panel) {
+    gap: 0.5rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .watch-page .head + .panel {
+    gap: 0.75rem;
+    padding-top: 1.25rem;
+  }
+}
+
+@container page (max-width: 34rem) {
+  .watch-page .foot .button {
+    width: 100%;
+  }
+}
+
+/* A phone with its text at 200%: the names step down, and a date may break before its weekday. */
+@container page (max-width: 22rem) {
+  :is(.watch-page, .watch-form) .wd {
+    white-space: normal;
+  }
+
+  .watch-page .leaves .wd {
+    display: inline-block;
+  }
+}
+
+@container page (max-width: 16rem) {
+  .watch-form :is(.field label, legend),
+  .watch-page .rows .name {
+    font-size: 1.25rem;
+    letter-spacing: -0.01em;
+  }
+
+  .watch-page .rows .over {
+    padding-inline: 0.25rem;
+    margin-inline: -0.25rem;
+  }
+
+  .watch-form .steps li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+
+  .watch-page .leaves {
+    font-size: var(--small);
+    letter-spacing: -0.03em;
+  }
+}
+
+/* From 60rem of room, a sailing's facts stand beside its name. */
+@container page (min-width: 60rem) {
+  .watch-page .rows.sailings .over {
+    grid-template-columns: 14rem minmax(0, 1fr);
+    column-gap: 1rem;
+    align-items: baseline;
+  }
+
+  .watch-page .rows.sailings .facts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 1rem;
+  }
+
+  .watch-page .rows.sailings .facts > :not(.leaves, .tag) {
+    flex-basis: 100%;
+  }
+
+  .watch-page .rows.sailings .tag {
+    margin-block: 0;
+  }
+}
+
 /* E0.12-T03-S03: a sailing (/sailings/{id}), the mock's "Was" and "Now", its days and its folds.
    Kept in one block, so that the stories of T03 each change their own lines. */
 
@@ -1183,6 +1551,8 @@ main:has(> .loading.settings-page) {
   justify-items: start;
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: .sailing-page and S02's .watch-page or
+   .watch-form are different pages' roots, so the two rules never meet. */
 .sailing-page .wasnow dd > span {
   display: grid;
   gap: 0.125rem;
@@ -1400,6 +1770,8 @@ main:has(> .loading.settings-page) {
   max-width: 14rem;
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: .sailing-page and S02's .watch-page or
+   .watch-form are different pages' roots, so the two rules never meet. */
 .sailing-page .bones {
   display: grid;
   gap: 0.875rem;

@@ -170,6 +170,9 @@ async function load(page: Page, url: string): Promise<void> {
   await page.waitForSelector("h1");
   await page.waitForTimeout(300);
   await page.evaluate(openEveryFold);
+  // A fold opens in the stylesheet's 240ms (`--fold`), its content clipped until then
+  // (E0.12-T03-S02): what it holds is measured once it is open.
+  await page.waitForTimeout(300);
 }
 
 /** Measure `spec` in `page`, at `size`, and print what it finds. */
