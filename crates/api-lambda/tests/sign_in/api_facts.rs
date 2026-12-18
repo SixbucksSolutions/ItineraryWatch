@@ -1161,7 +1161,12 @@ fn counted(nap: Duration, paused: &[CruiseLine]) -> Counted {
 impl Counted {
     /// `GET path` as Alice.
     fn get(&mut self, path: &str) -> Reply {
-        let request = request("GET", path, Some(&Token::alice()), None);
+        self.get_as(path, &Token::alice())
+    }
+
+    /// `GET path` as `token`.
+    fn get_as(&mut self, path: &str, token: &Token) -> Reply {
+        let request = request("GET", path, Some(token), None);
         let response = self.harness.api.handle(
             &mut self.harness.store,
             &mut self.watches,
@@ -1178,6 +1183,41 @@ impl Counted {
 
 /// The count of distinct searches the instance holds: Alice's nine and Bob's one.
 const SEARCHES: usize = 10;
+
+#[test]
+fn a_404_of_the_sailings_reads_none_of_the_instance_and_no_ones_watches() {
+    let mut instance = counted(Duration::ZERO, &[]);
+    let alices = instance.both.clone();
+    // A free id, a malformed one, and Alice's watch asked by Bob: each the one 404 (D113).
+    for (path, token) in [
+        (
+            format!("/sailings?watch={}", crate::common::random_id()),
+            Token::alice(),
+        ),
+        ("/sailings?watch=not-an-id".to_owned(), Token::alice()),
+        (format!("/sailings?watch={alices}"), Token::bob()),
+    ] {
+        instance
+            .get_as(&path, &token)
+            .assert_error(404, "not_found");
+    }
+    // The 404 comes before the `WATCHES` query, the settings and every history read.
+    assert_eq!(count(&instance.watches.all), 0, "No query of the watches");
+    assert_eq!(
+        count(&instance.settings.reads),
+        0,
+        "No read of the settings"
+    );
+    for read in [
+        &instance.history.latest_check,
+        &instance.history.checks,
+        &instance.history.listings,
+        &instance.history.changes,
+        &instance.history.changes_since,
+    ] {
+        assert_eq!(count(read), 0, "No read of the history");
+    }
+}
 
 #[test]
 fn the_watches_reads_are_the_user_the_one_query_the_settings_and_each_searchs_latest_check() {
