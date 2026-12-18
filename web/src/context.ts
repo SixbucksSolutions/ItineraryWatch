@@ -57,9 +57,11 @@ export async function signOut(context: Context): Promise<string | null> {
     return session.error;
   }
   try {
-    // Signing out ends acting too (D212, D238).
-    context.acting.end();
     await session.auth.signOut(returnUrl(context.origin, "/"));
+    // Signing out ends acting too (D212, D238), once it has worked: a sign-out that failed keeps
+    // the page, its bar and its note as they were. Should the browser leave first, the signed-out
+    // page ends it (`session.ts`).
+    context.acting.end();
     return null;
   } catch {
     return SWITCH_FAILED;

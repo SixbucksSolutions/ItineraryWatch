@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import { ACTING_KEY, type Acting, actingStoreOf } from "./acting.ts";
-import { ENDED_KEY, endedOf, endedWords, markEnded, takeEnded } from "./acting-ended.ts";
+import {
+  ENDED_KEY,
+  endedOf,
+  endedWords,
+  followEnded,
+  markEnded,
+  takeEnded,
+} from "./acting-ended.ts";
+import type { Session } from "./session.ts";
 import { fakeStorage } from "./testing.ts";
 
 const HAROLD: Acting = { id: "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f", email: "harold@example.com" };
@@ -77,5 +85,39 @@ describe("losing acting", () => {
     store.start(HAROLD);
     store.end();
     expect(store.takeEnded()).toBeNull();
+  });
+});
+
+describe("followEnded", () => {
+  const SIGNED_OUT: Session = { kind: "unavailable", error: "Not here." };
+
+  it("shows a waiting note once the session is known, and each one left later", async () => {
+    const store = actingStoreOf(fakeStorage());
+    store.start(HAROLD);
+    store.lose();
+    const shown: string[] = [];
+    await followEnded({ session: () => Promise.resolve(SIGNED_OUT), acting: store }, (email) => {
+      shown.push(email);
+    });
+    store.start({ ...HAROLD, email: "arnold@example.org" });
+    store.lose();
+    store.start(HAROLD);
+    store.end();
+    expect(shown).toStrictEqual([HAROLD.email, "arnold@example.org"]);
+  });
+
+  it("never shows a note the session discarded before it was known", async () => {
+    const store = actingStoreOf(fakeStorage());
+    store.start(HAROLD);
+    store.lose();
+    const shown: string[] = [];
+    const session = (): Promise<Session> => {
+      store.takeEnded();
+      return Promise.resolve(SIGNED_OUT);
+    };
+    await followEnded({ session, acting: store }, (email) => {
+      shown.push(email);
+    });
+    expect(shown).toStrictEqual([]);
   });
 });

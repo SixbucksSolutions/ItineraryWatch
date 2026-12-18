@@ -79,9 +79,15 @@ export async function startSession(
   if (!login.ok) {
     return failedOf(auth, login);
   }
-  if (!login.value.admin || (!acted.ok && acted.notFound)) {
-    // Only an admin acts, and the API's one 404 has ended acting already (`api.ts`, D256).
+  if (!login.value.admin) {
+    // Only an admin acts. The acted read's 404 MAY have left the note that acting was lost: a
+    // caller who is no admin never sees it, nor the address it holds (D264).
     acting?.end();
+    acting?.takeEnded();
+    return { kind: "signedIn", auth, api, user: login.value };
+  }
+  if (!acted.ok && acted.notFound) {
+    // The API's one 404 has ended acting already, leaving its note (`api.ts`, D256, D264).
     return { kind: "signedIn", auth, api, user: login.value };
   }
   if (!acted.ok) {

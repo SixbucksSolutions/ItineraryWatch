@@ -118,7 +118,12 @@ export const rule = ruleOf<BarSample>({
   // oxlint-disable-next-line max-lines-per-function -- Self-contained: it is sent to the browser whole.
   measure: () => {
     const bar = document.querySelector<HTMLElement>(".acting");
-    const adminInNav = document.querySelector('.site nav a[href="/admin"]') !== null;
+    // As check.mjs: no "Admin" anywhere in the header's text, nor a link to `/admin`.
+    const site = document.querySelector(".site");
+    const adminInNav =
+      site !== null &&
+      ((site.textContent ?? "").includes("Admin") ||
+        site.querySelector('a[href="/admin"]') !== null);
     const text = (bar?.textContent ?? "").replaceAll(/\s+/gu, " ").trim();
     const none = {
       shown: false,

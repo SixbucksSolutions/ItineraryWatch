@@ -12,7 +12,7 @@ import {
   WATCHES_ANSWER,
 } from "./admin-fixtures.ts";
 import { authOf } from "./auth.ts";
-import { actAs, headerOf, signOut, stopActing } from "./context.ts";
+import { actAs, headerOf, signOut, stopActing, SWITCH_FAILED } from "./context.ts";
 import { FakeClerk } from "./fake-clerk.ts";
 import { type Session, startSession } from "./session.ts";
 import {
@@ -28,7 +28,7 @@ import {
   USER_ID,
   userJson,
 } from "./testing.ts";
-import { WORDS } from "./api.ts";
+import { type Fetch, WORDS } from "./api.ts";
 
 const HAROLD: Acting = { id: "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f", email: "harold@example.com" };
 const HAROLD_JSON = {
@@ -54,6 +54,52 @@ function lines(sent: readonly Sent[]): string[] {
   return sent.map(
     ({ method, url, actAs: header }) => `${method} ${url.replace(API_ORIGIN, "")} ${header ?? "-"}`,
   );
+}
+
+/** A `fetch` that answers nothing until told: what was sent, and a way to answer each. */
+interface Deferred {
+  readonly fetch: Fetch;
+  readonly urls: string[];
+  readonly answered: number;
+  readonly sentCount: (count: number) => Promise<void>;
+  readonly answer: (index: number, status: number, body: unknown) => void;
+}
+
+/** Waits `turns` turns of the event loop, or until `done`. */
+async function turnsUntil(done: () => boolean, turns: number): Promise<void> {
+  if (turns === 0 || done()) {
+    return;
+  }
+  await new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+  await turnsUntil(done, turns - 1);
+}
+
+function deferredFetch(): Deferred {
+  const urls: string[] = [];
+  const answers: ((status: number, text: string) => void)[] = [];
+  let answered = 0;
+  return {
+    fetch: (url) => {
+      urls.push(url);
+      return new Promise((resolve) => {
+        answers.push((status, text) => {
+          resolve(new Response(text, { status }));
+        });
+      });
+    },
+    urls,
+    get answered() {
+      return answered;
+    },
+    // Each request waits on its token first: the client is given a few turns to send them all.
+    sentCount: (count) => turnsUntil(() => urls.length >= count, 20),
+    answer: (index, status, body) => {
+      answered += 1;
+      answers[index]?.(status, JSON.stringify(body));
+    },
+  };
 }
 
 /** The session for a signed-in user, `acting` as the store says, the API answering `answers`. */
@@ -139,11 +185,29 @@ describe("the API's client while acting", () => {
 });
 
 describe("the session while acting", () => {
-  it("is the acted user, never an admin, read at once with the login", async () => {
+  it("sends the acted user's read before the login is answered: no round trip is added", async () => {
+    const { store } = actingAsHarold();
+    const deferred = deferredFetch();
+    const auth = authOf(new FakeClerk(true));
+    const session = startSession(
+      () => Promise.resolve(auth),
+      (given) => fakeApi(given, deferred.fetch, store),
+      store,
+    );
+    await deferred.sentCount(2);
+    expect(deferred.urls).toStrictEqual([
+      `${API_ORIGIN}/login`,
+      `${API_ORIGIN}/users/${HAROLD.id}`,
+    ]);
+    expect(deferred.answered).toBe(0);
+    deferred.answer(0, 200, userJson("Europe/Lisbon", true));
+    deferred.answer(1, 200, HAROLD_JSON);
+    expect(await session).toEqual(expect.objectContaining({ kind: "signedIn", acting: HAROLD }));
+  });
+
+  it("is the acted user, never an admin", async () => {
     const { store } = actingAsHarold();
     const { session, fake } = sessionWith(store, ADMIN_LOGIN, { status: 200, body: HAROLD_JSON });
-    // Both are sent before either is answered: acting adds no round trip.
-    await Promise.resolve();
     expect(await session).toEqual(
       expect.objectContaining({
         kind: "signedIn",
@@ -164,6 +228,14 @@ describe("the session while acting", () => {
       "Your watches",
       "Settings",
     ]);
+  });
+
+  it("leaves a caller who is no admin no note and no stored address, after the acted 404", async () => {
+    const { store, storage } = actingAsHarold();
+    const { session } = sessionWith(store, { status: 200, body: userJson(null) }, NOT_FOUND_ANSWER);
+    expect(await session).toEqual(expect.objectContaining({ kind: "signedIn" }));
+    expect(store.takeEnded()).toBeNull();
+    expect([...storage.items.keys()]).toStrictEqual([]);
   });
 
   it("ends acting for a login that is not an admin's, as the caller's own", async () => {
@@ -290,6 +362,16 @@ describe("starting and ending acting", () => {
     expect(await signOut(context)).toBeNull();
     expect(store.current()).toBeNull();
     expect(clerk.signOutsTo).toStrictEqual(["https://app.example.com/"]);
+  });
+
+  it("keeps acting, the bar and the failed sign-out's note, when signing out fails", async () => {
+    const { store } = actingAsHarold();
+    const clerk = new FakeClerk(true);
+    clerk.failRedirects = true;
+    const fake = new FakeFetch(ADMIN_LOGIN, { status: 200, body: HAROLD_JSON });
+    const context = fakeContext(clerk, fake.fetch, "/settings", null, undefined, store);
+    expect(await signOut(context)).toBe(SWITCH_FAILED);
+    expect(store.current()).toStrictEqual(HAROLD);
   });
 });
 
