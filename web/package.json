@@ -18,6 +18,7 @@
     "test": "vitest run",
     "build": "vite build",
     "check:headers": "node scripts/check-headers.ts",
+    "measure": "node scripts/measure.ts",
     "check:worker": "wrangler deploy --dry-run --config wrangler.generated.json",
     "check": "npm run typecheck && npm run check:svelte && npm run lint && npm run format:check && npm run test && npm run build && npm run check:headers && npm run check:worker",
     "deploy": "node scripts/deploy.ts"
@@ -29,6 +30,7 @@
     "@types/node": "26.6.11",
     "oxlint": "1.98.0",
     "oxlint-tsgolint": "7.0.2009",
+    "playwright-core": "1.66.0",
     "prettier": "3.10.2",
     "prettier-plugin-svelte": "4.2.0",
     "svelte": "5.60.2",
