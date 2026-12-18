@@ -1090,18 +1090,28 @@ html {
 }
 
 /* The note that acting ended takes the bar's place, at least its last height, which acting-dom.ts
-   keeps as its --held, so that the page does not move as the bar goes (D264). It is not sticky: the
-   bar's place is the top of the page. Its note is as tight as the bar's words. */
+   keeps as its --held, so that the page does not move as the bar goes (D264). It is sticky as the
+   bar is, on the page's own background, until the page is loaded again, and the root's --bar
+   follows its height. Its note is as tight as the bar's words. */
 .held-note {
   display: flex;
-  align-items: center;
+  position: sticky;
+  z-index: 2;
+  top: min(0px, 30vh - var(--bar, 0px));
   min-height: var(--held, auto);
+  background: var(--page);
+}
+
+.held-column {
+  display: flex;
+  flex: 1;
+  align-items: center;
   max-width: 74rem;
   margin-inline: auto;
   padding: 0.125rem var(--gutter);
 }
 
-.held-note > .note {
+.held-column > .note {
   max-width: none;
   padding: 0.5rem 0.75rem;
 }

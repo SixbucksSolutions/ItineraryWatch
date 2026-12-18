@@ -661,7 +661,8 @@ D212, D214, D238, D252, D256), from `/admin`. The API's side is `crates/README.m
   note, "You are no longer acting as `<address>`. ItineraryWatch could not find them as someone
   you can act as.", then clears it. **A 404 to one of a page's own calls shows it at once, in the
   acting bar's place**, at least the bar's last height (`src/acting-dom.ts`' `holdHeight`), so that
-  the page does not move as the bar goes, and the page its next call loads does not show it again.
+  the page does not move as the bar goes, and sticky as the bar is, with the root's `--bar`
+  following its height, until the page its next call loads, which does not show it again.
   A page drawn as the flag is set, as when the session's own read of the acted user is the 404,
   shows it at the top of the page once the session is known. A flag that does not parse is
   ignored, and a caller who is no admin never sees it.

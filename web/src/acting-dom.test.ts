@@ -8,10 +8,16 @@ import {
   type Scrolled,
   type Styled,
 } from "./acting-dom.ts";
+import { ignore } from "./testing.ts";
 
 /** A box from `top` to `bottom`. */
 function boxed(top: number, bottom: number): Boxed {
   return { getBoundingClientRect: () => ({ top, bottom }) };
+}
+
+/** A size watch that never fires. */
+function watch(): () => void {
+  return ignore;
 }
 
 /** An element whose custom properties are kept in `set`. */
@@ -23,6 +29,7 @@ function styledOf(): { readonly set: Map<string, string>; readonly styled: Style
         set.set(name, value);
       },
       removeProperty: (name) => set.delete(name),
+      getPropertyValue: (name) => set.get(name) ?? "",
     },
   };
   return { set, styled };
@@ -58,6 +65,16 @@ describe("followHeight", () => {
     expect(stopped).toBe(true);
     expect(set.has("--bar")).toBe(false);
     expect(heard).toStrictEqual([60, 253]);
+  });
+
+  it("leaves --bar alone when stopped after the note in the bar's place has set it", () => {
+    const { set, styled: root } = styledOf();
+    const stopBar = followHeight({ offsetHeight: 60 }, root, watch, ignore);
+    const stopNote = followHeight({ offsetHeight: 140 }, root, watch, ignore);
+    stopBar();
+    expect(set.get("--bar")).toBe("140px");
+    stopNote();
+    expect(set.has("--bar")).toBe(false);
   });
 });
 

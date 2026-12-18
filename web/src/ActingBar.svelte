@@ -4,11 +4,11 @@
   // bar's height, which the page's scroll padding follows, is acting-dom.ts'. It is drawn at once
   // from the tab's storage, so that it never moves the page once drawn, and it leaves as soon as
   // acting ends, whatever ended it. When a 404 to one of the page's own calls ended it, the note
-  // that says so takes its place, at least its height (D264).
+  // that says so takes its place, at least its height, and stays in view as the bar does (D264).
   import { onDestroy, untrack } from "svelte";
 
   import { ACTING_AS, ACTING_LABEL, type Acting, addressPieces, STOP_HIDDEN } from "./acting.ts";
-  import { followBar, holdHeight } from "./acting-dom.ts";
+  import { followBar, followNote, holdHeight } from "./acting-dom.ts";
   import ActingEnded from "./ActingEnded.svelte";
   import { type Context, stopActing } from "./context.ts";
 
@@ -48,7 +48,7 @@
     </div>
   </aside>
 {:else if props.ended !== null}
-  <div class="held-note" {@attach (note) => holdHeight(note, height)}>
-    <ActingEnded email={props.ended} />
+  <div class="held-note" {@attach (note) => holdHeight(note, height)} {@attach followNote}>
+    <div class="held-column"><ActingEnded email={props.ended} /></div>
   </div>
 {/if}

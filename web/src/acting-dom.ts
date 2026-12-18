@@ -8,7 +8,8 @@
 //   Content Security Policy's `style-src 'self'` allows: no `style` attribute is written in markup,
 //   and nothing inline is loaded. It is removed when the bar is.
 // - **The note that takes the bar's place holds the bar's last height** as its own `--held`
-//   (`holdHeight`), so that the page does not move as the bar goes (D264).
+//   (`holdHeight`), so that the page does not move as the bar goes, and is a bar itself: sticky,
+//   with the root's `--bar` following its height (D264).
 // - **The list's most height is its own `--most`**, set the same way, after the page has moved to
 //   make room for it (`act-as-place.ts`' `placement`), once Svelte has drawn it.
 // - **The parts a test fakes take the few members they use** (`Sized`, `Styled`, `Boxed`), so that
@@ -21,6 +22,7 @@ import { type Geometry, mostOf, placement } from "./act-as-place.ts";
 export interface StyleLike {
   readonly setProperty: (name: string, value: string) => void;
   readonly removeProperty: (name: string) => unknown;
+  readonly getPropertyValue: (name: string) => string;
 }
 
 /** An element whose custom properties are set. */
@@ -48,7 +50,8 @@ export type SizeWatch = (changed: () => void) => () => void;
 
 /**
  * Keeps `root`'s `--bar` at `bar`'s height while it is drawn, through `watch`, telling `heard` each
- * height; gives back what stops it, which removes `--bar`.
+ * height; gives back what stops it, which removes `--bar` unless another bar has set it since, as
+ * the note that takes the bar's place does (D264), whichever of the two Svelte draws first.
  */
 export function followHeight(
   bar: Sized,
@@ -56,15 +59,19 @@ export function followHeight(
   watch: SizeWatch,
   heard: (height: number) => void,
 ): () => void {
+  let mine = "";
   const set = (): void => {
-    root.style.setProperty("--bar", `${bar.offsetHeight}px`);
+    mine = `${bar.offsetHeight}px`;
+    root.style.setProperty("--bar", mine);
     heard(bar.offsetHeight);
   };
   const stop = watch(set);
   set();
   return () => {
     stop();
-    root.style.removeProperty("--bar");
+    if (root.style.getPropertyValue("--bar") === mine) {
+      root.style.removeProperty("--bar");
+    }
   };
 }
 
@@ -89,6 +96,14 @@ export function followBar(
     },
     heard,
   );
+}
+
+/** Keeps the root's `--bar` at the height of `note`, in the bar's place: the attachment. */
+// oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The DOM's own type.
+export function followNote(note: HTMLElement): () => void {
+  return followBar(note, () => {
+    // Nothing: the note's own height is not held for anything after it.
+  });
 }
 
 /** Holds `note` at least `height` tall, the bar's last, as its `--held`; none when it is 0. */
