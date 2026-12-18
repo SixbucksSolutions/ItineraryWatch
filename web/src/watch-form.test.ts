@@ -4,9 +4,9 @@ import { WORDS } from "./api.ts";
 import type { ClerkLike } from "./auth.ts";
 import { FakeClerk } from "./fake-clerk.ts";
 import { UNAVAILABLE } from "./session.ts";
-import { type Answer, APP_ORIGIN, FakeFetch, fakeContext, userJson } from "./testing.ts";
+import { type Answer, APP_ORIGIN, FakeFetch, fakeContext, ignore, userJson } from "./testing.ts";
 import { WatchForm } from "./watch-form.ts";
-import { FAILED_HEADING, IDS, SIGN_IN, type WatchFormView } from "./watch-form-view.ts";
+import { IDS, SIGN_IN, type WatchFormView } from "./watch-form-view.ts";
 
 const LOGIN = { status: 200, body: userJson(null) } as const;
 const WATCH_ID = "7c6b5a4f-3e2d-4c1b-9a0f-8e7d6c5b4a3f";
@@ -58,6 +58,27 @@ function submission(): Event {
 }
 
 describe("WatchForm, new", () => {
+  it("draws its heading and link back before the session is known, and keeps them (D260)", async () => {
+    const fake = new FakeFetch(LOGIN);
+    const form = new WatchForm(
+      fakeContext(new FakeClerk(false), fake.fetch, "/watches/new"),
+      ignore,
+    );
+    expect(form.view).toMatchObject({
+      phase: "unknown",
+      heading: "Make a new watch",
+      back: { href: "/", text: "Your watches" },
+      loading: "Loading the form",
+      prompt: "",
+    });
+    await form.start();
+    expect(form.view).toMatchObject({
+      phase: "signedOut",
+      heading: "Make a new watch",
+      back: { href: "/", text: "Your watches" },
+    });
+  });
+
   it("draws the empty form once the session is known, and calls nothing but the login", async () => {
     const { views, fake } = await started("/watches/new", new FakeClerk(true), [LOGIN]);
     expect(views).toHaveLength(1);
@@ -195,7 +216,8 @@ describe("WatchForm, new", () => {
     expect(last(views)).toMatchObject({
       phase: "signedOut",
       canSignIn: true,
-      heading: SIGN_IN.make,
+      heading: "Make a new watch",
+      prompt: SIGN_IN.make,
     });
     await form.signIn();
     expect(clerk.signInsTo).toStrictEqual([`${APP_ORIGIN}/watches/new`]);
@@ -206,7 +228,7 @@ describe("WatchForm, new", () => {
     const { views, form, navigated } = await started("/watches/new", "unavailable", []);
     expect(last(views)).toMatchObject({
       phase: "failed",
-      heading: FAILED_HEADING,
+      heading: "Make a new watch",
       error: UNAVAILABLE,
     });
     form.again();
@@ -227,6 +249,35 @@ describe("WatchForm, new", () => {
 
 describe("WatchForm, change", () => {
   const PATH = `/watches/${WATCH_ID}/change`;
+
+  it("draws its heading before the session is known, and its link back once the watch is read", async () => {
+    const fake = new FakeFetch(LOGIN, { status: 200, body: WATCH });
+    const form = new WatchForm(fakeContext(new FakeClerk(true), fake.fetch, PATH), ignore);
+    expect(form.view).toMatchObject({
+      phase: "unknown",
+      heading: "Change this watch",
+      back: null,
+      loading: "Loading this watch",
+    });
+    await form.start();
+    expect(form.view).toMatchObject({
+      phase: "ready",
+      heading: "Change this watch",
+      back: { href: `/watches/${WATCH_ID}`, text: WATCH.title },
+    });
+  });
+
+  it("keeps its heading in every state, the failure and the sign-in under it", async () => {
+    const failed = await started(PATH, new FakeClerk(true), [LOGIN, "offline"]);
+    const out = await started(PATH, new FakeClerk(false), []);
+    expect(failed.views.map(({ phase, heading }) => [phase, heading])).toStrictEqual([
+      ["loading", "Change this watch"],
+      ["failed", "Change this watch"],
+    ]);
+    expect(out.views.map(({ phase, heading, prompt }) => [phase, heading, prompt])).toStrictEqual([
+      ["signedOut", "Change this watch", SIGN_IN.change],
+    ]);
+  });
 
   it("shows the shapes, then fills the form in from GET /watches/{id}", async () => {
     const { views, fake } = await started(PATH, new FakeClerk(true), [
@@ -376,7 +427,8 @@ describe("WatchForm, change", () => {
     const { views } = await started(PATH, new FakeClerk(true), [LOGIN, { status: 500, body: {} }]);
     expect(last(views)).toMatchObject({
       phase: "failed",
-      heading: FAILED_HEADING,
+      heading: "Change this watch",
+      prompt: "",
       error: WORDS.server,
     });
   });
@@ -384,7 +436,11 @@ describe("WatchForm, change", () => {
   it("asks a signed-out visitor to sign in, and comes back to the change", async () => {
     const clerk = new FakeClerk(false);
     const { form, views } = await started(PATH, clerk, []);
-    expect(last(views)).toMatchObject({ phase: "signedOut", heading: SIGN_IN.change });
+    expect(last(views)).toMatchObject({
+      phase: "signedOut",
+      heading: "Change this watch",
+      prompt: SIGN_IN.change,
+    });
     await form.signIn();
     expect(clerk.signInsTo).toStrictEqual([`${APP_ORIGIN}${PATH}`]);
   });

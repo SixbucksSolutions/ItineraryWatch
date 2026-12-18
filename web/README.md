@@ -488,7 +488,10 @@ the page after, and calls no API; a sign-in that ends mid-page offers "Sign in",
 `/settings`. **Nothing that depends on the session is drawn until the session is known**, and the
 loading shapes appear only after 250ms (the mock's ruling 7). **A loading state's words are for a
 screen reader alone**, visually hidden with `role="status"`, and it holds the first screen's height
-with the footer not drawn, so that nothing drawn moves or is replaced (D260).
+with the footer not drawn, so that nothing drawn moves or is replaced (D260). **The form's heading,
+"Make a new watch" or "Change this watch", is drawn from the first and kept in every state**, the
+sign-in's words or the failure's note under it; a watch's page, whose heading is the watch's name,
+draws a shape in its place until the watch is read (D260).
 
 - **A watch's page, at `/watches/{id}`, opens on its news** (`src/watch-page.ts`). It reads
   `GET /watches/{id}` and `GET /sailings?watch={id}` at once, then **`GET /sailings/{id}?user=` for

@@ -35,7 +35,12 @@ export interface RemovalView {
 /** The form's state. */
 export interface WatchFormView {
   readonly phase: FormPhase;
+  /** "Make a new watch" or "Change this watch", drawn from the first and kept in every state (D260). */
   readonly heading: string;
+  /** Under the heading, signed out: what signing in is for; else `""`. */
+  readonly prompt: string;
+  /** The loading state's words, for a screen reader alone (D260). */
+  readonly loading: string;
   /** The link back: to the watch, by its name, or to the watches. `null` until it is known. */
   readonly back: { readonly href: string; readonly text: string } | null;
   /** Whether "Sign in" is offered. */
@@ -61,14 +66,17 @@ export interface WatchFormView {
   readonly focus: FocusView | null;
 }
 
-/** The words of a page for a visitor who is not signed in, for a new watch and for a change. */
+/**
+ * The words under the heading for a visitor who is not signed in, for a new watch and for a change,
+ * and the line after them.
+ */
 export const SIGN_IN = {
-  make: "Sign in to make a watch",
-  change: "Sign in to see this watch",
+  make: "Sign in to make a watch.",
+  change: "Sign in to change this watch.",
   lead: "You will come straight back to this page.",
 } as const;
 
-/** The heading of a page that could not be read. */
+/** The words that head a failure to load the page, under the page's own heading (D260). */
 export const FAILED_HEADING = "This page could not be loaded";
 
 /** The words of the removal's own button. */
@@ -83,10 +91,12 @@ export const IDS = {
   remove: "remove-yes",
 } as const;
 
-/** The form's state before the session is known: nothing is drawn. */
+/** The form's state before its heading is known. */
 export const UNKNOWN: WatchFormView = {
   phase: "unknown",
   heading: "",
+  prompt: "",
+  loading: "",
   back: null,
   canSignIn: false,
   error: null,
@@ -103,12 +113,16 @@ export const UNKNOWN: WatchFormView = {
   focus: null,
 };
 
-/** The words every state of the page has once the session is known: a new watch's, or `id`'s. */
+/**
+ * What the page draws before the session is known and keeps in every state (D260): a new watch's
+ * heading and link back, or `id`'s heading. Nothing in it depends on the session.
+ */
 export function knownView(id: string | undefined): WatchFormView {
   return id === undefined
     ? {
         ...UNKNOWN,
         heading: "Make a new watch",
+        loading: "Loading the form",
         back: { href: "/", text: "Your watches" },
         submitLabel: "Save this watch",
         saveText: "Save this watch",
@@ -116,6 +130,7 @@ export function knownView(id: string | undefined): WatchFormView {
     : {
         ...UNKNOWN,
         heading: "Change this watch",
+        loading: "Loading this watch",
         submitLabel: "Save the changes",
         saveText: "Save the changes",
         cancelHref: watchHref(id),

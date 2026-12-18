@@ -17,7 +17,8 @@
 //   in the bad color (the mock's agreed 4). The browser goes to `/` on the 204.
 // - **Signed out, the page asks the user to sign in**, comes back here after, and calls nothing.
 //   **Nothing that depends on the session is drawn until the session is known** (the mock's
-//   ruling 7).
+//   ruling 7), but **the heading, which does not, is drawn from the first and kept in every state**:
+//   signed out and failed go under it, never in its place (D260).
 import type { Api } from "./api.ts";
 import { type Context, signIn } from "./context.ts";
 import { watchHref } from "./home.ts";
@@ -33,7 +34,6 @@ import {
   urlFields,
 } from "./watch-fields.ts";
 import {
-  FAILED_HEADING,
   IDS,
   knownView,
   removalOf,
@@ -58,6 +58,12 @@ export class WatchForm {
     this.#show = show;
     const route = resolve(context.pathname);
     this.#id = route.page === "watchChange" ? route.params["id"] : undefined;
+    this.#view = knownView(this.#id);
+  }
+
+  /** What the page draws first, before the session is known: its heading, kept in every state. */
+  public get view(): WatchFormView {
+    return this.#view;
   }
 
   #set(view: WatchFormView): void {
@@ -75,18 +81,18 @@ export class WatchForm {
   public async start(): Promise<void> {
     const session = await this.#context.session();
     const known = knownView(this.#id);
-    const signInHeading = this.#id === undefined ? SIGN_IN.make : SIGN_IN.change;
+    const prompt = this.#id === undefined ? SIGN_IN.make : SIGN_IN.change;
     if (session.kind === "unavailable") {
-      this.#set({ ...known, phase: "failed", heading: FAILED_HEADING, error: session.error });
+      this.#set({ ...known, phase: "failed", error: session.error });
       return;
     }
     if (session.kind === "signedOut" || (session.kind === "failed" && session.signIn)) {
       const error = session.kind === "failed" ? session.error : null;
-      this.#set({ ...known, phase: "signedOut", heading: signInHeading, canSignIn: true, error });
+      this.#set({ ...known, phase: "signedOut", prompt, canSignIn: true, error });
       return;
     }
     if (session.kind === "failed") {
-      this.#set({ ...known, phase: "failed", heading: FAILED_HEADING, error: session.error });
+      this.#set({ ...known, phase: "failed", error: session.error });
       return;
     }
     this.#api = session.api;
@@ -101,7 +107,7 @@ export class WatchForm {
       this.#set({
         ...known,
         phase: notFound ? "notFound" : offer ? "signedOut" : "failed",
-        heading: offer ? signInHeading : FAILED_HEADING,
+        prompt: offer ? prompt : "",
         canSignIn: offer,
         error: notFound ? null : watch.error,
       });

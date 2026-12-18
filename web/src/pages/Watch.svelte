@@ -75,6 +75,12 @@
   <NotFound />
 {:else}
   <div class="watch-page" class:pending={view.phase === "unknown" || view.phase === "loading"}>
+    {#if view.phase === "loading" || view.phase === "ready"}
+      <a class="back" href="/"><Icon name="back" />Your watches</a>
+    {:else}
+      <!-- The link back's line, held so that nothing under it moves when it is drawn. -->
+      <span class="back" aria-hidden="true"></span>
+    {/if}
     {#if view.phase === "signedOut"}
       <div class="head">
         <h1 tabindex="-1">{SIGN_IN_HEADING}</h1>
@@ -90,9 +96,8 @@
         <p class="lead" role="alert">{view.error}</p>
         <button class="button main" type="button" onclick={page.again}>Try again</button>
       </div>
-    {:else if view.phase === "loading" || view.phase === "ready"}
-      <a class="back" href="/"><Icon name="back" />Your watches</a>
-      {#if view.phase === "loading"}
+    {:else}
+      {#if view.phase === "unknown" || view.phase === "loading"}
         <!-- Its words for a screen reader alone, and only shapes drawn (D260). -->
         <p class="hidden-text" role="status">{LOADING_WORDS}</p>
         <div class="waiting" aria-hidden="true">

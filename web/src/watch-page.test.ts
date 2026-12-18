@@ -200,6 +200,15 @@ describe("WatchPage", () => {
     expect(UNKNOWN.phase).toBe("unknown");
   });
 
+  it("draws a shape, not words, for its title until the watch is read (D260)", async () => {
+    const { views } = await shown();
+    expect(views.map(({ phase, title }) => [phase, title])).toStrictEqual([
+      ["loading", ""],
+      ["ready", WATCH.title],
+    ]);
+    expect(UNKNOWN.title).toBe("");
+  });
+
   it("reads the watch and its sailings at once, then each changed sailing's history", async () => {
     const { fake } = await shown();
     expect(fake.sent.map((sent) => sent.url)).toStrictEqual([
