@@ -60,10 +60,15 @@
 //!   mock's "last 7 days"). **Every kind counts, `new`, `changed` and `removed`**, each by the UTC
 //!   day of the check that reported it, so a sailing no longer listed still has its days. They are
 //!   read from the search's `CHANGE#` items from the window's first day on (`Store::changes_since`,
-//!   one bounded `Query` a search), never all of them. **Its `lastChangeDay` is the day of its
-//!   newest change, of any age, or `null`**: from the listing's `last_change`, which a listing keeps
-//!   until a later change replaces it, so no change older than the window is read. **A test holds
-//!   that the listing and the `CHANGE#` items agree.**
+//!   one bounded `Query` a search), never all of them. **Its `lastChangeDay` is the newest of its
+//!   `changeDays` when it has any, else the day of the listing's `last_change` when that is before
+//!   the window, else `null`** (D251), so no change older than the window is read, and **inside the
+//!   window the two never disagree**: a listing's day inside it that no change item backs is a
+//!   pending change, which a cut-off check wrote and a later check finishes or retracts. **Outside
+//!   the window there is a known gap**: a retracted pending change drops the listing's committed
+//!   `last_change` (`crates/history/src/compare.rs` lines 333 to 337), so an older change MAY read
+//!   `null`.
+//!   **A test holds that the listing and the `CHANGE#` items agree.**
 //! - **The instance's facts are read after the watch is found**, so that a 404 reads no settings
 //!   and no one else's watch: the settings, the one `Query` of `WATCHES`, and each unpaused
 //!   search's latest check, at once (`crate::checks`). **A watch's own search whose latest check
@@ -315,7 +320,7 @@ fn of_search<H: SailingIds>(
             .sailing_id(&listing.key)
             .map_err(|_| Failure::Store)?
             .map(|id| id.hyphenated().to_string());
-        let days = changes.get(&listing.key);
+        let days = changes.get(&listing.key).map_or(&[][..], Vec::as_slice);
         sailings.push(json!({
             "id": sailing_id,
             "line": listing.key.cruise_line,
@@ -325,8 +330,8 @@ fn of_search<H: SailingIds>(
             "firstListed": listing.first_listed(),
             "lastListed": listing.last_listed(),
             "latestVersion": newest.get(&listing.key).map(|version| version.number),
-            "changeDays": days.map_or(&[][..], |days| &days[..]),
-            "lastChangeDay": last_change_day(listing, window.today),
+            "changeDays": days,
+            "lastChangeDay": last_change_day(listing, days, window),
         }));
     }
     Ok(json!({
@@ -362,16 +367,25 @@ fn change_days(changes: &[Change], window: Window) -> BTreeMap<SailingKey, Vec<D
     found
 }
 
-/// A listing's last day of change, of any age: the day of the change its last write reported,
-/// which a listing keeps until a later change replaces it (`history::compare`). **None for a
-/// sailing never changed since its baseline.** A day after `today`, which no check makes, is
-/// none.
-fn last_change_day(listing: &Listing, today: Date) -> Option<Date> {
-    listing
-        .last_change
-        .as_ref()
-        .map(|change| change.day)
-        .filter(|day| *day <= today)
+/// A sailing's last day of change, of any age (D251): **the newest of its `days`** (its
+/// `changeDays`, newest first) **when there is one, else the listing's last change's day when it
+/// is before the window, else none**. A listing's day inside the window that no change item
+/// backs is a pending change, one a cut-off check wrote the listing for and not its `CHANGE#`
+/// item, so it is none until the check is finished or retracted, and inside the window the two
+/// fields never disagree. **None for a sailing never changed since its baseline.**
+///
+/// **Known gap, outside the window:** a check cut off after the listing's write and then retracted
+/// by the next read (`history::compare`, `crates/history/src/compare.rs` lines 333 to 337, which
+/// keeps a committed `last_change` only when nothing is pending) leaves the listing with none, so a
+/// change older than the window MAY read none.
+fn last_change_day(listing: &Listing, days: &[Date], window: Window) -> Option<Date> {
+    days.first().copied().or_else(|| {
+        listing
+            .last_change
+            .as_ref()
+            .map(|change| change.day)
+            .filter(|day| *day < window.first)
+    })
 }
 
 /// The caller's searches, by id: each distinct search the caller's own owned watches hold, with

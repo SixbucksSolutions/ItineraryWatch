@@ -720,11 +720,23 @@ cargo lambda build --release --arm64 --locked
     a listed sailing, by the `history` crate's rules) and `removed` (one no longer listed), each by
     the day of the check that reported it, the `CHANGE#<day>#<sailing key>` item's own day. They
     are read with one bounded `Query` a search (`Store::changes_since`), never the search's whole
-    history of changes. **`lastChangeDay` is its newest change's day, of any age, or `null`** for a
-    sailing never changed since its baseline, **read from the listing's `last_change`**, the change
-    its last write reported, which the listing keeps until a later change replaces it, and which
-    the listings' read already holds. **`api_facts.rs` holds that the listing's `last_change` and
-    the `CHANGE#` items agree**, sailing by sailing, over a history of every kind of change.
+    history of changes. **`lastChangeDay` is the newest of its `changeDays` when
+    it has any, else the day of the listing's `last_change` when that is before the window (before
+    today minus 6), else `null`** (D251), which a sailing never changed since its baseline has too.
+    **No further read is made**: the listing is read already. **Inside the window, `changeDays` and
+    `lastChangeDay` never disagree**: a listing's change day inside the window that no change item
+    backs is a pending change, which a check cut off after its listings' write left, and which the
+    next check finishes or retracts, so it reads `null` until then. **`api_facts.rs` holds that the
+    listing's `last_change` and the `CHANGE#` items agree**, sailing by sailing, over a history of
+    every kind of change, and holds the pending change.
+  - **A known gap, outside the window** (D251): after a check that is cut off, a change older than
+    the 7-day window MAY read `null`. `history::compare` keeps a committed `last_change` only when
+    nothing is pending (`crates/history/src/compare.rs` lines 333 to 337, the `pending.is_none()` on
+    334 to 335), so the retraction of a pending change by the next check also drops the committed
+    one from the listing, whose `CHANGE#` item stays but is out of the window's read. A test holds
+    it as documented
+    (`a_committed_change_past_the_window_reads_none_after_a_retraction_as_documented`); fixing
+    `compare` is a later card, and that test MUST then change with it.
   - **The reads**, **all within `REQUEST_DEADLINE`**, which every store is given:
     - **`GET /watches`**: the caller's user (`user_for_identity`, 2 `GetItem`s, or 1 for a caller
       with no user), the `WATCHES` `Query` (1, paged) which gives both the caller's watches and

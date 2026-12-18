@@ -21,7 +21,7 @@ use std::thread;
 use std::time::Duration;
 
 use history::{
-    Change, CheckRecord, Listing, MemoryError, MemoryStore, Outcome, SailingIds, SearchId,
+    Change, Check, CheckRecord, Listing, MemoryError, MemoryStore, Outcome, SailingIds, SearchId,
     SearchState, Store, Uuid, Version, Write,
 };
 use sailing::{CruiseLine, Date, Day, FailureReason, Itinerary, Port, Sailing, SailingKey};
@@ -33,7 +33,7 @@ use watch::{
 };
 
 use crate::admin_routes_support::{
-    TODAY_START, admin, day_ago, old_cost, record, record_failed, record_read,
+    TODAY_START, admin, day_ago, old_cost, read_at, record, record_failed, record_read,
 };
 use crate::common::{Harness, Reply, Token, check_every_response, request};
 use crate::watches::{CELEBRITY, CELEBRITY_OTHER, NORWEGIAN, id_of, search};
@@ -786,6 +786,159 @@ fn a_searchs_changes_are_read_bounded_by_the_window_never_all_of_them() {
     // The one read of the changes is the bounded one, never the search's whole history of them.
     assert_eq!(counted.changes_since.load(Ordering::SeqCst), 1);
     assert_eq!(counted.changes.load(Ordering::SeqCst), 0);
+}
+
+// A change a cut-off check left pending (D251).
+
+/// `now` at 06:00 UTC, `days` days before 2027-01-15.
+fn morning(days: u64) -> u64 {
+    today_start() - days * 86_400 + 6 * 3600
+}
+
+/// Records, in `harness`, the check of `id` for `days` days ago that read `sailings`, **cut off
+/// right after its listings' write**: the sailings' new versions and their listings are stored,
+/// and neither their `CHANGE#` items nor the check item, which come last. The cut-off point is
+/// found, not assumed, so that a change in the order of a check's writes is caught here.
+fn cut_off_after_the_listings(
+    harness: &mut Harness,
+    id: &SearchId,
+    days: u8,
+    sailings: &[Sailing],
+) {
+    for writes in 0..32 {
+        let mut trial = harness.history.clone();
+        trial.cut_off_after(writes);
+        let check = Check {
+            day: day_ago(days),
+            read_at: read_at(days, 6 * 3600),
+            requests: 1,
+            elapsed_ms: Some(1),
+            outcome: Outcome::Read(sailings.to_vec()),
+        };
+        let cut = history::record_check(&mut trial, id, &check).is_err();
+        trial.reconnect();
+        let listed_on_the_day = sailings.iter().all(|sailing| {
+            trial
+                .listing(id, &sailing.key())
+                .expect("A listing reads")
+                .and_then(|listing| listing.last_change)
+                .is_some_and(|change| change.day == day_ago(days))
+        });
+        let changes = trial.changes(id).expect("The changes read");
+        let unfinished = trial.check(id, day_ago(days)).expect("Reads").is_none()
+            && changes.iter().all(|change| change.day != day_ago(days));
+        if cut && listed_on_the_day && unfinished {
+            harness.history = trial;
+            return;
+        }
+    }
+    panic!("No cut-off leaves a listing with a change and no change item");
+}
+
+#[test]
+fn a_change_a_cut_off_check_left_pending_is_no_last_change_day_inside_the_window() {
+    let mut harness = Harness::new();
+    let watch = alice_with(&mut harness, &[("celebrity", CELEBRITY)]);
+    let id = id_of(CruiseLine::Celebrity, CELEBRITY);
+    // Ship 2 changes for the first time on 01-10 (5 days ago), and that check is cut off after the
+    // listing: ship 2's listing says it changed on 01-10, and no change item says so.
+    read(&mut harness, &id, 14, vec![ship(2, "Nassau")]);
+    cut_off_after_the_listings(&mut harness, &id, 5, &[ship(2, "Aruba")]);
+    let key = ship(2, "Aruba").key();
+    let listing = harness
+        .history
+        .listing(&id, &key)
+        .expect("Reads")
+        .expect("Listed");
+    assert_eq!(
+        listing.last_change.map(|change| change.day),
+        Some(day_ago(5))
+    );
+    assert_eq!(harness.history.changes(&id).expect("Reads"), Vec::new());
+
+    // Inside the window, on 01-11: the listing's day is pending, and the two fields agree.
+    let path = format!("/sailings?watch={watch}");
+    let body = get_at(&mut harness, &path, Token::alice(), morning(4)).json();
+    assert_eq!(change_days(entry(&body, "Ship 2")), Vec::<String>::new());
+    assert_eq!(entry(&body, "Ship 2")["lastChangeDay"], Value::Null);
+}
+
+/// The reviewer's case (D251): a change committed on 01-08, a check on 01-10 cut off after the
+/// listing's write, and a read on 01-12 with no net change, which retracts the pending change.
+fn committed_then_cut_off_then_retracted(harness: &mut Harness) -> String {
+    let watch = alice_with(harness, &[("celebrity", CELEBRITY)]);
+    let id = id_of(CruiseLine::Celebrity, CELEBRITY);
+    read(harness, &id, 14, vec![ship(1, "Nassau")]);
+    read(harness, &id, 7, vec![ship(1, "Aruba")]);
+    cut_off_after_the_listings(harness, &id, 5, &[ship(1, "Bonaire")]);
+    read(harness, &id, 3, vec![ship(1, "Aruba")]);
+    watch
+}
+
+#[test]
+fn a_committed_change_stays_the_last_change_day_while_it_is_in_the_window() {
+    let mut harness = Harness::new();
+    let watch = committed_then_cut_off_then_retracted(&mut harness);
+    let path = format!("/sailings?watch={watch}");
+
+    // 01-08 is in the window of every day to 01-14, where it is the one change item.
+    for days in [4, 3, 2, 1] {
+        let body = get_at(&mut harness, &path, Token::alice(), morning(days)).json();
+        let ship = entry(&body, "Ship 1");
+        assert_eq!(
+            change_days(ship),
+            vec![day_ago(7).to_string()],
+            "{days} days ago"
+        );
+        assert_eq!(
+            ship["lastChangeDay"],
+            json!(day_ago(7).to_string()),
+            "{days} days ago"
+        );
+    }
+}
+
+/// **The known gap, outside the window** (D251; `crates/history/src/compare.rs` lines 333 to
+/// 337): the retraction dropped the listing's committed change, so on 01-15, past the window of
+/// 01-08, the change reads none. This test holds what is documented, and MUST be changed with
+/// `compare`, which a later card fixes.
+#[test]
+fn a_committed_change_past_the_window_reads_none_after_a_retraction_as_documented() {
+    let mut harness = Harness::new();
+    let watch = committed_then_cut_off_then_retracted(&mut harness);
+    let id = id_of(CruiseLine::Celebrity, CELEBRITY);
+    let listing = harness
+        .history
+        .listing(&id, &ship(1, "Aruba").key())
+        .expect("Reads")
+        .expect("Listed");
+    assert_eq!(listing.last_change, None);
+
+    let body = harness
+        .get(&format!("/sailings?watch={watch}"), Some(&Token::alice()))
+        .json();
+
+    assert_eq!(change_days(entry(&body, "Ship 1")), Vec::<String>::new());
+    assert_eq!(entry(&body, "Ship 1")["lastChangeDay"], Value::Null);
+}
+
+#[test]
+fn a_listings_change_older_than_the_window_is_the_last_change_day_when_none_is_in_it() {
+    let mut harness = Harness::new();
+    let watch = alice_with(&mut harness, &[("celebrity", CELEBRITY)]);
+    let id = id_of(CruiseLine::Celebrity, CELEBRITY);
+    read(&mut harness, &id, 14, vec![ship(1, "Nassau")]);
+    read(&mut harness, &id, 12, vec![ship(1, "Aruba")]);
+
+    let body = harness
+        .get(&format!("/sailings?watch={watch}"), Some(&Token::alice()))
+        .json();
+
+    assert_eq!(change_days(entry(&body, "Ship 1")), Vec::<String>::new());
+    assert_eq!(
+        entry(&body, "Ship 1")["lastChangeDay"],
+        json!(day_ago(12).to_string())
+    );
 }
 
 // A search's last read day.
