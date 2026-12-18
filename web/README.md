@@ -386,10 +386,12 @@ own files and touch a shared list in one line:
   the Chrome DevTools Protocol's `Page.addScriptToEvaluateOnNewDocument`, on the app's origin
   alone, removed once the page has loaded (`scripts/look-check.ts`' `loadWith`). **Every other
   page gets the tab's `sessionStorage` empty**, since the pages of a session share one tab.
-  `ENDED_PAGES` are loaded acting as `GONE`, whom `scripts/look-fixture-acting.ts` reads at the
-  login and then answers with the one 404, so that acting ends as the page is drawn and the note
-  that says so takes the bar's place. A flag seeded in the storage could not show that place: a
-  flag there when a page loads is shown at its top.
+  `ENDED_PAGES` are loaded acting as one of `LOST`, a short address and a long one, whom
+  `scripts/look-fixture-acting.ts` reads at the login and then answers with the one 404, so that
+  acting ends as the page is drawn and the note that says so takes the bar's place. The
+  `acting-bar` rule judges that note as it does the bar for staying in view, the 30% cap and
+  covering nothing (`judgeHeld`), and its `acting-scrolls` fault plants it too. A flag seeded in
+  the storage could not show that place: a flag there when a page loads is shown at its top.
 - **A page that needs data the measuring tool's world does not hold gets a fixture of its own**,
   `scripts/look-fixture-<name>.ts`, registered by one line in `scripts/look-fixtures.ts` and asked
   before the world, for the signed-in look check alone. **`scripts/measure-world.ts` MUST NOT

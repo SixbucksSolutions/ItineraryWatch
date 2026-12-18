@@ -48,6 +48,15 @@ export const GONE: Person = {
   email: "gone@example.org",
 };
 
+/** Someone with a long address the API stops finding after the login: D264's longest words. */
+export const GONE_LONG: Person = {
+  id: "1e6f7a8b-9c0d-4e1f-b2a3-4b5c6d7e8f9a",
+  email: "bartholomew.and.henrietta.vanderhoeven-ashcombe.household@example.org",
+};
+
+/** The people the API stops finding after the login, whom the fixture lists nowhere. */
+export const LOST: readonly Person[] = [GONE, GONE_LONG];
+
 /** Everyone the fixture lists, by address, as `GET /admin/users` sorts them. */
 export const PEOPLE: readonly Person[] = [ARNOLD, HAROLD, LONG];
 
@@ -74,7 +83,7 @@ export function actingOf(page: PageSpec): Person | null {
 }
 
 /** Whether `page` is loaded acting as someone, though acting ends as it is drawn. */
-function isEnded(page: PageSpec): page is EndedSpec {
+export function isEnded(page: PageSpec): page is EndedSpec {
   return "lost" in page;
 }
 
@@ -115,7 +124,11 @@ export const ACTING_PAGES: readonly ActingSpec[] = [
   as(HAROLD, "/admin"),
 ];
 
-/** The pages on which acting ends as they are drawn (D264): home, whose own read is the 404. */
+/**
+ * The pages on which acting ends as they are drawn (D264): home, whose own read is the 404, for a
+ * short address and for a long one, which gives the phone D264's longest words.
+ */
 export const ENDED_PAGES: readonly EndedSpec[] = [
   { path: "/", signedIn: true, nav: ACTING_NAV, rebuilt: false, acting: null, lost: GONE },
+  { path: "/", signedIn: true, nav: ACTING_NAV, rebuilt: false, acting: null, lost: GONE_LONG },
 ];

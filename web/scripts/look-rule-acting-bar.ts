@@ -13,9 +13,12 @@
 //   navigation, as `measure` reads them. Whom the page is drawn acting as comes from the page's own
 //   spec (`look-acting.ts`' `actingOf`), which is what the check asked the page for, never from the
 //   app's state.
+// - **The note that takes the bar's place** (D264) is judged on a page whose read ended acting
+//   (`look-acting.ts`' `EndedSpec`) as the bar is for staying in view, the 30% cap and covering
+//   nothing (`judgeHeld`); it names nobody, has no Stop, and is a sentence, not one line.
 // - **`measure` runs in the page** and is self-contained; `judge` is pure. Like the mock's, it
 //   scrolls the page, moves the focus and follows the skip link, and puts the page back at its top.
-import { actingOf } from "./look-acting.ts";
+import { actingOf, isEnded } from "./look-acting.ts";
 import { ruleOf } from "./look-rule.ts";
 
 /** What `measure` reads of the bar: its words, where it stands, and what it covers. */
@@ -96,28 +99,54 @@ export function judgeBar(
   if (width === 2560 && zoom === 1 && bar.wordsTall > bar.lineTall * 1.5) {
     found.push("The acting bar is on two lines at 2560");
   }
+  found.push(...judgeStays(bar, "The acting bar"));
+  return found;
+}
+
+/**
+ * Each finding in `bar` that a bar and the note in its place share, named `name`: it stays in view
+ * however the page is scrolled, takes at most 30% of the screen once scrolled, and covers neither a
+ * control with the focus, nor the skip link's target, nor the skip link.
+ */
+function judgeStays(bar: BarSample, name: string): readonly string[] {
+  const found: string[] = [];
   const most = bar.window * 0.3;
   if (bar.most > 200 && (bar.shows < Math.min(bar.tall, most) - 1 || bar.stopTop < -0.5)) {
-    found.push(`The acting bar leaves the view: ${Math.round(bar.shows)}px of it shows`);
+    found.push(`${name} leaves the view: ${Math.round(bar.shows)}px of it shows`);
   }
   if (bar.shows > most + 1 && bar.most > 400) {
-    found.push(`The acting bar takes ${Math.round(bar.shows)}px, over 30% of the screen`);
+    found.push(`${name} takes ${Math.round(bar.shows)}px, over 30% of the screen`);
   }
-  found.push(...bar.covered.map((what) => `The acting bar covers ${what}`));
+  found.push(...bar.covered.map((what) => `${name} covers ${what}`));
   if (bar.targetUnder > 0.5) {
-    found.push(`The acting bar covers the skip link's target by ${Math.round(bar.targetUnder)}px`);
+    found.push(`${name} covers the skip link's target by ${Math.round(bar.targetUnder)}px`);
   }
   if (bar.skipUnder > 0.5) {
-    found.push(`The skip link is under the acting bar by ${Math.round(bar.skipUnder)}px`);
+    found.push(
+      `The skip link is under ${name.replace("The ", "the ")} by ${Math.round(bar.skipUnder)}px`,
+    );
   }
   return found;
+}
+
+/**
+ * Each finding in `held`, the note that takes the bar's place on a page whose own read ended acting
+ * (`look-acting.ts`' `EndedSpec`, D264), judged as the bar is for staying in view and covering
+ * nothing; it names nobody, has no Stop, and its words are a sentence, not one line.
+ */
+export function judgeHeld(held: BarSample): readonly string[] {
+  if (!held.shown) {
+    return ["The note in the acting bar's place is missing"];
+  }
+  return judgeStays(held, "The note in the acting bar's place");
 }
 
 export const rule = ruleOf<BarSample>({
   name: "acting-bar",
   // oxlint-disable-next-line max-lines-per-function -- Self-contained: it is sent to the browser whole.
   measure: () => {
-    const bar = document.querySelector<HTMLElement>(".acting");
+    // The bar, or the note that takes its place once a page's own read ended acting (D264).
+    const bar = document.querySelector<HTMLElement>(".acting, .held-note");
     // As check.mjs: no "Admin" anywhere in the header's text, nor a link to `/admin`.
     const site = document.querySelector(".site");
     const adminInNav =
@@ -145,13 +174,7 @@ export const rule = ruleOf<BarSample>({
     const main = document.querySelector("main");
     const words = bar?.querySelector("p") ?? null;
     const stop = bar?.querySelector("button") ?? null;
-    if (
-      bar === null ||
-      bar.getClientRects().length === 0 ||
-      main === null ||
-      words === null ||
-      stop === null
-    ) {
+    if (bar === null || bar.getClientRects().length === 0 || main === null || words === null) {
       return none;
     }
     // oxlint-disable-next-line unicorn/consistent-function-scoping -- Self-contained, as above.
@@ -162,7 +185,7 @@ export const rule = ruleOf<BarSample>({
     const right = column.right - px(style.paddingRight);
     const box = (): DOMRect => bar.getBoundingClientRect();
     const wordsOff = words.getBoundingClientRect().left - left;
-    const stopOff = stop.getBoundingClientRect().right - right;
+    const stopOff = stop === null ? 0 : stop.getBoundingClientRect().right - right;
     const tall = box().height;
     const wordsTall = words.getBoundingClientRect().height;
     const lineTall = px(getComputedStyle(words).lineHeight);
@@ -170,7 +193,7 @@ export const rule = ruleOf<BarSample>({
     const root = document.documentElement;
     const most = Math.max(0, root.scrollHeight - innerHeight);
     const shows = box().bottom;
-    const stopTop = stop.getBoundingClientRect().top;
+    const stopTop = stop === null ? 0 : stop.getBoundingClientRect().top;
     // Each control in the page, from its foot up, given the focus: none MAY be under the bar.
     const covered: string[] = [];
     const focusable = [
@@ -223,11 +246,14 @@ export const rule = ruleOf<BarSample>({
       skipUnder,
     };
   },
-  judge: (bar, page, size) => judgeBar(bar, actingOf(page)?.email ?? null, size.width, size.zoom),
+  judge: (bar, page, size) =>
+    isEnded(page)
+      ? judgeHeld(bar)
+      : judgeBar(bar, actingOf(page)?.email ?? null, size.width, size.zoom),
   plants: {
-    // A bar that scrolls away with the page, as one that is not sticky would.
+    // A bar, or the note in its place, that scrolls away with the page, as one not sticky would.
     "acting-scrolls": () => {
-      for (const bar of document.querySelectorAll<HTMLElement>(".acting")) {
+      for (const bar of document.querySelectorAll<HTMLElement>(".acting, .held-note")) {
         bar.style.position = "static";
       }
     },

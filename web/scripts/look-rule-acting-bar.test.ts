@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ACTING_PAGES, actingOf, HAROLD, LONG, storageOf } from "./look-acting.ts";
-import { type BarSample, judgeBar, NO_BAR, rule } from "./look-rule-acting-bar.ts";
+import { type BarSample, judgeBar, judgeHeld, NO_BAR, rule } from "./look-rule-acting-bar.ts";
 import type { PageSpec } from "./look.ts";
 
 const EMAIL = HAROLD.email;
@@ -44,6 +44,31 @@ describe("acting-bar", () => {
     expect(judgeBar({ ...GOOD, wordsOff: 3, stopOff: -24 }, EMAIL, 390, 1)).toStrictEqual([
       "The acting bar's words are 3.0px off the column's left edge",
       "The acting bar's Stop is -24.0px off the column's right edge",
+    ]);
+  });
+
+  it("judges the note in the bar's place for staying in view and covering nothing, and nothing else", () => {
+    const held: BarSample = {
+      ...GOOD,
+      text: "You are no longer acting as someone.",
+      wordsTall: 90,
+    };
+    expect(judgeHeld(held)).toStrictEqual([]);
+    expect(judgeHeld({ ...held, wordsOff: 3, stopOff: -24 })).toStrictEqual([]);
+    expect(judgeHeld(NO_BAR)).toStrictEqual(["The note in the acting bar's place is missing"]);
+    expect(
+      judgeHeld({
+        ...held,
+        shows: 0,
+        covered: ["40px of Settings"],
+        targetUnder: 30,
+        skipUnder: 9,
+      }),
+    ).toStrictEqual([
+      "The note in the acting bar's place leaves the view: 0px of it shows",
+      "The note in the acting bar's place covers 40px of Settings",
+      "The note in the acting bar's place covers the skip link's target by 30px",
+      "The skip link is under the note in the acting bar's place by 9px",
     ]);
   });
 

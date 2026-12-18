@@ -11,6 +11,7 @@ import {
   ARNOLD,
   ENDED_PAGES,
   GONE,
+  GONE_LONG,
   HAROLD,
   LONG,
   PEOPLE,
@@ -85,6 +86,7 @@ describe("the acting fixture, read by the app's own readers", () => {
     expect(fixture(request("GET", "/watches", GONE.id), HEADERS)?.status).toBe(404);
     expect(fixture(request("POST", "/watches", GONE.id), HEADERS)?.status).toBe(404);
     expect(PEOPLE).not.toContain(GONE);
+    expect(fixture(request("GET", "/watches", GONE_LONG.id), HEADERS)?.status).toBe(404);
   });
 
   it("leaves every call without the header but GET /admin/users to the world", () => {
@@ -94,7 +96,7 @@ describe("the acting fixture, read by the app's own readers", () => {
 
   it("loads each page on which acting ends acting as GONE, and draws it with no bar", () => {
     const stored = ENDED_PAGES.map((page) => storedActing(storageOf(page)[ACTING_KEY]));
-    expect(stored).toStrictEqual(ENDED_PAGES.map(() => GONE));
+    expect(stored).toStrictEqual([GONE, GONE_LONG]);
     expect(ENDED_PAGES.map((page) => actingOf(page))).toStrictEqual(ENDED_PAGES.map(() => null));
   });
 
