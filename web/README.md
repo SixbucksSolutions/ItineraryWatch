@@ -386,6 +386,10 @@ own files and touch a shared list in one line:
   the Chrome DevTools Protocol's `Page.addScriptToEvaluateOnNewDocument`, on the app's origin
   alone, removed once the page has loaded (`scripts/look-check.ts`' `loadWith`). **Every other
   page gets the tab's `sessionStorage` empty**, since the pages of a session share one tab.
+  `ENDED_PAGES` are loaded acting as `GONE`, whom `scripts/look-fixture-acting.ts` reads at the
+  login and then answers with the one 404, so that acting ends as the page is drawn and the note
+  that says so takes the bar's place. A flag seeded in the storage could not show that place: a
+  flag there when a page loads is shown at its top.
 - **A page that needs data the measuring tool's world does not hold gets a fixture of its own**,
   `scripts/look-fixture-<name>.ts`, registered by one line in `scripts/look-fixtures.ts` and asked
   before the world, for the signed-in look check alone. **`scripts/measure-world.ts` MUST NOT
@@ -652,13 +656,15 @@ D212, D214, D238, D252, D256), from `/admin`. The API's side is `crates/README.m
   (`src/acting.ts`, D238): it survives every page load in that tab, and a new or closed tab ends
   it. **Stop, signing out, and the API's one 404 to a call that acted as someone end it** (D256); a
   stored value that does not parse is ignored and cleared.
-- **When the API's 404 ends acting, the next page drawn says so, once** (D264,
-  `src/acting-ended.ts`): a one-shot flag in the tab's `sessionStorage` holds the address, and the
-  shell shows it as a calm note at the top of the page, "You are no longer acting as
-  `<address>`. ItineraryWatch could not find them as someone you can act as.", then clears
-  it. A page drawn as the flag is set, as when the session's own read of the acted user is the 404,
-  shows it once the session is known; a flag that does not parse is ignored, and a caller who is no
-  admin never sees it.
+- **When the API's 404 ends acting, the page says so, once** (D264, `src/acting-ended.ts`): a
+  one-shot flag in the tab's `sessionStorage` holds the address, and the shell shows it as a calm
+  note, "You are no longer acting as `<address>`. ItineraryWatch could not find them as someone
+  you can act as.", then clears it. **A 404 to one of a page's own calls shows it at once, in the
+  acting bar's place**, at least the bar's last height (`src/acting-dom.ts`' `holdHeight`), so that
+  the page does not move as the bar goes, and the page its next call loads does not show it again.
+  A page drawn as the flag is set, as when the session's own read of the acted user is the 404,
+  shows it at the top of the page once the session is known. A flag that does not parse is
+  ignored, and a caller who is no admin never sees it.
 - **A page left behind by acting's change in its tab is loaded again, and sends nothing** (D264):
   a page restored from the back-forward cache reloads on `pageshow`, and the API's client holds the
   acting the page was drawn for, so that a call made once the tab's acting has changed, as when
@@ -667,9 +673,9 @@ D212, D214, D238, D252, D256), from `/admin`. The API's side is `crates/README.m
 - **A page whose own call got the API's 404 while acting is loaded again on its next call, and
   sends nothing**: the 404 ends the tab's acting but MUST NOT change the acting the page was drawn
   for, so that a second "Save" on a form drawn for the acted user is never sent as the admin. The
-  page loaded again is the admin's own, and shows the note. Only the session's own read of the
-  acted user, whose 404 draws the page as the admin's own, takes the tab's acting as the page's
-  (`adopt`), so that page is not loaded again.
+  page loaded again is the admin's own; the note was shown on the page before it. Only the
+  session's own read of the acted user, whose 404 draws the page as the admin's own, takes the
+  tab's acting as the page's (`adopt`), so that page is not loaded again.
 - **Every API call while acting sends `X-Act-As: <their id>`, except `POST /login`, which MUST
   never carry it** (D252, `src/api-send.ts`), and `GET /sailings/{id}`'s `?user=` names them. The
   session is then theirs, never an admin's: `POST /login` and `GET /users/{id}` for them are sent at

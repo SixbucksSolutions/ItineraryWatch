@@ -1089,6 +1089,23 @@ html {
   view-transition-name: acting;
 }
 
+/* The note that acting ended takes the bar's place, at least its last height, which acting-dom.ts
+   keeps as its --held, so that the page does not move as the bar goes (D264). It is not sticky: the
+   bar's place is the top of the page. Its note is as tight as the bar's words. */
+.held-note {
+  display: flex;
+  align-items: center;
+  min-height: var(--held, auto);
+  max-width: 74rem;
+  margin-inline: auto;
+  padding: 0.125rem var(--gutter);
+}
+
+.held-note > .note {
+  max-width: none;
+  padding: 0.5rem 0.75rem;
+}
+
 /* Its words and Stop on the column's edges, as the header's are. Stop is a control's height, and
    the bar 60px tall on a phone. */
 .held {

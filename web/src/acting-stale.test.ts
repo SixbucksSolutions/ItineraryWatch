@@ -9,10 +9,10 @@ import {
   reloadIfRestored,
   type StorageLike,
 } from "./acting.ts";
-import { ENDED_KEY } from "./acting-ended.ts";
+import { ENDED_KEY, type EndedNote, followEnded } from "./acting-ended.ts";
 import { authOf } from "./auth.ts";
 import { FakeClerk } from "./fake-clerk.ts";
-import { startSession } from "./session.ts";
+import { type Session, startSession } from "./session.ts";
 import { FakeFetch, fakeApi, fakeStorage, ignore, type Sent, userJson } from "./testing.ts";
 
 const HAROLD: Acting = { id: "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f", email: "harold@example.com" };
@@ -119,6 +119,30 @@ describe("a page whose own call ended acting", () => {
     const reloaded = pageOf(storage);
     expect(reloaded.store.current()).toBeNull();
     expect(reloaded.store.takeEnded()).toBe(HAROLD.email);
+  });
+
+  it("a 404 to one of the page's own calls shows the note once, in the bar's place, and not again after the reload", async () => {
+    const storage = fakeStorage();
+    const form = pageOf(storage);
+    form.store.start(HAROLD);
+    const shown: EndedNote[] = [];
+    const show = (note: EndedNote): void => {
+      shown.push(note);
+    };
+    const auth = authOf(new FakeClerk(true));
+    const known: Session = { kind: "unavailable", error: "Not here." };
+    await followEnded({ session: () => Promise.resolve(known), acting: form.store }, show);
+    const fake = new FakeFetch(NOT_FOUND);
+    const api = fakeApi(auth, fake.fetch, form.store);
+    await api.createWatch({ title: "Alaska in July", searches: [] });
+    expect(shown).toStrictEqual([{ email: HAROLD.email, place: "bar" }]);
+    // Save again: nothing is sent, and the page is loaded again, which shows no note.
+    void api.createWatch({ title: "Alaska in July", searches: [] });
+    expect(form.reloads()).toBe(1);
+    const reloaded = pageOf(storage);
+    await followEnded({ session: () => Promise.resolve(known), acting: reloaded.store }, show);
+    expect(shown).toHaveLength(1);
+    expect(fake.sent).toHaveLength(1);
   });
 
   it("the login's own 404 on the acted read draws the admin's page, which is not reloaded", async () => {

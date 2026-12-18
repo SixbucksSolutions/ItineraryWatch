@@ -7,6 +7,8 @@
 //   the skip link's target. **It is set through the CSSOM** (`style.setProperty`), which the
 //   Content Security Policy's `style-src 'self'` allows: no `style` attribute is written in markup,
 //   and nothing inline is loaded. It is removed when the bar is.
+// - **The note that takes the bar's place holds the bar's last height** as its own `--held`
+//   (`holdHeight`), so that the page does not move as the bar goes (D264).
 // - **The list's most height is its own `--most`**, set the same way, after the page has moved to
 //   make room for it (`act-as-place.ts`' `placement`), once Svelte has drawn it.
 // - **The parts a test fakes take the few members they use** (`Sized`, `Styled`, `Boxed`), so that
@@ -45,12 +47,18 @@ export interface Scrolled extends Boxed {
 export type SizeWatch = (changed: () => void) => () => void;
 
 /**
- * Keeps `root`'s `--bar` at `bar`'s height while it is drawn, through `watch`; gives back what
- * stops it, which removes `--bar`.
+ * Keeps `root`'s `--bar` at `bar`'s height while it is drawn, through `watch`, telling `heard` each
+ * height; gives back what stops it, which removes `--bar`.
  */
-export function followHeight(bar: Sized, root: Styled, watch: SizeWatch): () => void {
+export function followHeight(
+  bar: Sized,
+  root: Styled,
+  watch: SizeWatch,
+  heard: (height: number) => void,
+): () => void {
   const set = (): void => {
     root.style.setProperty("--bar", `${bar.offsetHeight}px`);
+    heard(bar.offsetHeight);
   };
   const stop = watch(set);
   set();
@@ -60,16 +68,34 @@ export function followHeight(bar: Sized, root: Styled, watch: SizeWatch): () => 
   };
 }
 
-/** Keeps the page's root's `--bar` at `bar`'s height, through a `ResizeObserver`: the attachment. */
-// oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The DOM's own type.
-export function followBar(bar: HTMLElement): () => void {
-  return followHeight(bar, document.documentElement, (changed) => {
-    const observer = new ResizeObserver(changed);
-    observer.observe(bar);
-    return () => {
-      observer.disconnect();
-    };
-  });
+/**
+ * Keeps the page's root's `--bar` at `bar`'s height, through a `ResizeObserver`, telling `heard`
+ * each height: the attachment.
+ */
+export function followBar(
+  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The DOM's own type.
+  bar: HTMLElement,
+  heard: (height: number) => void,
+): () => void {
+  return followHeight(
+    bar,
+    document.documentElement,
+    (changed) => {
+      const observer = new ResizeObserver(changed);
+      observer.observe(bar);
+      return () => {
+        observer.disconnect();
+      };
+    },
+    heard,
+  );
+}
+
+/** Holds `note` at least `height` tall, the bar's last, as its `--held`; none when it is 0. */
+export function holdHeight(note: Styled, height: number): void {
+  if (height > 0) {
+    note.style.setProperty("--held", `${height}px`);
+  }
 }
 
 /** Where `field` and the list's `contents` stand in the window now. */

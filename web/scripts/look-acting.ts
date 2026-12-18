@@ -5,8 +5,11 @@
 //   no one. `look-fixture-acting.ts` answers for them alone.
 // - **A page drawn while acting needs the acted user in the tab's `sessionStorage` before it
 //   loads** (`src/acting.ts`): `ActingSpec`'s `acting`, which `look-check.ts` sets from `storageOf`
-//   (D264). `look-pages.ts` lists `ACTING_PAGES`. `look-rule-acting-bar.ts` reads `acting` from a
-//   page's spec, and holds a page with none to having no bar.
+//   (D264). `look-pages.ts` lists `ACTING_PAGES` and `ENDED_PAGES`. `look-rule-acting-bar.ts` reads
+//   `acting` from a page's spec, and holds a page with none to having no bar.
+// - **A page on which acting ends as it is drawn** (`ENDED_PAGES`, D264) is loaded acting as
+//   `GONE`, whom the fixture reads at the login and then answers with the one 404: the bar goes,
+//   and the note that says so takes its place. Its spec's `acting` is `null`, as it ends with none.
 import type { PageSpec } from "./look.ts";
 import { SAILING_ID, WATCH_ID } from "./measure-world.ts";
 
@@ -39,6 +42,12 @@ export const LONG: Person = {
   email: "margaret.and.theodore.ellsworth-whitcombe.family@example.org",
 };
 
+/** Someone the API stops finding after the login: the fixture lists them nowhere. */
+export const GONE: Person = {
+  id: "0d5e6f7a-8b9c-4d0e-a1f2-3a4b5c6d7e8f",
+  email: "gone@example.org",
+};
+
 /** Everyone the fixture lists, by address, as `GET /admin/users` sorts them. */
 export const PEOPLE: readonly Person[] = [ARNOLD, HAROLD, LONG];
 
@@ -47,6 +56,12 @@ export const ACTING_KEY = "itinerarywatch.acting";
 
 /** The header's navigation while acting: no Admin (D212). */
 export const ACTING_NAV: readonly string[] = ["Your watches", "Settings"];
+
+/** A page loaded acting as `lost`, on which acting ends as it is drawn, so that it has no bar. */
+export interface EndedSpec extends ActingSpec {
+  readonly acting: null;
+  readonly lost: Person;
+}
 
 /** Whether `page` says whom it is drawn acting as. */
 function isActing(page: PageSpec): page is ActingSpec {
@@ -58,9 +73,19 @@ export function actingOf(page: PageSpec): Person | null {
   return isActing(page) ? page.acting : null;
 }
 
+/** Whether `page` is loaded acting as someone, though acting ends as it is drawn. */
+function isEnded(page: PageSpec): page is EndedSpec {
+  return "lost" in page;
+}
+
+/** Whom `page` is loaded acting as, though acting ends as it is drawn; `null` for none. */
+function lostOf(page: PageSpec): Person | null {
+  return isEnded(page) ? page.lost : null;
+}
+
 /** The tab's `sessionStorage` before `page` loads: acting's one entry, or none. */
 export function storageOf(page: PageSpec): Readonly<Record<string, string>> {
-  const acting = actingOf(page);
+  const acting = actingOf(page) ?? lostOf(page);
   return acting === null ? {} : { [ACTING_KEY]: JSON.stringify(acting) };
 }
 
@@ -88,4 +113,9 @@ export const ACTING_PAGES: readonly ActingSpec[] = [
   as(HAROLD, "/settings", true),
   as(LONG, "/settings", true),
   as(HAROLD, "/admin"),
+];
+
+/** The pages on which acting ends as they are drawn (D264): home, whose own read is the 404. */
+export const ENDED_PAGES: readonly EndedSpec[] = [
+  { path: "/", signedIn: true, nav: ACTING_NAV, rebuilt: false, acting: null, lost: GONE },
 ];

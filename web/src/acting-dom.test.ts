@@ -1,32 +1,53 @@
 import { describe, expect, it } from "vitest";
 
-import { type Boxed, followHeight, reveal, type Scrolled, type Styled } from "./acting-dom.ts";
+import {
+  type Boxed,
+  followHeight,
+  holdHeight,
+  reveal,
+  type Scrolled,
+  type Styled,
+} from "./acting-dom.ts";
 
 /** A box from `top` to `bottom`. */
 function boxed(top: number, bottom: number): Boxed {
   return { getBoundingClientRect: () => ({ top, bottom }) };
 }
 
-describe("followHeight", () => {
-  it("keeps the root's --bar at the bar's height, and removes it when stopped", () => {
-    const set = new Map<string, string>();
-    const root: Styled = {
-      style: {
-        setProperty: (name, value) => {
-          set.set(name, value);
-        },
-        removeProperty: (name) => set.delete(name),
+/** An element whose custom properties are kept in `set`. */
+function styledOf(): { readonly set: Map<string, string>; readonly styled: Styled } {
+  const set = new Map<string, string>();
+  const styled: Styled = {
+    style: {
+      setProperty: (name, value) => {
+        set.set(name, value);
       },
-    };
+      removeProperty: (name) => set.delete(name),
+    },
+  };
+  return { set, styled };
+}
+
+describe("followHeight", () => {
+  it("keeps the root's --bar at the bar's height, tells each, and removes it when stopped", () => {
+    const { set, styled: root } = styledOf();
     const bar = { offsetHeight: 60 };
     const changes: (() => void)[] = [];
+    const heard: number[] = [];
     let stopped = false;
-    const stop = followHeight(bar, root, (changed) => {
-      changes.push(changed);
-      return () => {
-        stopped = true;
-      };
-    });
+    const stop = followHeight(
+      bar,
+      root,
+      (changed) => {
+        changes.push(changed);
+        return () => {
+          stopped = true;
+        };
+      },
+      (height) => {
+        heard.push(height);
+      },
+    );
     expect(set.get("--bar")).toBe("60px");
     bar.offsetHeight = 253;
     for (const changed of changes) {
@@ -36,6 +57,21 @@ describe("followHeight", () => {
     stop();
     expect(stopped).toBe(true);
     expect(set.has("--bar")).toBe(false);
+    expect(heard).toStrictEqual([60, 253]);
+  });
+});
+
+describe("holdHeight", () => {
+  it("holds the note that takes the bar's place at the bar's last height", () => {
+    const { set, styled } = styledOf();
+    holdHeight(styled, 60);
+    expect(set.get("--held")).toBe("60px");
+  });
+
+  it("holds nothing when the bar was never measured", () => {
+    const { set, styled } = styledOf();
+    holdHeight(styled, 0);
+    expect(set.size).toBe(0);
   });
 });
 

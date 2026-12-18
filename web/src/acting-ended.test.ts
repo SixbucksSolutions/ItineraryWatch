@@ -5,6 +5,7 @@ import {
   ENDED_KEY,
   endedOf,
   endedWords,
+  type EndedNote,
   followEnded,
   markEnded,
   takeEnded,
@@ -91,32 +92,35 @@ describe("losing acting", () => {
 describe("followEnded", () => {
   const SIGNED_OUT: Session = { kind: "unavailable", error: "Not here." };
 
-  it("shows a waiting note once the session is known, and each one left later", async () => {
+  it("shows a waiting note at the top once the session is known, and each one left later in the bar's place", async () => {
     const store = actingStoreOf(fakeStorage(), ignore);
     store.start(HAROLD);
     store.lose();
-    const shown: string[] = [];
-    await followEnded({ session: () => Promise.resolve(SIGNED_OUT), acting: store }, (email) => {
-      shown.push(email);
+    const shown: EndedNote[] = [];
+    await followEnded({ session: () => Promise.resolve(SIGNED_OUT), acting: store }, (note) => {
+      shown.push(note);
     });
     store.start({ ...HAROLD, email: "arnold@example.org" });
     store.lose();
     store.start(HAROLD);
     store.end();
-    expect(shown).toStrictEqual([HAROLD.email, "arnold@example.org"]);
+    expect(shown).toStrictEqual([
+      { email: HAROLD.email, place: "top" },
+      { email: "arnold@example.org", place: "bar" },
+    ]);
   });
 
   it("never shows a note the session discarded before it was known", async () => {
     const store = actingStoreOf(fakeStorage(), ignore);
     store.start(HAROLD);
     store.lose();
-    const shown: string[] = [];
+    const shown: EndedNote[] = [];
     const session = (): Promise<Session> => {
       store.takeEnded();
       return Promise.resolve(SIGNED_OUT);
     };
-    await followEnded({ session, acting: store }, (email) => {
-      shown.push(email);
+    await followEnded({ session, acting: store }, (note) => {
+      shown.push(note);
     });
     expect(shown).toStrictEqual([]);
   });

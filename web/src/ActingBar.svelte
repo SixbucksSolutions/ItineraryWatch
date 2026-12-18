@@ -3,15 +3,19 @@
   // whom they act as, and Stop. Markup and wiring only (D120 11): acting is acting.ts's, and the
   // bar's height, which the page's scroll padding follows, is acting-dom.ts'. It is drawn at once
   // from the tab's storage, so that it never moves the page once drawn, and it leaves as soon as
-  // acting ends, whatever ended it.
+  // acting ends, whatever ended it. When a 404 to one of the page's own calls ended it, the note
+  // that says so takes its place, at least its height (D264).
   import { onDestroy, untrack } from "svelte";
 
   import { ACTING_AS, ACTING_LABEL, type Acting, addressPieces, STOP_HIDDEN } from "./acting.ts";
-  import { followBar } from "./acting-dom.ts";
+  import { followBar, holdHeight } from "./acting-dom.ts";
+  import ActingEnded from "./ActingEnded.svelte";
   import { type Context, stopActing } from "./context.ts";
 
-  // The context is the page load's, and never changes, so its first value is the one kept.
-  const props: { context: Context } = $props();
+  // The context is the page load's, and never changes, so its first value is the one kept; `ended`
+  // is the address of a note for the bar's place, if any.
+  const props: { context: Context; ended: string | null } = $props();
+  let height = $state(0);
   const context = untrack(() => props.context);
   let acting: Acting | null = $state(context.acting.current());
   const pieces = $derived(acting === null ? [] : addressPieces(acting.email));
@@ -23,7 +27,14 @@
 </script>
 
 {#if acting !== null}
-  <aside class="acting" aria-label={ACTING_LABEL} {@attach followBar}>
+  <aside
+    class="acting"
+    aria-label={ACTING_LABEL}
+    {@attach (bar) =>
+      followBar(bar, (next) => {
+        height = next;
+      })}
+  >
     <div class="held">
       <p role="status">
         {ACTING_AS}
@@ -36,4 +47,8 @@
       </button>
     </div>
   </aside>
+{:else if props.ended !== null}
+  <div class="held-note" {@attach (note) => holdHeight(note, height)}>
+    <ActingEnded email={props.ended} />
+  </div>
 {/if}

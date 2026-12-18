@@ -2,10 +2,12 @@
 // D264). RFC 2119 keywords; the capitals are load-bearing.
 //
 // - **A 404 to a call that acted as someone ends acting** (D256, `api.ts`), and it MUST say so: a
-//   one-shot flag in the tab's `sessionStorage` holds the address acting ended for, and **the next
-//   page drawn shows it once, as a calm note at its top, and clears it** (D264). A page drawn as
-//   the flag is set, as when the session's own read of the acted user is the 404, shows it once the
-//   session is known (`followEnded`); a caller who is no admin never sees it.
+//   one-shot flag in the tab's `sessionStorage` holds the address acting ended for, and **it is
+//   shown once, as a calm note, and cleared** (D264). A page drawn as the flag is set, as when the
+//   session's own read of the acted user is the 404, shows it at its top once the session is known
+//   (`followEnded`); a caller who is no admin never sees it. **A 404 to one of a page's own calls
+//   shows it at once, in the bar's place and its height** (`"bar"`), so that the page does not
+//   move as the bar goes, and the page that call then loads does not show it again.
 // - **A stored value that does not parse is ignored and cleared**, never an error, and a storage
 //   the browser refuses holds no note.
 // - **The words are the architect's, exactly** (D264): `endedWords`.
@@ -70,22 +72,34 @@ export function takeEnded(storage?: StorageLike): string | null {
   return endedOf(text);
 }
 
+/** Where the note is shown: at the top of the page, or in the acting bar's place. */
+export type EndedPlace = "top" | "bar";
+
+/** A note to show: the address acting ended for, and where. */
+export interface EndedNote {
+  readonly email: string;
+  readonly place: EndedPlace;
+}
+
 /**
- * Calls `show` with the address of a note that waits, once the page's session is known, so that a
- * note the session discards (a caller who is no admin) is never shown; then with each note left
- * later on this page, as by a 404 to one of its calls. Gives back what stops it.
+ * Calls `show` with a note that waits, at the page's top, once the page's session is known, so
+ * that a note the session discards (a caller who is no admin) is never shown; then with each note
+ * left later on this page, as by a 404 to one of its calls, in the bar's place. Each is cleared as
+ * it is shown. Gives back what stops it.
  */
 export async function followEnded(
   page: { readonly session: () => Promise<Session>; readonly acting: ActingStore },
-  show: (email: string) => void,
+  show: (note: EndedNote) => void,
 ): Promise<() => void> {
   await page.session();
-  const take = (): void => {
+  const take = (place: EndedPlace): void => {
     const email = page.acting.takeEnded();
     if (email !== null) {
-      show(email);
+      show({ email, place });
     }
   };
-  take();
-  return page.acting.listen(take);
+  take("top");
+  return page.acting.listen(() => {
+    take("bar");
+  });
 }

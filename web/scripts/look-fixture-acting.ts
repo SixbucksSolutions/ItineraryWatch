@@ -8,9 +8,11 @@
 //   with the world's sailing; for Arnold, who has no watches, `GET /watches` with none; and every
 //   other call by the world. **The admin routes and `POST /login` with the header are the one 404**,
 //   as the API answers them, and so is a header naming anyone else.
+// - **`GONE` is read at the login, and every later call for them is the one 404** (D264), as when
+//   the API stops finding someone between the login and the page's own read.
 // - **It answers only the paths and ids it makes up, and the world's ids it reads** (`measure-world.ts`,
 //   which it MUST NOT change), with `example.com` and `example.org` addresses alone.
-import { ARNOLD, HAROLD, PEOPLE, type Person } from "./look-acting.ts";
+import { ARNOLD, GONE, HAROLD, PEOPLE, type Person } from "./look-acting.ts";
 import { type FakeAnswer, type FakeRequest, type Fixture, json } from "./measure-fakes.ts";
 import { CHECKS_FACTS, SAILING_ID, sailingHistory } from "./measure-world.ts";
 
@@ -54,6 +56,11 @@ function answer(
   headers: Readonly<Record<string, string>>,
 ): FakeAnswer | undefined {
   const actAs = request.headers["x-act-as"];
+  if (actAs === GONE.id) {
+    return request.method === "GET" && request.pathname === `/users/${GONE.id}`
+      ? json(200, userOf(GONE), headers)
+      : json(404, NOT_FOUND, headers);
+  }
   if (actAs !== undefined) {
     const person = PEOPLE.find(({ id }) => id === actAs);
     return person === undefined

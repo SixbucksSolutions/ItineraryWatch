@@ -7,7 +7,10 @@ import { sailingOfId } from "../src/sailing-history.ts";
 import {
   ACTING_KEY,
   ACTING_PAGES,
+  actingOf,
   ARNOLD,
+  ENDED_PAGES,
+  GONE,
   HAROLD,
   LONG,
   PEOPLE,
@@ -76,9 +79,23 @@ describe("the acting fixture, read by the app's own readers", () => {
     expect(fixture(request("GET", "/watches", stranger), HEADERS)?.status).toBe(404);
   });
 
+  it("reads GONE at the login, and answers every later call for them with the one 404", () => {
+    const user = userOf(body(fixture(request("GET", `/users/${GONE.id}`, GONE.id), HEADERS)));
+    expect(user).toStrictEqual({ id: GONE.id, timeZone: null, admin: false });
+    expect(fixture(request("GET", "/watches", GONE.id), HEADERS)?.status).toBe(404);
+    expect(fixture(request("POST", "/watches", GONE.id), HEADERS)?.status).toBe(404);
+    expect(PEOPLE).not.toContain(GONE);
+  });
+
   it("leaves every call without the header but GET /admin/users to the world", () => {
     expect(fixture(request("POST", "/login"), HEADERS)).toBeUndefined();
     expect(fixture(request("GET", "/watches"), HEADERS)).toBeUndefined();
+  });
+
+  it("loads each page on which acting ends acting as GONE, and draws it with no bar", () => {
+    const stored = ENDED_PAGES.map((page) => storedActing(storageOf(page)[ACTING_KEY]));
+    expect(stored).toStrictEqual(ENDED_PAGES.map(() => GONE));
+    expect(ENDED_PAGES.map((page) => actingOf(page))).toStrictEqual(ENDED_PAGES.map(() => null));
   });
 
   it("stores acting as the app reads it", () => {
