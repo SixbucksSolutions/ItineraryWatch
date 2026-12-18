@@ -5436,3 +5436,21 @@ overrule it.
   refused act-as request (D252) and the web app cannot tell which.
 - **The privacy policy's new words for acting are proposed in the brief**, for Terry's approval,
   which E0.12-T03-S05 waits on (the epic's "What Terry provides").
+
+## D257: How T03 grows the look check
+
+**The architect, 2026-12-18**, on T03's dev lead's questions before its implementers started. Terry
+MAY overrule it. T03's dev lead started at 9:39am EST and was checked at Opus 5.5/high.
+
+- **Each story ports into `look.ts` the mock's `check.mjs` rules its own pages draw**, each with its
+  planted fault and its test, so that "passes with no finding" means what the mock meant. The dev
+  lead assigns each rule to one story; a later story uses it once `main` has it.
+- **First, one PR gives each rule its own module and a registration list**, so that stories running
+  at once each add their own files and touch the shared list in one line. A page's fake data goes
+  in its own fixture where it can, for the same reason.
+- **D256's exception for a link inside a sentence is E0.12-T03-S01's.** E0.12-T03-S04 merges after
+  S01 if its Admin needs it.
+- **Each story adds its own pages, signed in, to `look-check` through `measure-world.ts`**, and
+  each page's states are unit tests. Every page in every state is E0.12-T04-S01's.
+- **Every `measure.ts` and `look-check` run takes one lock**, so that stories measuring at once do
+  not skew one another's numbers.
