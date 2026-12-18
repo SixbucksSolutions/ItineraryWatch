@@ -58,6 +58,9 @@ function plantFillPadding(): void {
   const words = main?.lastElementChild?.querySelector("p");
   words?.style.setProperty("max-width", "none", "important");
   words?.style.setProperty("margin-right", "-1.25rem", "important");
+  // Every line but the last then ends at the words' right edge, inside the padding.
+  words?.style.setProperty("text-align", "justify", "important");
+  words?.style.setProperty("text-wrap", "wrap", "important");
 }
 
 export const rule = ruleOf<readonly IntoPadding[]>({

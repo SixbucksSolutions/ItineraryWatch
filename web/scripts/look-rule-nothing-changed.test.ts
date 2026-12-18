@@ -25,7 +25,7 @@ describe("nothing-changed", () => {
     ]);
   });
 
-  it("has its own fault", () => {
-    expect(Object.keys(rule.plants)).toEqual(["nothing-changed"]);
+  it("has its own faults", () => {
+    expect(Object.keys(rule.plants)).toEqual(["nothing-changed", "nothing-doubted"]);
   });
 });

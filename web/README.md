@@ -22,7 +22,7 @@ check](#the-look-check)).
 
 | Path | Page | Component | Made by |
 | --- | --- | --- | --- |
-| `/` | `home` | `src/pages/Home.svelte`: signed out, what ItineraryWatch is and "Sign in"; signed in, the caller's watches | E0.8-T01-S01, E0.8-T02-S01 |
+| `/` | `home` | `src/pages/Home.svelte`: signed out, what ItineraryWatch is, an example of a change, how it works and "Sign in"; signed in, the caller's watches, each with its news of the last 7 days or its latest check, drawn whole once every watch's sailings are read (D259) | E0.8-T01-S01, E0.8-T02-S01, E0.12-T03-S01 |
 | `/settings` | `settings` | `src/pages/Settings.svelte`: the caller's time zone | E0.8-T02-S01 |
 | `/privacy` | `privacy` | `src/pages/Privacy.svelte`: the instance's privacy policy, signed in or out, and the privacy policy of its Google OAuth app (D120 10) | E0.8-T02-S02 |
 | `/watches/new` | `watchNew` | `src/pages/WatchForm.svelte`: a new watch's form, a title and one search URL a line | E0.8-T03-S01 |
@@ -30,7 +30,7 @@ check](#the-look-check)).
 | `/watches/{id}/change` | `watchChange` | `src/pages/WatchForm.svelte`: the form, filled in from the watch | E0.8-T03-S01 |
 | `/sailings/{id}` | `sailing` | `src/pages/Sailing.svelte`: a sailing's versions, newest first, and the caller's searches that listed it; a 404 is `NotFound.svelte` itself | E0.8-T03-S02, E0.8-T06-S01 |
 | `/admin` | `admin` | `src/pages/Admin.svelte`: for an admin, every search the instance checks, failing first, each line's use today with its pause switch, and the reminder setting; to anyone else, `NotFound.svelte` itself | E0.9-T03-S01 |
-| Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page | E0.8-T01-S01 |
+| Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page, with a way back to the caller's watches or to the home page, as the session gives it | E0.8-T01-S01, E0.12-T03-S01 |
 
 - **Every page MUST link to `/privacy`**, from the footer in `src/App.svelte`, signed in or out:
   Google asks that an OAuth app's privacy policy be prominent in its interface (E0.8-T02-S02).
@@ -54,7 +54,7 @@ check](#the-look-check)).
 | `src/api.ts` | The API's client: a fresh token before each call, and every failure mapped to words |
 | `src/session.ts` | The page load's session: Clerk loaded, then `POST /login` when a user is signed in |
 | `src/context.ts` | What every page is given, the sign-in and sign-out every page offers, and the header's state and links |
-| `src/home.ts`, `src/settings.ts` | The state of `/` and of `/settings` |
+| `src/home.ts`, `src/settings.ts`, `src/not-found.ts` | The state of `/`, of `/settings` and of "Not found" |
 | `src/watch-api.ts` | The client's watch routes and `GET /sailings?watch={id}`, the supported lines and their names, and the readers that check each answer's shape |
 | `src/checks-facts.ts` | The readers of the checks' two facts, `lastCheckDay` and `checksStopped`, and of a day and a list of days, which `src/api.ts` and `src/watch-api.ts` use (E0.12-T02-S03, D247) |
 | `src/watch-form.ts`, `src/watch-page.ts` | The state of the watch's form, new or changed, and of a watch's page |
@@ -268,7 +268,15 @@ so nothing in it is drawn twice.
 standing alone as a 48px target; `.panel` and `.panel.news`, which reach past the column by their
 own padding; a fold, `details` with its `summary`; `.tag`, `.tag.old` and `.tag.plain`, the marks;
 `.note`, `.note.good`, `.note.calm` and `.note.bad`, the messages; `.head`, `.part` and `.stack`,
-a page's layout; `.soft`, `.small`, `.lead`, `.figures` and `.hidden-text`. `src/Icon.svelte` draws
+a page's layout; `.soft`, `.small`, `.lead`, `.figures` and `.hidden-text`. E0.12-T03-S01 added,
+in its own block of `app.css`: `.rows`, a list whose whole row is one link (`.over`), parted by
+hairlines, with its `.name` and `.facts`, and `.rows.watches`; `.changes` and `.wasnow`, a change's
+Was and Now; `.times` and `.chunk`, labelled times that never break inside; `.wd`, a weekday with
+its date; `time`, a date; `.steps`, numbered steps; `.hero`; `.head.split` with `.tight`, a heading
+beside its button; `.note.stopped`, the checks-stopped message; and `.bones` and `.bone`, the
+loading shapes, in a `.waiting` element. **A page that waits for its session or its data MUST hold
+a `.pending` element meanwhile**: the footer is not drawn while it does, so that nothing drawn
+moves when the page arrives. `src/Icon.svelte` draws
 an icon of `src/icons.ts` in the text's color, hidden from a screen reader.
 
 **A page T03 has not rebuilt is drawn unstyled but sound**: its elements carry no class, so they
@@ -317,11 +325,16 @@ across lines; every line starting with a capital; one `h1`; the header's links a
 page's session gives them; the wordmark, the footer's link and the header's last item on the
 column's edges; the skip link shown when it has the focus; and no breach
 of the Content Security Policy and no error thrown. It measures at 390 pixels, 390 at 200% text,
-1280 and 2560. **The mock's rules for pieces that no page draws yet are not ported**: a date, a
-time or a `.nb` chunk whole where its line could hold it; each class's size at a wide width (a
-tag, a lead, a heading, a button, a label); a panel's reach and the text inside its padding; a
-button that nearly meets the column's edge; a `select`'s text cut off; "Nothing changed" with its
-date; a day's heading on one line; the first "Now" on a phone's first screen; and the acting bar.
+1280 and 2560. **A link inside a sentence of body text is exempt from the target's size alone**
+(D256, WCAG 2.5.5's exception), on every page by one rule and never by a page's flag: a link drawn
+inline, with another word of its block on one of its lines (`inSentence`). A link that stands
+alone, a button and a field are never exempt, and the `lone-link` fault shows that one under 48px
+is still found. **E0.12-T03-S01 ported the mock's `column-edges`, `date-whole`, `fill-padding`,
+`fill-reach`, `nothing-changed` and `type-scale` rules** (below). **The mock's rules for pieces
+that no page draws yet are not ported**: a button that nearly meets the column's edge; a `select`'s
+text cut off; a day's heading on one line; the first "Now" on a phone's first screen; and the
+acting bar. "Nothing changed" is doubted on a
+page that holds `.note.stopped`, or beside a `.failed-check` line in the same row's `.facts`.
 
 **It runs on the agentspace host only, never in CI** (the epic), from `web/`, after the build:
 
@@ -354,11 +367,11 @@ npm run look-check
   inside a sentence and the privacy policy's long addresses at 200% text, the latter in CSS and
   never by changing the policy's words (D250).
 - **`--plant <fault>` plants one fault of a kind in every page before it is measured** (contrast,
-  size, body, link, control, covered, overflow, broken, capital, h1, edge, skip, csp, and, in the
-  signed-in header, nav-link and nav-edge; `scripts/look-plant.ts`), `--page <path>` checks one
-  path, and `--session signed-in` or `--session signed-out` one session; a registered rule's own
-  faults are planted by their names too. **A pass MUST NOT be
-  believed until each kind has been seen to fail.**
+  size, body, link, control, covered, overflow, broken, capital, h1, edge, skip, csp, lone-link,
+  and, in the signed-in header, nav-link and nav-edge; `scripts/look-plant.ts`), `--page <path>`
+  checks one path, and `--session signed-in` or `--session signed-out` one session; a registered
+  rule's own faults are planted by their names too. **A pass MUST NOT be believed until each kind
+  has been seen to fail.**
 - **It exits 1 on any finding, and 0 when there is none.**
 
 **T03 grows the check in modules of their own** (D257), so that stories running at once add their

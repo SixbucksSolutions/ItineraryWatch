@@ -4,7 +4,7 @@ import type { PageSpec } from "./look.ts";
 import { type Edge, judge, rule } from "./look-rule-column-edges.ts";
 
 const PAGE: PageSpec = { path: "/", signedIn: true, nav: [], rebuilt: true };
-const ON: Edge = { what: "h1.", side: "left", at: 56, want: 56, wide: false };
+const ON: Edge = { what: "h1", side: "left", at: 56, want: 56, wide: false };
 
 describe("column-edges", () => {
   it("passes edges on the column, within 0.6px", () => {
@@ -13,7 +13,7 @@ describe("column-edges", () => {
 
   it("finds an edge off the column by more than 0.6px, at any size", () => {
     expect(judge([{ ...ON, at: 62 }], PAGE, { width: 390, zoom: 2 })).toEqual([
-      "h1.'s left edge is 6.0px off the column's",
+      "h1's left edge is 6.0px off the column's",
     ]);
   });
 

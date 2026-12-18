@@ -51,9 +51,19 @@ function plantNothingChanged(): void {
   document.querySelector("main")?.insertAdjacentHTML("beforeend", "<p>Nothing changed.</p>");
 }
 
+/** "Nothing changed", with its day, beside a check that failed. Runs in the page: self-contained. */
+function plantNothingDoubted(): void {
+  document
+    .querySelector("main")
+    ?.insertAdjacentHTML(
+      "beforeend",
+      '<p class="facts"><span class="failed-check">A check failed.</span><span>Nothing changed on 2028-12-01.</span></p>',
+    );
+}
+
 export const rule = ruleOf<readonly Said[]>({
   name: "nothing-changed",
   measure,
   judge,
-  plants: { "nothing-changed": plantNothingChanged },
+  plants: { "nothing-changed": plantNothingChanged, "nothing-doubted": plantNothingDoubted },
 });

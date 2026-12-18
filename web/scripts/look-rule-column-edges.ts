@@ -46,7 +46,7 @@ function measure(): readonly Edge[] {
     wide: boolean,
   ): void => {
     if (element.getClientRects().length > 0 && element.closest("[hidden], .hidden-text") === null) {
-      const what = `${element.tagName.toLowerCase()}.${element.getAttribute("class") ?? ""}`;
+      const what = [element.tagName.toLowerCase(), ...element.classList].join(".");
       edges.push({ what, side, at: element.getBoundingClientRect()[side], want, wide });
     }
   };
