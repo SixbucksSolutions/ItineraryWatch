@@ -3,7 +3,7 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 > **Written 2026-11-29 by ItineraryWatch's first architect on the host, and kept up to date by each
-> architect since; last on 2026-12-17 at about 10:15pm EST, when v0.12's T02 was
+> architect since; last on 2026-12-18 at about 4:00pm EST, when v0.12's T03 was
 > done.** One architect session works a full day (D64), and Terry runs
 > `/clear` on it between epics (D65), so this file is how the architect starts each epic, in the
 > same session or a new one. It assumes you have read [AGENTS.md](../AGENTS.md). Where this file
@@ -12,23 +12,17 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ## Start here
 
-**First, if you are an architect session started after 2:30pm EST on 2026-12-18**: T03 stopped
-mid-turn when Terry's monthly spend limit was reached (its weekly limit resets 2026-12-22 at 10am
-EST). Nothing of T03 is lost: each story's work is on its branch or in its worktree, and its dev
-lead, "ItineraryWatch v0.12 T03 dev lead (EC2)", `local_78e05f5a-3267-40f2-8fee-7505e2bce001`, and
-its subagents resume by message once Terry raises the limit or it resets.
+**First, if you are an architect session started or cleared after 4:00pm EST on 2026-12-18**, do
+this before anything below, which is history:
 
-1. **S04, card #132, PR #140**: green at `6b4440f`; the architect set it to merge once no deploy
-   runs. If it has not merged, merge it, watch its deploy, and have the keeper move #132.
-2. **S01 (#129), branch `t03/s01`**: review fixes, D262's 10-second bound and the shared `svh`
-   loading rule (D265) in progress. **S02 (#130), `t03/s02`**: review fixes and the "Saved" note
-   (D263) in progress; it ships as D259 built it, citing D266. **S03 (#131), `t03/s03`**: built,
-   review unfinished. **S05 (#133), `t03/s05`**: the sticky note (D264) in progress, then S04 and
-   S01 merged in, one `measure.ts` run, and the privacy policy's date set to its merge day.
-3. **Decided since T03 began**: D257 to D266. **D266 adds an API change to T04**: the watch's
-   sailings carry each recent change, so a watch's page reads no history.
-4. **`v0.12-T03`'s cap is 7 hours** (D261), from 9:39am EST. The keeper holds T03's `m` lease to
-   9:34pm EST on 2026-12-18, and SHOULD ask Terry whether to release it while T03 waits.
+1. **T03 is done** (D267): all five stories merged and deployed, D256 to D266 their calls. **Its dev
+   lead and the `v0.12-T03` milestone wait on Terry's word to archive and stop them**; when he gives
+   it, archive "ItineraryWatch v0.12 T03 dev lead (EC2)",
+   `local_78e05f5a-3267-40f2-8fee-7505e2bce001`, take `v0.12-T03` out of `scripts/milestones.json`,
+   push, and tell the keeper to send `stop` and settle T03's `m` lease.
+2. **T04 is next, and starts only when Terry says so.** Its brief MUST carry D266: `GET
+   /sailings?watch=` carries each recently changed sailing's was and now, so that a watch's page
+   reads no history, with its cost in reads stated.
 
 **First, if you are an architect session started or cleared after 10:15pm EST on 2026-12-17**, do
 this before anything below, which is history:

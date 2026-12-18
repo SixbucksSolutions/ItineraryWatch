@@ -5617,3 +5617,20 @@ a preflight and a `GET`.
 - **It is built in T04**, as an API change and the web app's use of it, measured against the
   targets. E0.12-T03-S02 ships as D259 built it until then. The architect writes it into T04's brief
   and the epic, and says its cost in reads.
+
+## D267: v0.12's T03 is done
+
+**The architect, 2026-12-18.** T03 finished at 3:55pm EST, inside its 7-hour cap (D261), with a
+stop of about 15 minutes when Terry's spend limit was reached.
+
+- **All five stories are merged and deployed**, each deploy green and its pages checked live: S04
+  as PR #140 (f726586), S02 as #141 (a833850), S03 as #142 (caa6c50), S01 as #144 (1f62c5f) and S05
+  as #143 (c8faad3), their calls D256 to D266. Cards #129 to #133 go to Ready For Review.
+- **Every page is drawn in the design**, and the look check finds nothing on any of them, signed in
+  or out, acting or not.
+- **On the measuring tool, no page shifts (CLS 0) and no page replaces its text**, in every cell.
+  Every load meets its target but one: a watch's page reached from home takes about 1.12s against
+  1.0s (D263), which T04 fixes by D266.
+- **The privacy policy is live in D258's approved words**, effective 2026-12-18.
+- **The dev lead's stories left no worktree, local branch, scratch or lock file on the host.** Its
+  own worktree remains until it is archived.
