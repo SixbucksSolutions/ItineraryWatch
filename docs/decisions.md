@@ -5552,3 +5552,21 @@ Terry MAY overrule any of them.
   "Sign in to change this watch." under the kept heading (D260), the error for a title holding a
   control character, the news heading kept while checks have stopped, and a signed-out or failed
   watch page's heading in place of its title, which is never known then.
+
+## D264: Acting as another user, in the web app
+
+**The architect, 2026-12-18**, on E0.12-T03-S05's calls (card #133). Terry MAY overrule them.
+
+- **When a 404 ends acting, the next page drawn says so once**, from a one-shot flag in
+  `sessionStorage`: "You are no longer acting as `<address>`. ItineraryWatch could not find them as
+  someone you can act as." The words cover the person being removed and their being made an admin.
+- **While acting, the session reads `GET /users/{acted}` at once with `POST /login`**, so acting
+  adds no round trip. A login that is not an admin's, or an acted read that answers 404, ends
+  acting, and the admin gets their own session. Any other failure of that read keeps acting and
+  draws the failed page, whose "Try again" retries it. A visit whose Clerk session has gone ends
+  acting, as signing out does (D238).
+- **The bar is drawn at once from `sessionStorage`**, so it never moves the page, and is removed if
+  the session ends acting; its Stop is the epic's 56px control.
+- **`look-check` gives an acting page its state** before it loads, through the Chrome DevTools
+  Protocol, on the app's own origin only, for tests alone. The measuring tool's `/admin` lists
+  nobody to act as; the acting checks use their own made-up people.
