@@ -85,19 +85,29 @@ describe("kindOn", () => {
 });
 
 describe("linesOn", () => {
-  it("gives the API's words of the version in effect on the day", () => {
+  it("gives the API's words of the version the day's check read", () => {
     expect(linesOn("changed", "2028-11-30", HISTORY)).toStrictEqual([
       "The second change.",
       "And its other part.",
     ]);
-    expect(linesOn("changed", "2028-11-28", HISTORY)).toStrictEqual(["The first change."]);
+    expect(linesOn("changed", "2028-11-27", HISTORY, "2028-11-30")).toStrictEqual([
+      "The first change.",
+    ]);
+  });
+
+  it("matches a check read after midnight UTC to its change day, not the day it was read", () => {
+    expect(linesOn("changed", "2028-11-26", HISTORY, "2028-11-30")).toStrictEqual([
+      "The first change.",
+    ]);
+    expect(linesOn("changed", "2028-11-28", HISTORY, "2028-11-30")).toStrictEqual([]);
   });
 
   it("gives a new sailing's itinerary, and nothing for a removal or with no history", () => {
     expect(linesOn("new", "2028-11-25", HISTORY)).toStrictEqual(["7 Night Made Up."]);
     expect(linesOn("gone", "2028-11-30", HISTORY)).toStrictEqual([]);
     expect(linesOn("changed", "2028-11-30")).toStrictEqual([]);
-    expect(linesOn("changed", "2028-11-03", HISTORY)).toStrictEqual([]);
+    expect(linesOn("changed", "2028-11-03", HISTORY, "2028-11-27")).toStrictEqual([]);
+    expect(linesOn("new", "2028-12-01", HISTORY)).toStrictEqual(["8 Night Made Up."]);
   });
 });
 

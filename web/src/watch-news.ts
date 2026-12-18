@@ -69,15 +69,37 @@ function dayOfInstant(iso: string): string {
 }
 
 /**
- * The history's version in effect on `day`: the newest first read that day or before, else its
- * first.
+ * The history's version that `day`'s check read: the first one first read on `day` or after, and
+ * before `next`, the sailing's next change day, if it has one. A change day is the check's day
+ * (crates/README), and a check for a day can be read after midnight UTC, on the day after, so the
+ * version's own day can be later than its change day's. Versions carry no check day to match on.
  */
+function versionRead(
+  history: SailingHistory,
+  day: string,
+  next: string | undefined,
+): SailingHistory["versions"][number] | undefined {
+  return history.versions.find((version) => {
+    const read = dayOfInstant(version.firstRead);
+    return read >= day && (next === undefined || read < next);
+  });
+}
+
+/** The history's version in effect on `day`: the newest first read that day or before, else its first. */
 function versionOn(
   history: SailingHistory,
   day: string,
 ): SailingHistory["versions"][number] | undefined {
   const before = history.versions.filter((version) => dayOfInstant(version.firstRead) <= day);
   return before.at(-1) ?? history.versions[0];
+}
+
+/** The change day of `days` that follows `day`, if there is one. */
+function nextDay(days: readonly string[], day: string): string | undefined {
+  return days
+    .filter((other) => other > day)
+    .toSorted()
+    .at(0);
 }
 
 /**
@@ -99,20 +121,27 @@ export function kindOn(sailing: ListedSailing, day: string, history?: SailingHis
   return relisted === true ? "new" : "changed";
 }
 
-/** The words of `kind`'s change on `day`, from `history`; none without it, or for a removal. */
-export function linesOn(kind: NewsKind, day: string, history?: SailingHistory): readonly string[] {
+/**
+ * The words of `kind`'s change on `day`, from `history`; none without it, or for a removal. `next`
+ * is the sailing's next change day after `day`, if it has one: the version `day`'s check read is
+ * first read before it. A new sailing with no version read then is drawn with the version in effect.
+ */
+export function linesOn(
+  kind: NewsKind,
+  day: string,
+  history?: SailingHistory,
+  next?: string,
+): readonly string[] {
   if (history === undefined || kind === "gone") {
     return [];
   }
-  const version = versionOn(history, day);
-  if (version === undefined) {
-    return [];
-  }
+  const read = versionRead(history, day, next);
   if (kind === "new") {
-    const title = version.sailing.itinerary.title.trim();
+    const version = read ?? versionOn(history, day);
+    const title = version?.sailing.itinerary.title.trim() ?? "";
     return title === "" ? [] : [/[.!?]$/u.test(title) ? title : `${title}.`];
   }
-  return version.number > 1 ? version.changes : [];
+  return read !== undefined && read.number > 1 ? read.changes : [];
 }
 
 /** A sailing's key: its id, or its line, ship and date for one with none. */
@@ -216,7 +245,7 @@ export function newsDays(
         return rowOf(sailing, `news-${String(group)}-${String(index)}`, {
           tag: { kind, words: words(KIND_WORDS[kind]) },
           soft: null,
-          lines: linesOn(kind, day, history),
+          lines: linesOn(kind, day, history, nextDay(sailing.changeDays, day)),
         });
       }),
   }));
