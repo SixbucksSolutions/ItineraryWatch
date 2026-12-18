@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { adminLinesOf, adminSearchesOf, adminSettingsOf } from "../src/admin-api.ts";
+import { adminLinesOf, adminSearchesOf, adminSettingsOf, adminUsersOf } from "../src/admin-api.ts";
 import { userOf, watchesOf } from "../src/api.ts";
 import { sailingOfId } from "../src/sailing-history.ts";
 import { isUuidV4 } from "../src/uuid.ts";
@@ -100,6 +100,7 @@ describe("the API's fakes, read by the app's own readers", () => {
       reminderDays: 7,
       pausedLines: [],
     });
+    expect(adminUsersOf(body(apiAnswer(request("GET", "/admin/users"))))).toEqual([]);
   });
 
   it("answers a preflight on any path with a 204 and the API's CORS headers, and no token", () => {

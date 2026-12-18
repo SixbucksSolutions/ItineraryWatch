@@ -48,5 +48,7 @@ export const PAGES: readonly PageSpec[] = [
   admin("/settings", true),
   admin("/admin", true),
 
-  // E0.12-T03-S05: acting as another user.
+  // E0.12-T03-S05: acting as another user. `/admin`, S04's above, draws "Act as someone else"
+  // from `look-fixture-acting.ts`. The pages drawn while acting are `look-acting.ts`'
+  // `ACTING_PAGES`, until the runner sets the tab's `sessionStorage` before a page loads.
 ];
