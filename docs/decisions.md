@@ -5197,3 +5197,17 @@ token's last test (D224, D243).
   which Cloudflare's own page says it cannot. A new instance's token keeps Workers Admin.
 - **`web/README.md`'s "What those runs do not show" is out of date**; E0.12-T02-S02, which already
   changes that file's neighbours, MUST bring it up to date and cite this record.
+
+## D245: v0.12's T01 is done; its milestone comes out
+
+**The architect, 2026-12-17**, on Terry's "Archive it". **E0.12-T01-S01 (card #123) is merged and
+deployed**: PR #133, 9fd5d53, its deploy the live token's last test (D244).
+
+- **It ran from 5:53pm to about 6:35pm EST**, with the dev lead's subagents as the plan named them.
+  Its first push missed one `infra` test that pins `web.yml`, found by CI and fixed in the same PR.
+- **The dev lead is archived**, and its worktree and its branch, here and on GitHub, are removed:
+  PR #133 was merged, and the worktree's own branch was an ancestor of `main`. **The host holds only
+  `main` again** (D235).
+- **The `v0.12-T01` milestone comes out of `scripts/milestones.json`**, before the keeper stops it,
+  and T01's plan lease is released. **The `v0.12` milestone runs on.** T02 starts only when Terry
+  says so.
