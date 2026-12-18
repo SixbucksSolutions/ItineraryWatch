@@ -5454,3 +5454,12 @@ MAY overrule it. T03's dev lead started at 9:39am EST and was checked at Opus 5.
   each page's states are unit tests. Every page in every state is E0.12-T04-S01's.
 - **Every `measure.ts` and `look-check` run takes one lock**, so that stories measuring at once do
   not skew one another's numbers.
+
+## D258: Terry approves the privacy policy's words for acting as another user
+
+**Terry, 2026-12-18: "Approve as written"**, of the words in `docs/briefs/v0.12-T03.md` under "The
+privacy policy's new words". It is the epic's "What Terry provides" for E0.12-T03-S05.
+
+- **E0.12-T03-S05 MUST put them in exactly as approved**, with the policy's effective date set to
+  the day its PR merges. Any change to them needs Terry's approval again.
+- **S05 still follows S04** (the epic's merge order).
