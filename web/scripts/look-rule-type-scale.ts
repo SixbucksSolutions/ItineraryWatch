@@ -7,7 +7,9 @@
 //   2560, twice 20 at 200% text on a phone).
 // - **From 60rem of room, each class MUST be its own size, in the same unit**: a tag and an
 //   address 19px, a lead 26px, an `h2` (but a row's name) 30px, a button 22px, and an `h3`, a
-//   day's place, a sailing row's name and a field's label 24px.
+//   day's place, a sailing row's name and a field's label 24px. An address inside a sentence,
+//   `.address.inline` (the privacy policy's, E0.12-T03-S04), keeps the sentence's size and is not
+//   held to an address's.
 import { bodyOf, type PageSpec, type Size } from "./look.ts";
 import { ruleOf } from "./look-rule.ts";
 
@@ -18,7 +20,7 @@ export const GROUPS: readonly { readonly selector: string; readonly wide: number
       "main, footer, .site, main p.soft:not(.lead, .day .date), .facts > span:not(.tag, .leaves)",
     wide: 22,
   },
-  { selector: ".app .tag, .app .address", wide: 19 },
+  { selector: ".app .tag, .app .address:not(.inline)", wide: 19 },
   { selector: ".app .lead", wide: 26 },
   { selector: ".app h2:not(.name)", wide: 30 },
   { selector: ".app .button", wide: 22 },
@@ -37,7 +39,7 @@ function measure(): readonly Sized[] {
   // `GROUPS`' selectors, in its order: the page cannot read the module.
   const selectors = [
     "main, footer, .site, main p.soft:not(.lead, .day .date), .facts > span:not(.tag, .leaves)",
-    ".app .tag, .app .address",
+    ".app .tag, .app .address:not(.inline)",
     ".app .lead",
     ".app h2:not(.name)",
     ".app .button",
