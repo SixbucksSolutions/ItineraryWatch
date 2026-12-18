@@ -1,8 +1,10 @@
 {
-  // The build's scripts run on Node, so they see Node's types and not the browser's.
+  // The build's scripts run on Node, so they see Node's types. The look check's measuring and its
+  // planted faults run in the page (look-measure.ts, look-check.ts' `plant`), so the browser's
+  // types are here too; no other script touches the page.
   "extends": "../tsconfig.json",
   "compilerOptions": {
-    "lib": ["es2024"],
+    "lib": ["es2024", "dom", "dom.iterable"],
     "types": ["node"]
   },
   "include": ["*.ts"]

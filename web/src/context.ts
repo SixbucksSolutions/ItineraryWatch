@@ -64,18 +64,54 @@ export function intlZone(): string | undefined {
   return typeof zone === "string" && zone !== "" ? zone : undefined;
 }
 
-/** The header's state: whether to offer signing out, and the last failure, in words. */
+/** A link in the header's navigation, and whether it is the page shown. */
+export interface NavLink {
+  readonly href: string;
+  readonly text: string;
+  /** `"page"` on the link to the page shown, for `aria-current`, and `undefined` on the others. */
+  readonly current: "page" | undefined;
+}
+
+/**
+ * The header's links for a signed-in user on `pathname` (E0.12-T02-S02, the mock): "Your watches"
+ * and "Settings", and "Admin" for an admin alone, as `/` showed it before (E0.9-T03-S01). The link
+ * to the page shown is marked as the current one.
+ */
+export function navLinks(pathname: string, admin: boolean): readonly NavLink[] {
+  const link = (href: string, text: string): NavLink => ({
+    href,
+    text,
+    current: href === pathname ? "page" : undefined,
+  });
+  const links = [link("/", "Your watches"), link("/settings", "Settings")];
+  return admin ? [...links, link("/admin", "Admin")] : links;
+}
+
+/** The header's state: its links, whether to offer signing out, and the last failure, in words. */
 export interface HeaderView {
   readonly signedIn: boolean;
+  readonly links: readonly NavLink[];
   readonly error: string | null;
 }
 
-/** The header's state for `session`. */
-export function headerOf(session: Session): HeaderView {
-  return { signedIn: session.kind === "signedIn" || session.kind === "failed", error: null };
+/** The header before the session is known: the wordmark alone, so that nothing is drawn twice. */
+export const HEADER_LOADING: HeaderView = { signedIn: false, links: [], error: null };
+
+/** The header's state for `session` on `pathname`. */
+export function headerOf(session: Session, pathname: string): HeaderView {
+  if (session.kind === "signedIn") {
+    return { signedIn: true, links: navLinks(pathname, session.user.admin), error: null };
+  }
+  if (session.kind === "failed") {
+    return { signedIn: true, links: navLinks(pathname, false), error: null };
+  }
+  return HEADER_LOADING;
 }
 
-/** The header: offers signing out once a user is signed in, whether or not their login worked. */
+/**
+ * The header: its links, and signing out, once a user is signed in, whether or not their login
+ * worked; "Admin" only once the login said the user is an admin.
+ */
 export class Header {
   readonly #context: Context;
   readonly #show: (view: HeaderView) => void;
@@ -87,14 +123,14 @@ export class Header {
 
   /** Shows the header for the session, once it is known. */
   public async start(): Promise<void> {
-    this.#show(headerOf(await this.#context.session()));
+    this.#show(headerOf(await this.#context.session(), this.#context.pathname));
   }
 
   /** Signs out; shows the failure, if any. */
   public readonly signOut = async (): Promise<void> => {
     const error = await signOut(this.#context);
     if (error !== null) {
-      this.#show({ signedIn: true, error });
+      this.#show({ ...headerOf(await this.#context.session(), this.#context.pathname), error });
     }
   };
 }

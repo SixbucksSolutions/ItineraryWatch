@@ -13,7 +13,10 @@ page. E0.8-T03-S01 added the watch pages: a new watch, a watch, and its change (
 pages](#the-watch-pages)). E0.8-T03-S02 added a sailing's history page, and E0.8-T06-S01 moved it to
 `/sailings/{id}`, the sailing's UUIDv4 (D140) ([A sailing's history](#a-sailings-history)).
 E0.9-T03-S01 added `/admin`, which an admin uses to see and run the instance, and which is the one
-"Not found" page to anyone else ([The admin page](#the-admin-page)).
+"Not found" page to anyone else ([The admin page](#the-admin-page)). E0.12-T02-S02 added the
+design system: the mock's look in one stylesheet, Inter served by the app, and the shell every page
+is drawn in ([The design system](#the-design-system)), with the check that measures it ([The look
+check](#the-look-check)).
 
 ## Its pages
 
@@ -40,7 +43,8 @@ E0.9-T03-S01 added `/admin`, which an admin uses to see and run the instance, an
 | Path | Holds |
 | --- | --- |
 | `package.json`, `package-lock.json` | The web app's own dependencies, each pinned to an exact version (D77), and its npm scripts. The root `package.json` holds the Markdown checks only |
-| `index.html` | The one HTML page, which Vite builds with the hashed script and stylesheet |
+| `index.html` | The one HTML page, which Vite builds with the hashed script and stylesheet, and which preloads the font |
+| `public/fonts/` | Inter's variable font, named by its hash, and its licence, which Vite copies into `dist/fonts/` as they are ([The font](#the-font)) |
 | `src/main.ts` | The entry: it starts loading Clerk and the session, asks the router for the address's page and mounts it |
 | `src/router.ts` | The router: a path to the name of its page |
 | `src/pages.ts` | Each page's name to its Svelte component |
@@ -49,7 +53,7 @@ E0.9-T03-S01 added `/admin`, which an admin uses to see and run the instance, an
 | `src/auth.ts` | The sign-in, `Auth`, behind a small interface over Clerk's package: whether a user is signed in, the session's token, sign-in and sign-out |
 | `src/api.ts` | The API's client: a fresh token before each call, and every failure mapped to words |
 | `src/session.ts` | The page load's session: Clerk loaded, then `POST /login` when a user is signed in |
-| `src/context.ts` | What every page is given, the sign-in and sign-out every page offers, and the header's state |
+| `src/context.ts` | What every page is given, the sign-in and sign-out every page offers, and the header's state and links |
 | `src/home.ts`, `src/settings.ts` | The state of `/` and of `/settings` |
 | `src/watch-api.ts` | The client's watch routes and `GET /sailings?watch={id}`, the supported lines and their names, and the readers that check each answer's shape |
 | `src/watch-form.ts`, `src/watch-page.ts` | The state of the watch's form, new or changed, and of a watch's page |
@@ -61,14 +65,17 @@ E0.9-T03-S01 added `/admin`, which an admin uses to see and run the instance, an
 | `src/time.ts` | The dates and times a person reads (D67, D120 6) |
 | `src/testing.ts`, `src/fake-clerk.ts` | The tests' fakes: a `fetch` that records each request, and a Clerk whose every token is new |
 | `src/admin-fixtures.ts` | The admin routes' answers, made up, for the admin page's tests |
-| `src/headers.ts` | Cloudflare's `_headers` file: the cache rules and the security headers |
-| `src/App.svelte`, `src/pages/*.svelte` | The components: markup and wiring only |
+| `src/headers.ts` | Cloudflare's `_headers` file: the cache rules and the security headers, and the check of a font's name against its hash |
+| `src/tokens.ts` | The design's color tokens, read from `app.css`, the pairs they are drawn in, and WCAG's contrast ratio ([The design system](#the-design-system)) |
+| `src/icons.ts`, `src/Icon.svelte` | The design's icons, and the component that draws one |
+| `src/App.svelte`, `src/pages/*.svelte` | The components: markup and wiring only. `App.svelte` is the shell: the skip link, the header and the footer |
 | `src/svelte-ambient.d.ts` | The `*.svelte` module's type for plain `tsc` and oxlint's type-aware rules, since svelte-check 4.8.1 removes Svelte's own from `node_modules` on every run; `tsconfig.svelte.json` leaves it out |
-| `src/app.css` | The one stylesheet |
+| `src/app.css` | The one stylesheet, which is the design system |
 | `src/*.test.ts` | Vitest's unit tests of the `.ts` modules |
-| `scripts/check-headers.ts` | The build's check that `dist/_headers` gives every hashed file its immutable rule |
+| `scripts/check-headers.ts` | The build's check that `dist/_headers` gives every hashed file and every font its immutable rule, and that each font's name carries its hash |
+| `scripts/look-check.ts`, `scripts/look.ts`, `scripts/look-measure.ts` | The look check, run on the host and not in CI: the runner, its rules, and its measuring in the page ([The look check](#the-look-check)) |
 | `scripts/deploy.ts`, `scripts/redact.ts` | `npm run deploy`: `wrangler deploy --config wrangler.generated.json`, each line it prints redacted, its exit status kept |
-| `scripts/*.test.ts`, `scripts/tsconfig.json` | The scripts' tests, and their type check, with Node's types |
+| `scripts/*.test.ts`, `scripts/tsconfig.json` | The scripts' tests, and their type check, with Node's types and the browser's, which the look check's measuring needs |
 | `vite.config.ts` | Vite's and Vitest's configuration, and the plugin that writes `_headers` |
 | `wrangler.jsonc` | The Worker's configuration, but for its one route |
 | `src/worker-config.ts` | Writes `wrangler.generated.json`, not committed: `wrangler.jsonc` with the instance's domain as its one route and its `webWorkerName` as the Worker's name |
@@ -106,7 +113,7 @@ a finding in any of them MUST fail it (D30).
 | `npm run format:check` | Prettier, with its Svelte plugin, on every file but Markdown, the lockfile and the build |
 | `npm run test` | Vitest's unit tests, once |
 | `npm run build` | Vite's build, into `dist/` |
-| `npm run check:headers` | `node scripts/check-headers.ts`, run by Node's own type stripping: fails unless `dist/_headers` gives every file in `dist/assets/` its immutable rule |
+| `npm run check:headers` | `node scripts/check-headers.ts`, run by Node's own type stripping: fails unless `dist/_headers` gives every file in `dist/assets/` and every font in `dist/fonts/` its immutable rule, and each font's name starts with its own SHA-256 |
 | `npm run check:worker` | `wrangler deploy --dry-run --config wrangler.generated.json`: reads the configuration the build wrote and `dist/`, and stops before any call to Cloudflare's account |
 | `npm run check` | All of the above, in that order |
 
@@ -140,14 +147,17 @@ a finding in any of them MUST fail it (D30).
 - **`dist/index.html`**, the one page, which loads the hashed script and stylesheet.
 - **`dist/assets/`**, the hashed scripts and styles: Vite names each by its content's hash, so a
   changed file is a new name. No asset is inlined, and no source map is published.
+- **`dist/fonts/`**, copied as it is from `public/fonts/`: the font, which Vite does not rename, so
+  its own name carries its hash ([The font](#the-font)), and its licence.
 - **`dist/_headers`**, Cloudflare's headers file, written by `vite.config.ts` from the instance's
   values and the build's own file names (`src/headers.ts`, D120 8):
   - **Every response is `Cache-Control: no-cache`**, so a browser revalidates `index.html`, which
     the Worker also serves for every path it does not hold, on every load.
-  - **Each hashed file the build wrote is `public, max-age=31536000, immutable`**, in a rule of its
-    own. **A wildcard such as `/assets/*` MUST NOT be used**: the Worker answers a path it does not
-    hold, such as an old build's script, with `index.html`, which would then be cached for a year
-    under a name a later build MAY serve again.
+  - **Each hashed file the build wrote, and each font in `public/fonts/`, is `public,
+    max-age=31536000, immutable`**, in a rule of its own. **A wildcard such as `/assets/*` MUST
+    NOT be used**: the Worker answers a path it does not hold, such as an old build's script,
+    with `index.html`, which would then be cached for a year under a name a later build MAY serve
+    again.
   - **The Content Security Policy** allows the app's own scripts, styles, images and fonts only,
     connections to the API's origin and Clerk's Frontend API's origin, both from the instance's values,
     and workers from `blob:` URLs, with `default-src 'none'`, no inline script or style,
@@ -158,6 +168,123 @@ a finding in any of them MUST fail it (D30).
     `Cross-Origin-Resource-Policy` `same-origin`, a `Permissions-Policy` that refuses the camera,
     the microphone, the location, payment and USB, and `Strict-Transport-Security` for a year,
     without `includeSubDomains`, so that no other name in the zone is bound by it.
+
+## The design system
+
+**`src/app.css` is the mock's look, written again for the app** (E0.12-T02-S02, D208, D213): the
+mock in `/home/ubuntu/.cache/itinerarywatch-mock/final/` on the host is the reference, and its
+`notes.md` holds the specification. The epic's rules hold every page to it
+([docs/epics/v0.12.md](../docs/epics/v0.12.md), "Rules for every story").
+
+- **The tokens are custom properties on `:root`**, light, and dark under
+  `prefers-color-scheme: dark`, with the mock's values: the page and a quiet panel, ink and soft
+  ink, the link (also the focus ring), the text on a main button, the mark (a tag of news) and a
+  marked panel, bad, good, acting, and a field's edge, with a hairline's color and the link under
+  the pointer. **Yellow MUST mean "news from the last 7 days" and nothing else**, and the acting
+  color MUST be used for the acting bar alone.
+- **Every pair MUST keep WCAG AAA contrast in light and in dark**: 7:1 for text, 4.5:1 for large
+  text, and 3:1 for an edge or the focus ring. `src/tokens.test.ts` reads `app.css` itself, refuses
+  any pair in `src/tokens.ts`' `PAIRS` under its ratio, and checks each token against the mock's
+  table, with the lowest ratio the mock measured for each.
+- **The type is Inter, in rem, so the root's size is the design's scale**: the reader's own size up
+  to 2275 pixels of width, then growing with the window, `calc(100% + clamp(0px, 0.7031vw - 16px,
+  11.2px))`. Body text is 20px on a phone (small 18, lead 24, h3 22, h2 28, h1 32 and up), 22px
+  from 60rem of room (19, 26, 24, 30, and h1 up to 52), 24.75px at 2560 pixels, where nothing is
+  under 21px (D210), and 37px at 3840. The wide sizes are set on `.app`'s children by a container
+  query on `.app`, so that 200% text gets the narrow layout by itself.
+- **Space** is 4, 8, 12, 20, 32, 40, 64 and 112px; a phone's edge is 24px and a wide page's 56px.
+  **Radii** are 8px for a tag, 12px for a control and 20px for a panel. **A button or a field is
+  56px tall, and a link 48px.**
+- **Motion is only for a reader who has not asked for less** (`prefers-reduced-motion:
+  no-preference`): pages cross-fade in 220ms with CSS's own `@view-transition { navigation: auto }`
+  under a header that stays still (`view-transition-name: site`), a fold opens in 240ms, and
+  loading shapes wait 250ms. **Pages stay full page loads, and the app has no client-side router**
+  (the epic): a browser without cross-document view transitions changes page with no fade.
+
+**The shell is `src/App.svelte`**: the skip link to `main`, the header with the wordmark and, once a
+user is signed in, its links, "Your watches", "Settings" and, for an admin alone, "Admin", the link
+to the page shown marked `aria-current` (`src/context.ts`' `navLinks`), then the page, then the
+footer with the privacy policy's link. The header draws its links only once the session is known,
+so nothing in it is drawn twice.
+
+**The shared pieces are CSS classes**, each to be used by T03's pages and by none yet but the shell:
+`.button` (outlined), `.button.main` (filled) and `.button.danger` (removal); `.link`, a link
+standing alone as a 48px target; `.panel` and `.panel.news`, which reach past the column by their
+own padding; a fold, `details` with its `summary`; `.tag`, `.tag.old` and `.tag.plain`, the marks;
+`.note`, `.note.good`, `.note.calm` and `.note.bad`, the messages; `.head`, `.part` and `.stack`,
+a page's layout; `.soft`, `.small`, `.lead`, `.figures` and `.hidden-text`. `src/Icon.svelte` draws
+an icon of `src/icons.ts` in the text's color, hidden from a screen reader.
+
+**A page T03 has not rebuilt is drawn unstyled but sound**: its elements carry no class, so they
+get the type, the colors, the links, and the button's and field's look and size, and plain flow
+between them, and nothing of the layout.
+
+### The font
+
+**Inter 4.1's variable font, `web/InterVariable.woff2` of `Inter-4.1.zip`, from Inter's newest
+release on GitHub, [rsms/inter v4.1](https://github.com/rsms/inter/releases/tag/v4.1)** (published
+2024-11-16), is served from `public/fonts/` as `InterVariable-693b77d4f32ee9b8.woff2`, 352,240
+bytes, with the release's `LICENSE.txt`, the SIL Open Font License 1.1, beside it as
+`Inter-LICENSE.txt`.
+
+| File | SHA-256 |
+| --- | --- |
+| `InterVariable-693b77d4f32ee9b8.woff2` | `693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3` |
+| `Inter-LICENSE.txt` | `262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a` |
+
+- **It is served by the app itself** (D207): the Content Security Policy's `font-src 'self'` is
+  unchanged.
+- **It is preloaded by `index.html`** (`<link rel="preload" as="font" type="font/woff2"
+  crossorigin>`), and drawn with **`font-display: optional`**, so that a page is drawn once, in one
+  font: Inter when it is there in time, and the system's sans-serif when it is not, never swapped.
+- **It is cached for a year, immutable, like every hashed file, and its name is its hash**: the
+  first 16 hexadecimal digits of its SHA-256. Vite copies `public/` as it is and does not hash it,
+  so the name is given by hand, and `npm run check:headers` and `src/font.test.ts` refuse a font
+  whose name does not start its own SHA-256. A changed font is so a new name, as a changed script
+  is, and an old name is never served with other bytes. `no-cache` was not chosen: every page load
+  would then revalidate the font before using it, a round trip that `font-display: optional` could
+  lose, drawing the page in the system's font.
+- **A new version MUST be taken from Inter's own release**, its name, `index.html`'s preload,
+  `app.css`' `@font-face`, `src/font.test.ts`' hash and this section changed together.
+
+## The look check
+
+**`scripts/look-check.ts` measures the built app as the mock's `check.mjs` measured the mock**
+(E0.12-T02-S02), with the epic's thresholds (`scripts/look.ts`): WCAG AAA contrast for every text
+in light and in dark; the body text's size at each width, and nothing under 18px, or 21px at 2560
+pixels; a button or a field at least 56px tall and a link or a fold 48px, in proportion to the
+root's size, at least 47.5px wide, in one piece, and not covered; no overflow and no word broken
+across lines; every line starting with a capital; one `h1`; the wordmark, the footer's link and the
+header's last link on the column's edges; the skip link shown when it has the focus; and no breach
+of the Content Security Policy and no error thrown. It measures at 390 pixels, 390 at 200% text,
+1280 and 2560.
+
+**It runs on the agentspace host only, never in CI** (the epic), from `web/`, after the build:
+
+```bash
+ITINERARYWATCH_INSTANCE="$(< ../instance.example.json)" npm run build
+npm run look-check
+```
+
+- **It serves `dist/` with Vite's preview on `127.0.0.1`**, every response with the headers
+  `dist/_headers` gives every path, so the Content Security Policy is the one Cloudflare serves.
+- **The browser is the host's Chromium headless shell, revision 1259**, in `~/.cache/ms-playwright`,
+  driven by `playwright-core`, pinned to 1.66.0 (D77), the version that names that revision. It is
+  launched with the fonts and libraries the mock's tools unpacked in
+  `/home/ubuntu/.cache/itinerarywatch-mock/tools/`, read-only. No browser is downloaded, and
+  `playwright-core` has no install script.
+- **Every request to another origin is answered 503**, so nothing leaves the host. Clerk's package
+  then loads with no session, as when its Frontend API is down, and each page is drawn signed out:
+  **it checks the shell and today's signed-out pages**, eight paths. The signed-in pages need Clerk
+  and the API faked.
+- **A page T03 has not rebuilt** (`rebuilt: false` in its list) has its own targets and its own
+  broken words listed as not counted, since its markup decides both; the shell's always count, and
+  every other rule holds on every page. T03 MUST set `rebuilt` on each page it rebuilds.
+- **`--plant <fault>` plants one fault of a kind in every page before it is measured** (contrast,
+  size, body, link, control, covered, overflow, broken, capital, h1, edge, skip and csp), and
+  `--page <path>` checks one page. **A pass MUST NOT be believed until each kind has been seen to
+  fail.**
+- **It exits 1 on any finding, and 0 when there is none.**
 
 ## Signing in
 
@@ -485,15 +612,20 @@ not:**
   `assets-upload-session` call, with the manifest, **before it uploads anything**, and learns only
   from its answer whether any file is wanted; a refusal fails the deploy. This is from wrangler's
   code, read for this story, and from the runs; no agent ran wrangler.
-- **What those runs do not show.** The commit had been deployed already with the old token, and
-  both builds' logs (the 3:56pm and 4:36pm runs) list the same files, sizes and hashed names, so
-  most likely no file was sent with this token; the log does not say, since wrangler runs at
-  `warn`. **Whether a deploy with a changed web file passes with Editor is not shown until the
-  first one runs.** Nor is it shown that Editor can attach a custom domain that is not attached
-  yet, since the live site's was. **Editor cannot create a Worker**, as Cloudflare's page says
-  (below), so a new instance's token takes Workers, Admin, and so would the live site's if its
-  Worker were renamed or made again. If such a deploy is refused for a permission, D224's fallback
-  is to change the same token to Workers, Admin.
+- **Workers Editor was then seen to upload a changed web file** (D244). The two runs above had
+  most likely sent no file, since the commit had been deployed already with the old token and both
+  builds' logs (the 3:56pm and 4:36pm runs) list the same files, sizes and hashed names. **The
+  deploy of PR #133's merge (9fd5d53, E0.12-T01-S01), the live token's last test (D224, D243), was
+  green at 6:31pm EST on 2026-12-17**, run 50182422492, its web job's log ending "The web app was
+  deployed.", and the live site then served the new script that build made,
+  `assets/index-CL0pDTXP.js`, with its immutable cache rule. So Workers Editor is enough for the
+  live site's deploy, assets' upload included, **D224's fallback is not needed, and the token is
+  not changed.**
+- **What is still not shown** (D244): that Editor can attach a custom domain that is not attached
+  yet, since the live site's was, or create a Worker. **Editor cannot create a Worker**, as
+  Cloudflare's page says (below), so a new instance's token takes Workers, Admin, and so would the
+  live site's if its Worker were renamed or made again. If such a deploy is refused for a
+  permission, the same token is changed to Workers, Admin.
 
 Each permission in the table comes from these pages of Cloudflare's documentation, read on 2026-12-16:
 

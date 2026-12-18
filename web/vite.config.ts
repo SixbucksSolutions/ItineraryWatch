@@ -16,25 +16,36 @@
 // `wrangler.jsonc`, the instance's `domain`, the Worker's one route, and its `webWorkerName`, the
 // Worker's name (src/worker-config.ts), beside `wrangler.jsonc` and never into `dist/`. The name is
 // the deploy's: it is kept out of the bundle.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { type ConfigEnv, loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
-import { ASSETS_DIR, headersFile } from "./src/headers.ts";
+import { ASSETS_DIR, FONTS_DIR, fontPaths, headersFile } from "./src/headers.ts";
 import { appPart, type Instance, INSTANCE_VARIABLE, readInstance } from "./src/instance.ts";
 import { BASE_CONFIG, WORKER_CONFIG, workerConfig } from "./src/worker-config.ts";
 
-/** Writes Cloudflare's `_headers` into the build output. */
+/**
+ * Writes Cloudflare's `_headers` into the build output, with a rule for each hashed file the build
+ * wrote and for each font `public/` holds, which Vite copies as it is (src/headers.ts).
+ */
 function cloudflareHeaders(instance: Instance): Plugin {
+  let fonts = "";
   return {
     name: "itinerarywatch-cloudflare-headers",
     apply: "build",
+    // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Vite's hook types.
+    configResolved(config) {
+      fonts = join(config.publicDir, FONTS_DIR);
+    },
     // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Rollup's hook types.
     generateBundle(_options, bundle) {
-      const hashed = Object.keys(bundle).filter((path) => path.startsWith(`${ASSETS_DIR}/`));
+      const hashed = [
+        ...Object.keys(bundle).filter((path) => path.startsWith(`${ASSETS_DIR}/`)),
+        ...fontPaths(existsSync(fonts) ? readdirSync(fonts) : []),
+      ];
       this.emitFile({ type: "asset", fileName: "_headers", source: headersFile(instance, hashed) });
     },
   };

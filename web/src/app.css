@@ -1,30 +1,816 @@
-/* The web app's one stylesheet, built into a hashed file under /assets/ (E0.8-T01-S01). */
+/* The web app's one stylesheet, built into a hashed file under /assets/ (E0.8-T01-S01), and its
+   design system (E0.12-T02-S02, D208, D210, D213). RFC 2119 keywords; the capitals are load-bearing.
+
+   The mock's notes are the specification: their tokens, type, space, radii, controls and motion.
+   web/README.md ("The design system") says what each piece is for. Yellow means "this is news from
+   the last 7 days", and nothing else MAY be yellow. The acting color is for the bar that says an
+   admin is acting as someone else, and for nothing else. src/tokens.test.ts reads the tokens below
+   and refuses any pair under its WCAG ratio, in light and in dark. */
+
+/* Inter 4.1's variable font, served by the app itself (D207), named by its own hash so that it is
+   cached for a year (src/headers.ts). It is preloaded from index.html, and "optional" means a page
+   is drawn once, in one font: Inter if it is there in time, the system's if not, never a swap. */
+@font-face {
+  font-family: "InterVariable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: optional;
+  src: url("/fonts/InterVariable-693b77d4f32ee9b8.woff2") format("woff2");
+}
+
+/* The tokens, light. */
 :root {
-  color-scheme: light dark;
-  font-family: system-ui, sans-serif;
-  line-height: 1.5;
+  color-scheme: light;
+  --page: #ffffff;
+  --quiet: #f1f4f8;
+  --ink: #101820;
+  --soft: #3d4854;
+  --line: #cdd5dd;
+  --edge: #5d6a77;
+  --link: #0b3f8c;
+  --link-strong: #072c64;
+  --on-link: #ffffff;
+  --mark: #ffd740;
+  --on-mark: #101820;
+  --marked: #fff6d1;
+  --bad: #8c1515;
+  --on-bad: #ffffff;
+  --good: #0a4f30;
+  --acting: #00504f;
+  --on-acting: #ffffff;
+}
+
+/* The tokens, dark: the mark and its ink are the same in both. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0f151c;
+    --quiet: #1a232d;
+    --ink: #f1f4f7;
+    --soft: #bec8d2;
+    --line: #35424f;
+    --edge: #8796a5;
+    --link: #a9ccff;
+    --link-strong: #d3e4ff;
+    --on-link: #0b1c33;
+    --mark: #ffd740;
+    --on-mark: #101820;
+    --marked: #332b0a;
+    --bad: #ffb3aa;
+    --on-bad: #3a0704;
+    --good: #95dfb5;
+    --acting: #7cdcd2;
+    --on-acting: #06201f;
+  }
+}
+
+/* The scale. Every size is in rem, so the root's size is the design's: the reader's own (100%) up
+   to 2275px of width, then growing with the window, 18px at 2560 and at most 27.2px (D210). */
+:root {
+  --root: calc(100% + clamp(0px, 0.7031vw - 16px, 11.2px));
+  font-size: var(--root);
+  --small: 1.125rem;
+  --body: 1.25rem;
+  --lead: 1.5rem;
+  --h1: clamp(2rem, 1.35rem + 2.8cqi, 3.25rem);
+  --hero: clamp(2.25rem, 1.3rem + 4.2cqi, 4.25rem);
+  --h2: 1.75rem;
+  --h3: 1.375rem;
+  --h4: 1.25rem;
+  --radius-tag: 0.5rem;
+  --radius: 0.75rem;
+  --radius-big: 1.25rem;
+  --control: 3.5rem;
+  --target: 3rem;
+  --quick: 200ms;
+  --fold: 240ms;
+  interpolate-size: allow-keywords;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  text-size-adjust: 100%;
+  scroll-padding-top: 1rem;
 }
 
 body {
-  margin: 0 auto;
-  max-width: 40rem;
-  padding: 1rem;
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font-family: "InterVariable", system-ui, sans-serif;
+  font-size: var(--body);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
-header.site {
-  border-bottom: 1px solid currentcolor;
-  margin-bottom: 1rem;
-  padding-bottom: 0.5rem;
+h1,
+h2,
+h3,
+h4,
+p,
+dl,
+dd,
+figure {
+  margin: 0;
 }
 
-footer.site {
-  border-top: 1px solid currentcolor;
-  margin-top: 2rem;
-  padding-top: 0.5rem;
+h1,
+h2,
+h3,
+h4 {
+  line-height: 1.2;
+  text-wrap: balance;
+  letter-spacing: -0.015em;
 }
 
-header.site a {
-  color: inherit;
-  font-weight: bold;
+h1 {
+  font-size: var(--h1);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.028em;
+}
+
+h2 {
+  font-size: var(--h2);
+  font-weight: 680;
+}
+
+h3,
+h4 {
+  font-size: var(--h3);
+  font-weight: 660;
+}
+
+h4 {
+  font-size: var(--h4);
+}
+
+p {
+  max-width: 38em;
+  text-wrap: pretty;
+}
+
+/* A list the design draws has a class, and no bullets. */
+ul[class],
+ol[class] {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A date, a time and a labelled chunk never break inside. */
+time,
+.nb {
+  white-space: nowrap;
+}
+
+/* Figures line up where they stand in a column; in a sentence they keep their own widths. */
+.figures {
+  font-variant-numeric: tabular-nums;
+}
+
+[tabindex="-1"]:focus {
+  outline: none;
+}
+
+.soft {
+  color: var(--soft);
+}
+
+.small {
+  font-size: var(--small);
+}
+
+.lead {
+  font-size: var(--lead);
+  line-height: 1.4;
+}
+
+/* Words for a screen reader alone. */
+.hidden-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* An icon: drawn in the text's own color, at the text's size. */
+svg.i {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+svg.i .dot {
+  fill: currentcolor;
+}
+
+/* Links are underlined, and every one is a target of at least 48px once the design draws it. */
+a {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.22em;
+}
+
+a:hover {
+  color: var(--link-strong);
+  text-decoration-thickness: 3px;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: var(--target);
+}
+
+:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 3px;
+  border-radius: 0.375rem;
+}
+
+/* The frame: the skip link, the header, one column, the footer. Sizes follow the container in rem,
+   so a larger text setting gets the narrow layout too. */
+.app {
+  position: relative;
+  container: page / inline-size;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* A panel reaches past the column by its own padding on each side, so its text lines up with the
+   text outside it. */
+.app > * {
+  --gutter: min(1.5rem, 6.2cqi);
+  --reach: min(1rem, 4cqi);
+}
+
+.site,
+main,
+footer,
+.app > [role="alert"] {
+  width: 100%;
+  max-width: 74rem;
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.site {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 2rem;
+  padding-top: 0.75rem;
+  view-transition-name: site;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: var(--target);
+  color: var(--ink);
+  font-size: 1.375rem;
+  font-weight: 720;
+  letter-spacing: -0.02em;
   text-decoration: none;
+}
+
+.brand:hover {
+  color: var(--ink);
+}
+
+.brand svg {
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: none;
+  color: var(--link);
+}
+
+.site nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+}
+
+.site nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  font-weight: 560;
+  text-underline-offset: 0.35em;
+}
+
+.site nav a[aria-current] {
+  color: var(--ink);
+  font-weight: 680;
+  text-decoration-thickness: 4px;
+}
+
+main {
+  flex: 1;
+  padding-block: 2rem 4rem;
+}
+
+footer {
+  padding-bottom: 6.5rem;
+}
+
+/* The skip link waits out of sight, blocking nothing, until it has the focus. */
+.skip {
+  position: absolute;
+  z-index: 1;
+  top: -20rem;
+  left: var(--gutter);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  padding: 0.375rem 1.25rem;
+  border-radius: var(--radius);
+  background: var(--link);
+  color: var(--on-link);
+  font-weight: 640;
+}
+
+.skip:not(:focus) {
+  clip-path: inset(50%);
+}
+
+.skip:hover {
+  background: var(--link-strong);
+  color: var(--on-link);
+}
+
+.skip:focus {
+  top: 0.5rem;
+}
+
+/* A page not yet rebuilt in the design (T03 rebuilds each) is plain flow, unstyled but sound: its
+   elements carry no class, and the design's do. */
+main > :not([class]) + :not([class]) {
+  margin-top: 1.25rem;
+}
+
+main > h2:not([class]) {
+  margin-top: 2.5rem;
+}
+
+ul:not([class]),
+ol:not([class]) {
+  margin: 0;
+  padding-left: 1.5em;
+}
+
+/* The layout pieces: a page's head, its parts, and a stack inside a part. Space and type part the
+   sections; hairlines are for rows alone. */
+.head {
+  display: grid;
+  gap: 1rem;
+  margin-bottom: 2.5rem;
+}
+
+.part {
+  display: grid;
+  gap: 1.25rem;
+  margin-bottom: 4rem;
+}
+
+.part > * {
+  min-width: 0;
+}
+
+.stack {
+  display: grid;
+  gap: 1.25rem;
+  justify-items: start;
+}
+
+.stack > * {
+  max-width: 100%;
+}
+
+/* A panel: a quiet fill, or the news fill, that reaches past the column by its own padding. */
+.panel {
+  padding: 2rem var(--reach) 2.25rem;
+  margin-inline: calc(-1 * var(--reach));
+  border-radius: var(--radius-big);
+  background: var(--quiet);
+}
+
+.panel.news {
+  background: var(--marked);
+}
+
+/* Buttons: outlined by default, filled for a page's main action, and the bad color for removal. A
+   bare button on a page not yet rebuilt gets the outlined look, so that it is a whole target. */
+button,
+.button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  min-height: var(--control);
+  padding: 0.625rem 1.5rem;
+  border: 2px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--page);
+  color: var(--link);
+  font: inherit;
+  font-weight: 640;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+button:hover,
+.button:hover {
+  border-color: var(--link);
+  background: var(--quiet);
+  color: var(--link-strong);
+}
+
+.button.main {
+  border-color: var(--link);
+  background: var(--link);
+  color: var(--on-link);
+}
+
+.button.main:hover {
+  border-color: var(--link-strong);
+  background: var(--link-strong);
+  color: var(--on-link);
+}
+
+.button.danger {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.button.danger:hover {
+  background: var(--bad);
+  color: var(--on-bad);
+}
+
+button:focus-visible,
+.button:focus-visible {
+  border-radius: var(--radius);
+}
+
+button:disabled,
+.button[aria-disabled="true"] {
+  border-style: dashed;
+  border-color: var(--edge);
+  background: var(--quiet);
+  color: var(--ink);
+  cursor: progress;
+}
+
+/* Fields: the same height and edge as a button. */
+label {
+  font-weight: 660;
+}
+
+input:not([type="checkbox"], [type="radio"]),
+textarea,
+select {
+  width: 100%;
+  max-width: 44rem;
+  min-height: var(--control);
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.4;
+}
+
+textarea {
+  display: block;
+  resize: vertical;
+  field-sizing: content;
+  min-height: 5.25rem;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 1.5rem;
+  height: 1.5rem;
+  accent-color: var(--link);
+}
+
+[aria-invalid="true"] {
+  border-color: var(--bad);
+  border-width: 3px;
+}
+
+/* Marks: a tag of news is yellow with dark ink, never yellow text; an old one is outlined. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.75rem 0.2rem 0.6rem;
+  border-radius: var(--radius-tag);
+  background: var(--mark);
+  color: var(--on-mark);
+  font-size: var(--small);
+  font-weight: 660;
+  line-height: 1.4;
+}
+
+.tag svg {
+  width: 1.1em;
+  height: 1.1em;
+}
+
+.tag.old {
+  background: none;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 2px var(--edge);
+}
+
+.tag.plain {
+  background: none;
+  color: var(--bad);
+  box-shadow: inset 0 0 0 2px currentcolor;
+}
+
+/* Messages: each stays until the page is left. A calm one is outlined and uncolored. */
+.note {
+  display: flex;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 44rem;
+  padding: 1.125rem 1.25rem;
+  border-radius: var(--radius);
+  background: var(--quiet);
+}
+
+.note > svg {
+  margin-top: 0.15em;
+}
+
+.note > div {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
+  min-width: 0;
+}
+
+.note.good {
+  box-shadow: inset 0 0 0 2px var(--good);
+}
+
+.note.good > svg,
+.note.good strong {
+  color: var(--good);
+}
+
+.note.calm {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--edge);
+}
+
+.note.bad {
+  box-shadow: inset 0 0 0 2px var(--bad);
+}
+
+.note.bad > svg,
+.note.bad strong {
+  color: var(--bad);
+}
+
+/* A disclosure ("a fold"): its words on the line that is pressed, its arrow turning as it opens.
+   It comes after the marks and messages, so that its arrow's rules are the most specific. */
+details > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--target);
+  padding-block: 0.375rem;
+  color: var(--link);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.22em;
+  list-style: none;
+  cursor: pointer;
+}
+
+details > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* The arrow's ink, not its box, stands on the column's edge. */
+details > summary .i {
+  margin-left: -0.4em;
+}
+
+details[open] > summary .i {
+  rotate: 90deg;
+  translate: 0.21em 0;
+}
+
+details[open]::details-content {
+  height: auto;
+}
+
+details > .inside {
+  padding-block: 0.5rem 1rem;
+}
+
+/* Loading shapes wait 250ms, so that a quick page never flashes them. */
+.waiting {
+  animation: appear 1ms step-end 250ms both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A phone's column: a head's lead line steps down. */
+@container page (max-width: 30rem) {
+  .head .lead {
+    font-size: 1.375rem;
+    letter-spacing: -0.02em;
+  }
+}
+
+/* A phone with its text at 200%: what stood side by side stacks, and the type steps down. */
+@container page (max-width: 16rem) {
+  .app > * {
+    --gutter: 4.5cqi;
+    --reach: 3cqi;
+  }
+
+  h1 {
+    font-size: 1.5rem;
+    letter-spacing: -0.03em;
+  }
+
+  .brand {
+    gap: 0.375rem;
+    font-size: 1.1875rem;
+  }
+
+  .brand svg {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  h2 {
+    font-size: 1.375rem;
+    letter-spacing: -0.025em;
+  }
+
+  h3,
+  label {
+    font-size: 1.25rem;
+    letter-spacing: -0.01em;
+  }
+
+  .note {
+    flex-direction: column;
+    padding-inline: 0.75rem;
+  }
+
+  button,
+  .button {
+    width: 100%;
+    padding-inline: 0.5rem;
+  }
+}
+
+/* From 60rem of room, the wide sizes, and a part's heading stands in the margin beside it. They
+   are set on .app's children: .app is the container, and a container is never styled by its own
+   query. */
+@container page (min-width: 60rem) {
+  .app > * {
+    --gutter: 3.5rem;
+    --reach: 2.5rem;
+    --small: 1.1875rem;
+    --body: 1.375rem;
+    --lead: 1.625rem;
+    --h2: 1.875rem;
+    --h3: 1.5rem;
+    --h4: 1.375rem;
+    font-size: var(--body);
+  }
+
+  .site {
+    padding-top: 1.5rem;
+  }
+
+  .site nav {
+    gap: 2.25rem;
+  }
+
+  main {
+    padding-block: 3.5rem 7rem;
+  }
+
+  .head {
+    gap: 1.25rem;
+    margin-bottom: 4rem;
+  }
+
+  .part {
+    grid-template-columns: 15rem minmax(0, 1fr);
+    gap: 3rem;
+    margin-bottom: 7rem;
+  }
+
+  .panel {
+    padding-block: 2.5rem 3rem;
+  }
+}
+
+/* Motion, only for a reader who has not asked for less: with reduced motion nothing moves, and
+   pages change with no cross-fade. Pages are full page loads (the epic), so the cross-fade is the
+   browser's own, where it has one, and nothing where it does not; the header stays still under it,
+   and the browser's fade holds whatever both pages share steady. A disclosure opens in 240ms. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 220ms;
+  }
+
+  ::view-transition-group(site) {
+    animation-duration: 0s;
+  }
+
+  ::view-transition-old(site) {
+    display: none;
+  }
+
+  ::view-transition-new(site) {
+    animation: none;
+  }
+
+  button,
+  .button {
+    transition:
+      background-color var(--quick),
+      border-color var(--quick),
+      color var(--quick);
+  }
+
+  details > summary .i {
+    transition:
+      rotate var(--quick),
+      translate var(--quick);
+  }
+
+  details::details-content {
+    height: 0;
+    overflow-x: visible;
+    overflow-y: clip;
+    opacity: 0;
+    transition:
+      height var(--fold) ease,
+      opacity var(--fold) ease,
+      content-visibility var(--fold) allow-discrete;
+  }
+
+  details[open]::details-content {
+    height: auto;
+    opacity: 1;
+  }
+
+  .waiting {
+    animation: appear var(--quick) ease 250ms both;
+  }
+}
+
+/* Forced colors: a fill that carries meaning keeps an edge. */
+@media (forced-colors: active) {
+  .tag,
+  .note,
+  .panel {
+    border: 2px solid;
+  }
 }
