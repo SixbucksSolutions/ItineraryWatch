@@ -270,14 +270,24 @@ footer,
   padding-inline: var(--gutter);
 }
 
+/* The header holds its signed-in height from the start (D262): on a phone, the wordmark's row and
+   the links' row under it; from 48rem, one row. The links then arrive without moving a page drawn
+   at once, and a signed-out header keeps the same height, so nothing moves when it is known. */
 .site {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0 2rem;
+  min-height: calc(0.75rem + var(--control) + var(--target));
   padding-top: 0.75rem;
   view-transition-name: site;
+}
+
+@container page (min-width: 48rem) {
+  .site {
+    min-height: calc(0.75rem + var(--control));
+  }
 }
 
 /* The wordmark is as tall as "Sign out", a control, so that the header's row keeps its height
@@ -728,6 +738,7 @@ details > .inside {
   }
 
   .site {
+    min-height: calc(1.5rem + var(--control));
     padding-top: 1.5rem;
   }
 
@@ -848,6 +859,12 @@ details > .inside {
 .tight {
   display: grid;
   gap: 0.25rem;
+}
+
+/* "Not found"'s way back: its space is held until the session gives its words (D262), the
+   button's own height and its margin. */
+.head .back {
+  min-height: calc(var(--control) + 0.5rem);
 }
 
 /* A weekday with its date never breaks inside, but on the narrowest column. */

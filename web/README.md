@@ -48,6 +48,7 @@ check](#the-look-check)).
 | `src/main.ts` | The entry: it starts loading Clerk and the session, asks the router for the address's page and mounts it |
 | `src/router.ts` | The router: a path to the name of its page |
 | `src/pages.ts` | Each page's name to its Svelte component |
+| `src/shell.ts` | Which pages wait for the session, and which are drawn at once (D262) |
 | `src/instance.ts` | Reads the instance's values from `ITINERARYWATCH_INSTANCE` and checks the app's part ("The instance's values") |
 | `src/configured.ts` | The app's part of the instance's values, which the build writes into the bundle |
 | `src/auth.ts` | The sign-in, `Auth`, behind a small interface over Clerk's package: whether a user is signed in, the session's token, sign-in and sign-out |
@@ -261,11 +262,13 @@ user is signed in, its links, "Your watches", "Settings" and, for an admin alone
 to the page shown marked `aria-current` (`src/context.ts`' `navLinks`), and "Sign out" after them,
 which stays there until E0.12-T03-S04 moves it to Settings (D250), then the page, then the footer
 with the privacy policy's link. The header draws its links only once the session is known,
-so nothing in it is drawn twice. **Until the session is known, the shell lays out neither the page
-nor the footer** (E0.12-T03-S01, D260; `src/context.ts`' `HeaderView.known`, the `.app.unknown`
-class): the header's links take a second row on a phone, and would otherwise push a page already
-drawn down the screen, a layout shift. The wordmark is as tall as "Sign out", a control, so that
-the header's row keeps its height on a wide screen when the links arrive.
+so nothing in it is drawn twice. **The header holds its signed-in height from the start**
+(E0.12-T03-S01, D260, D262): on a phone the wordmark's row and the links' row under it, and from
+48rem one row, as tall as a control. So the links arrive without moving a page already drawn, and
+a signed-out header keeps the same height. **A page that does not depend on the session is drawn
+at once** (the privacy policy and "Not found"); **every other page waits**: until the session is
+known the shell lays out neither it nor the footer (`src/shell.ts`' `waitsForSession`,
+`src/context.ts`' `HeaderView.known`, the `.app.unknown` class).
 
 **The shared pieces are CSS classes**, each to be used by T03's pages and by none yet but the shell:
 `.button` (outlined), `.button.main` (filled) and `.button.danger` (removal); `.link`, a link

@@ -11,6 +11,7 @@ import { instance } from "./configured.ts";
 import { pages } from "./pages.ts";
 import { resolve } from "./router.ts";
 import { startSession } from "./session.ts";
+import { waitsForSession } from "./shell.ts";
 
 const target = document.querySelector("#app");
 if (target === null) {
@@ -31,4 +32,7 @@ const context: Context = {
   },
 };
 const route = resolve(context.pathname);
-mount(App, { target, props: { page: pages[route.page], context } });
+mount(App, {
+  target,
+  props: { page: pages[route.page], context, waits: waitsForSession(route.page) },
+});

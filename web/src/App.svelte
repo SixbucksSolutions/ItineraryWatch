@@ -9,9 +9,12 @@
   import type { PageProps } from "./pages.ts";
 
   // The page and the context are the page load's, and never change, so their first values are kept.
-  const props: { page: Component<PageProps>; context: Context } = $props();
+  // `waits` is `shell.ts`' `waitsForSession` of the page: a page that waits is not laid out until
+  // the session is known, and one that does not is drawn at once.
+  const props: { page: Component<PageProps>; context: Context; waits: boolean } = $props();
   const Page = $derived(props.page);
   const context = untrack(() => props.context);
+  const waits = untrack(() => props.waits);
   let view: HeaderView = $state(HEADER_LOADING);
   const header = new Header(context, (next) => {
     view = next;
@@ -19,7 +22,7 @@
   void header.start();
 </script>
 
-<div class="app" class:unknown={!view.known}>
+<div class="app" class:unknown={waits && !view.known}>
   <a class="skip" href="#main">Skip to the content</a>
   <header class="site">
     <a class="brand" href="/"><Icon name="brand" />Itinerary<wbr />Watch</a>
