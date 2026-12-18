@@ -8,6 +8,21 @@
   //   which is how Vite builds it into a hashed file.
   // - eslint/max-lines-per-function and eslint/max-lines are off in tests: a `describe` block, and a
   //   test file, groups its cases, and its length is the number of cases, not complexity.
+  // - typescript/prefer-readonly-parameter-types is off in the measuring tool's six driver files
+  //   (the second override below): they hand Playwright's, Node's, the DOM's and the Chrome DevTools
+  //   Protocol's mutable types to each other, which are not ours to change. The tool's pure modules
+  //   keep it.
+  // - eslint/no-await-in-loop is off in scripts/measure-network.ts, scripts/measure-run.ts and
+  //   scripts/measure-session.ts: a measurement MUST load its pages, and wait for each to settle,
+  //   one after another, since pages loaded at once would disturb each other's numbers.
+  // - import/max-dependencies is off in scripts/measure-session.ts: it is the tool's driver, and
+  //   joins the tool's many small modules.
+  // - vitest/no-conditional-in-test is off in the two fake tests: their helpers throw on a missing
+  //   answer, so that a test reads as plain expectations.
+  // - typescript/no-unsafe-type-assertion and unicorn/consistent-function-scoping are off in
+  //   scripts/measure-page.ts (the last override): its one function is sent to the browser as
+  //   source, so it MUST be self-contained, and it reads the browser's performance entries, whose
+  //   types the DOM library does not hold.
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "promise", "vitest"],
   "categories": {
@@ -28,6 +43,40 @@
     {
       "files": ["src/**/*.test.ts", "scripts/**/*.test.ts"],
       "rules": { "eslint/max-lines-per-function": "off", "eslint/max-lines": "off" }
+    },
+    {
+      "files": [
+        "scripts/measure-intercept.ts",
+        "scripts/measure-network.ts",
+        "scripts/measure-page.ts",
+        "scripts/measure-run.ts",
+        "scripts/measure-server.ts",
+        "scripts/measure-session.ts"
+      ],
+      "rules": { "typescript/prefer-readonly-parameter-types": "off" }
+    },
+    {
+      "files": [
+        "scripts/measure-network.ts",
+        "scripts/measure-run.ts",
+        "scripts/measure-session.ts"
+      ],
+      "rules": { "eslint/no-await-in-loop": "off" }
+    },
+    {
+      "files": ["scripts/measure-session.ts"],
+      "rules": { "import/max-dependencies": "off" }
+    },
+    {
+      "files": ["scripts/measure-clerk.test.ts", "scripts/measure-fakes.test.ts"],
+      "rules": { "vitest/no-conditional-in-test": "off" }
+    },
+    {
+      "files": ["scripts/measure-page.ts"],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "off",
+        "unicorn/consistent-function-scoping": "off"
+      }
     }
   ],
   "ignorePatterns": ["dist/**", "node_modules/**"]

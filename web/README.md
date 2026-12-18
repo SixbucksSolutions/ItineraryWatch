@@ -69,6 +69,7 @@ E0.9-T03-S01 added `/admin`, which an admin uses to see and run the instance, an
 | `src/*.test.ts` | Vitest's unit tests of the `.ts` modules |
 | `scripts/check-headers.ts` | The build's check that `dist/_headers` gives every hashed file its immutable rule |
 | `scripts/deploy.ts`, `scripts/redact.ts` | `npm run deploy`: `wrangler deploy --config wrangler.generated.json`, each line it prints redacted, its exit status kept |
+| `scripts/measure.ts`, `scripts/measure-*.ts` | `npm run measure`, the page-load measuring tool ("Measuring page loads"): `measure.ts` is its command line, and the modules it runs are `measure-session.ts` (the browser and the runs), `measure-run.ts`, `measure-plan.ts` (the walk), `measure-page.ts` (the recorder in the page), `measure-intercept.ts`, `measure-fakes.ts`, `measure-clerk.ts` and `measure-world.ts` (the fakes of the API and of Clerk, and their made-up data), `measure-build.ts` and `measure-server.ts` (the local build and its server), `measure-headers.ts`, `measure-network.ts`, `measure-origins.ts`, `measure-text.ts`, `measure-stats.ts`, `measure-throttle.ts` and `measure-report.ts` |
 | `scripts/*.test.ts`, `scripts/tsconfig.json` | The scripts' tests, and their type check, with Node's types |
 | `vite.config.ts` | Vite's and Vitest's configuration, and the plugin that writes `_headers` |
 | `wrangler.jsonc` | The Worker's configuration, but for its one route |
@@ -133,6 +134,58 @@ a finding in any of them MUST fail it (D30).
   it and gives the reason.
 - **Markdown in `web/` is the root's**: this README passes `npm run lint:md` at the repository's
   root, and Prettier leaves it alone.
+
+## Measuring page loads
+
+**`scripts/measure.ts` measures how each page loads** (E0.12-T02-S01, D246): Largest Contentful
+Paint, Cumulative Layout Shift at load and on going to another page, text drawn and then replaced by
+other words, and bytes loaded by the app's, the API's and Clerk's origins, each page at 390, 1280
+and 2560 pixels wide, cold (a new browser context, an empty cache) and warm (reached by a link in
+the same context). Each cell is run 5 times and written as `median [min–max]`. RFC 2119 keywords,
+and the capitals are load-bearing. **The method, the throttling's values and where they come from,
+and the baseline's numbers are in
+[`docs/runs/v0.12-beautification.md`](../docs/runs/v0.12-beautification.md).**
+
+```sh
+node scripts/measure.ts local --out <file> [--runs 5] [--widths 390,1280,2560] [--tools <dir>]
+node scripts/measure.ts live <origin> --out <file> [--runs 5] [--widths 390,1280,2560] [--tools <dir>]
+node scripts/measure.ts table <file>
+node scripts/measure.ts compare <first file> <second file>
+```
+
+`npm run measure -- <arguments>` is the same.
+
+- **`local` builds the app, serves it and fakes what it calls.** It runs `vite build` into a folder
+  of its own under the system's temporary folder, with `instance.example.json`'s values and a
+  `pk_live_` key made at run time from its Frontend API, so that Clerk's library loads from that
+  origin as it does on the live site, and **nothing new is committed**. A small Node server serves
+  that build, applies `dist/_headers`, and answers a page's address that no file holds with
+  `index.html`, as the Worker does. The signed-in pages are measured against fakes of Clerk's
+  Frontend API and of the API, on `https://clerk.example.com` and `https://api.example.com`
+  (`measure-clerk.ts`, `measure-fakes.ts`). **A request to either origin that no fake answers stops
+  the run.** The folder is removed when the run ends.
+- **`live` measures the live site's signed-out pages**, `/`, `/privacy` and `/no-such-page`, and
+  only reads them: the API's and Clerk's origins are read from the live page's Content Security
+  Policy, a `GET` to Clerk's origin is let through, and any other request to either origin is
+  refused and stops the run. **It MUST NOT be given an origin that is not the instance's own.**
+- **Every run is throttled the same way, cold and warm**: 150ms of latency, 9,216 Kbps each way and
+  no CPU slowdown (`measure-throttle.ts`, and the record, for Lighthouse's values it comes from).
+  Chrome's emulation does not reach a request the tool answers itself, so each fake's answer is held
+  back by the same latency and the time its bytes take.
+- **What the host needs**: Node from the root's `.nvmrc`; the Chromium headless shell that
+  `playwright-core` 1.66.0 expects, under `~/.cache/ms-playwright`; and the mock's tools folder
+  (`--tools`, `/home/ubuntu/.cache/itinerarywatch-mock/tools` by default), which holds the
+  `fonts.conf` and the libraries the shell needs, and which the tool reads and never changes.
+  **No browser is in the repository or in CI**, and the CI runs the tool's unit tests only.
+- **The one dependency is `playwright-core`, pinned to `1.66.0`** like every other (D77), with
+  Playwright's driver and none of its browsers. A newer version expects another Chromium revision,
+  so its pin and the host's browser MUST be moved together.
+- **Two runs of one build agree within the noise**: `compare` lists each cell and metric whose
+  ranges do not overlap and whose medians differ by more than 100ms of LCP, 0.005 of CLS or 2% of
+  bytes, and each count of replaced texts whose ranges do not overlap and whose medians differ.
+- **The pure parts have unit tests** (`scripts/measure-*.test.ts`): the throttle, the statistics,
+  the `_headers` rules, the text analysis, the build's instance, the report, and both fakes, which
+  the app's own readers must accept.
 
 ## How it builds
 
