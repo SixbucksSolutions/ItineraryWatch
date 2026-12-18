@@ -6,8 +6,8 @@
   import { firstView, type NotFoundView, startNotFound } from "../not-found.ts";
   import type { PageProps } from "../pages.ts";
 
-  // `pages.ts` gives every page a context; Admin, Sailing, Watch and WatchForm MAY draw this page
-  // with none, and it then offers the home page. The context never changes, so its first is kept.
+  // `pages.ts` gives every page a context, and Admin, Sailing, Watch and WatchForm pass theirs on
+  // (D262); with none, it offers the home page. The context never changes, so its first is kept.
   const props: Partial<PageProps> = $props();
   const context = untrack(() => props.context);
   let view: NotFoundView = $state(firstView(context));

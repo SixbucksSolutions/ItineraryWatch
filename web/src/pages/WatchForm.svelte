@@ -28,7 +28,7 @@
 </script>
 
 {#if view.phase === "notFound"}
-  <NotFound />
+  <NotFound {context} />
 {:else}
   <div class="watch-form" class:pending={view.phase === "unknown" || view.phase === "loading"}>
     {#if view.back}
