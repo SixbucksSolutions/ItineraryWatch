@@ -678,7 +678,7 @@ pub(crate) fn check_every_response(request: &ApiRequest, response: &ApiResponse)
     // While an admin acts as another user (D252), a user body is the acted user's, with that
     // user's own address, which is not the token's.
     let own = if request.act_as.is_some() {
-        Own::Acted
+        Own::Acted(facts.email.as_deref())
     } else {
         Own::Token(facts.email.as_deref())
     };
@@ -690,8 +690,9 @@ pub(crate) fn check_every_response(request: &ApiRequest, response: &ApiResponse)
 enum Own<'a> {
     /// The caller's own, from their token's claim.
     Token(Option<&'a str>),
-    /// The acted user's: one known address, not the token's, and no other (E0.12-T02-S05).
-    Acted,
+    /// The acted user's: one known address, not the token's, which is given, and no other
+    /// (E0.12-T02-S05).
+    Acted(Option<&'a str>),
 }
 
 fn assert_error_shape(json: &Value, context: &str) {
@@ -760,10 +761,18 @@ fn check_addresses(response: &ApiResponse, own: Own<'_>, context: &str) {
             own,
             "A user body holds the caller's own address and no other, {context}"
         ),
-        Own::Acted => assert!(
-            KNOWN_ADDRESSES.contains(&email),
-            "A user body holds the acted user's address, {context}"
-        ),
+        Own::Acted(token) => {
+            assert!(
+                KNOWN_ADDRESSES.contains(&email),
+                "A user body holds the acted user's address, {context}"
+            );
+            assert_ne!(
+                Some(email),
+                token,
+                "A user body while acting holds the acted user's address, not the caller's, \
+                 {context}"
+            );
+        }
     }
     for address in KNOWN_ADDRESSES {
         if address != email {

@@ -294,6 +294,10 @@ fn the_untouchable_stores_count_an_admins_reads() {
                 > 0,
             "{method} {path} touched nothing"
         );
+        // Only `GET /admin/users` reads the users (E0.12-T02-S05, D252).
+        if path != "/admin/users" {
+            assert_eq!(accounts.calls.get(), 0, "{method} {path} read the users");
+        }
         assert_eq!(queue.calls.get(), 0, "{method} {path} queued");
     }
 }

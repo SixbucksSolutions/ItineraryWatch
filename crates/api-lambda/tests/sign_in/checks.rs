@@ -2,7 +2,7 @@
 //! `check_every_response` a response with one fault, and expects it to refuse. A check that never
 //! fires reads the same as a clean run.
 
-use api_lambda::ApiResponse;
+use api_lambda::{ApiRequest, ApiResponse};
 
 use crate::common::{ALICE_EMAIL, BOB_EMAIL, Token, check_every_response, request};
 
@@ -223,5 +223,38 @@ fn a_stores_error_text_in_a_body_is_found() {
             500,
             r#"{"error":"internal","message":"The store is cut off."}"#,
         ),
+    );
+}
+
+/// A request for `/users/x` as Alice, with `X-Act-As` (E0.12-T02-S05, D252).
+fn acting_as_someone() -> ApiRequest {
+    let mut asked = request("GET", "/users/x", Some(&Token::alice()), None);
+    asked.act_as = Some("3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13".to_owned());
+    asked
+}
+
+#[test]
+fn while_acting_the_acted_users_address_in_a_user_body_passes() {
+    check_every_response(
+        &acting_as_someone(),
+        &json_response(200, &user_body(BOB_EMAIL)),
+    );
+}
+
+#[test]
+#[should_panic(expected = "not the caller's")]
+fn while_acting_the_callers_own_address_in_a_user_body_is_found() {
+    check_every_response(
+        &acting_as_someone(),
+        &json_response(200, &user_body(ALICE_EMAIL)),
+    );
+}
+
+#[test]
+#[should_panic(expected = "the acted user's address")]
+fn while_acting_an_unknown_address_in_a_user_body_is_found() {
+    check_every_response(
+        &acting_as_someone(),
+        &json_response(200, &user_body("carol@example.com")),
     );
 }

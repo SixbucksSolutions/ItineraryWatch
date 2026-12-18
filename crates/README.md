@@ -847,8 +847,10 @@ cargo lambda build --release --arm64 --locked
   malformed id on every route; a malformed or doubled header and a missing token byte for byte an
   unknown path's 404, refused before any read; each admin route and `POST /login` while acting;
   each user route answering as the acted user and a watch made while acting being theirs; and the
-  log line's exact text. `sailings.rs` holds that `?user=` names the acted user, and
-  `admin_users.rs` the users' item on login (idempotent, cut off before it) and `GET /admin/users`.
+  log line's exact text. `sailings.rs` holds that `?user=` names the acted user, `api_facts.rs`
+  that `GET /watches` and `GET /sailings?watch=` while acting are byte for byte the acted user's
+  own answers, with the instance's facts, and `admin_users.rs` the users' item on login
+  (idempotent, cut off before it) and `GET /admin/users`.
 - **The admin routes' tests are `tests/sign_in/admin_routes.rs`** (the one 404, the unserved
   methods and `OPTIONS`), `admin_routes_searches.rs`, `admin_routes_lines.rs` and
   `admin_routes_settings.rs`, with `admin_routes_support.rs`'s helpers, over
