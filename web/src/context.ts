@@ -75,7 +75,7 @@ export interface NavLink {
 /**
  * The header's links for a signed-in user on `pathname` (E0.12-T02-S02, the mock): "Your watches"
  * and "Settings", and "Admin" for an admin alone, as `/` showed it before (E0.9-T03-S01). The link
- * to the page shown is marked as the current one.
+ * to the page shown is marked as the current one. "Sign out" is not among them (E0.12-T03-S04).
  */
 export function navLinks(pathname: string, admin: boolean): readonly NavLink[] {
   const link = (href: string, text: string): NavLink => ({
@@ -87,30 +87,30 @@ export function navLinks(pathname: string, admin: boolean): readonly NavLink[] {
   return admin ? [...links, link("/admin", "Admin")] : links;
 }
 
-/** The header's state: its links, whether to offer signing out, and the last failure, in words. */
+/** The header's state: whether its links are drawn, and the links. */
 export interface HeaderView {
   readonly signedIn: boolean;
   readonly links: readonly NavLink[];
-  readonly error: string | null;
 }
 
 /** The header before the session is known: the wordmark alone, so that nothing is drawn twice. */
-export const HEADER_LOADING: HeaderView = { signedIn: false, links: [], error: null };
+export const HEADER_LOADING: HeaderView = { signedIn: false, links: [] };
 
 /** The header's state for `session` on `pathname`. */
 export function headerOf(session: Session, pathname: string): HeaderView {
   if (session.kind === "signedIn") {
-    return { signedIn: true, links: navLinks(pathname, session.user.admin), error: null };
+    return { signedIn: true, links: navLinks(pathname, session.user.admin) };
   }
   if (session.kind === "failed") {
-    return { signedIn: true, links: navLinks(pathname, false), error: null };
+    return { signedIn: true, links: navLinks(pathname, false) };
   }
   return HEADER_LOADING;
 }
 
 /**
- * The header: its links, and signing out, once a user is signed in, whether or not their login
- * worked; "Admin" only once the login said the user is an admin.
+ * The header: its links, once a user is signed in, whether or not their login worked; "Admin" only
+ * once the login said the user is an admin. **It holds no "Sign out"**: that is on `/settings`
+ * alone (E0.12-T03-S04, D250).
  */
 export class Header {
   readonly #context: Context;
@@ -125,12 +125,4 @@ export class Header {
   public async start(): Promise<void> {
     this.#show(headerOf(await this.#context.session(), this.#context.pathname));
   }
-
-  /** Signs out; shows the failure, if any. */
-  public readonly signOut = async (): Promise<void> => {
-    const error = await signOut(this.#context);
-    if (error !== null) {
-      this.#show({ ...headerOf(await this.#context.session(), this.#context.pathname), error });
-    }
-  };
 }

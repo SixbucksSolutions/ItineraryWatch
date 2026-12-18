@@ -7,10 +7,12 @@ import {
   LINES_ANSWER,
   READ_ID,
   SEARCHES,
+  STOPPED_WATCHES_ANSWER,
   UNCHECKED_ID,
+  WATCHES_ANSWER,
 } from "./admin-fixtures.ts";
-import { NEVER, NO_SEARCHES, REMINDER_CHOICES } from "./admin-view.ts";
-import { type Answer, FakeFetch, fakeContext, type Sent, userJson } from "./testing.ts";
+import { NEVER, NO_SEARCHES, type Piece, REMINDER_CHOICES } from "./admin-view.ts";
+import { type Answer, FakeFetch, fakeContext, ignore, type Sent, userJson } from "./testing.ts";
 import { WORDS } from "./api.ts";
 import type { ClerkLike } from "./auth.ts";
 import { FakeClerk } from "./fake-clerk.ts";
@@ -21,7 +23,13 @@ const READS: readonly Answer[] = [
   { status: 200, body: SEARCHES },
   { status: 200, body: LINES_ANSWER },
   { status: 200, body: DEFAULT_SETTINGS },
+  { status: 200, body: WATCHES_ANSWER },
 ];
+
+/** A sentence's pieces as the words a person reads. */
+function said(pieces?: readonly Piece[] | null): string {
+  return (pieces ?? []).map(({ text }) => text).join("");
+}
 
 interface Started {
   readonly admin: Admin;
@@ -44,7 +52,7 @@ async function startedWith(
   return { admin, views, fake };
 }
 
-/** The page for a signed-in admin, its three reads answered as `reads` say. */
+/** The page for a signed-in admin, its four reads answered as `reads` say. */
 async function started(reads: readonly Answer[] = READS): Promise<Started> {
   const clerk = new FakeClerk(true);
   return { ...(await startedWith(clerk, ADMIN_LOGIN, ...reads)), clerk };
@@ -59,13 +67,13 @@ function sentLines(sent: readonly Sent[]): string[] {
 }
 
 describe("Admin", () => {
-  it("shows nothing while the session is being read", () => {
+  it("shows only the generic loading shapes while the session is being read", () => {
     expect(LOADING).toEqual(
-      expect.objectContaining({ loading: true, notFound: false, ready: false, error: null }),
+      expect.objectContaining({ phase: "loading", lead: "", failing: [], others: [], error: null }),
     );
   });
 
-  it("reads the three admin routes for an admin, after logging in", async () => {
+  it("reads the three admin routes and the checks' facts for an admin, after logging in", async () => {
     const { views, fake } = await started();
     expect(views).toHaveLength(1);
     expect(sentLines(fake.sent)).toEqual([
@@ -73,73 +81,48 @@ describe("Admin", () => {
       "GET https://api.example.com/admin/searches",
       "GET https://api.example.com/admin/lines",
       "GET https://api.example.com/admin/settings",
+      "GET https://api.example.com/watches",
     ]);
   });
 
-  it("lists the searches failing first, in the API's order, and each line's use", async () => {
+  it("opens with one sentence on its state, and lists the failing searches first", async () => {
     const view = (await started()).views.at(-1);
     expect(view).toEqual(
       expect.objectContaining({
-        loading: false,
-        notFound: false,
-        ready: true,
-        day: "2029-03-07",
+        phase: "ready",
+        lead: "1\u00A0search is failing. No cruise line is paused.",
+        stopped: null,
         emptySearches: null,
-        reminder: "Every 7 days",
         reminderChoice: "7",
         reminderChoices: REMINDER_CHOICES,
-        busy: false,
+        busy: null,
+        said: null,
         canSignIn: false,
-        notice: null,
         error: null,
       }),
     );
-    expect(view?.searches.map(({ key }) => key)).toEqual([FAILING_ID, READ_ID, UNCHECKED_ID]);
-    expect(view?.searches[0]).toEqual(
-      expect.objectContaining({
-        failing: "Failing since 2029-03-05.",
-        check:
-          "Checked for 2029-03-07, read 2029-03-07 10:00am: it could not be read: the site listed no sailings without saying there were none.",
-      }),
-    );
-    expect(view?.searches[2]?.check).toBe("Not checked yet.");
-    expect(view?.lines.map(({ name, time, toggle }) => [name, time, toggle])).toEqual([
-      [
-        "Celebrity Cruises",
-        "Time taken: not known, since a check today did not record it.",
-        "Pause",
-      ],
-      ["Norwegian Cruise Line", "Time taken: 12.3 s.", "Pause"],
+    expect(said(view?.use)).toBe("Use on 2029-03-07, a day in UTC.");
+    expect(view?.failing.map(({ key }) => key)).toEqual([FAILING_ID]);
+    expect(view?.others.map(({ key }) => key)).toEqual([READ_ID, UNCHECKED_ID]);
+    expect(said(view?.failing[0]?.failing)).toBe("Failing since 2029-03-05");
+    expect(view?.lines.map(({ name, toggle }) => [name, toggle])).toEqual([
+      ["Celebrity Cruises", "Pause Celebrity Cruises"],
+      ["Norwegian Cruise Line", "Pause Norwegian Cruise Line"],
     ]);
   });
 
   it("shows no watch's title, owner, user id or address", async () => {
     const view = (await started()).views.at(-1);
-    const shown = JSON.stringify([
-      view?.lines,
-      view?.reminder,
-      view?.searches.map(({ line, url, check, lastRead, failing, paused }) => [
-        line,
-        url,
-        check,
-        lastRead,
-        failing,
-        paused,
-      ]),
-    ]);
-    for (const hidden of [
-      "someone@example.com",
-      "3f2b8c1e",
-      FAILING_ID,
-      READ_ID,
-      "title",
-      "owner",
-    ]) {
+    const shown = JSON.stringify([view?.lines, view?.failing, view?.others, view?.lead]);
+    for (const hidden of ["someone@example.com", "3f2b8c1e", "title", "owner"]) {
       expect(shown).not.toContain(hidden);
     }
+    expect(JSON.stringify(view?.failing.map(({ line, url }) => [line, url]))).not.toContain(
+      "search-",
+    );
   });
 
-  it("shows a paused line's searches as paused", async () => {
+  it("shows a paused line's searches as paused, and says which line is paused", async () => {
     const paused = {
       searches: [{ ...SEARCHES.searches[1], paused: true }, SEARCHES.searches[2]],
     };
@@ -148,15 +131,34 @@ describe("Admin", () => {
         { status: 200, body: paused },
         { status: 200, body: LINES_ANSWER },
         { status: 200, body: { reminderDays: null, pausedLines: ["norwegian"] } },
+        { status: 200, body: WATCHES_ANSWER },
       ])
     ).views.at(-1);
-    expect(view?.searches.map((search) => search.paused !== null)).toEqual([true, true]);
+    expect(view?.others.map((search) => search.paused !== null)).toEqual([true, true]);
     expect(view?.lines.map(({ paused: is, toggle }) => [is, toggle])).toEqual([
-      [false, "Pause"],
-      [true, "Resume"],
+      [false, "Pause Celebrity Cruises"],
+      [true, "Resume Norwegian Cruise Line"],
     ]);
-    expect(view?.reminder).toBe("Never");
+    expect(view?.lead).toBe("No search is failing. Norwegian Cruise Line is paused.");
     expect(view?.reminderChoice).toBe(NEVER);
+  });
+
+  it("says first where checks have stopped, and what was failing then", async () => {
+    const view = (
+      await started([
+        { status: 200, body: { searches: [SEARCHES.searches[1]] } },
+        { status: 200, body: LINES_ANSWER },
+        { status: 200, body: DEFAULT_SETTINGS },
+        { status: 200, body: STOPPED_WATCHES_ANSWER },
+      ])
+    ).views.at(-1);
+    expect(said(view?.stopped)).toBe("Checks have stopped. The last was on 2029-03-04.");
+    expect(view?.lead).toBe("No search was failing then. No cruise line is paused.");
+    expect(said(view?.noFailing)).toBe("No search was failing on 2029-03-04.");
+    expect(view?.lines.map(({ state }) => said(state))).toEqual([
+      "Not read since 2029-03-04.",
+      "Not read since 2029-03-04.",
+    ]);
   });
 
   it("says when no watch holds a search", async () => {
@@ -165,9 +167,11 @@ describe("Admin", () => {
         { status: 200, body: { searches: [] } },
         { status: 200, body: LINES_ANSWER },
         { status: 200, body: DEFAULT_SETTINGS },
+        { status: 200, body: WATCHES_ANSWER },
       ])
     ).views.at(-1);
     expect(view?.emptySearches).toBe(NO_SEARCHES);
+    expect(view?.failing).toEqual([]);
   });
 
   describe("is the one Not found page", () => {
@@ -191,7 +195,7 @@ describe("Admin", () => {
       },
     );
 
-    it.each([0, 1, 2])("when admin route %i answers the one 404", async (which: number) => {
+    it.each([0, 1, 2])("when read %i answers the one 404", async (which: number) => {
       const reads = [...READS];
       reads[which] = NOT_FOUND_ANSWER;
       expect((await started(reads)).views).toEqual([NOT_FOUND]);
@@ -210,7 +214,7 @@ describe("Admin", () => {
     });
 
     it.each([1, 2])(
-      "when admin route %i answers the one 404 after an earlier one failed otherwise",
+      "when read %i answers the one 404 after an earlier one failed otherwise",
       async (which: number) => {
         const reads = [
           { status: 500, body: { error: "internal_error", message: "No." } },
@@ -223,7 +227,7 @@ describe("Admin", () => {
 
     it("when the sign-in ends during the reads, after an earlier one failed otherwise", async () => {
       const clerk = new FakeClerk(true);
-      // The login and the first read get a token; the other two reads find the session ended.
+      // The login and the first read get a token; the other three reads find the session ended.
       clerk.tokensLeft = 2;
       const { views, fake } = await startedWith(clerk, ADMIN_LOGIN, {
         status: 500,
@@ -241,13 +245,73 @@ describe("Admin", () => {
     });
   });
 
-  it("shows an admin route's other failure in words, with nothing read", async () => {
+  it("shows a read's other failure in words, as the page that could not be loaded", async () => {
     const { views } = await started([
       { status: 200, body: SEARCHES },
       { status: 500, body: { error: "internal_error", message: "No." } },
       { status: 200, body: DEFAULT_SETTINGS },
+      { status: 200, body: WATCHES_ANSWER },
     ]);
-    expect(views).toEqual([{ ...LOADING, loading: false, error: WORDS.server }]);
+    expect(views).toEqual([{ ...LOADING, phase: "failed", error: WORDS.server }]);
+  });
+
+  it("draws the page without the stopped tag when GET /watches fails, from its three reads", async () => {
+    const view = (
+      await started([
+        { status: 200, body: SEARCHES },
+        { status: 200, body: LINES_ANSWER },
+        { status: 200, body: DEFAULT_SETTINGS },
+        { status: 500, body: { error: "internal_error", message: "No." } },
+      ])
+    ).views.at(-1);
+    expect(view).toEqual(
+      expect.objectContaining({
+        phase: "ready",
+        stopped: null,
+        lead: "1\u00A0search is failing. No cruise line is paused.",
+      }),
+    );
+    expect(view?.failing).toHaveLength(1);
+  });
+
+  it("draws the page when GET /watches finds the sign-in ended or no one, with its other reads", async () => {
+    const view = (
+      await started([
+        { status: 200, body: SEARCHES },
+        { status: 200, body: LINES_ANSWER },
+        { status: 200, body: DEFAULT_SETTINGS },
+        NOT_FOUND_ANSWER,
+      ])
+    ).views.at(-1);
+    expect(view?.phase).toBe("ready");
+    expect(view?.stopped).toBeNull();
+  });
+
+  it("keeps a reminder chosen and not yet stored when a pause is stored", async () => {
+    const { admin, views, fake } = await started();
+    fake.answer({ status: 200, body: { reminderDays: 7, pausedLines: ["celebrity"] } });
+    admin.chooseReminder("2");
+    await admin.togglePause("celebrity");
+    expect(views.at(-1)).toEqual(
+      expect.objectContaining({
+        reminderChoice: "2",
+        said: { key: "celebrity", ok: true, words: "Celebrity Cruises is paused." },
+      }),
+    );
+  });
+
+  it("loads the page again when it could not be loaded", async () => {
+    const paths: string[] = [];
+    const fake = new FakeFetch(ADMIN_LOGIN, { status: 500 }, ...READS.slice(1));
+    const admin = new Admin(
+      fakeContext(new FakeClerk(true), fake.fetch, "/admin", null, (path) => {
+        paths.push(path);
+      }),
+      ignore,
+    );
+    await admin.start();
+    admin.tryAgain();
+    expect(paths).toEqual(["/admin"]);
   });
 
   it("pauses a line with one PATCH of the whole settings, built from those read", async () => {
@@ -255,13 +319,16 @@ describe("Admin", () => {
       { status: 200, body: SEARCHES },
       { status: 200, body: LINES_ANSWER },
       { status: 200, body: { reminderDays: 3, pausedLines: ["norwegian"] } },
+      { status: 200, body: WATCHES_ANSWER },
     ]);
     fake.answer({
       status: 200,
       body: { reminderDays: 3, pausedLines: ["celebrity", "norwegian"] },
     });
-    await admin.togglePause("celebrity");
-    expect(fake.sent.slice(4)).toEqual([
+    const sending = admin.togglePause("celebrity");
+    expect(views.at(-1)?.busy).toBe("celebrity");
+    await sending;
+    expect(fake.sent.slice(5)).toEqual([
       expect.objectContaining({
         method: "PATCH",
         url: "https://api.example.com/admin/settings",
@@ -269,12 +336,20 @@ describe("Admin", () => {
       }),
     ]);
     const view = views.at(-1);
-    expect(view?.lines.map(({ toggle }) => toggle)).toEqual(["Resume", "Resume"]);
-    expect(view?.searches[0]).toEqual(expect.objectContaining({ failing: null }));
-    expect(view?.notice).toBe(
-      "Stored: admins are reminded of a search that keeps failing every 3 days; paused: Celebrity Cruises, Norwegian Cruise Line.",
+    expect(view?.lines.map(({ toggle }) => toggle)).toEqual([
+      "Resume Celebrity Cruises",
+      "Resume Norwegian Cruise Line",
+    ]);
+    expect(view?.failing).toEqual([]);
+    expect(view?.lead).toBe(
+      "No search is failing. Celebrity Cruises and Norwegian Cruise Line are paused.",
     );
-    expect(view?.busy).toBe(false);
+    expect(view?.said).toEqual({
+      key: "celebrity",
+      ok: true,
+      words: "Celebrity Cruises is paused.",
+    });
+    expect(view?.busy).toBeNull();
   });
 
   it("resumes a line from the settings last stored, and shows what the answer stored", async () => {
@@ -286,12 +361,15 @@ describe("Admin", () => {
     );
     await admin.togglePause("celebrity");
     await admin.togglePause("celebrity");
-    expect(fake.sent.slice(4).map(({ body }) => body)).toEqual([
+    expect(fake.sent.slice(5).map(({ body }) => body)).toEqual([
       { reminderDays: 7, pausedLines: ["celebrity"] },
       { reminderDays: 7, pausedLines: [] },
     ]);
     expect(views.at(-1)).toEqual(
-      expect.objectContaining({ reminder: "Every 12 days", reminderChoice: "12" }),
+      expect.objectContaining({
+        reminderChoice: "12",
+        said: { key: "celebrity", ok: true, words: "Celebrity Cruises is being read again." },
+      }),
     );
   });
 
@@ -300,11 +378,11 @@ describe("Admin", () => {
       { status: 200, body: SEARCHES },
       { status: 200, body: LINES_ANSWER },
       { status: 200, body: { reminderDays: 7, pausedLines: ["norwegian"] } },
+      { status: 200, body: WATCHES_ANSWER },
     ]);
     fake.answer({ status: 200, body: { reminderDays: null, pausedLines: ["norwegian"] } });
     admin.chooseReminder(NEVER);
     expect(views.at(-1)?.reminderChoice).toBe(NEVER);
-    expect(views.at(-1)?.reminder).toBe("Every 7 days");
     const event = submission();
     await admin.saveReminder(event);
     expect(event.defaultPrevented).toBe(true);
@@ -315,7 +393,11 @@ describe("Admin", () => {
       }),
     );
     expect(views.at(-1)).toEqual(
-      expect.objectContaining({ reminder: "Never", reminderChoice: NEVER, error: null }),
+      expect.objectContaining({
+        reminderChoice: NEVER,
+        said: { key: "reminder", ok: true, words: "Saved. The admins are never reminded." },
+        error: null,
+      }),
     );
   });
 
@@ -328,7 +410,7 @@ describe("Admin", () => {
     await admin.togglePause("norwegian");
     admin.chooseReminder("1");
     await admin.saveReminder(submission());
-    expect(fake.sent.slice(4).map(({ body }) => body)).toEqual([
+    expect(fake.sent.slice(5).map(({ body }) => body)).toEqual([
       { reminderDays: 7, pausedLines: ["norwegian"] },
       { reminderDays: 1, pausedLines: ["norwegian"] },
     ]);
@@ -338,11 +420,11 @@ describe("Admin", () => {
     const { admin, views, fake } = await started();
     admin.chooseReminder("31");
     await admin.saveReminder(submission());
-    expect(fake.sent).toHaveLength(4);
-    expect(views.at(-1)?.error).toBe(CHOOSE_A_REMINDER);
+    expect(fake.sent).toHaveLength(5);
+    expect(views.at(-1)?.said).toEqual({ key: "reminder", ok: false, words: CHOOSE_A_REMINDER });
   });
 
-  it("shows a 400's message in words, keeping the settings it had", async () => {
+  it("shows a 400's message in words beside the form, keeping the settings it had", async () => {
     const { admin, views, fake } = await started();
     fake.answer({
       status: 400,
@@ -352,11 +434,10 @@ describe("Admin", () => {
     await admin.saveReminder(submission());
     expect(views.at(-1)).toEqual(
       expect.objectContaining({
-        ready: true,
-        busy: false,
-        reminder: "Every 7 days",
-        error: WORDS.reminderDaysOutOfRange,
-        notice: null,
+        phase: "ready",
+        busy: null,
+        said: { key: "reminder", ok: false, words: WORDS.reminderDaysOutOfRange },
+        error: null,
       }),
     );
   });
@@ -367,9 +448,10 @@ describe("Admin", () => {
     await admin.togglePause("norwegian");
     expect(views.at(-1)).toEqual(
       expect.objectContaining({
-        ready: true,
+        phase: "ready",
         canSignIn: true,
-        busy: false,
+        busy: null,
+        said: { key: "norwegian", ok: false, words: WORDS.signedOut },
         error: WORDS.signedOut,
       }),
     );
@@ -381,9 +463,9 @@ describe("Admin", () => {
     const { admin, views, fake } = await started();
     fake.answer({ status: 200, body: { reminderDays: 7, pausedLines: ["celebrity"] } });
     const first = admin.togglePause("celebrity");
-    expect(views.at(-1)?.busy).toBe(true);
+    expect(views.at(-1)?.busy).toBe("celebrity");
     await admin.togglePause("norwegian");
     await first;
-    expect(fake.sent).toHaveLength(5);
+    expect(fake.sent).toHaveLength(6);
   });
 });

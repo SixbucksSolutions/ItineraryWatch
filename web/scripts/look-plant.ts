@@ -34,8 +34,8 @@ export function plantStyle(fault: string): void {
     link: [link, { display: "inline" }],
     edge: [document.querySelector(".brand"), { "margin-left": "6px" }],
     skip: [document.querySelector(".skip"), { top: "-10rem" }],
-    // The signed-in header's: a link under 48px, which the row would otherwise stretch to the
-    // height of "Sign out", and the navigation past the column's edge.
+    // The signed-in header's: a link under 48px, which the row would otherwise stretch back to the
+    // height of its other links, and the navigation past the column's edge.
     "nav-link": [
       document.querySelector(".site nav a"),
       { "min-height": "0", "align-self": "flex-start", height: "24px" },

@@ -97,3 +97,17 @@ export const LINES_ANSWER = {
 
 /** `GET /admin/settings`' answer with the defaults: every 7 days, no line paused. */
 export const DEFAULT_SETTINGS = { reminderDays: 7, pausedLines: [] } as const;
+
+/** `GET /watches`' answer for the admin's own watches: checks ran on the line's day. */
+export const WATCHES_ANSWER = {
+  watches: [],
+  lastCheckDay: "2029-03-07",
+  checksStopped: false,
+} as const;
+
+/** `GET /watches`' answer once checks have stopped: the last was on 2029-03-04. */
+export const STOPPED_WATCHES_ANSWER = {
+  watches: [],
+  lastCheckDay: "2029-03-04",
+  checksStopped: true,
+} as const;
