@@ -1,0 +1,163 @@
+// Acting as another user (E0.12-T03-S05; D212, D214, D238, D252, D256): whom an admin acts as, kept
+// in the tab's `sessionStorage`, and the bar every page shows while they do. RFC 2119 keywords; the
+// capitals are load-bearing.
+//
+// - **Acting is kept in the tab's `sessionStorage`**, and nowhere else (D238): the acted user's id,
+//   which the API is sent as `X-Act-As` (`api.ts`), and their address, which the bar names. So it
+//   survives every page load in that tab, and a new tab, an emailed link or a closed tab starts as
+//   the admin. **It ends with Stop, with signing out, or with the API's one 404** (D256), and with
+//   nothing else: no idle timer.
+// - **A stored value that does not parse is ignored and cleared, never an error**: the id MUST be a
+//   UUIDv4 in lowercase with hyphens, as the API's one parser takes a user's id (D108), and the
+//   address a string that is not empty. A storage the browser refuses is no acting.
+// - **Only `main.ts` touches the browser's storage**: it gives this module the tab's
+//   `sessionStorage`, or `undefined` when the browser refuses it; tests give a fake.
+import { isUuidV4 } from "./uuid.ts";
+
+/** The user an admin acts as: their id, and the address the bar names. */
+export interface Acting {
+  readonly id: string;
+  readonly email: string;
+}
+
+/** The part of the browser's `Storage` this module uses. */
+export interface StorageLike {
+  readonly getItem: (key: string) => string | null;
+  readonly setItem: (key: string, value: string) => void;
+  readonly removeItem: (key: string) => void;
+}
+
+/** The key acting is kept under in the tab's `sessionStorage`. */
+export const ACTING_KEY = "itinerarywatch.acting";
+
+/** Whether `value` is a JSON object, whose fields are each still to be checked. */
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Acting from `text`, a stored value if any, or `null` when it is not acting's JSON. */
+export function actingOf(text: string | null | undefined): Acting | null {
+  if (text === null || text === undefined) {
+    return null;
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+  if (!isRecord(value)) {
+    return null;
+  }
+  const { id, email } = value;
+  return isUuidV4(id) && typeof email === "string" && email.trim() !== "" ? { id, email } : null;
+}
+
+/**
+ * Whom the tab's admin acts as, kept in the tab's storage. Each change is told to every listener,
+ * so that the bar leaves the page as soon as acting ends, whatever ended it.
+ */
+export interface ActingStore {
+  /** Whom the admin acts as, or `null`; a stored value that does not parse is cleared. */
+  readonly current: () => Acting | null;
+  /** Starts acting as `acting`, for this tab. */
+  readonly start: (acting: Acting) => void;
+  /** Ends acting, if the tab acts as anyone: Stop, signing out, or the API's one 404. */
+  readonly end: () => void;
+  /** Calls `listener` with acting each time it changes; gives back what stops it. */
+  readonly listen: (listener: (acting: Acting | null) => void) => () => void;
+}
+
+/** Removes acting from `storage`, never throwing. */
+function removeFrom(storage: StorageLike | undefined): void {
+  try {
+    storage?.removeItem(ACTING_KEY);
+  } catch {
+    // Nothing more can be done: a storage the browser refuses holds nothing to remove.
+  }
+}
+
+/** Acting kept in `storage`, or `null`; a stored value that does not parse is cleared. */
+function readFrom(storage: StorageLike | undefined): Acting | null {
+  let text: string | null;
+  try {
+    text = storage?.getItem(ACTING_KEY) ?? null;
+  } catch {
+    return null;
+  }
+  const acting = actingOf(text);
+  if (acting === null && text !== null) {
+    removeFrom(storage);
+  }
+  return acting;
+}
+
+/** The store of acting kept in `storage`, or of none when the browser gives no storage. */
+export function actingStoreOf(storage?: StorageLike): ActingStore {
+  const listeners = new Set<(acting: Acting | null) => void>();
+  const tell = (acting: Acting | null): void => {
+    for (const listener of listeners) {
+      listener(acting);
+    }
+  };
+  return {
+    current: () => readFrom(storage),
+    start: (acting) => {
+      try {
+        storage?.setItem(ACTING_KEY, JSON.stringify({ id: acting.id, email: acting.email }));
+      } catch {
+        // A storage the browser refuses keeps nothing: the next page is the admin's own.
+      }
+      tell(readFrom(storage));
+    },
+    end: () => {
+      const was = readFrom(storage);
+      removeFrom(storage);
+      if (was !== null) {
+        tell(null);
+      }
+    },
+    listen: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+/** The bar's words before the address (the mock). */
+export const ACTING_AS = "You are acting as";
+
+/** The bar's label, for a screen reader's list of landmarks (the mock). */
+export const ACTING_LABEL = "Acting as someone else";
+
+/** The words a screen reader adds to Stop (the mock). */
+export const STOP_HIDDEN = " acting as this person";
+
+/**
+ * The pieces of `email` between which a long one may break across lines, as the mock parts it:
+ * after each `.` and `-` before the `@`, and before the `@`, so that the domain stays whole. The
+ * pieces joined are `email` again.
+ */
+export function addressPieces(email: string): readonly string[] {
+  const characters = Array.from(email);
+  const at = characters.indexOf("@");
+  const pieces: string[] = [];
+  let piece = "";
+  for (const [index, character] of characters.entries()) {
+    if (index === at && piece !== "") {
+      pieces.push(piece);
+      piece = "";
+    }
+    piece += character;
+    if ((character === "." || character === "-") && (at < 0 || index < at)) {
+      pieces.push(piece);
+      piece = "";
+    }
+  }
+  if (piece !== "") {
+    pieces.push(piece);
+  }
+  return pieces;
+}

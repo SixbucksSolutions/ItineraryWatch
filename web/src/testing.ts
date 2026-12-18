@@ -2,6 +2,7 @@
 // `fake-clerk.ts`' Clerk. No test loads Clerk's package or makes a request. RFC 2119 keywords; the
 // capitals are load-bearing: **every value here MUST be made up**, with `example.com` addresses,
 // made-up UUIDs and zones that are not the family's.
+import { type ActingStore, actingStoreOf, type StorageLike } from "./acting.ts";
 import { type Api, apiClient, type Fetch, type Send } from "./api.ts";
 import { type Auth, authOf, type ClerkLike } from "./auth.ts";
 import type { Context } from "./context.ts";
@@ -28,6 +29,11 @@ export interface Sent {
   readonly method: string;
   readonly authorization: string | null;
   readonly contentType: string | null;
+  /**
+   * The `X-Act-As` header, or `undefined` when the request carried none (E0.12-T03-S05), so that a
+   * test's `toEqual` of a request sent without it need not name it.
+   */
+  readonly actAs: string | undefined;
   readonly body: unknown;
 }
 
@@ -55,6 +61,7 @@ export class FakeFetch {
       method: init.method,
       authorization: init.headers.Authorization,
       contentType: init.headers["Content-Type"] ?? null,
+      actAs: init.headers["X-Act-As"],
       body: init.body === undefined ? undefined : (JSON.parse(init.body) as unknown),
     });
     const answer = this.#answers.shift();
@@ -78,9 +85,29 @@ export function userJson(
   return { id: USER_ID, email: "someone@example.com", timeZone, admin };
 }
 
-/** The API's client over `send`, with tokens from `auth`. */
-export function fakeApi(auth: Auth, send: Fetch): Api {
-  return apiClient(API_ORIGIN, auth.token, send);
+/** The API's client over `send`, with tokens from `auth`, acting as `acting` holds, if given. */
+export function fakeApi(auth: Auth, send: Fetch, acting?: ActingStore): Api {
+  return apiClient(API_ORIGIN, auth.token, send, acting);
+}
+
+/** A tab's `sessionStorage`, in memory, for the tests: what it holds is `items`. */
+export interface FakeStorage extends StorageLike {
+  readonly items: ReadonlyMap<string, string>;
+}
+
+/** An empty `FakeStorage`. */
+export function fakeStorage(): FakeStorage {
+  const items = new Map<string, string>();
+  return {
+    items,
+    getItem: (key) => items.get(key) ?? null,
+    setItem: (key, value) => {
+      items.set(key, value);
+    },
+    removeItem: (key) => {
+      items.delete(key);
+    },
+  };
 }
 
 /**
@@ -94,13 +121,15 @@ export function fakeContext(
   pathname = "/",
   browserZone: string | null = "Asia/Tokyo",
   navigate: (path: string) => void = ignore,
+  acting: ActingStore = actingStoreOf(fakeStorage()),
 ): Context {
   const session = startSession(
     () =>
       clerk === "unavailable"
         ? Promise.reject(new Error("Clerk could not be loaded."))
         : Promise.resolve(authOf(clerk)),
-    (auth) => fakeApi(auth, send),
+    (auth) => fakeApi(auth, send, acting),
+    acting,
   );
   return {
     session: () => session,
@@ -108,6 +137,7 @@ export function fakeContext(
     pathname,
     browserZone: () => browserZone ?? undefined,
     navigate,
+    acting,
   };
 }
 

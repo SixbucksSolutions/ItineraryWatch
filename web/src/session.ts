@@ -8,7 +8,14 @@
 //   Portal returns the user to a page load.
 // - **A sign-in that cannot be checked is not a sign-out**: a failed login leaves the user signed
 //   in at Clerk, with the failure in words, so they can sign out and in again.
-import type { Api, User } from "./api.ts";
+// - **While the tab's admin acts as another user** (E0.12-T03-S05; D212, D238, D252), the session's
+//   user is the acted user, as `GET /users/{id}` answers them with `X-Act-As`, never an admin, so
+//   that every page is the one they have, in their time zone, and Admin is hidden. **That read is
+//   sent at once with `POST /login`, which never carries the header**, so acting adds no round trip
+//   before a page's first data (D253). A login that is not an admin's, or a signed-out visit, ends
+//   acting, and so does the read's 404 (D256, `api.ts`).
+import type { Acting, ActingStore } from "./acting.ts";
+import type { Api, Result, User } from "./api.ts";
 import type { Auth } from "./auth.ts";
 
 /** Why Clerk could not be loaded, in words. */
@@ -26,15 +33,30 @@ export type Session =
       /** Whether the login failed because no one is signed in any more: "Sign in" is offered. */
       readonly signIn: boolean;
     }
-  | { readonly kind: "signedIn"; readonly auth: Auth; readonly api: Api; readonly user: User };
+  | {
+      readonly kind: "signedIn";
+      readonly auth: Auth;
+      readonly api: Api;
+      /** The user the pages are for: the caller's own, or the user an admin acts as. */
+      readonly user: User;
+      /** Whom the admin acts as, present only while they do (E0.12-T03-S05). */
+      readonly acting?: Acting;
+    };
+
+/** The session for a failed login, or a failed read of the user acted as. */
+function failedOf(auth: Auth, failed: Extract<Result<unknown>, { ok: false }>): Session {
+  return { kind: "failed", auth, error: failed.error, signIn: failed.signIn };
+}
 
 /**
  * Start the session: wait for `loading()`, Clerk loaded, and log in through the API when it reports
- * a signed-in user. The API's client is built over `auth`'s tokens by `apiOf`.
+ * a signed-in user. The API's client is built over `auth`'s tokens by `apiOf`. While `acting` holds
+ * a user, the session is theirs, read at once with the login.
  */
 export async function startSession(
   loading: () => Promise<Auth>,
   apiOf: (auth: Auth) => Api,
+  acting?: ActingStore,
 ): Promise<Session> {
   let auth: Auth;
   try {
@@ -43,11 +65,27 @@ export async function startSession(
     return { kind: "unavailable", error: UNAVAILABLE };
   }
   if (!auth.isSignedIn()) {
+    // Signing out ends acting, wherever it was done.
+    acting?.end();
     return { kind: "signedOut", auth };
   }
   const api = apiOf(auth);
-  const login = await api.login();
-  return login.ok
-    ? { kind: "signedIn", auth, api, user: login.value }
-    : { kind: "failed", auth, error: login.error, signIn: login.signIn };
+  const as = acting?.current() ?? null;
+  if (as === null) {
+    const login = await api.login();
+    return login.ok ? { kind: "signedIn", auth, api, user: login.value } : failedOf(auth, login);
+  }
+  const [login, acted] = await Promise.all([api.login(), api.user(as.id)]);
+  if (!login.ok) {
+    return failedOf(auth, login);
+  }
+  if (!login.value.admin || (!acted.ok && acted.notFound)) {
+    // Only an admin acts, and the API's one 404 has ended acting already (`api.ts`, D256).
+    acting?.end();
+    return { kind: "signedIn", auth, api, user: login.value };
+  }
+  if (!acted.ok) {
+    return failedOf(auth, acted);
+  }
+  return { kind: "signedIn", auth, api, user: { ...acted.value, admin: false }, acting: as };
 }

@@ -2,6 +2,7 @@
 // address shows (E0.8-T01-S01, E0.8-T02-S01). Wiring only: each step is a tested module's.
 import { mount } from "svelte";
 
+import { actingStoreOf, type StorageLike } from "./acting.ts";
 import { apiClient } from "./api.ts";
 import "./app.css";
 import App from "./App.svelte";
@@ -16,10 +17,20 @@ const target = document.querySelector("#app");
 if (target === null) {
   throw new Error("index.html has no #app element.");
 }
+/** The tab's `sessionStorage`, or `undefined` when the browser refuses it (E0.12-T03-S05). */
+function tabStorage(): StorageLike | undefined {
+  try {
+    return globalThis.sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
 const send = globalThis.fetch.bind(globalThis);
+const acting = actingStoreOf(tabStorage());
 const session = startSession(
   () => loadClerk(instance),
-  (auth) => apiClient(instance.apiOrigin, auth.token, send),
+  (auth) => apiClient(instance.apiOrigin, auth.token, send, acting),
+  acting,
 );
 const context: Context = {
   session: () => session,
@@ -29,6 +40,7 @@ const context: Context = {
   navigate: (path) => {
     globalThis.location.assign(path);
   },
+  acting,
 };
 const route = resolve(context.pathname);
 mount(App, { target, props: { page: pages[route.page], context } });

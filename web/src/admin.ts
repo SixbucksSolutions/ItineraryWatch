@@ -20,7 +20,8 @@
 //   then shows what it last read, with the failure in words.
 // - **The page opens with one sentence on its state** (the mock's tie 7), **failing searches
 //   first**, and says first where checks have stopped.
-import type { AdminLines, AdminSearch, AdminSettings } from "./admin-api.ts";
+// - **Under what is failing, an admin chooses whom to act as** (E0.12-T03-S05, D214): `people`.
+import type { AdminLines, AdminSearch, AdminSettings, AdminUser } from "./admin-api.ts";
 import {
   leadSentence,
   noFailing,
@@ -81,6 +82,8 @@ export interface AdminView {
   readonly canSignIn: boolean;
   /** Why the page could not be loaded, or why the sign-in ended, in words; else `null`. */
   readonly error: string | null;
+  /** Whom to act as, `GET /admin/users`', or `null` when it failed but for a 404 or a sign-in. */
+  readonly people: readonly AdminUser[] | null;
 }
 
 /** The sentence for a reminder choice the select does not offer. */
@@ -109,6 +112,7 @@ export const LOADING: AdminView = {
   said: null,
   canSignIn: false,
   error: null,
+  people: null,
 };
 
 /** The one "Not found" page. */
@@ -131,6 +135,7 @@ export class Admin {
   #read: Read | undefined;
   /** The settings last read or stored, which a change is built from. */
   #settings: AdminSettings | undefined;
+  #people: readonly AdminUser[] | null = null;
 
   public constructor(context: Context, show: (view: AdminView) => void) {
     this.#context = context;
@@ -162,6 +167,7 @@ export class Admin {
       lines: read.lines.lines.map((line) => lineView(line, settings, stoppedDay)),
       reminderChoice: choiceOf(settings.reminderDays),
       said,
+      people: this.#people,
     };
   }
 
@@ -173,17 +179,20 @@ export class Admin {
       return;
     }
     const { api } = session;
-    const [searches, lines, settings, watches] = await Promise.all([
+    const [searches, lines, settings, watches, users] = await Promise.all([
       api.adminSearches(),
       api.adminLines(),
       api.adminSettings(),
       api.watches(),
+      api.adminUsers(),
     ]);
-    if (!searches.ok || !lines.ok || !settings.ok || !watches.ok) {
+    const people = users.ok || !(users.notFound || users.signIn) ? [] : [users];
+    this.#people = users.ok ? users.value : null;
+    if (!searches.ok || !lines.ok || !settings.ok || !watches.ok || people.length > 0) {
       // **A 404 or an ended sign-in on any of the reads is the one "Not found" page**, even when
       // another read failed first in some other way, so that a caller the API no longer takes for
       // an admin is never shown the page's heading.
-      const failures = [searches, lines, settings, watches].flatMap((result) =>
+      const failures = [searches, lines, settings, watches, ...people].flatMap((result) =>
         result.ok ? [] : [result],
       );
       const [first] = failures;

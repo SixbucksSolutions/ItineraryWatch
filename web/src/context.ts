@@ -4,6 +4,7 @@
 // `main.ts` builds one `Context` for the page load; `App.svelte` and each page wire their state to
 // it. **Signing in comes back to the page it started on, and signing out to the signed-out `/`**,
 // each on the app's own origin (`auth.ts`' `returnUrl`).
+import type { Acting, ActingStore } from "./acting.ts";
 import { returnUrl } from "./auth.ts";
 import type { Session } from "./session.ts";
 
@@ -25,6 +26,11 @@ export interface Context {
    * app has no navigation of its own. `main.ts` gives `location.assign`; tests record it.
    */
   readonly navigate: (path: string) => void;
+  /**
+   * Whom the tab's admin acts as, kept in the tab's `sessionStorage` (E0.12-T03-S05, D238), which
+   * the session, the API's client and the bar share.
+   */
+  readonly acting: ActingStore;
 }
 
 /** Why a sign-in or sign-out could not start, in words. */
@@ -51,11 +57,25 @@ export async function signOut(context: Context): Promise<string | null> {
     return session.error;
   }
   try {
+    // Signing out ends acting too (D212, D238).
+    context.acting.end();
     await session.auth.signOut(returnUrl(context.origin, "/"));
     return null;
   } catch {
     return SWITCH_FAILED;
   }
+}
+
+/** Act as `user`, for this tab, and open their home (D212, D214): "Act as this person". */
+export function actAs(context: Context, user: Acting): void {
+  context.acting.start(user);
+  context.navigate("/");
+}
+
+/** Stop acting, and go back to `/admin` (D212): the bar's Stop. */
+export function stopActing(context: Context): void {
+  context.acting.end();
+  context.navigate("/admin");
 }
 
 /** The browser's time zone from `Intl`, or `undefined` when it names none. */

@@ -9,7 +9,7 @@
 
 <div class="head">
   <h1 tabindex="-1">Privacy policy</h1>
-  <p class="soft">Effective <time datetime="2026-12-06">2026-12-06</time>.</p>
+  <p class="soft">Effective <time datetime="2026-12-18">2026-12-18</time>.</p>
   <p>
     This policy covers the ItineraryWatch instance at <span class="address inline">
       itinerarywatch.com
@@ -40,6 +40,10 @@
         A link from your account at Clerk to your account here: Clerk's id for you, kept in one
         record that nothing else shows.
       </li>
+      <li>
+        A record that you have an account here, holding only its id, so that an admin can find you
+        in that list.
+      </li>
     </ul>
     <p>
       Each search is read once a day, and what it finds is kept as the search's history: when it was
@@ -58,6 +62,13 @@
       The operator of this instance can read everything it keeps, and can also see what Clerk keeps
       about you, in Clerk's dashboard. When a search cannot be read, the operator is emailed about
       it, with the search's URL.
+    </p>
+    <p>
+      The operator, and anyone they make an admin of this instance, can also act as you. An admin
+      chooses you from a list of this instance's users, which shows each user's email address, and
+      then sees ItineraryWatch as you see it, and can change your watches and settings, until they
+      stop. Each request made while acting as you is logged with the admin's account id and yours.
+      An admin cannot act as another admin.
     </p>
   </div>
 </section>

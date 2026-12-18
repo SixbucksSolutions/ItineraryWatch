@@ -1,9 +1,11 @@
 <script lang="ts">
-  // The shell every page is drawn in (E0.12-T02-S02, the mock): the skip link, the header with the
-  // wordmark and its links, the page, and the footer with the privacy policy. Markup and wiring only
+  // The shell every page is drawn in (E0.12-T02-S02, the mock): the skip link, the bar while an
+  // admin acts as another user (E0.12-T03-S05), the header with the wordmark and its links, the
+  // page, and the footer with the privacy policy. Markup and wiring only
   // (D120 11): the page is chosen by router.ts, in main.ts, and the header's state is context.ts's.
   import { type Component, untrack } from "svelte";
 
+  import ActingBar from "./ActingBar.svelte";
   import { type Context, Header, HEADER_LOADING, type HeaderView } from "./context.ts";
   import Icon from "./Icon.svelte";
   import type { PageProps } from "./pages.ts";
@@ -21,6 +23,7 @@
 
 <div class="app">
   <a class="skip" href="#main">Skip to the content</a>
+  <ActingBar {context} />
   <header class="site">
     <a class="brand" href="/"><Icon name="brand" />Itinerary<wbr />Watch</a>
     {#if view.signedIn}

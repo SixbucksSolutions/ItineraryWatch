@@ -111,3 +111,18 @@ export const STOPPED_WATCHES_ANSWER = {
   lastCheckDay: "2029-03-04",
   checksStopped: true,
 } as const;
+
+/** A made-up user who is not an admin, whom an admin can act as (E0.12-T03-S05). */
+export const ACTED_ID = "5b1d9e2a-7c3f-4a8b-9d6e-0f1a2b3c4d5e";
+
+/** `GET /admin/users`' answer: the users who are not admins, by address (D252). */
+export const USERS_ANSWER = {
+  users: [
+    { id: "8e2a4c6d-1b3f-4e5a-8c7d-9f0e1d2c3b4a", email: "arnold@example.org" },
+    { id: ACTED_ID, email: "harold@example.com" },
+    {
+      id: "c2d3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e6f",
+      email: "margaret.and.theodore.ellsworth-whitcombe.family@example.org",
+    },
+  ],
+} as const;
