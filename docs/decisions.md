@@ -5404,3 +5404,19 @@ them.
 - **The baseline**: the load targets are met for LCP and missed for CLS and replaced text, and the
   font target cannot be met until Inter is served. **The warm 1.0s target has about 0.2s to
   spare** once a page draws nothing until its session is known, which T03 designs around.
+
+## D255: v0.12's T02 is done and closed
+
+**The architect, 2026-12-17**, with Terry's word to archive its dev lead and end its milestone.
+
+- **All five stories are merged and deployed**: S04 as PR #134 (b21bf5b), S03 as #135 (a82bec5),
+  S05 as #136 (08a1cfe), S01 as #137 (a8351e3) and S02 as #138 (ff3cc34), their calls D246 to D253.
+  Cards #124 to #128 are in Ready For Review.
+- **S02's deploy, the first to change the site's look, was green**: the live site serves its
+  stylesheet and `fonts/InterVariable-693b77d4f32ee9b8.woff2`, 352,240 bytes and byte for byte
+  Inter 4.1's release, both `public, max-age=31536000, immutable`, under the same Content Security
+  Policy.
+- **T02's dev lead is archived**, its worktree, branches and build directories removed, and
+  `v0.12-T02` is out of `scripts/milestones.json` and stopped.
+- **Terry ended the day at T02's close**: no new work started, and the keeper releases both leases
+  once the architect says work has stopped. **T03 starts only when Terry says so.**
