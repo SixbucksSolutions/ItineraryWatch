@@ -6,8 +6,9 @@
 // - **While an admin acts as another user, every call sends `X-Act-As: <their id>`, except
 //   `POST /login`, which MUST never carry it** (D252), and `GET /sailings/{id}`'s `?user=` names
 //   them (D125). `api.ts` reads both from `acting.ts`' store, once for each call. **A 404 to a call
-//   that carried the header ends acting** (D256): the API answers every refused act-as request with
-//   the one 404, and the web app cannot tell which it was.
+//   that carried the header ends acting** (D256), and the next page drawn says so (D264,
+//   `acting-ended.ts`): the API answers every refused act-as request with the one 404, and the web
+//   app cannot tell which it was.
 
 /**
  * The headers the client sends: the token, with a body its type, and while an admin acts as another

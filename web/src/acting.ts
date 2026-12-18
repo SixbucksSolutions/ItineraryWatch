@@ -12,6 +12,7 @@
 //   address a string that is not empty. A storage the browser refuses is no acting.
 // - **Only `main.ts` touches the browser's storage**: it gives this module the tab's
 //   `sessionStorage`, or `undefined` when the browser refuses it; tests give a fake.
+import { markEnded, takeEnded } from "./acting-ended.ts";
 import { isUuidV4 } from "./uuid.ts";
 
 /** The user an admin acts as: their id, and the address the bar names. */
@@ -62,8 +63,15 @@ export interface ActingStore {
   readonly current: () => Acting | null;
   /** Starts acting as `acting`, for this tab. */
   readonly start: (acting: Acting) => void;
-  /** Ends acting, if the tab acts as anyone: Stop, signing out, or the API's one 404. */
+  /** Ends acting, if the tab acts as anyone: Stop, or signing out. */
   readonly end: () => void;
+  /**
+   * Ends acting because the API could not find the acted user (its one 404, D256), leaving the
+   * note that says so for the next page drawn (`acting-ended.ts`, D264).
+   */
+  readonly lose: () => void;
+  /** The address acting was lost for, once, if the note waits to be shown; it is then cleared. */
+  readonly takeEnded: () => string | null;
   /** Calls `listener` with acting each time it changes; gives back what stops it. */
   readonly listen: (listener: (acting: Acting | null) => void) => () => void;
 }
@@ -100,6 +108,15 @@ export function actingStoreOf(storage?: StorageLike): ActingStore {
       listener(acting);
     }
   };
+  /** Ends acting, if any, after `before` with whom it was, then tells the listeners. */
+  const end = (before: ((was: Acting) => void) | null): void => {
+    const was = readFrom(storage);
+    removeFrom(storage);
+    if (was !== null) {
+      before?.(was);
+      tell(null);
+    }
+  };
   return {
     current: () => readFrom(storage),
     start: (acting) => {
@@ -111,12 +128,14 @@ export function actingStoreOf(storage?: StorageLike): ActingStore {
       tell(readFrom(storage));
     },
     end: () => {
-      const was = readFrom(storage);
-      removeFrom(storage);
-      if (was !== null) {
-        tell(null);
-      }
+      end(null);
     },
+    lose: () => {
+      end((was) => {
+        markEnded(storage, was.email);
+      });
+    },
+    takeEnded: () => takeEnded(storage),
     listen: (listener) => {
       listeners.add(listener);
       return () => {

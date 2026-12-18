@@ -260,7 +260,7 @@ function requestOf(
       return { ok: false, error: WORDS[sent.kind], signIn, notFound: false };
     }
     if (actAs !== null && sent.status === 404) {
-      acting?.end();
+      acting?.lose();
     }
     return outcomeOf(sent.status, sent.json, read);
   };

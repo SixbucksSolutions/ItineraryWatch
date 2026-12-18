@@ -61,7 +61,7 @@ check](#the-look-check)).
 | `src/sailing.ts` | The state of a sailing's history page, and its words for a stop, a version and a listing |
 | `src/sailing-history.ts` | A sailing's path, `/sailings/{id}`, on the web app and the API, the API's query, and the reader that checks its answer whole |
 | `src/admin-api.ts` | The client's admin routes (`/admin/searches`, `/admin/lines`, `/admin/settings` and `/admin/users`), and the readers that check each answer whole |
-| `src/acting.ts`, `src/acting-dom.ts` | Acting as another user: whom the tab acts as, kept in its `sessionStorage`, the bar's words, and the bar's height and the list's place, measured in the page ([Acting as another user](#acting-as-another-user)) |
+| `src/acting.ts`, `src/acting-ended.ts`, `src/acting-dom.ts` | Acting as another user: whom the tab acts as, kept in its `sessionStorage`, the bar's words, the note when the API's 404 ended it, and the bar's height and the list's place, measured in the page ([Acting as another user](#acting-as-another-user)) |
 | `src/act-as.ts`, `src/act-as-words.ts`, `src/act-as-place.ts` | "Act as someone else" on `/admin`: the field and its list, their words, and where the list goes |
 | `src/admin-view.ts`, `src/admin-lead.ts`, `src/admin.ts` | The admin page's words for a search, a line's use, a time taken and the reminder setting; its opening sentence, where checks have stopped and what a change said; and its state |
 | `src/uuid.ts` | The one check of a sailing's id, a UUIDv4 in lowercase with hyphens (D140) |
@@ -71,14 +71,14 @@ check](#the-look-check)).
 | `src/headers.ts` | Cloudflare's `_headers` file: the cache rules and the security headers, and the check of a font's name against its hash |
 | `src/tokens.ts` | The design's color tokens, read from `app.css`, the pairs they are drawn in, and WCAG's contrast ratio ([The design system](#the-design-system)) |
 | `src/icons.ts`, `src/Icon.svelte` | The design's icons, and the component that draws one |
-| `src/App.svelte`, `src/pages/*.svelte`, `src/*.svelte` | The components: markup and wiring only. `App.svelte` is the shell: the skip link, the acting bar (`ActingBar.svelte`), the header and the footer |
+| `src/App.svelte`, `src/pages/*.svelte`, `src/*.svelte` | The components: markup and wiring only. `App.svelte` is the shell: the skip link, the acting bar (`ActingBar.svelte`), the header, the note that acting ended (`ActingEnded.svelte`) and the footer |
 | `src/svelte-ambient.d.ts` | The `*.svelte` module's type for plain `tsc` and oxlint's type-aware rules, since svelte-check 4.8.1 removes Svelte's own from `node_modules` on every run; `tsconfig.svelte.json` leaves it out |
 | `src/app.css` | The one stylesheet, which is the design system |
 | `src/*.test.ts` | Vitest's unit tests of the `.ts` modules |
 | `scripts/check-headers.ts` | The build's check that `dist/_headers` gives every hashed file and every font its immutable rule, and that each font's name carries its hash |
 | `scripts/look-check.ts`, `scripts/look.ts`, `scripts/look-measure.ts`, `scripts/look-plant.ts`, `scripts/look-signed-in.ts` | The look check, run on the host and not in CI: the runner, its rules, its measuring in the page, its planted faults, and its signed-in admin through the measuring tool's fakes ([The look check](#the-look-check)) |
 | `scripts/look-pages.ts`, `scripts/look-rule.ts`, `scripts/look-rules.ts`, `scripts/look-rule-*.ts`, `scripts/look-fixtures.ts`, `scripts/look-fixture-*.ts` | The look check's pages, a block a T03 story; what a rule of its own module is, the registered rules and each rule; and the registered fixtures, each a page's own fake data (D257) |
-| `scripts/look-acting.ts` | The look check's made-up people to act as, and the pages drawn while acting, which wait for the runner to set the tab's `sessionStorage` |
+| `scripts/look-acting.ts` | The look check's made-up people to act as, the pages drawn while acting, and the tab's `sessionStorage` each page is loaded with |
 | `scripts/deploy.ts`, `scripts/redact.ts` | `npm run deploy`: `wrangler deploy --config wrangler.generated.json`, each line it prints redacted, its exit status kept |
 | `scripts/measure.ts`, `scripts/measure-*.ts` | `npm run measure`, the page-load measuring tool ("Measuring page loads"): `measure.ts` is its command line, and the modules it runs are `measure-session.ts` (the browser and the runs), `measure-run.ts`, `measure-plan.ts` (the walk), `measure-page.ts` (the recorder in the page), `measure-intercept.ts`, `measure-fakes.ts`, `measure-clerk.ts` and `measure-world.ts` (the fakes of the API and of Clerk, and their made-up data), `measure-build.ts` and `measure-server.ts` (the local build and its server), `measure-headers.ts`, `measure-network.ts`, `measure-origins.ts`, `measure-text.ts`, `measure-stats.ts`, `measure-throttle.ts` and `measure-report.ts` |
 | `scripts/*.test.ts`, `scripts/tsconfig.json` | The scripts' tests, and their type check, with Node's types and the browser's, which the look check's measuring needs |
@@ -380,9 +380,12 @@ own files and touch a shared list in one line:
   the skip link's target, with its faults `acting-scrolls` and `acting-covers`. **It reads whom a
   page acts as from the page's spec** (`scripts/look-acting.ts`' `actingOf`), and holds a page that
   names nobody to having no bar.
-- **A page drawn while acting needs the acted user in the tab's `sessionStorage` before it loads**,
-  which the runner does not set yet: `scripts/look-acting.ts` holds those pages, out of
-  `scripts/look-pages.ts`, until it does.
+- **A page drawn while acting gets its state from its spec** (D264): `scripts/look-acting.ts`'
+  `ACTING_PAGES`, listed in S05's block of `scripts/look-pages.ts`, each name whom it acts as, and
+  the runner puts that user in the tab's `sessionStorage` before the page's own scripts run, through
+  the Chrome DevTools Protocol's `Page.addScriptToEvaluateOnNewDocument`, on the app's origin
+  alone, removed once the page has loaded (`scripts/look-check.ts`' `loadWith`). **Every other
+  page gets the tab's `sessionStorage` empty**, since the pages of a session share one tab.
 - **A page that needs data the measuring tool's world does not hold gets a fixture of its own**,
   `scripts/look-fixture-<name>.ts`, registered by one line in `scripts/look-fixtures.ts` and asked
   before the world, for the signed-in look check alone. **`scripts/measure-world.ts` MUST NOT
@@ -427,12 +430,12 @@ form of its own.
   instance's own, its Account Portal, which comes back to `redirect_url`
   (<https://clerk.com/docs/guides/account-portal/direct-links>).
 - **`POST /login` is called once on each page load on which Clerk reports a signed-in user**
-  (`src/session.ts`, D104), before any other call: its answer holds the user's id, which
-  `/users/{id}` and `?user=` (D125) need. While an admin acts as another user, `GET /users/{id}`
-  for that user is sent at once with it, never after it
-  ([Acting as another user](#acting-as-another-user)). The app keeps nothing of its own between
-  page loads, so each load logs in again; the Account Portal's return is a page load, so each
-  sign-in is followed by a login.
+  (`src/session.ts`, D104): its answer holds the user's id, which `/users/{id}` and `?user=`
+  (D125) need, so a page's own calls follow it. **While an admin acts as another user,
+  `GET /users/{id}` for that user is sent at once with it, not after it** (D264), since the acted
+  id is already in the tab ([Acting as another user](#acting-as-another-user)). The app keeps
+  nothing of its own between page loads, so each load logs in again; the Account Portal's return
+  is a page load, so each sign-in is followed by a login.
 - **The known cost**: each full page load loads Clerk, gets a token and sends `POST /login` before
   the page's own call, since the app stores nothing of its own.
 - **Each API call fetches the session's token from Clerk's `getToken()` just before it is sent**,
@@ -647,6 +650,12 @@ D212, D214, D238, D252, D256), from `/admin`. The API's side is `crates/README.m
   (`src/acting.ts`, D238): it survives every page load in that tab, and a new or closed tab ends
   it. **Stop, signing out, and the API's one 404 to a call that acted as someone end it** (D256); a
   stored value that does not parse is ignored and cleared.
+- **When the API's 404 ends acting, the next page drawn says so, once** (D264,
+  `src/acting-ended.ts`): a one-shot flag in the tab's `sessionStorage` holds the address, and the
+  shell shows it as a calm note at the top of the page, "You are no longer acting as
+  `<address>`. ItineraryWatch could not find them as someone you can act as.", then clears
+  it. A page drawn as the flag is set, as when the session's own read of the acted user is the 404,
+  shows it at once; a flag that does not parse is ignored.
 - **Every API call while acting sends `X-Act-As: <their id>`, except `POST /login`, which MUST
   never carry it** (D252, `src/api-send.ts`), and `GET /sailings/{id}`'s `?user=` names them. The
   session is then theirs, never an admin's: `POST /login` and `GET /users/{id}` for them are sent at

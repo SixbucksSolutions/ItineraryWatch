@@ -4,10 +4,9 @@
 // - **Every person is made up**: `example.com` and `example.org` addresses, and UUIDv4s that name
 //   no one. `look-fixture-acting.ts` answers for them alone.
 // - **A page drawn while acting needs the acted user in the tab's `sessionStorage` before it
-//   loads** (`src/acting.ts`): `ActingSpec`'s `acting`. `look-check.ts` does not set it yet, so
-//   `ACTING_PAGES` are kept here, out of `look-pages.ts`, until it does (the story's report
-//   proposes how). `look-rule-acting-bar.ts` reads `acting` from a page's spec, and holds a page
-//   with none to having no bar.
+//   loads** (`src/acting.ts`): `ActingSpec`'s `acting`, which `look-check.ts` sets from `storageOf`
+//   (D264). `look-pages.ts` lists `ACTING_PAGES`. `look-rule-acting-bar.ts` reads `acting` from a
+//   page's spec, and holds a page with none to having no bar.
 import type { PageSpec } from "./look.ts";
 import { SAILING_ID, WATCH_ID } from "./measure-world.ts";
 

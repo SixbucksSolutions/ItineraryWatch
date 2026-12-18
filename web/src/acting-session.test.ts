@@ -126,6 +126,8 @@ describe("the API's client while acting", () => {
     );
     expect(store.current()).toBeNull();
     expect(storage.items.has(ACTING_KEY)).toBe(false);
+    // The next page drawn says so, once (D264).
+    expect(store.takeEnded()).toBe(HAROLD.email);
   });
 
   it("leaves acting alone on a 404 to POST /login, which carried no header", async () => {
@@ -188,6 +190,31 @@ describe("the session while acting", () => {
       }),
     );
     expect(store.current()).toBeNull();
+    expect(store.takeEnded()).toBe(HAROLD.email);
+  });
+
+  it("ends acting for an admin with no user item of their own yet, D252's one 404 (D264)", async () => {
+    // `POST /login` makes the admin's item, but the acted read sent at once with it is refused
+    // with the one 404, as the API refuses `X-Act-As` from a caller with no item of their own.
+    const { store } = actingAsHarold();
+    const { session, fake } = sessionWith(
+      store,
+      { status: 200, body: userJson(null, true) },
+      NOT_FOUND_ANSWER,
+    );
+    expect(await session).toEqual(
+      expect.objectContaining({
+        kind: "signedIn",
+        user: { id: USER_ID, timeZone: null, admin: true },
+      }),
+    );
+    expect(await session).not.toHaveProperty("acting");
+    expect(store.current()).toBeNull();
+    expect(store.takeEnded()).toBe(HAROLD.email);
+    expect(lines(fake.sent)).toStrictEqual([
+      "POST /login -",
+      `GET /users/${HAROLD.id} ${HAROLD.id}`,
+    ]);
   });
 
   it("keeps acting, and fails in words, when the acted user cannot be read otherwise", async () => {

@@ -6,6 +6,7 @@
 // fixtures (`look-fixtures.ts`). The blocks are kept apart by their comments, so that stories
 // running at once do not touch the same lines.
 import type { PageSpec } from "./look.ts";
+import { ACTING_PAGES } from "./look-acting.ts";
 
 /** The header's navigation for a signed-in admin: three links, and no "Sign out" (D250). */
 export const ADMIN_NAV: readonly string[] = ["Your watches", "Settings", "Admin"];
@@ -49,6 +50,6 @@ export const PAGES: readonly PageSpec[] = [
   admin("/admin", true),
 
   // E0.12-T03-S05: acting as another user. `/admin`, S04's above, draws "Act as someone else"
-  // from `look-fixture-acting.ts`. The pages drawn while acting are `look-acting.ts`'
-  // `ACTING_PAGES`, until the runner sets the tab's `sessionStorage` before a page loads.
+  // from `look-fixture-acting.ts`; the pages drawn while acting are `look-acting.ts`'.
+  ...ACTING_PAGES,
 ];
