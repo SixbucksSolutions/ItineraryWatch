@@ -21,6 +21,7 @@ export const PLANTS = [
   "csp",
   "nav-link",
   "nav-edge",
+  "lone-link",
 ] as const;
 
 /** Plant `fault` if it is a change of style. Runs in the page: it MUST be self-contained. */
@@ -62,6 +63,14 @@ export function plantMarkup(fault: string): void {
     // A style attribute, which the Content Security Policy MUST refuse.
     csp: '<p style="color: red">Planted inline style</p>',
   };
+  // A link that stands alone in the page, under 48px: a sentence's exemption (D256) MUST NOT
+  // reach it, so it is found.
+  if (fault === "lone-link") {
+    document
+      .querySelector("main")
+      ?.insertAdjacentHTML("afterbegin", '<p><a href="/">Planted alone</a>.</p>');
+    return;
+  }
   footer?.insertAdjacentHTML("beforeend", markup[fault] ?? "");
   const added = footer?.lastElementChild;
   if (!(added instanceof HTMLElement) || markup[fault] === undefined) {

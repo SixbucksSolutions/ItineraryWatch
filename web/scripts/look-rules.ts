@@ -11,6 +11,12 @@ import type { InPage, Rule } from "./look-rule.ts";
 /** Every registered rule, by name. */
 export const RULES: readonly Rule[] = [
   // One line each, in the order of their names: `(await import("./look-rule-<name>.ts")).rule,`.
+  (await import("./look-rule-column-edges.ts")).rule,
+  (await import("./look-rule-date-whole.ts")).rule,
+  (await import("./look-rule-fill-padding.ts")).rule,
+  (await import("./look-rule-fill-reach.ts")).rule,
+  (await import("./look-rule-nothing-changed.ts")).rule,
+  (await import("./look-rule-type-scale.ts")).rule,
 ];
 
 /** Each registered rule's faults, by name: `look-check.ts`' `--plant` takes these too. */

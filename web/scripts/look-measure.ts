@@ -56,6 +56,7 @@ export function measureTexts(): Pick<Measurement, "texts" | "small"> {
 }
 
 /** Every link, button, field and summary: its box, and what a finger lands on. */
+// oxlint-disable-next-line max-lines-per-function -- Self-contained: it is sent to the browser whole.
 export function measureTargets(): Pick<Measurement, "targets"> {
   const main = document.querySelector("main");
   const points = [
@@ -63,6 +64,40 @@ export function measureTargets(): Pick<Measurement, "targets"> {
     [0.03, 0.12],
     [0.97, 0.88],
   ] as const;
+  // A link inside a sentence (D256): drawn inline, and another word of its block, outside it,
+  // stands on one of its lines. Punctuation alone beside a link that stands alone is not a word.
+  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types, unicorn/consistent-function-scoping -- The DOM's own type; self-contained, as above.
+  const inSentence = (element: HTMLElement): boolean => {
+    if (!element.matches("a:not(.button)") || getComputedStyle(element).display !== "inline") {
+      return false;
+    }
+    let block = element.parentElement;
+    while (block !== null && getComputedStyle(block).display.startsWith("inline")) {
+      block = block.parentElement;
+    }
+    const lines: [number, number][] = [];
+    for (const line of element.getClientRects()) {
+      lines.push([line.top, line.bottom]);
+    }
+    const words = document.createTreeWalker(block ?? element, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let node = words.nextNode(); node !== null; node = words.nextNode()) {
+      if (!element.contains(node) && /[\p{L}\p{N}]/u.test(node.textContent ?? "")) {
+        range.selectNodeContents(node);
+        for (const box of range.getClientRects()) {
+          if (
+            box.width > 1 &&
+            lines.some(
+              ([top, bottom]: readonly [number, number]) => box.top < bottom && box.bottom > top,
+            )
+          ) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  };
   const targets: TargetSample[] = [];
   for (const element of document.querySelectorAll<HTMLElement>(
     "a, button, input, select, textarea, summary",
@@ -95,6 +130,7 @@ export function measureTargets(): Pick<Measurement, "targets"> {
             ? null
             : `${other?.tagName.toLowerCase() ?? "nothing"}.${other?.getAttribute("class") ?? ""}`,
         inMain: main?.contains(element) === true,
+        inSentence: inSentence(element),
       });
     }
     element.blur();

@@ -29,9 +29,9 @@ const admin = (path: string, rebuilt = false): PageSpec => ({
 /** Every page checked, signed out first, then signed in, in the order they are checked. */
 export const PAGES: readonly PageSpec[] = [
   // E0.12-T03-S01: home and "Not found".
-  out("/"),
-  out("/no-such-page"),
-  admin("/"),
+  out("/", true),
+  out("/no-such-page", true),
+  admin("/", true),
 
   // E0.12-T03-S02: a watch, and its form.
   out("/watches/new"),

@@ -36,6 +36,7 @@ const LINK: TargetSample = {
   pieces: 1,
   covered: null,
   inMain: false,
+  inSentence: false,
 };
 
 /** A phone's page that passes every rule. */
@@ -179,6 +180,27 @@ describe("findings", () => {
       "The header's navigation is [Settings, Admin, Sign out], not [Your watches, Settings, Admin, Sign out]",
     ]);
     expect(findings({ ...CLEAN, nav: ADMIN_NAV }, SHELL, PHONE)).toHaveLength(1);
+  });
+
+  // D256: WCAG 2.5.5's exception for a link inside a sentence, as one rule for every page.
+  it("exempts a link inside a sentence from the target's size, and from nothing else", () => {
+    const inline = { ...LINK, height: 30, width: 40, inMain: true, inSentence: true };
+    expect(findings({ ...CLEAN, targets: [inline] }, SHELL, PHONE)).toEqual([]);
+    expect(findings({ ...CLEAN, targets: [{ ...inline, pieces: 2 }] }, SHELL, PHONE)).toEqual([
+      'A link in 2 pieces: "Privacy policy"',
+    ]);
+    expect(
+      findings({ ...CLEAN, targets: [{ ...inline, covered: "div.cover" }] }, SHELL, PHONE),
+    ).toHaveLength(1);
+  });
+
+  it("never exempts a link that stands alone, a button or a field", () => {
+    const alone = { ...LINK, height: 30, inMain: true };
+    expect(findings({ ...CLEAN, targets: [alone] }, SHELL, PHONE)).toEqual([
+      'A link under 47.5px tall or 47.5px wide: 140 by 30, "Privacy policy"',
+    ]);
+    const control = { ...alone, kind: "control" as const, inSentence: true };
+    expect(findings({ ...CLEAN, targets: [control] }, SHELL, PHONE)).toHaveLength(1);
   });
 
   it("counts only the shell's targets and broken words on a page T03 has not rebuilt", () => {
