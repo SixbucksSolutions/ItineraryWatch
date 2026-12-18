@@ -1,0 +1,106 @@
+# Lints the workflows and the shell scripts on each pull request and on each push to main (D30):
+# actionlint over every workflow, and shellcheck over every shell script git tracks, found by its
+# extension or its shebang, so a new one is linted without a change here. Any finding fails the run.
+# actionlint and shellcheck are not on npm, so each is a pinned GitHub release, downloaded and
+# checked against the SHA-256 recorded below before it runs.
+# This workflow only runs the checks: it uses no secrets, makes no AWS call and deploys nothing.
+name: Lint files
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: lint-files-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint-files:
+    name: Lint the workflows and the shell scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # RFC 2119 keywords; the capitals are load-bearing. A new release MUST be taken by changing
+      # its version and its hash together, the hash read from the release itself: actionlint's from
+      # its `checksums.txt` asset, shellcheck's from the SHA-256 GitHub shows for the asset.
+      ACTIONLINT_VERSION: 1.7.12
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+      SHELLCHECK_VERSION: 0.12.0
+      SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Install actionlint and shellcheck, pinned and checked
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/lint-tools/bin"
+          mkdir -p "$bin" "$RUNNER_TEMP/lint-dl"
+          cd "$RUNNER_TEMP/lint-dl"
+          curl --fail --silent --show-error --location --retry 3 --output actionlint.tar.gz \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  actionlint.tar.gz" | sha256sum --check --strict
+          tar -xzf actionlint.tar.gz -C "$bin" actionlint
+          curl --fail --silent --show-error --location --retry 3 --output shellcheck.tar.xz \
+            "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          echo "${SHELLCHECK_SHA256}  shellcheck.tar.xz" | sha256sum --check --strict
+          tar -xJf shellcheck.tar.xz -C "$bin" --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      # Proves each linter can find something: a failing result on a known-bad input. A linter that
+      # passes everything would otherwise read as a clean repository.
+      - name: Prove the linters find a known fault
+        run: |
+          set -euo pipefail
+          actionlint -version
+          shellcheck --version
+          if printf 'echo %sx\n' '$' | shellcheck --shell=bash - > /dev/null; then
+            echo "::error title=shellcheck passes a known fault::shellcheck found nothing wrong in an unquoted variable"
+            exit 1
+          fi
+          printf 'on: push\njobs:\n  j:\n    steps:\n      - run: echo\n' > "$RUNNER_TEMP/bad.yml"
+          if actionlint "$RUNNER_TEMP/bad.yml" > /dev/null; then
+            echo "::error title=actionlint passes a known fault::actionlint found nothing wrong in a job with no runs-on"
+            exit 1
+          fi
+
+      # actionlint runs shellcheck on every run: step when it finds one, and quietly skips that check
+      # when it does not. So this step fails unless the pinned shellcheck is the one on PATH, and
+      # actionlint is told its path. The workflows are the tracked files in .github/workflows.
+      - name: Lint the workflows, and the shell in their run steps
+        run: |
+          set -euo pipefail
+          shellcheck_path="$(command -v shellcheck)"
+          if [ "$shellcheck_path" != "$RUNNER_TEMP/lint-tools/bin/shellcheck" ]; then
+            echo "::error title=Wrong shellcheck::The pinned shellcheck is not the one on PATH: $shellcheck_path"
+            exit 1
+          fi
+          mapfile -d '' workflows < <(git ls-files -z -- '.github/workflows/*.yml' '.github/workflows/*.yaml')
+          if [ "${#workflows[@]}" -eq 0 ]; then
+            echo "::error title=No workflows::git ls-files found no workflow, so nothing was linted"
+            exit 1
+          fi
+          printf 'Linting %s\n' "${workflows[@]}"
+          actionlint -color -shellcheck "$shellcheck_path" "${workflows[@]}"
+
+      # Every tracked file with a .sh or .bash extension, and every tracked file whose first line is
+      # a shell shebang, wherever it lives. scripts/*.ps1 is PowerShell, which shellcheck cannot
+      # read, so it has no linter here. The shellcheck rules are its defaults.
+      - name: Lint the shell scripts
+        run: |
+          set -euo pipefail
+          {
+            git ls-files -z -- '*.sh' '*.bash'
+            git ls-files -z | xargs -0 --no-run-if-empty grep -IlZE '^#!.*[/ ](ba|da|k|z|)sh( |$)' --
+          } | sort -zu > "$RUNNER_TEMP/shell-scripts.list"
+          mapfile -d '' scripts < "$RUNNER_TEMP/shell-scripts.list"
+          if [ "${#scripts[@]}" -eq 0 ]; then
+            echo "::error title=No shell scripts::git ls-files found no shell script, so nothing was linted"
+            exit 1
+          fi
+          printf 'Linting %s\n' "${scripts[@]}"
+          shellcheck "${scripts[@]}"

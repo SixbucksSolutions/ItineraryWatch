@@ -498,3 +498,59 @@ def test_no_workflow_names_terry_as_the_one_who_sets_a_secret() -> None:
     assert pattern.search("web/README.md says how Terry sets them.")
     for path in sorted(WORKFLOWS.glob("*.yml")):
         assert not pattern.search(path.read_text(encoding="utf-8")), path.name
+
+
+def _lint_files_text() -> str:
+    return (WORKFLOWS / "lint-files.yml").read_text(encoding="utf-8")
+
+
+def test_the_lint_files_workflow_pins_each_tool_by_version_and_sha256() -> None:
+    """`actionlint` and `shellcheck` are each a pinned release with a 64-digit SHA-256 (D30, D77).
+
+    The check is proved able to find one: a short hash is not a SHA-256.
+    """
+    pattern = re.compile(r"^      (\w+)_(VERSION|SHA256): (\S+)$", re.MULTILINE)
+    assert not re.fullmatch(r"[0-9a-f]{64}", "8aca8db9")
+    found = {(tool, kind): value for tool, kind, value in pattern.findall(_lint_files_text())}
+    assert sorted(found) == [
+        ("ACTIONLINT", "SHA256"),
+        ("ACTIONLINT", "VERSION"),
+        ("SHELLCHECK", "SHA256"),
+        ("SHELLCHECK", "VERSION"),
+    ]
+    for tool in ("ACTIONLINT", "SHELLCHECK"):
+        assert re.fullmatch(r"\d+\.\d+\.\d+", found[(tool, "VERSION")]), tool
+        assert re.fullmatch(r"[0-9a-f]{64}", found[(tool, "SHA256")]), tool
+
+
+def test_the_lint_files_workflow_checks_each_download_before_it_unpacks_it() -> None:
+    """Each archive passes `sha256sum --check --strict` before `tar` reads it; none is `latest`."""
+    text = _lint_files_text()
+    archives = ("actionlint.tar.gz", "shellcheck.tar.xz")
+    for archive in archives:
+        check = text.index(f'  {archive}" | sha256sum --check --strict')
+        unpack = text.index("tar -x", check)
+        assert text.index(f"--output {archive}") < check < unpack, archive
+    assert text.count("sha256sum --check --strict") == len(archives)
+    assert "linux_amd64" in text
+    assert "linux.x86_64" in text
+    assert "/latest/" not in text
+
+
+def test_the_lint_files_workflow_reads_no_secret_variable_or_credential() -> None:
+    """It only runs the checks: read-only contents, no AWS and no secret, on a PR and on `main`."""
+    text = _lint_files_text()
+    assert "permissions:\n  contents: read\n" in text
+    assert "pull_request:\n  push:\n    branches: [main]\n" in text
+    for forbidden in ("secrets.", "vars.", "id-token", "aws-actions", "configure-aws-credentials"):
+        assert forbidden not in text, forbidden
+
+
+def test_the_lint_files_workflow_lints_every_tracked_workflow_and_shell_script() -> None:
+    """Its lists come from `git ls-files`, by extension and shebang, and an empty list fails."""
+    text = _lint_files_text()
+    assert "git ls-files -z -- '.github/workflows/*.yml' '.github/workflows/*.yaml'" in text
+    assert "git ls-files -z -- '*.sh' '*.bash'" in text
+    assert "grep -IlZE '^#!" in text
+    assert text.count("-eq 0 ]") == len(("workflows", "scripts")), "An empty list fails its step"
+    assert 'actionlint -color -shellcheck "$shellcheck_path"' in text

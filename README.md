@@ -55,6 +55,11 @@ from this repository in E0.2-T02-S03. What is here now:
   new instance's start.
 - **Markdown is linted** by three checks that CI runs, described in
   [docs/markdown-checks.md](docs/markdown-checks.md) (D69).
+- **The workflows and the shell scripts are linted** by `actionlint` and `shellcheck`, which CI runs
+  as `.github/workflows/lint-files.yml` on every pull request and every push to `main` (D30); a
+  finding MUST fail the run. Each tool is a pinned release, checked against its SHA-256 before it
+  runs, and the job lints every workflow and shell script that `git ls-files` lists.
+  [docs/research/workflow-linters.md](docs/research/workflow-linters.md) says how it came about.
 - **Recorded and constructed responses from the cruise lines** are in [fixtures/](fixtures/), kept
   from v0.1 for the Rust readers: [Celebrity](fixtures/celebrity/README.md) and
   [Norwegian](fixtures/norwegian/README.md).
