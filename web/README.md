@@ -74,7 +74,7 @@ check](#the-look-check)).
 | `src/app.css` | The one stylesheet, which is the design system |
 | `src/*.test.ts` | Vitest's unit tests of the `.ts` modules |
 | `scripts/check-headers.ts` | The build's check that `dist/_headers` gives every hashed file and every font its immutable rule, and that each font's name carries its hash |
-| `scripts/look-check.ts`, `scripts/look.ts`, `scripts/look-measure.ts` | The look check, run on the host and not in CI: the runner, its rules, and its measuring in the page ([The look check](#the-look-check)) |
+| `scripts/look-check.ts`, `scripts/look.ts`, `scripts/look-measure.ts`, `scripts/look-plant.ts`, `scripts/look-signed-in.ts` | The look check, run on the host and not in CI: the runner, its rules, its measuring in the page, its planted faults, and its signed-in admin through the measuring tool's fakes ([The look check](#the-look-check)) |
 | `scripts/deploy.ts`, `scripts/redact.ts` | `npm run deploy`: `wrangler deploy --config wrangler.generated.json`, each line it prints redacted, its exit status kept |
 | `scripts/measure.ts`, `scripts/measure-*.ts` | `npm run measure`, the page-load measuring tool ("Measuring page loads"): `measure.ts` is its command line, and the modules it runs are `measure-session.ts` (the browser and the runs), `measure-run.ts`, `measure-plan.ts` (the walk), `measure-page.ts` (the recorder in the page), `measure-intercept.ts`, `measure-fakes.ts`, `measure-clerk.ts` and `measure-world.ts` (the fakes of the API and of Clerk, and their made-up data), `measure-build.ts` and `measure-server.ts` (the local build and its server), `measure-headers.ts`, `measure-network.ts`, `measure-origins.ts`, `measure-text.ts`, `measure-stats.ts`, `measure-throttle.ts` and `measure-report.ts` |
 | `scripts/*.test.ts`, `scripts/tsconfig.json` | The scripts' tests, and their type check, with Node's types and the browser's, which the look check's measuring needs |
@@ -257,8 +257,9 @@ mock in `/home/ubuntu/.cache/itinerarywatch-mock/final/` on the host is the refe
 
 **The shell is `src/App.svelte`**: the skip link to `main`, the header with the wordmark and, once a
 user is signed in, its links, "Your watches", "Settings" and, for an admin alone, "Admin", the link
-to the page shown marked `aria-current` (`src/context.ts`' `navLinks`), then the page, then the
-footer with the privacy policy's link. The header draws its links only once the session is known,
+to the page shown marked `aria-current` (`src/context.ts`' `navLinks`), and "Sign out" after them,
+which stays there until E0.12-T03-S04 moves it to Settings (D250), then the page, then the footer
+with the privacy policy's link. The header draws its links only once the session is known,
 so nothing in it is drawn twice.
 
 **The shared pieces are CSS classes**, each to be used by T03's pages and by none yet but the shell:
@@ -298,6 +299,9 @@ bytes, with the release's `LICENSE.txt`, the SIL Open Font License 1.1, beside i
   is, and an old name is never served with other bytes. `no-cache` was not chosen: every page load
   would then revalidate the font before using it, a round trip that `font-display: optional` could
   lose, drawing the page in the system's font.
+- **The whole variable font is served, not a subset, and whether to subset it is E0.12-T04-S01's
+  call** (D250), with the baseline's numbers and T04's: a throttled first visit MAY draw in the
+  system's font. `docs/runs/v0.12-beautification.md` holds it as an open point.
 - **A new version MUST be taken from Inter's own release**, its name, `index.html`'s preload,
   `app.css`' `@font-face`, `src/font.test.ts`' hash and this section changed together.
 
@@ -308,8 +312,9 @@ bytes, with the release's `LICENSE.txt`, the SIL Open Font License 1.1, beside i
 in light and in dark; the body text's size at each width, and nothing under 18px, or 21px at 2560
 pixels; a button or a field at least 56px tall and a link or a fold 48px, in proportion to the
 root's size, at least 47.5px wide, in one piece, and not covered; no overflow and no word broken
-across lines; every line starting with a capital; one `h1`; the wordmark, the footer's link and the
-header's last link on the column's edges; the skip link shown when it has the focus; and no breach
+across lines; every line starting with a capital; one `h1`; the header's links and "Sign out" as the
+page's session gives them; the wordmark, the footer's link and the header's last item on the
+column's edges; the skip link shown when it has the focus; and no breach
 of the Content Security Policy and no error thrown. It measures at 390 pixels, 390 at 200% text,
 1280 and 2560. **The mock's rules for pieces that no page draws yet are not ported**: a date, a
 time or a `.nb` chunk whole where its line could hold it; each class's size at a wide width (a
@@ -331,18 +336,27 @@ npm run look-check
   launched with the fonts and libraries the mock's tools unpacked in
   `/home/ubuntu/.cache/itinerarywatch-mock/tools/`, read-only. No browser is downloaded, and
   `playwright-core` has no install script.
-- **Every request to another origin is answered 503**, so nothing leaves the host. Clerk's package
-  then loads with no session, as when its Frontend API is down, and each page is drawn signed out:
-  **it checks the shell and today's signed-out pages**, eight paths. The signed-in pages need Clerk
-  and the API faked. **So the header's links and "Sign out", drawn for a signed-in user alone, are
-  not measured yet**, and nor is the header's last link on the column's right edge.
-- **A page T03 has not rebuilt** (`rebuilt: false` in its list) has its own targets and its own
-  broken words listed as not counted, since its markup decides both; the shell's always count, and
-  every other rule holds on every page. T03 MUST set `rebuilt` on each page it rebuilds.
+- **Signed out, every request to another origin is answered 503**, so nothing leaves the host.
+  Clerk's package then loads with no session, as when its Frontend API is down, and each page is
+  drawn signed out: **it checks the shell and today's signed-out pages**, eight paths.
+- **Signed in, it checks the shell on an admin's home page** (D250), through the measuring tool's
+  fakes ([Measuring page loads](#measuring-page-loads)) and none of its own
+  (`scripts/look-signed-in.ts`): a build with a made-up `pk_live_` key, made in a folder of its own
+  and removed by its exact path, served by `scripts/measure-server.ts`, and the API's and Clerk's
+  requests answered through the Chrome DevTools Protocol's Fetch domain, unthrottled. So the
+  header's three links, "Sign out" and the header's last item on the column's right edge are
+  measured. A request no fake answers is refused and is a finding.
+- **A page T03 has not rebuilt** (`rebuilt: false` in its list, which is every page today) has its
+  own targets and its own broken words listed as not counted, by size, since its markup decides
+  both (D250); the shell's always count, and every other rule holds on every page. **T03 MUST set
+  `rebuilt` on each page it rebuilds**, and MUST settle there WCAG 2.5.5's exception for a link
+  inside a sentence and the privacy policy's long addresses at 200% text, the latter in CSS and
+  never by changing the policy's words (D250).
 - **`--plant <fault>` plants one fault of a kind in every page before it is measured** (contrast,
-  size, body, link, control, covered, overflow, broken, capital, h1, edge, skip and csp), and
-  `--page <path>` checks one page. **A pass MUST NOT be believed until each kind has been seen to
-  fail.**
+  size, body, link, control, covered, overflow, broken, capital, h1, edge, skip, csp, and, in the
+  signed-in header, nav-link and nav-edge; `scripts/look-plant.ts`), `--page <path>` checks one
+  path, and `--session signed-in` or `--session signed-out` one session. **A pass MUST NOT be
+  believed until each kind has been seen to fail.**
 - **It exits 1 on any finding, and 0 when there is none.**
 
 ## Signing in

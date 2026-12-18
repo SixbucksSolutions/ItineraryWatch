@@ -13,8 +13,9 @@
 //   box, not broken across lines, and what a finger lands on MUST be the target itself.
 // - **Overflow**: nothing MAY reach past the window's right edge, and no word MAY be broken.
 // - **Words**: each line a person reads MUST start with a capital, a digit or an address (AGENTS.md).
-// - **The shell**: one `h1`; the wordmark and the footer's link on the column's left edge, and the
-//   header's last link on its right edge on a wide screen; the skip link shown when it has the focus.
+// - **The shell**: one `h1`; the header's links, and "Sign out", exactly as the page's session
+//   gives them; the wordmark and the footer's link on the column's left edge, and the header's last
+//   item on its right edge on a wide screen; the skip link shown when it has the focus.
 // - **The Content Security Policy**: a page MUST NOT break it, nor throw.
 
 /** A color as the browser draws it: red, green, blue from 0 to 255, and alpha from 0 to 255. */
@@ -63,6 +64,8 @@ export interface Measurement {
   /** Lines a person reads that start with a small letter. */
   readonly small: readonly string[];
   readonly h1: number;
+  /** The words of each item in the header's navigation, in order: none when signed out. */
+  readonly nav: readonly string[];
   /** The column's left and right edges, inside `main`'s padding. */
   readonly column: readonly [number, number];
   readonly brandLeft: number | null;
@@ -157,9 +160,13 @@ export function leastRatioOf(size: number, weight: number): number {
   return isLarge(size, weight) ? 4.5 : 7;
 }
 
-/** How each page is checked: by its path, and whether its own targets count yet. */
+/** How each page is checked: by its path, its session, and whether its own targets count yet. */
 export interface PageSpec {
   readonly path: string;
+  /** Whether the page is drawn for a signed-in admin, through the measuring tool's fakes. */
+  readonly signedIn: boolean;
+  /** The header's navigation the page MUST show (`Measurement.nav`). */
+  readonly nav: readonly string[];
   /**
    * Whether the page is in the design yet. Until T03 rebuilds it, its own targets and its own words
    * broken across lines are measured and counted (`uncounted`), but only the shell's are findings,
@@ -204,6 +211,9 @@ export function findings(m: Measurement, page: PageSpec, size: Size): readonly s
   found.push(...m.small.map((line) => `A line starting with a small letter: "${line}"`));
   if (m.h1 !== 1) {
     found.push(`${m.h1} h1 headings, not 1`);
+  }
+  if (m.nav.join(" | ") !== page.nav.join(" | ")) {
+    found.push(`The header's navigation is [${m.nav.join(", ")}], not [${page.nav.join(", ")}]`);
   }
   found.push(...edgeFindings(m, size));
   if (!m.skipShown) {
@@ -256,7 +266,7 @@ function edgeFindings(m: Measurement, size: Size): string[] {
   at("The wordmark", m.brandLeft, left);
   at("The footer's link", m.footerLeft, left);
   if (size.width >= 1280 && size.zoom === 1) {
-    at("The header's last link", m.navRight, right);
+    at("The header's last item", m.navRight, right);
   }
   return found;
 }

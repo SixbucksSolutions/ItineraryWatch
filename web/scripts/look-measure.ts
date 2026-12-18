@@ -165,6 +165,11 @@ export function measureLayout(): Omit<Measurement, "texts" | "small" | "targets"
     over: document.documentElement.scrollWidth - innerWidth,
     cut,
     h1: document.querySelectorAll("h1").length,
+    nav: Array.from(
+      document.querySelectorAll(".site nav > *"),
+      // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The DOM's own type.
+      (item) => (item.textContent ?? "").trim(),
+    ),
     column: [
       (box?.left ?? 0) + Number(style?.paddingLeft.slice(0, -2) ?? 0),
       (box?.right ?? 0) - Number(style?.paddingRight.slice(0, -2) ?? 0),

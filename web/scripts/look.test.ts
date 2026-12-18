@@ -24,8 +24,9 @@ const PHONE: Size = { width: 390, zoom: 1 };
 const WIDE: Size = { width: 2560, zoom: 1 };
 const INK: Rgba = [16, 24, 32, 255];
 const PAGE: Rgba = [255, 255, 255, 255];
-const SHELL: PageSpec = { path: "/", rebuilt: true };
-const OLD: PageSpec = { path: "/", rebuilt: false };
+const SHELL: PageSpec = { path: "/", signedIn: false, nav: [], rebuilt: true };
+const OLD: PageSpec = { ...SHELL, rebuilt: false };
+const ADMIN_NAV = ["Your watches", "Settings", "Admin", "Sign out"];
 
 const LINK: TargetSample = {
   name: "Privacy policy",
@@ -48,6 +49,7 @@ const CLEAN: Measurement = {
   broken: [],
   small: [],
   h1: 1,
+  nav: [],
   column: [24, 366],
   brandLeft: 24,
   footerLeft: 24,
@@ -166,8 +168,17 @@ describe("findings", () => {
     expect(findings({ ...CLEAN, brandLeft: 24.5, navRight: 300 }, SHELL, PHONE)).toEqual([]);
     const wide = { ...CLEAN, root: 18, body: 24.75, texts: [], targets: [], navRight: 300 };
     expect(findings(wide, SHELL, WIDE)).toEqual([
-      "The header's last link is -66.0px off the column's edge",
+      "The header's last item is -66.0px off the column's edge",
     ]);
+  });
+
+  it("holds the header's navigation to the page's session", () => {
+    const admin = { ...SHELL, signedIn: true, nav: ADMIN_NAV };
+    expect(findings({ ...CLEAN, nav: ADMIN_NAV }, admin, PHONE)).toEqual([]);
+    expect(findings({ ...CLEAN, nav: ADMIN_NAV.slice(1) }, admin, PHONE)).toEqual([
+      "The header's navigation is [Settings, Admin, Sign out], not [Your watches, Settings, Admin, Sign out]",
+    ]);
+    expect(findings({ ...CLEAN, nav: ADMIN_NAV }, SHELL, PHONE)).toHaveLength(1);
   });
 
   it("counts only the shell's targets and broken words on a page T03 has not rebuilt", () => {
