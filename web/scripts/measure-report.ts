@@ -52,7 +52,7 @@ export function cellsOf(samples: readonly Recorded[]): readonly Cell[] {
     const key = `${sample.page}|${String(sample.width)}|${sample.mode}`;
     groups.set(key, [...(groups.get(key) ?? []), sample]);
   }
-  const cells = [...groups.values()].map((group): Cell => {
+  const cells = [...groups.values()].map((group: readonly Recorded[]): Cell => {
     const [first] = group;
     if (first === undefined) {
       throw new Error("A cell has no sample.");
