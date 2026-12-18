@@ -21,7 +21,7 @@ permissions:
 jobs:
   lint-files:
     name: Lint the workflows and the shell scripts
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       # RFC 2119 keywords; the capitals are load-bearing. A new release MUST be taken by changing
