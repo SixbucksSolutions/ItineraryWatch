@@ -62,8 +62,8 @@ export function json(
 /**
  * The API's CORS headers on an answer to `origin`. **As deployed** (`infra/README.md`, "CORS is API
  * Gateway's own configuration"): the one allowed origin, the methods `GET`, `POST`, `PATCH` and
- * `DELETE`, the headers `Authorization` and `Content-Type`, no credentials, and a preflight
- * `max-age` of 86,400 seconds. The deployed API allows the instance's `webOrigin` alone; the
+ * `DELETE`, the headers `Authorization`, `Content-Type` and, since E0.12-T02-S05 (D252),
+ * `X-Act-As`, no credentials, and a preflight `max-age` of 86,400 seconds. The deployed API allows the instance's `webOrigin` alone; the
  * fake allows the local server's origin, since that is the page's.
  */
 function apiCors(origin: string | undefined, preflight: boolean): Record<string, string> {
@@ -74,7 +74,7 @@ function apiCors(origin: string | undefined, preflight: boolean): Record<string,
     ? {
         "access-control-allow-origin": origin,
         "access-control-allow-methods": "GET,POST,PATCH,DELETE",
-        "access-control-allow-headers": "Authorization,Content-Type",
+        "access-control-allow-headers": "Authorization,Content-Type,X-Act-As",
         "access-control-max-age": "86400",
       }
     : { "access-control-allow-origin": origin };

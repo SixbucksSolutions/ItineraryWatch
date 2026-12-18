@@ -108,7 +108,7 @@ describe("the API's fakes, read by the app's own readers", () => {
     expect(answer.body).toBe("");
     expect(answer.headers).toMatchObject({
       "access-control-allow-origin": APP,
-      "access-control-allow-headers": "Authorization,Content-Type",
+      "access-control-allow-headers": "Authorization,Content-Type,X-Act-As",
       "access-control-max-age": "86400",
     });
   });
