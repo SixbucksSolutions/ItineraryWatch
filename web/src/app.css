@@ -280,11 +280,13 @@ footer,
   view-transition-name: site;
 }
 
+/* The wordmark is as tall as "Sign out", a control, so that the header's row keeps its height
+   when the links arrive beside it (D260). */
 .brand {
   display: inline-flex;
   align-items: center;
   gap: 0.625rem;
-  min-height: var(--target);
+  min-height: var(--control);
   color: var(--ink);
   font-size: 1.375rem;
   font-weight: 720;
@@ -332,12 +334,12 @@ footer {
   padding-bottom: 6.5rem;
 }
 
-/* Until the session is known (E0.12-T03-S01, D260), the page and the footer are laid out but not
-   drawn: the header's links, which take a second row on a phone, then arrive with the page, and
-   push down nothing already drawn. */
+/* Until the session is known (E0.12-T03-S01, D260), the page and the footer are not drawn, nor
+   laid out: the header's links, which take a second row on a phone, then arrive with the page, and
+   push down nothing already drawn. Hidden but laid out, they would still be measured as moved. */
 .app.unknown > main,
 .app.unknown > footer {
-  visibility: hidden;
+  display: none;
 }
 
 /* The skip link waits out of sight, blocking nothing, until it has the focus. */
