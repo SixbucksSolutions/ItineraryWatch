@@ -119,3 +119,22 @@ describe("the API's fakes, read by the app's own readers", () => {
     expect(apiAnswer(request("GET", "/somewhere"))).toBeUndefined();
   });
 });
+
+describe("the look check's fixtures (D257)", () => {
+  const made = { status: 200, headers: {}, body: "{}" };
+  const fixture = (call: Readonly<FakeRequest>): FakeAnswer | undefined =>
+    call.pathname === "/made-up" ? made : undefined;
+
+  it("asks a fixture first, and leaves to the world what it does not answer", () => {
+    expect(apiAnswer(request("GET", "/made-up"), [fixture])).toBe(made);
+    expect(apiAnswer(request("GET", "/made-up"))).toBeUndefined();
+    expect(apiAnswer(request("GET", "/watches"), [fixture])).toStrictEqual(
+      apiAnswer(request("GET", "/watches")),
+    );
+  });
+
+  it("asks no fixture for a preflight or a call without a token", () => {
+    expect(apiAnswer(request("OPTIONS", "/made-up"), [fixture])?.status).toBe(204);
+    expect(apiAnswer(request("GET", "/made-up", {}, { origin: APP }), [fixture])).toBeUndefined();
+  });
+});

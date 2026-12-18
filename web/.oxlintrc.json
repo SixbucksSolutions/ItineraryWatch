@@ -15,8 +15,8 @@
   // - eslint/no-await-in-loop is off in scripts/measure-network.ts, scripts/measure-run.ts and
   //   scripts/measure-session.ts: a measurement MUST load its pages, and wait for each to settle,
   //   one after another, since pages loaded at once would disturb each other's numbers.
-  // - import/max-dependencies is off in scripts/measure-session.ts: it is the tool's driver, and
-  //   joins the tool's many small modules.
+  // - import/max-dependencies is off in scripts/measure-session.ts and scripts/look-check.ts: each
+  //   is its tool's driver, and joins the tool's many small modules.
   // - vitest/no-conditional-in-test is off in the two fake tests: their helpers throw on a missing
   //   answer, so that a test reads as plain expectations.
   // - typescript/no-unsafe-type-assertion and unicorn/consistent-function-scoping are off in
@@ -64,7 +64,7 @@
       "rules": { "eslint/no-await-in-loop": "off" }
     },
     {
-      "files": ["scripts/measure-session.ts"],
+      "files": ["scripts/measure-session.ts", "scripts/look-check.ts"],
       "rules": { "import/max-dependencies": "off" }
     },
     {

@@ -38,30 +38,13 @@ import { preview } from "vite";
 
 import { findings, heightOf, type PageSpec, type Size, SIZES, uncounted } from "./look.ts";
 import { measureBroken, measureLayout, measureTargets, measureTexts } from "./look-measure.ts";
+import { PAGES } from "./look-pages.ts";
 import { PLANTS, plantMarkup, plantStyle } from "./look-plant.ts";
+import { checkRules, RULE_PLANTS } from "./look-rules.ts";
 import { serveSignedIn, signIn, type SignedIn } from "./look-signed-in.ts";
 
 /** The mock's tools on the host, whose fonts and libraries the browser needs, read-only. */
 const TOOLS = "/home/ubuntu/.cache/itinerarywatch-mock/tools";
-
-/** The header's navigation for a signed-in admin (D250: "Sign out" stays until T03-S04). */
-const ADMIN_NAV = ["Your watches", "Settings", "Admin", "Sign out"];
-
-/** A page drawn signed out, which T03 has not rebuilt yet. */
-const out = (path: string): PageSpec => ({ path, signedIn: false, nav: [], rebuilt: false });
-
-/** Each page checked, its session, and whether T03 has rebuilt it in the design yet (`PageSpec`). */
-const PAGES: readonly PageSpec[] = [
-  out("/"),
-  out("/privacy"),
-  out("/settings"),
-  out("/watches/new"),
-  out("/watches/example"),
-  out("/sailings/0b7e7f2c-3f0a-4d4b-9c1e-2a5f6d7e8f90"),
-  out("/admin"),
-  out("/no-such-page"),
-  { path: "/", signedIn: true, nav: ADMIN_NAV, rebuilt: false },
-];
 
 /** The headers `dist/_headers`' rule for every path gives, as a name to its value. */
 function headersForEveryPath(text: string): Record<string, string> {
@@ -89,8 +72,8 @@ const { values } = parseArgs({
   options: { page: { type: "string" }, plant: { type: "string" }, session: { type: "string" } },
 });
 const fault = values.plant ?? "";
-if (fault !== "" && !(PLANTS as readonly string[]).includes(fault)) {
-  console.error(`--plant takes one of: ${PLANTS.join(", ")}.`);
+if (fault !== "" && !(PLANTS as readonly string[]).includes(fault) && !RULE_PLANTS.has(fault)) {
+  console.error(`--plant takes one of: ${[...PLANTS, ...RULE_PLANTS.keys()].join(", ")}.`);
   process.exit(2);
 }
 const sessionOf = (page: PageSpec): string => (page.signedIn ? "signed-in" : "signed-out");
@@ -192,17 +175,22 @@ async function check(page: Page, spec: PageSpec, size: Size, label: string): Pro
   await page.waitForTimeout(300);
   await page.evaluate(plantStyle, fault);
   await page.evaluate(plantMarkup, fault);
+  const plantRule = RULE_PLANTS.get(fault);
+  if (plantRule !== undefined) {
+    await page.evaluate(plantRule);
+  }
   const m = {
     ...(await page.evaluate(measureTexts)),
     ...(await page.evaluate(measureTargets)),
     ...(await page.evaluate(measureBroken)),
     ...(await page.evaluate(measureLayout)),
   };
+  const ruled = await checkRules((inPage) => page.evaluate(inPage), spec, size);
   page.removeAllListeners("console");
   page.removeAllListeners("pageerror");
   const unanswered = signedIn?.problems.unanswered.splice(0) ?? [];
   const refused = unanswered.map((call) => `No fake answered ${call}`);
-  const found = [...findings(m, spec, size), ...errors, ...refused];
+  const found = [...findings(m, spec, size), ...ruled, ...errors, ...refused];
   tally.measured += 1;
   tally.targets += m.targets.length;
   bodies.set(`${size.width}x${size.zoom}`, m.body);

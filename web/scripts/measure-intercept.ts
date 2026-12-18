@@ -17,7 +17,7 @@
 import type { CDPSession } from "playwright-core";
 
 import { clerkAnswer } from "./measure-clerk.ts";
-import { apiAnswer, type FakeAnswer, type FakeRequest } from "./measure-fakes.ts";
+import { apiAnswer, type FakeAnswer, type FakeRequest, type Fixture } from "./measure-fakes.ts";
 import type { Origins } from "./measure-network.ts";
 import { sleep } from "./measure-network.ts";
 import { holdBack, type Throttle } from "./measure-throttle.ts";
@@ -45,14 +45,15 @@ export function fakeRequestOf(request: {
   };
 }
 
-/** The fake's answer to `request`, or `undefined` when none answers it. */
+/** The fake's answer to `request`, or `undefined` when none answers it; `fixtures` are the look check's. */
 export function answerOf(
   request: Readonly<FakeRequest>,
   origins: Readonly<Origins>,
   nowSeconds: number,
+  fixtures: readonly Fixture[] = [],
 ): FakeAnswer | undefined {
   if (request.origin === origins.api) {
-    return apiAnswer(request);
+    return apiAnswer(request, fixtures);
   }
   return request.origin === origins.clerk
     ? clerkAnswer(request, nowSeconds, origins.app)
@@ -67,7 +68,8 @@ function ignore(promise: Promise<unknown>): void {
 
 /**
  * Starts answering, or guarding, the API's and Clerk's requests of `cdp`'s page. `faked` is
- * whether the origins are faked: if not, they are guarded.
+ * whether the origins are faked: if not, they are guarded. `fixtures` are the look check's alone
+ * (`Fixture`); the measuring tool gives none.
  */
 export async function intercept(
   cdp: CDPSession,
@@ -75,6 +77,7 @@ export async function intercept(
   faked: boolean,
   throttle: Readonly<Throttle>,
   problems: Problems,
+  fixtures: readonly Fixture[] = [],
 ): Promise<void> {
   await cdp.send("Fetch.enable", {
     patterns: [{ urlPattern: `${origins.api}/*` }, { urlPattern: `${origins.clerk}/*` }],
@@ -94,7 +97,7 @@ export async function intercept(
       }
       return;
     }
-    const answer = answerOf(request, origins, Math.floor(Date.now() / 1000));
+    const answer = answerOf(request, origins, Math.floor(Date.now() / 1000), fixtures);
     if (answer === undefined) {
       refuse();
       return;
