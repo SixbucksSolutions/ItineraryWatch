@@ -5463,3 +5463,21 @@ privacy policy's new words". It is the epic's "What Terry provides" for E0.12-T0
 - **E0.12-T03-S05 MUST put them in exactly as approved**, with the policy's effective date set to
   the day its PR merges. Any change to them needs Terry's approval again.
 - **S05 still follows S04** (the epic's merge order).
+
+## D259: Home and a watch read more before they draw
+
+**The architect, 2026-12-18**, on T03's dev lead's questions before E0.12-T03-S01 and S02. Terry MAY
+overrule it.
+
+- **Home reads `GET /watches`, then each watch's `GET /sailings?watch=` at once**, and draws whole
+  once every row's answer is known (the mock's ruling 7). Whether checks have stopped comes from
+  `GET /watches` itself (D247). A failed read of one watch shows on its row alone.
+- **A watch's "What changed" shows each change's words**, as the mock does: after
+  `GET /sailings?watch=`, `GET /sailings/{id}` for each sailing changed in the last 7 days, at once,
+  then one drawing. A history the browser has cached costs no request (D251). A failed read falls
+  back to that sailing's link and change days.
+- **This is one more round trip before each page's first data**, against D253's thin margin. **S01
+  and S02 state their numbers in their PRs.** A warm load over the 1.0s target is brought to Terry
+  by T04 or the architect: the ways down change the API, which T03 does not.
+- **E0.12-T03-S01 ports the mock's checks of content on the column's edges** into `look.ts`, as its
+  own rule with its planted fault and test.
