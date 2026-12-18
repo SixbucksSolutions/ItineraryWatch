@@ -5550,6 +5550,11 @@ Terry MAY overrule any of them.
   `access-control-max-age`. **S02's review MUST count the warm load's requests and say which it
   is**, and the record states it. D259's single drawing stays; a real miss goes to Terry, since the
   ways down change the API.
+- **S02's review settled it: the miss is real.** The recorded warm sample is a watch's page reached
+  from home, its first visit in the context, so no history was cached for the live site either; it
+  sent 12 history `GET`s and 12 preflights, since a preflight is cached per URL. **D259's second
+  stage costs two round trips on a watch's first visit**, not one. The tool's lack of a cache for
+  what it fulfils makes only a second visit, and the warm sailing sample, worse than they are live.
 - **"Your changes are saved." is shown once** on a watch's page after its form saves, by a one-shot
   flag in `sessionStorage` keyed by the watch, ignored if it does not parse and cleared once shown.
 - **The words S02 added are accepted**: the hidden status words, "Sign in to make a watch." and
@@ -5581,3 +5586,18 @@ Terry MAY overrule any of them.
   drawn for the acted user.
 - **A failed `GET /admin/users` keeps Admin's "Act as someone else" heading**, with the note "The
   list of people could not be loaded." and "Try again".
+
+## D265: A sailing's page
+
+**The architect, 2026-12-18**, on E0.12-T03-S03's calls (card #131). Terry MAY overrule them.
+
+- **Left out, since the API does not say them**: "New on" a day, which `GET /sailings/{id}` cannot
+  tell from a search's first check; and a failed check or stopped checks, which this route does not
+  give and would cost a round trip.
+- **"Listed when it was last checked, on" a day is shown** whenever the newest read is before today,
+  as the mock does, though that is every morning before the day's check: it is true.
+- **A sailing no longer listed and also changed shows "No longer listed" first**, as the bigger news.
+  The check that the first "Now" is on a phone's first screen then checks that part instead.
+- **The back link is "Your watches"**, to home, in T03. A failed page is the one every T03 page uses
+  (D260).
+- **A loading state's height is given in `svh`** on every page, the steadiest unit on a phone.
