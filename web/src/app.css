@@ -819,10 +819,10 @@ details > .inside {
    `/watches/{id}/change`. Each rule is held to those pages by their own root, .watch-page or
    .watch-form, so that no other page's block meets it. */
 /* While a watch's page or its form waits for its session or its data, it holds the first screen's
-   height (D260), so that what is drawn under it does not move when the page is drawn whole. The
-   footer and main's own padding are the shell's (D262, E0.12-T03-S01). */
+   height (D260, in svh as D265 rules), so that what is drawn under it does not move when the page
+   is drawn whole. The footer and main's own padding are the shell's (D262, E0.12-T03-S01). */
 :is(.watch-page, .watch-form).pending {
-  min-height: 100dvh;
+  min-height: 100svh;
 }
 
 :is(.watch-page, .watch-form) .back {
