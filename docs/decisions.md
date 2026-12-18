@@ -5379,3 +5379,24 @@ them.
   and no dev lead or subagent MAY use it.
 - **D116 holds again once the change is checked**: the architect asks Terry to remove the
   connector, and no agent MAY use it in the meantime.
+
+## D253: How the measuring tool fakes the network, changed from D246
+
+**The architect, 2026-12-17**, at E0.12-T02-S01's merge (PR #137, card #124). Two changes to D246's
+method, both proved in the run record, `docs/runs/v0.12-beautification.md`. Terry MAY overrule
+them.
+
+- **The tool intercepts requests with the Chrome DevTools Protocol's `Fetch` domain, not
+  Playwright's `page.route`.** In playwright-core 1.66.0, a page with any route has every CORS
+  preflight answered with a 204 by Playwright itself, which no handler sees, so the fakes could
+  neither answer nor delay them. The record shows a preflight reaching the fake and being held
+  back.
+- **Each fake answer, preflights included, is held back by the tool: 150ms, plus its bytes at
+  9,216 Kbps.** Chrome's network throttling does not reach an answer the `Fetch` domain fulfils;
+  the record shows the same 2 MiB answer taking 1,935ms served and 28ms fulfilled, on Chromium
+  160.0.8195.19. **A later Chrome MUST be checked the same way before its numbers are compared.**
+- **The tool cannot see a font swap**: it reads the computed `font-family`, which a late font does
+  not change. **E0.12-T04-S01 MUST measure it another way** once Inter is served.
+- **The baseline**: the load targets are met for LCP and missed for CLS and replaced text, and the
+  font target cannot be met until Inter is served. **The warm 1.0s target has about 0.2s to
+  spare** once a page draws nothing until its session is known, which T03 designs around.
