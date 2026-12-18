@@ -10,8 +10,13 @@
 //   browser's own list of them, and shows the API's refusal in words.
 // - **Signed out, the page asks the user to sign in**, and comes back here after. **"Sign in" MUST
 //   also be offered when a call finds no one signed in any more**, mid-page.
-// - **A failed read is the mock's "This page could not be loaded"**, with the failure's words, and
-//   "Try again", which loads the page again; or "Sign in", when no one is signed in any more.
+// - **The heading is "Settings" in every state** (D260: a heading that does not depend on the
+//   session is drawn early and kept): a signed-out visitor's "Sign in to see your settings" and a
+//   failed page's note go under it.
+// - **A failed read is the mock's note "This page could not be loaded"**, with the failure's words,
+//   and "Try again", which loads the page again; or "Sign in", when no one is signed in any more.
+// - **A user whose login or read failed MUST still be able to sign out**: the words of their
+//   failure tell them to ("Sign out, then sign in again", `api.ts`), so the part is drawn then too.
 import type { Api, Result, User } from "./api.ts";
 import { type Context, signIn, signOut } from "./context.ts";
 
@@ -42,8 +47,10 @@ export interface SettingsView {
   readonly phase: SettingsPhase;
   /** The failure of a `failed` page, in words, or `null`. */
   readonly error: string | null;
-  /** Whether "Sign in" is offered instead of "Try again" on a `failed` page. */
+  /** Whether "Sign in" is offered instead of "Try again" on a `failed` page, or beside a save. */
   readonly canSignIn: boolean;
+  /** Whether a `failed` page still draws "Sign out": someone is signed in at Clerk. */
+  readonly canSignOut: boolean;
   /** Which choice is made, not yet stored if it differs from the stored one. */
   readonly kind: "device" | "fixed";
   /** The place chosen in the list, which is stored when `kind` is `fixed`. */
@@ -59,16 +66,16 @@ export interface SettingsView {
   readonly signOutError: string | null;
 }
 
-/** The heading of a signed-out visitor's page (the mock's "Sign in to see ..."). */
+/** The lead of a signed-out visitor's page, under "Settings" (the mock's "Sign in to see ..."). */
 export const SIGNED_OUT_HEADING = "Sign in to see your settings";
 
 /** The sentence under it. */
 export const SIGNED_OUT_LEAD = "You will come straight back to this page.";
 
-/** The heading of a page that could not be loaded (the mock). */
-export const FAILED_HEADING = "This page could not be loaded";
+/** The title of the note of a page that could not be loaded (the mock's heading). */
+export const FAILED_TITLE = "This page could not be loaded";
 
-/** The words of a page that is loading, said to a screen reader and, after 250ms, shown. */
+/** The words of a page that is loading, for a screen reader alone (D260): only shapes are drawn. */
 export const LOADING_WORDS = "Loading your settings";
 
 /** The zone the list offers first when none is stored: the mock's. */
@@ -100,18 +107,18 @@ export function savedWords(zone: string | null): string {
 
 /**
  * `zones`, each with a region, as the list's groups, in the order of their names: a zone with no
- * region, such as `UTC`, only when it is `keep`, the stored one, so that the list always holds the
- * zone a person has. `extra` zones are added to `zones`.
+ * region, such as `UTC`, only when it is one of `keep`, the zones a person has stored or chosen,
+ * so that the list always holds them. `extra` zones are added to `zones`.
  */
 export function zoneGroups(
   zones: readonly string[],
   extra: readonly string[],
-  keep: string | null,
+  keep: readonly string[],
 ): readonly ZoneGroup[] {
   const regions = new Map<string, Set<string>>();
-  for (const zone of [...zones, ...extra, ...(keep === null ? [] : [keep])]) {
+  for (const zone of [...zones, ...extra, ...keep]) {
     const region = zone.includes("/") ? (zone.split("/")[0] ?? zone) : "Other";
-    if (zone.includes("/") || zone === keep) {
+    if (zone.includes("/") || keep.includes(zone)) {
       regions.set(region, (regions.get(region) ?? new Set()).add(zone));
     }
   }
@@ -133,6 +140,7 @@ export const LOADING: SettingsView = {
   phase: "loading",
   error: null,
   canSignIn: false,
+  canSignOut: false,
   kind: "device",
   zone: DEFAULT_ZONE,
   device: "",
@@ -160,7 +168,10 @@ export class Settings {
     this.#show(view);
   }
 
-  /** The state that shows `user`'s time zone, with what the last save `said`. */
+  /**
+   * The state that shows `user`'s time zone, with what the last save `said`. `keep` is the place
+   * last chosen in the list, which stays the place shown, and in the list, while none is stored.
+   */
   #ready(user: User, said: Said | null, keep: string | null = null): SettingsView {
     const browser = this.#context.browserZone();
     const own = user.timeZone ?? keep ?? DEFAULT_ZONE;
@@ -173,7 +184,7 @@ export class Settings {
       groups: zoneGroups(
         supportedZones(),
         [DEFAULT_ZONE, ...(browser === undefined ? [] : [browser])],
-        user.timeZone,
+        [own, ...(keep === null ? [] : [keep])],
       ),
       said,
     };
@@ -188,7 +199,7 @@ export class Settings {
       return;
     }
     if (session.kind === "failed") {
-      this.#set({ ...done, canSignIn: session.signIn, error: session.error });
+      this.#set({ ...done, canSignIn: session.signIn, canSignOut: true, error: session.error });
       return;
     }
     if (session.kind === "signedOut") {
@@ -198,7 +209,7 @@ export class Settings {
     this.#api = session.api;
     const user = await session.api.user(session.user.id);
     if (!user.ok) {
-      this.#set({ ...done, canSignIn: user.signIn, error: user.error });
+      this.#set({ ...done, canSignIn: user.signIn, canSignOut: true, error: user.error });
       return;
     }
     this.#user = user.value;
@@ -239,8 +250,15 @@ export class Settings {
       return;
     }
     this.#user = changed.value;
+    // What the person chose while this was being sent is kept, not the choice that was sent.
+    const now = this.#view;
+    const next = this.#ready(
+      changed.value,
+      { ok: true, words: savedWords(changed.value.timeZone) },
+      now.zone,
+    );
     this.#set(
-      this.#ready(changed.value, { ok: true, words: savedWords(changed.value.timeZone) }, zone),
+      now.kind === kind && now.zone === zone ? next : { ...next, kind: now.kind, zone: now.zone },
     );
   };
 

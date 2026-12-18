@@ -16,7 +16,10 @@ describe("select-text", () => {
         { text: "Buenos Aires, Argentina", width: 201, room: 200 },
         { text: "Port-of-Spain", width: 300, room: 100 },
       ]),
-    ).toStrictEqual(["cut off Buenos Aires, Argentina", "cut off Port-of-Spain"]);
+    ).toStrictEqual([
+      `A select's chosen text is cut off: "Buenos Aires, Argentina"`,
+      `A select's chosen text is cut off: "Port-of-Spain"`,
+    ]);
   });
 
   it("is named for its module, and has a fault of its own", () => {

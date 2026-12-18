@@ -5,7 +5,7 @@
   // "Loading" and nothing that names or hints at an admin page.
   import { untrack } from "svelte";
 
-  import { Admin, type AdminView, FAILED_HEADING, LOADING, LOADING_WORDS } from "../admin.ts";
+  import { Admin, type AdminView, FAILED_TITLE, LOADING, LOADING_WORDS } from "../admin.ts";
   import { NOT_SAVED } from "../admin-lead.ts";
   import type { Piece } from "../admin-view.ts";
   import type { Context } from "../context.ts";
@@ -59,12 +59,10 @@
   <NotFound />
 {:else if view.phase === "loading"}
   <div class="head">
-    <h1 tabindex="-1" class="bone title waiting">
-      <span class="hidden-text">{LOADING_WORDS}</span>
-    </h1>
-    <p class="soft waiting" role="status">{LOADING_WORDS}</p>
+    <p class="hidden-text" role="status">{LOADING_WORDS}</p>
+    <div class="bone title waiting" aria-hidden="true"></div>
   </div>
-  <div class="waiting" aria-hidden="true">
+  <div class="waiting loading" aria-hidden="true">
     {#each [0, 1, 2, 3] as shape (shape)}
       <div class="bones">
         <div class="bone"></div>
@@ -73,9 +71,17 @@
     {/each}
   </div>
 {:else if view.phase === "failed"}
-  <div class="head" role="alert">
-    <h1 tabindex="-1">{FAILED_HEADING}</h1>
-    <p class="lead">{view.error}</p>
+  <div class="head">
+    <h1 tabindex="-1">Admin</h1>
+    <div role="alert">
+      <div class="note bad">
+        <Icon name="bad" />
+        <div>
+          <strong>{FAILED_TITLE}</strong>
+          <p>{view.error}</p>
+        </div>
+      </div>
+    </div>
     <button class="button main" type="button" onclick={admin.tryAgain}>Try again</button>
   </div>
 {:else}
@@ -118,11 +124,13 @@
         {#if view.emptySearches !== null}
           <p>{view.emptySearches}</p>
         {/if}
-        <ul class="searches">
-          {#each view.others as search (search.key)}
-            {@render searchItem(search)}
-          {/each}
-        </ul>
+        {#if view.others.length > 0}
+          <ul class="searches">
+            {#each view.others as search (search.key)}
+              {@render searchItem(search)}
+            {/each}
+          </ul>
+        {/if}
       </div>
     </section>
   {/if}

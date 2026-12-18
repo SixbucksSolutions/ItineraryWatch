@@ -195,7 +195,7 @@ describe("Admin", () => {
       },
     );
 
-    it.each([0, 1, 2, 3])("when read %i answers the one 404", async (which: number) => {
+    it.each([0, 1, 2])("when read %i answers the one 404", async (which: number) => {
       const reads = [...READS];
       reads[which] = NOT_FOUND_ANSWER;
       expect((await started(reads)).views).toEqual([NOT_FOUND]);
@@ -213,7 +213,7 @@ describe("Admin", () => {
       expect(fake.sent).toHaveLength(1);
     });
 
-    it.each([1, 2, 3])(
+    it.each([1, 2])(
       "when read %i answers the one 404 after an earlier one failed otherwise",
       async (which: number) => {
         const reads = [
@@ -253,6 +253,51 @@ describe("Admin", () => {
       { status: 200, body: WATCHES_ANSWER },
     ]);
     expect(views).toEqual([{ ...LOADING, phase: "failed", error: WORDS.server }]);
+  });
+
+  it("draws the page without the stopped tag when GET /watches fails, from its three reads", async () => {
+    const view = (
+      await started([
+        { status: 200, body: SEARCHES },
+        { status: 200, body: LINES_ANSWER },
+        { status: 200, body: DEFAULT_SETTINGS },
+        { status: 500, body: { error: "internal_error", message: "No." } },
+      ])
+    ).views.at(-1);
+    expect(view).toEqual(
+      expect.objectContaining({
+        phase: "ready",
+        stopped: null,
+        lead: "1\u00A0search is failing. No cruise line is paused.",
+      }),
+    );
+    expect(view?.failing).toHaveLength(1);
+  });
+
+  it("draws the page when GET /watches finds the sign-in ended or no one, with its other reads", async () => {
+    const view = (
+      await started([
+        { status: 200, body: SEARCHES },
+        { status: 200, body: LINES_ANSWER },
+        { status: 200, body: DEFAULT_SETTINGS },
+        NOT_FOUND_ANSWER,
+      ])
+    ).views.at(-1);
+    expect(view?.phase).toBe("ready");
+    expect(view?.stopped).toBeNull();
+  });
+
+  it("keeps a reminder chosen and not yet stored when a pause is stored", async () => {
+    const { admin, views, fake } = await started();
+    fake.answer({ status: 200, body: { reminderDays: 7, pausedLines: ["celebrity"] } });
+    admin.chooseReminder("2");
+    await admin.togglePause("celebrity");
+    expect(views.at(-1)).toEqual(
+      expect.objectContaining({
+        reminderChoice: "2",
+        said: { key: "celebrity", ok: true, words: "Celebrity Cruises is paused." },
+      }),
+    );
   });
 
   it("loads the page again when it could not be loaded", async () => {
