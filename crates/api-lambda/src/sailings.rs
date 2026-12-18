@@ -1,5 +1,6 @@
-//! The sailings' routes (E0.8-T01-S02, E0.8-T06-S01, E0.12-T02-S03; D66, D76, D83, D97, D104,
-//! D108, D112, D113, D117, D120, D125, D140, D141, D143, D209, D247): `GET /sailings/{id}?user=
+//! The sailings' routes (E0.8-T01-S02, E0.8-T06-S01, E0.12-T02-S03, E0.12-T04-S01; D66, D76, D83,
+//! D97, D104, D108, D112, D113, D117, D120, D125, D140, D141, D143, D209, D247, D266, D269): `GET
+//! /sailings/{id}?user=
 //! {userId}`, a sailing's history, and `GET /sailings?watch={id}`, the sailings a watch's searches
 //! have listed.
 //!
@@ -49,7 +50,8 @@
 //!   D9 reason, never its detail; `null` before its first), **its `lastReadDay`**, and the
 //!   sailings it has a listing of, by date and then ship, each with **its `id`, or `null` for a
 //!   sailing with none** (D143, 6), whether it is listed now, its first and last listed days, its
-//!   latest version's number, **its `changeDays` and its `lastChangeDay`**. **Beside `searches`,
+//!   latest version's number, **its `changeDays`, its `changes` and its `lastChangeDay`**. **Beside
+//!   `searches`,
 //!   the answer holds `lastCheckDay` and `checksStopped`** (D247, `crate::checks`), the instance's.
 //! - **A search's `lastReadDay` is its latest read check's day, or `null`** (D247), as `GET
 //!   /admin/searches` decides it (`crate::admin::last_read_day`). The search's latest check is
@@ -70,15 +72,29 @@
 //!   `last_change` (`crates/history/src/compare.rs` lines 333 to 337), so an older change MAY read
 //!   `null`.
 //!   **A test holds that the listing and the `CHANGE#` items agree.**
+//! - **A sailing's `changes` are what a watch's page says of its changes** (E0.12-T04-S01, D266,
+//!   D269), so that the page reads no sailing's history: `[{"day", "kind", "words"}]`, **one for
+//!   each of the search's `CHANGE#` items of the sailing in the same window, newest first, so that
+//!   their days are exactly its `changeDays`**, and `[]` for a sailing with none. `kind` is the
+//!   item's own, `new`, `changed` or `removed`. **`words` are a `changed` sailing's
+//!   `summary::differences` from the item's `before` version to its `after`**, the words `GET
+//!   /sailings/{id}` gives that version's `changes`; **a `new` one's `after` version's itinerary's
+//!   title**, trimmed, as one line, or none when it is empty; and none for a `removed` one. **A
+//!   version the item names that is not stored gives none, never an error.** They are a search's
+//!   own (D75): two searches that list one sailing each give only their own changes.
 //! - **The instance's facts are read after the watch is found**, so that a 404 reads no settings
 //!   and no one else's watch: the settings, the one `Query` of `WATCHES`, and each unpaused
 //!   search's latest check, at once (`crate::checks`). **A watch's own search whose latest check
 //!   was read for the facts is not read again**; one of a paused line is read here. The watch's
 //!   own searches are read at once too (`crate::parallel`).
 //! - **Each search's latest check is one read** (`Store::latest_check`) **and its listings
-//!   another** (`Store::listings`), without its checks, and each listed sailing's latest version
-//!   and id one read each (`SailingIds::sailing_id`). It is `private, no-store`, since it follows a
-//!   watch its caller changes (D120, 8).
+//!   another** (`Store::listings`), without its checks, and each listed sailing's versions and id
+//!   one read each (`SailingIds::sailing_id`). **A sailing's one read of its versions is its latest
+//!   version** (`Store::latest_versions`), **or, for a sailing with a `new` or `changed` change in
+//!   the window, every version from the oldest number those changes name on**
+//!   (`Store::versions_from`, one bounded `Query`, D269), whose newest is its latest: no request is
+//!   added, and a sailing changed on `k` days of the window reads its `k + 1` newest versions where
+//!   it read one. It is `private, no-store`, since it follows a watch its caller changes (D120, 8).
 //! - **A time is RFC 3339 in UTC, whole seconds, with `Z`**, through the `utc` crate; a day is
 //!   `YYYY-MM-DD`. Both are machine formats, which the web app formats for a person (D67).
 
@@ -88,8 +104,8 @@ use std::time::{Duration, UNIX_EPOCH};
 use account::{AccountStore, UserId};
 use checker::{days_searches_of, line_search_id};
 use history::{
-    Change, CheckRecord, CheckResult, Listing, SailingIds, SearchId, UtcSeconds, Version,
-    sailing_by_id,
+    Change, ChangeKind, CheckRecord, CheckResult, Listing, SailingIds, SearchId, UtcSeconds,
+    Version, sailing_by_id,
 };
 use sailing::{CruiseLine, Date, SailingKey};
 use serde_json::{Map, Value, json};
@@ -275,9 +291,10 @@ struct Window {
 /// One of the watch's searches as `GET /sailings?watch=` writes it.
 ///
 /// Its reads, in order: its latest check (not read again when `instance` has it), when that check
-/// failed its checks whole (`Store::checks`) to find the latest read one, its listings, its
-/// sailings' latest versions (one `Query` each) and ids (one `GetItem` each), and its changes of the
-/// last 7 days (`Store::changes_since`, one `Query`).
+/// failed its checks whole (`Store::checks`) to find the latest read one, its listings, its changes
+/// of the last 7 days (`Store::changes_since`, one `Query`), its sailings' versions (one `Query`
+/// each: a sailing's latest, or for one with a `new` or `changed` change in the window those from
+/// the oldest the changes name, `Store::versions_from`) and its sailings' ids (one `GetItem` each).
 fn of_search<H: SailingIds>(
     history: &H,
     instance: &InstanceChecks,
@@ -300,17 +317,14 @@ fn of_search<H: SailingIds>(
     let latest = latest.as_ref().map(check_json);
     let listings = history.listings(id).map_err(|_| Failure::Store)?;
     let keys: Vec<SailingKey> = listings.keys().cloned().collect();
-    let newest = if keys.is_empty() {
-        BTreeMap::new()
-    } else {
-        history.latest_versions(&keys).map_err(|_| Failure::Store)?
-    };
-    let changes = change_days(
-        &history
+    let in_window = in_window(
+        history
             .changes_since(id, window.first)
             .map_err(|_| Failure::Store)?,
         window,
     );
+    let read = versions_read(history, &keys, &in_window)?;
+    let changes = change_days(&in_window);
     let mut listed: Vec<&Listing> = listings.values().collect();
     listed.sort_by(|a, b| (a.key.departure, &a.key.ship).cmp(&(b.key.departure, &b.key.ship)));
     let mut sailings: Vec<Value> = Vec::with_capacity(listed.len());
@@ -320,7 +334,13 @@ fn of_search<H: SailingIds>(
             .sailing_id(&listing.key)
             .map_err(|_| Failure::Store)?
             .map(|id| id.hyphenated().to_string());
-        let days = changes.get(&listing.key).map_or(&[][..], Vec::as_slice);
+        let versions = read.get(&listing.key).map_or(&[][..], Vec::as_slice);
+        let of_sailing = changes.get(&listing.key).map_or(&[][..], Vec::as_slice);
+        let days: Vec<Date> = of_sailing.iter().map(|change| change.day).collect();
+        let written: Vec<Value> = of_sailing
+            .iter()
+            .map(|change| change_json(change, versions))
+            .collect();
         sailings.push(json!({
             "id": sailing_id,
             "line": listing.key.cruise_line,
@@ -329,9 +349,10 @@ fn of_search<H: SailingIds>(
             "listed": listing.listed,
             "firstListed": listing.first_listed(),
             "lastListed": listing.last_listed(),
-            "latestVersion": newest.get(&listing.key).map(|version| version.number),
+            "latestVersion": versions.last().map(|version| version.number),
             "changeDays": days,
-            "lastChangeDay": last_change_day(listing, days, window),
+            "changes": written,
+            "lastChangeDay": last_change_day(listing, &days, window),
         }));
     }
     Ok(json!({
@@ -343,28 +364,114 @@ fn of_search<H: SailingIds>(
     }))
 }
 
-/// Each sailing's days of change from `changes`, a search's `CHANGE#` items from the window's
-/// first day on: for each sailing, its days from the window's first day to today, newest first,
-/// each once.
+/// The changes of `changes`, a search's `CHANGE#` items from the window's first day on, that are
+/// in the window: a change dated after today, which no check makes, is left out.
+fn in_window(mut changes: Vec<Change>, window: Window) -> Vec<Change> {
+    changes.retain(|change| (window.first..=window.today).contains(&change.day));
+    changes
+}
+
+/// Each sailing's changes in the window, from `changes`, newest first, **its `changeDays` being
+/// their days**. A search has at most one `CHANGE#` item a sailing and a day, since the day and
+/// the sailing are its key, so each day is there once.
 ///
 /// **Every kind counts, `new`, `changed` and `removed`** (D247, the mock's "news"), **each by the
-/// UTC day of the check that reported it**, the item's own day. A change dated after today, which
-/// no check makes, is left out. **A sailing no longer listed is still given its days**: its
-/// `removed` change is among them.
-fn change_days(changes: &[Change], window: Window) -> BTreeMap<SailingKey, Vec<Date>> {
-    let mut found: BTreeMap<SailingKey, Vec<Date>> = BTreeMap::new();
+/// UTC day of the check that reported it**, the item's own day. **A sailing no longer listed is
+/// still given its days**: its `removed` change is among them.
+fn change_days(changes: &[Change]) -> BTreeMap<SailingKey, Vec<&Change>> {
+    let mut found: BTreeMap<SailingKey, Vec<&Change>> = BTreeMap::new();
     for change in changes {
-        if (window.first..=window.today).contains(&change.day) {
-            let days = found.entry(change.key.clone()).or_default();
-            if !days.contains(&change.day) {
-                days.push(change.day);
-            }
+        let of_sailing = found.entry(change.key.clone()).or_default();
+        if of_sailing.iter().all(|other| other.day != change.day) {
+            of_sailing.push(change);
         }
     }
-    for days in found.values_mut() {
-        days.sort_unstable_by(|a, b| b.cmp(a));
+    for of_sailing in found.values_mut() {
+        of_sailing.sort_unstable_by_key(|change| std::cmp::Reverse(change.day));
     }
     found
+}
+
+/// The version numbers a change names, whose records its words are made from: a `changed` one's
+/// before and after, a `new` one's after, and none of a `removed` one's.
+fn numbers_named(change: &Change) -> [Option<u32>; 2] {
+    match change.kind {
+        ChangeKind::Changed => [change.before, change.after],
+        ChangeKind::New => [None, change.after],
+        ChangeKind::Removed => [None, None],
+    }
+}
+
+/// The versions read of each of `keys`, oldest first (E0.12-T04-S01, D269): **for a sailing with a
+/// `new` or `changed` change in `changes`, every version from the oldest number one of them names
+/// on** (`Store::versions_from`, one bounded `Query`), and **for every other sailing its latest
+/// version alone** (`Store::latest_versions`, one `Query` each). Either way the newest read is the
+/// sailing's latest version, and no read is added: each sailing's one read of its versions is
+/// still one, made one after another.
+fn versions_read<H: SailingIds>(
+    history: &H,
+    keys: &[SailingKey],
+    changes: &[Change],
+) -> Result<BTreeMap<SailingKey, Vec<Version>>, Failure> {
+    let mut oldest: BTreeMap<&SailingKey, u32> = BTreeMap::new();
+    for change in changes {
+        for number in numbers_named(change).into_iter().flatten() {
+            oldest
+                .entry(&change.key)
+                .and_modify(|first| *first = (*first).min(number))
+                .or_insert(number);
+        }
+    }
+    let mut read: BTreeMap<SailingKey, Vec<Version>> = BTreeMap::new();
+    let mut rest: Vec<SailingKey> = Vec::new();
+    for key in keys {
+        match oldest.get(key) {
+            Some(&first) => {
+                let versions = history
+                    .versions_from(key, first)
+                    .map_err(|_| Failure::Store)?;
+                read.insert(key.clone(), versions);
+            }
+            None => rest.push(key.clone()),
+        }
+    }
+    if !rest.is_empty() {
+        let newest = history.latest_versions(&rest).map_err(|_| Failure::Store)?;
+        for (key, version) in newest {
+            read.insert(key, vec![version]);
+        }
+    }
+    Ok(read)
+}
+
+/// One change as `GET /sailings?watch=`'s `changes` gives it (E0.12-T04-S01, D266, D269):
+/// `{"day", "kind", "words"}`, `kind` the `CHANGE#` item's own, in `history::ChangeKind`'s JSON.
+///
+/// **Its `words`**: a `changed` sailing's are `summary::differences` from its `before` version to
+/// its `after`, the words `GET /sailings/{id}` gives a version's `changes`; a `new` one's are its
+/// `after` version's itinerary's title, trimmed, as one line, or none when that is empty, the web
+/// app adding the period; a `removed` one's are none. **A version the item names that `versions`
+/// lacks gives none, and is never an error.**
+fn change_json(change: &Change, versions: &[Version]) -> Value {
+    let find = |number: Option<u32>| {
+        number.and_then(|number| versions.iter().find(|version| version.number == number))
+    };
+    let words: Vec<String> = match change.kind {
+        ChangeKind::Changed => match (find(change.before), find(change.after)) {
+            (Some(before), Some(after)) => summary::differences(&before.sailing, &after.sailing),
+            _ => Vec::new(),
+        },
+        ChangeKind::New => find(change.after)
+            .map(|after| after.sailing.itinerary.title.trim())
+            .filter(|title| !title.is_empty())
+            .map_or_else(Vec::new, |title| vec![title.to_owned()]),
+        ChangeKind::Removed => Vec::new(),
+    };
+    json!({
+        "day": change.day,
+        "kind": change.kind,
+        "words": words,
+    })
 }
 
 /// A sailing's last day of change, of any age (D251): **the newest of its `days`** (its
