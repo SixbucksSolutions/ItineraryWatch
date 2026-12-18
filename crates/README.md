@@ -720,10 +720,9 @@ cargo lambda build --release --arm64 --locked
   exactly one non-empty `watch` parameter, and the one 404 otherwise; its body is `{"searches":
   [{"cruiseLine", "url", "latestCheck", "lastReadDay", "sailings": [{"id", "line", "ship", "date",
   "listed", "firstListed", "lastListed", "latestVersion", "changeDays", "changes",
-  "lastChangeDay"}]}], "lastCheckDay", "checksStopped"}` (E0.12-T02-S03, D247, and E0.12-T04-S01, D269, as the next
-  bullet says), each sailing's
-  `id` its id, read from its
-  id item (`history::SailingIds::sailing_id`, one `GetItem` a sailing), or `null` for one with
+  "lastChangeDay"}]}], "lastCheckDay", "checksStopped"}` (E0.12-T02-S03, D247, and
+  E0.12-T04-S01, D269, as the next bullet says), each sailing's `id` its id, read from its id
+  item (`history::SailingIds::sailing_id`, one `GetItem` a sailing), or `null` for one with
   none, which the web app shows unlinked (D143, 6); the searches in the order of their id, the
   latest check `{"day", "readAt", "outcome": "read", "sailings"}`, `{"day", "readAt", "outcome":
   "failed", "reason"}` with no detail, or `null` before the first, and the sailings by date, then
