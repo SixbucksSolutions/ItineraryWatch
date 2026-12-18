@@ -261,7 +261,11 @@ user is signed in, its links, "Your watches", "Settings" and, for an admin alone
 to the page shown marked `aria-current` (`src/context.ts`' `navLinks`), and "Sign out" after them,
 which stays there until E0.12-T03-S04 moves it to Settings (D250), then the page, then the footer
 with the privacy policy's link. The header draws its links only once the session is known,
-so nothing in it is drawn twice.
+so nothing in it is drawn twice. **Until the session is known, the shell lays out neither the page
+nor the footer** (E0.12-T03-S01, D260; `src/context.ts`' `HeaderView.known`, the `.app.unknown`
+class): the header's links take a second row on a phone, and would otherwise push a page already
+drawn down the screen, a layout shift. The wordmark is as tall as "Sign out", a control, so that
+the header's row keeps its height on a wide screen when the links arrive.
 
 **The shared pieces are CSS classes**, each to be used by T03's pages and by none yet but the shell:
 `.button` (outlined), `.button.main` (filled) and `.button.danger` (removal); `.link`, a link
