@@ -1,9 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type Fetch, WORDS } from "./api.ts";
 import { type Auth, authOf } from "./auth.ts";
 import { FakeClerk } from "./fake-clerk.ts";
-import { type Session, startSession, UNAVAILABLE } from "./session.ts";
+import {
+  boundedSession,
+  type Session,
+  SESSION_WAIT_MS,
+  startSession,
+  UNAVAILABLE,
+} from "./session.ts";
 import { FakeFetch, fakeApi, USER_ID, userJson } from "./testing.ts";
 
 function start(signedIn: boolean, send: Fetch): Promise<Session> {
@@ -49,5 +55,32 @@ describe("startSession", () => {
     );
     expect(session).toEqual({ kind: "unavailable", error: UNAVAILABLE });
     expect(fake.sent).toEqual([]);
+  });
+});
+
+describe("boundedSession", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("is the session when it settles in time", async () => {
+    const signedOut: Session = { kind: "unavailable", error: "Its own words." };
+    expect(await boundedSession(Promise.resolve(signedOut))).toBe(signedOut);
+  });
+
+  it("is Clerk unavailable, in its words, once a session that never settles has waited 10s", async () => {
+    vi.useFakeTimers();
+    const never = new Promise<Session>(() => {
+      // A Clerk that never answers.
+    });
+    let settled: Session | null = null;
+    const bounded = (async (): Promise<void> => {
+      settled = await boundedSession(never);
+    })();
+    await vi.advanceTimersByTimeAsync(SESSION_WAIT_MS - 1);
+    expect(settled).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    await bounded;
+    expect(settled).toEqual({ kind: "unavailable", error: UNAVAILABLE });
   });
 });

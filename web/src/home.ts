@@ -63,7 +63,10 @@ export type HomeView =
   | { readonly kind: "signedOut"; readonly canSignIn: boolean; readonly error: string | null }
   /** Signed in, and the watches are being read: the heading, and shapes after 250ms. */
   | { readonly kind: "loading" }
-  /** Signed in, and the page could not be read: the failure, in words, and "Try again". */
+  /**
+   * Signed in, and the page could not be read: the heading kept (D260), the failure, in words, as
+   * its lead, and "Try again".
+   */
   | { readonly kind: "failed"; readonly error: string }
   /** Signed in, with no watches: how to make the first. */
   | { readonly kind: "empty" }
@@ -79,6 +82,18 @@ export type HomeView =
 
 /** The home page before the session is known. */
 export const UNKNOWN: HomeView = { kind: "unknown" };
+
+/** The signed-in page's heading. */
+export const HEADING = "Your watches";
+
+/**
+ * The heading `view` draws: the signed-in page's in every signed-in state, loading and a failure
+ * included, so that it is never replaced (D260); `null` before the session is known, and signed out,
+ * which has its own.
+ */
+export function headingOf(view: HomeView): string | null {
+  return view.kind === "unknown" || view.kind === "signedOut" ? null : HEADING;
+}
 
 /** The path of the watch `id`'s page, its id one encoded path segment. */
 export function watchHref(id: string): string {

@@ -7,6 +7,8 @@ import { FakeClerk } from "./fake-clerk.ts";
 import {
   answerOf,
   countOf,
+  HEADING,
+  headingOf,
   Home,
   type HomeView,
   newsOf,
@@ -155,8 +157,9 @@ const failed = (day: string): SearchSailings["latestCheck"] => ({
 });
 
 describe("Home", () => {
-  it("draws nothing until the session is known", () => {
+  it("is the unknown view, with no heading, before the session is known", () => {
     expect(UNKNOWN).toEqual({ kind: "unknown" });
+    expect(headingOf(UNKNOWN)).toBeNull();
   });
 
   it("offers a signed-out visitor one sign-in, and calls nothing", async () => {
@@ -305,9 +308,10 @@ describe("Home", () => {
     expect(sent).toEqual(["POST /login", "GET /watches"]);
   });
 
-  it("says the page could not be loaded when the list could not be read", async () => {
+  it("keeps the heading, and says the failure under it, when the list could not be read", async () => {
     const views = await started(new FakeClerk(true), new FakeFetch(LOGIN, "offline").fetch);
     expect(views).toEqual([{ kind: "loading" }, { kind: "failed", error: WORDS.network }]);
+    expect(views.map(headingOf)).toEqual([HEADING, HEADING]);
   });
 
   it("says the page could not be loaded when the login failed, offering no sign-in", async () => {

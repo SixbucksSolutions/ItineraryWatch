@@ -5,7 +5,7 @@
   import { untrack } from "svelte";
 
   import type { Context } from "../context.ts";
-  import { Home, type HomeView, newsWords, UNKNOWN } from "../home.ts";
+  import { headingOf, Home, type HomeView, newsWords, UNKNOWN } from "../home.ts";
   import Icon from "../Icon.svelte";
 
   // The context is the page load's, and never changes, so its first value is the one kept.
@@ -104,16 +104,15 @@
       </p>
     </div>
   </section>
-{:else if view.kind === "failed"}
-  <div class="head">
-    <h1>This page could not be loaded</h1>
-    <p class="lead">{view.error}</p>
-    <button class="button main" type="button" onclick={home.again}>Try again</button>
-  </div>
 {:else}
+  <!-- Every signed-in state keeps the heading (D260): a failure is its lead, with "Try again". -->
   <div class="head split">
     <div class="tight">
-      <h1>Your watches</h1>
+      <h1>{headingOf(view)}</h1>
+      {#if view.kind === "failed"}
+        <p class="lead">{view.error}</p>
+        <button class="button main" type="button" onclick={home.again}>Try again</button>
+      {/if}
       {#if view.kind === "watches" && view.stoppedSince === null}
         <p class="soft">You get an email when something changes.</p>
       {/if}
@@ -165,7 +164,7 @@
         <a class="button main" href="/watches/new">Make your first watch</a>
       </div>
     </section>
-  {:else}
+  {:else if view.kind === "watches"}
     <ul class="rows watches">
       {#each view.rows as row, n (row.href)}
         <li>
