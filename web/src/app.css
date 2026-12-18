@@ -1136,6 +1136,12 @@ details > .inside {
   border-top: 1px solid var(--line);
 }
 
+/* A sailing's loading shapes hold the first screen, so the footer is below it until the sailing
+   comes (D260). */
+.holds-screen {
+  min-height: 100svh;
+}
+
 /* A phone: "Day 10 Wednesday 2028-01-19" on one line, and an emailed sailing's first change whole,
    Was and Now, on the first screen. */
 @container page (max-width: 30rem) {

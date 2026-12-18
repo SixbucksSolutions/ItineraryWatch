@@ -127,13 +127,13 @@
 {#if view.kind === "notFound"}
   <NotFound />
 {:else if view.kind === "loading"}
-  <div class="head">
-    <h1 class="bone title waiting" tabindex="-1">
-      <span class="hidden-text">{SAILING_WORDS.loading}</span>
-    </h1>
-    <p class="soft waiting" role="status">{SAILING_WORDS.loading}</p>
-  </div>
-  <div class="waiting" aria-hidden="true">
+  <!-- The words are a screen reader's alone, and only shapes are drawn, after 250ms (D260). The
+       part holds the first screen's height, so that nothing moves when the sailing comes. -->
+  <p class="hidden-text" role="status">{SAILING_WORDS.loading}</p>
+  <div class="waiting holds-screen" aria-hidden="true">
+    <div class="head">
+      <div class="bone title"></div>
+    </div>
     {#each [0, 1, 2, 3] as shape (shape)}
       <div class="bones">
         <div class="bone"></div>
