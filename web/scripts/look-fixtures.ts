@@ -13,5 +13,6 @@ import type { Fixture } from "./measure-fakes.ts";
 /** Every registered fixture, asked in turn before the world. */
 export const FIXTURES: readonly Fixture[] = [
   // One line each, by name: `(await import("./look-fixture-<name>.ts")).fixture,`.
+  (await import("./look-fixture-acting.ts")).fixture,
   (await import("./look-fixture-sailing.ts")).fixture,
 ];

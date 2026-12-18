@@ -16,7 +16,9 @@ const PRIVACY = readFileSync(new URL("pages/Privacy.svelte", import.meta.url), "
  *       process.stdout.write(visibleText(require("fs").readFileSync("Privacy.main.svelte", "utf8")) + "\n"))'
  *       > src/pages/privacy-on-main.txt
  *
- * It MUST NOT be made again from a later version of the page.
+ * It was made again once, from E0.12-T03-S05's page, the same way, for D258's approved words for
+ * acting as another user and the effective date they set; its diff holds that change alone. It
+ * MUST NOT be made again from a later version of the page without words Terry approved.
  */
 const ON_MAIN = readFileSync(new URL("pages/privacy-on-main.txt", import.meta.url), "utf8");
 

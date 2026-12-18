@@ -1,5 +1,5 @@
 Privacy policy
-Effective 2026-12-06.
+Effective 2026-12-18.
 This policy covers the ItineraryWatch instance at itinerarywatch.com. ItineraryWatch is open-source software, under the MIT License, that anyone can run for themselves. This instance is run by its operator for themselves and their family, and its accounts are by invitation only. An instance of ItineraryWatch run by someone else is theirs, and this policy does not cover it.
 What ItineraryWatch keeps about you
 Your email address. ItineraryWatch receives it from Clerk, its sign-in service, each time you sign in, and uses it to send your watches' summaries and to show it to you.
@@ -7,9 +7,11 @@ Your time zone, if you set one, for showing times to you.
 Your watches: each one's title and its search URLs.
 A record of each day's summary for each of your watches: whether it was sent, its subject line, which holds the watch's title, and any error from the email service, with addresses hidden.
 A link from your account at Clerk to your account here: Clerk's id for you, kept in one record that nothing else shows.
+A record that you have an account here, holding only its id, so that an admin can find you in that list.
 Each search is read once a day, and what it finds is kept as the search's history: when it was read, which sailings it listed, and every version of each sailing's itinerary. Searches and their history are shared, not tied to your account: watches with the same search URL share one search, and a sailing's history is shared by every search that lists it. A search's URL and its history are kept after a watch is removed, since ItineraryWatch never discards a sailing's history.
 Other users cannot see your account or your watches. Someone whose own watch has listed a sailing can see that sailing's history, which can show that another search still reads it, but never whose search it is or its URL.
 The operator of this instance can read everything it keeps, and can also see what Clerk keeps about you, in Clerk's dashboard. When a search cannot be read, the operator is emailed about it, with the search's URL.
+The operator, and anyone they make an admin of this instance, can also act as you. An admin chooses you from a list of this instance's users, which shows each user's email address, and then sees ItineraryWatch as you see it, and can change your watches and settings, until they stop. Each request made while acting as you is logged with the admin's account id and yours. An admin cannot act as another admin.
 What ItineraryWatch receives from Google
 If you sign in with Google, Google shares your Google account's email address, name and picture with Clerk, under the openid, email and profile permissions, and Clerk keeps them, as below. ItineraryWatch itself receives only your email address, and uses it only as this policy says. It does not sell it, use it for advertising or to train AI models, or share it with anyone but the services below. ItineraryWatch's use and transfer of information received from Google follows the Google API Services User Data Policy.
 Who handles it

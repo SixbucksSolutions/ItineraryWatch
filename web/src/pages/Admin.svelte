@@ -5,6 +5,7 @@
   // "Loading" and nothing that names or hints at an admin page.
   import { untrack } from "svelte";
 
+  import ActAs from "../ActAs.svelte";
   import { Admin, type AdminView, FAILED_TITLE, LOADING, LOADING_WORDS } from "../admin.ts";
   import { NOT_SAVED } from "../admin-lead.ts";
   import type { Piece } from "../admin-view.ts";
@@ -112,6 +113,8 @@
       {/if}
     </div>
   </section>
+  <!-- Whom to act as, under what is failing (E0.12-T03-S05, the mock). -->
+  <ActAs people={view.people} {context} lost={admin.lost} />
   {#if view.others.length > 0 || view.emptySearches !== null}
     <section class="part">
       <h2>Other searches</h2>

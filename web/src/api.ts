@@ -12,24 +12,17 @@
 // - **Only what a page shows is kept from an answer**: a user's id, time zone and whether they are
 //   an admin, never their address;
 //   a watch's id, title and searches; and what `watch-api.ts`' readers keep of its sailings.
+// - **While an admin acts as another user, every call but `POST /login` acts as them**
+//   (E0.12-T03-S05, D252): `api-send.ts` says how.
 
+import type { ActingStore } from "./acting.ts";
 import { type AdminApi, adminCalls } from "./admin-api.ts";
+import { type Fetch, initOf, type Request, sendOnce } from "./api-send.ts";
 import { type ChecksFacts, checksFactsOf } from "./checks-facts.ts";
 import { type Call, type WatchApi, watchCalls } from "./watch-api.ts";
 import { type SailingHistory, sailingHistoryPath, sailingOfId } from "./sailing-history.ts";
 
-/** The headers the client sends: the token and, with a body, its type. */
-export type SendHeaders = { readonly Authorization: string; readonly "Content-Type"?: string };
-
-/** What the client puts in a request: its method, its headers and, for a change, its JSON. */
-export interface Send {
-  readonly method: string;
-  readonly headers: SendHeaders;
-  readonly body?: string;
-}
-
-/** The one `fetch` the client uses, given `globalThis.fetch`; tests give a fake. */
-export type Fetch = (url: string, init: Send) => Promise<Response>;
+export type { Fetch, Send, SendHeaders } from "./api-send.ts";
 
 /**
  * The caller's own user: its id, the one `POST /login` returns (D104), its time zone, and whether
@@ -242,55 +235,58 @@ function outcomeOf<T>(
 }
 
 /**
- * Return the client of the API at `origin`, which gets each call's token from `tokens` just
- * before it is sent, and sends it with `send`.
+ * The client's one way to call the API at `origin`, with a fresh token from `tokens`, through
+ * `send`; a 404 to a call that acted as someone ends `acting` (D256).
  */
-export function apiClient(origin: string, tokens: () => Promise<string | null>, send: Fetch): Api {
-  const call: Call = async <T>(
-    method: string,
-    path: string,
-    body: unknown,
-    read: (value: unknown) => T | undefined,
-  ): Promise<Result<T>> => {
-    let token: string | null;
-    try {
-      token = await tokens();
-    } catch {
-      return { ok: false, error: WORDS.sessionEnded, signIn: true, notFound: false };
+function requestOf(
+  origin: string,
+  tokens: () => Promise<string | null>,
+  send: Fetch,
+  acting: ActingStore | undefined,
+): Request {
+  return async (method, path, body, read, actAs) => {
+    if (acting?.reloadIfStale() === true) {
+      // A page left behind by acting's change in the tab sends nothing: it is loaded again (D264).
+      return new Promise(() => {});
     }
-    if (token === null) {
-      return { ok: false, error: WORDS.signedOut, signIn: true, notFound: false };
+    const sent = await sendOnce(`${origin}${path}`, tokens, send, initOf(method, body, actAs));
+    if (sent.kind !== "answer") {
+      const signIn = sent.kind !== "network";
+      return { ok: false, error: WORDS[sent.kind], signIn, notFound: false };
     }
-    let response: Response;
-    try {
-      const authorization = `Bearer ${token}`;
-      const init: Send =
-        body === undefined
-          ? { method, headers: { Authorization: authorization } }
-          : {
-              method,
-              headers: { Authorization: authorization, "Content-Type": "application/json" },
-              body: JSON.stringify(body),
-            };
-      response = await send(`${origin}${path}`, init);
-    } catch {
-      return { ok: false, error: WORDS.network, signIn: false, notFound: false };
+    if (actAs !== null && sent.status === 404) {
+      acting?.lose();
     }
-    let json: unknown;
-    try {
-      json = (await response.json()) as unknown;
-    } catch {
-      json = undefined;
-    }
-    return outcomeOf(response.status, json, read);
+    return outcomeOf(sent.status, sent.json, read);
   };
+}
+
+/**
+ * Return the client of the API at `origin`, which gets each call's token from `tokens` just
+ * before it is sent, and sends it with `send`. While `acting` holds a user, each call but
+ * `POST /login` acts as them.
+ */
+export function apiClient(
+  origin: string,
+  tokens: () => Promise<string | null>,
+  send: Fetch,
+  acting?: ActingStore,
+): Api {
+  const request = requestOf(origin, tokens, send, acting);
+  /** The id of the user acted as, read once for the one call; `null` when not acting. */
+  const actedId = (): string | null => acting?.current()?.id ?? null;
+  const call: Call = (method, path, body, read) => request(method, path, body, read, actedId());
+  /** `?user=` and `X-Act-As` name the same user, read once (D125, D252). */
+  const sailing = (id: string, user: string, actAs = actedId()): Promise<Result<SailingHistory>> =>
+    request("GET", sailingHistoryPath(id, actAs ?? user), undefined, sailingOfId(id), actAs);
 
   return {
-    login: () => call("POST", "/login", undefined, userOf),
+    // **Never with `X-Act-As`** (D252): the login is the admin's own, and the API refuses it.
+    login: () => request("POST", "/login", undefined, userOf, null),
     user: (id) => call("GET", userPath(id), undefined, userOf),
     setTimeZone: (id, zone) => call("PATCH", userPath(id), { timeZone: zone }, userOf),
     watches: () => call("GET", "/watches", undefined, watchesOf),
-    sailing: (id, user) => call("GET", sailingHistoryPath(id, user), undefined, sailingOfId(id)),
+    sailing: (id, user) => sailing(id, user),
     ...watchCalls(call),
     ...adminCalls(call),
   };

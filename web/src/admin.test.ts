@@ -9,6 +9,7 @@ import {
   SEARCHES,
   STOPPED_WATCHES_ANSWER,
   UNCHECKED_ID,
+  USERS_ANSWER,
   WATCHES_ANSWER,
 } from "./admin-fixtures.ts";
 import { NEVER, NO_SEARCHES, type Piece, REMINDER_CHOICES } from "./admin-view.ts";
@@ -52,10 +53,13 @@ async function startedWith(
   return { admin, views, fake };
 }
 
-/** The page for a signed-in admin, its four reads answered as `reads` say. */
+/** `GET /admin/users`' answer, read fifth (E0.12-T03-S05). */
+const USERS_READ: Answer = { status: 200, body: USERS_ANSWER };
+
+/** The page for a signed-in admin, its four reads answered as `reads` say, and the users read. */
 async function started(reads: readonly Answer[] = READS): Promise<Started> {
   const clerk = new FakeClerk(true);
-  return { ...(await startedWith(clerk, ADMIN_LOGIN, ...reads)), clerk };
+  return { ...(await startedWith(clerk, ADMIN_LOGIN, ...reads, USERS_READ)), clerk };
 }
 
 function submission(): Event {
@@ -82,6 +86,7 @@ describe("Admin", () => {
       "GET https://api.example.com/admin/lines",
       "GET https://api.example.com/admin/settings",
       "GET https://api.example.com/watches",
+      "GET https://api.example.com/admin/users",
     ]);
   });
 
@@ -328,7 +333,7 @@ describe("Admin", () => {
     const sending = admin.togglePause("celebrity");
     expect(views.at(-1)?.busy).toBe("celebrity");
     await sending;
-    expect(fake.sent.slice(5)).toEqual([
+    expect(fake.sent.slice(6)).toEqual([
       expect.objectContaining({
         method: "PATCH",
         url: "https://api.example.com/admin/settings",
@@ -361,7 +366,7 @@ describe("Admin", () => {
     );
     await admin.togglePause("celebrity");
     await admin.togglePause("celebrity");
-    expect(fake.sent.slice(5).map(({ body }) => body)).toEqual([
+    expect(fake.sent.slice(6).map(({ body }) => body)).toEqual([
       { reminderDays: 7, pausedLines: ["celebrity"] },
       { reminderDays: 7, pausedLines: [] },
     ]);
@@ -410,7 +415,7 @@ describe("Admin", () => {
     await admin.togglePause("norwegian");
     admin.chooseReminder("1");
     await admin.saveReminder(submission());
-    expect(fake.sent.slice(5).map(({ body }) => body)).toEqual([
+    expect(fake.sent.slice(6).map(({ body }) => body)).toEqual([
       { reminderDays: 7, pausedLines: ["norwegian"] },
       { reminderDays: 1, pausedLines: ["norwegian"] },
     ]);
@@ -420,7 +425,7 @@ describe("Admin", () => {
     const { admin, views, fake } = await started();
     admin.chooseReminder("31");
     await admin.saveReminder(submission());
-    expect(fake.sent).toHaveLength(5);
+    expect(fake.sent).toHaveLength(6);
     expect(views.at(-1)?.said).toEqual({ key: "reminder", ok: false, words: CHOOSE_A_REMINDER });
   });
 
@@ -466,6 +471,6 @@ describe("Admin", () => {
     expect(views.at(-1)?.busy).toBe("celebrity");
     await admin.togglePause("norwegian");
     await first;
-    expect(fake.sent).toHaveLength(6);
+    expect(fake.sent).toHaveLength(7);
   });
 });

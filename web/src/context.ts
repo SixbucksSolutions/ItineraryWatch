@@ -4,6 +4,14 @@
 // `main.ts` builds one `Context` for the page load; `App.svelte` and each page wire their state to
 // it. **Signing in comes back to the page it started on, and signing out to the signed-out `/`**,
 // each on the app's own origin (`auth.ts`' `returnUrl`).
+import {
+  type Acting,
+  type ActingStore,
+  actingStoreOf,
+  type PageShow,
+  reloadIfRestored,
+  type StorageLike,
+} from "./acting.ts";
 import { returnUrl } from "./auth.ts";
 import type { Session } from "./session.ts";
 
@@ -25,6 +33,11 @@ export interface Context {
    * app has no navigation of its own. `main.ts` gives `location.assign`; tests record it.
    */
   readonly navigate: (path: string) => void;
+  /**
+   * Whom the tab's admin acts as, kept in the tab's `sessionStorage` (E0.12-T03-S05, D238), which
+   * the session, the API's client and the bar share.
+   */
+  readonly acting: ActingStore;
 }
 
 /** Why a sign-in or sign-out could not start, in words. */
@@ -52,10 +65,52 @@ export async function signOut(context: Context): Promise<string | null> {
   }
   try {
     await session.auth.signOut(returnUrl(context.origin, "/"));
+    // Signing out ends acting too (D212, D238), once it has worked: a sign-out that failed keeps
+    // the page, its bar and its note as they were. Should the browser leave first, the signed-out
+    // page ends it (`session.ts`).
+    context.acting.end();
     return null;
   } catch {
     return SWITCH_FAILED;
   }
+}
+
+/** Act as `user`, for this tab, and open their home (D212, D214): "Act as this person". */
+export function actAs(context: Context, user: Acting): void {
+  context.acting.start(user);
+  context.navigate("/");
+}
+
+/** Stop acting, and go back to `/admin` (D212): the bar's Stop. */
+export function stopActing(context: Context): void {
+  context.acting.end();
+  context.navigate("/admin");
+}
+
+/** Loads the page again. */
+function reload(): void {
+  globalThis.location.reload();
+}
+
+/** The tab's `sessionStorage`, or `undefined` when the browser refuses it (E0.12-T03-S05). */
+function tabStorage(): StorageLike | undefined {
+  try {
+    return globalThis.sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The tab's acting, for `main.ts` (E0.12-T03-S05, D264): kept in its `sessionStorage`, it loads the
+ * page again when the page is restored from the back-forward cache, or is left behind by acting's
+ * change in the tab.
+ */
+export function tabActing(): ActingStore {
+  globalThis.addEventListener("pageshow", (event: PageShow) => {
+    reloadIfRestored(event, reload);
+  });
+  return actingStoreOf(tabStorage(), reload);
 }
 
 /** The browser's time zone from `Intl`, or `undefined` when it names none. */

@@ -1,9 +1,15 @@
 <script lang="ts">
-  // The shell every page is drawn in (E0.12-T02-S02, the mock): the skip link, the header with the
-  // wordmark and its links, the page, and the footer with the privacy policy. Markup and wiring only
-  // (D120 11): the page is chosen by router.ts, in main.ts, and the header's state is context.ts's.
+  // The shell every page is drawn in (E0.12-T02-S02, the mock): the skip link, the bar while an
+  // admin acts as another user (E0.12-T03-S05), the header with the wordmark and its links, the
+  // page, under the note that acting ended where it did (E0.12-T03-S05, D264), unless the bar's
+  // place holds it, and the footer with
+  // the privacy policy. Markup and wiring only (D120 11): the page is chosen by router.ts, in
+  // main.ts, and the header's state is context.ts's.
   import { type Component, untrack } from "svelte";
 
+  import ActingBar from "./ActingBar.svelte";
+  import { type EndedNote, followEnded } from "./acting-ended.ts";
+  import ActingEnded from "./ActingEnded.svelte";
   import {
     type Context,
     Header,
@@ -27,6 +33,11 @@
     view = next;
   });
   void header.start();
+  // The note that acting ended, once the session is known, and where it goes (D264).
+  let ended: EndedNote | null = $state(null);
+  void followEnded(context, (next) => {
+    ended = next;
+  });
 </script>
 
 <!-- The header's links; in the reserve, which is not `live`, they go nowhere, so that nothing can
@@ -39,6 +50,7 @@
 
 <div class="app" class:unknown={waits && !view.known}>
   <a class="skip" href="#main">Skip to the content</a>
+  <ActingBar {context} ended={ended?.place === "bar" ? ended.email : null} />
   <header class="site">
     <a class="brand" href="/"><Icon name="brand" />Itinerary<wbr />Watch</a>
     <!-- The header holds the space of an admin's links from the start, drawn but not seen, under
@@ -53,6 +65,9 @@
     </div>
   </header>
   <main id="main">
+    {#if ended?.place === "top"}
+      <div class="top-note"><ActingEnded email={ended.email} /></div>
+    {/if}
     <Page {context} />
   </main>
   <footer>

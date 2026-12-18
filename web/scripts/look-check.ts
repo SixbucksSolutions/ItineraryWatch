@@ -27,6 +27,9 @@
 //   through the Chrome DevTools Protocol's Fetch domain, unthrottled. A request no fake answers is
 //   refused and is a finding; the build's Content Security Policy lets the page reach no other
 //   origin.
+// - **A page drawn while an admin acts as another user** (`look-acting.ts`, E0.12-T03-S05) gets
+//   the acted user in the tab's `sessionStorage` before the page's own scripts run, through the
+//   Chrome DevTools Protocol; every other page gets it empty (`load`).
 // - **`--plant <fault>` plants one fault of a kind in every page before it is measured**, so that a
 //   pass is believed only once each kind has been seen to fail (`PLANTS`).
 import { readFileSync } from "node:fs";
@@ -37,6 +40,7 @@ import { type Browser, chromium, type Page } from "playwright-core";
 import { preview } from "vite";
 
 import { findings, heightOf, type PageSpec, type Size, SIZES, uncounted } from "./look.ts";
+import { storageOf } from "./look-acting.ts";
 import { measureBroken, measureLayout, measureTargets, measureTexts } from "./look-measure.ts";
 import { PAGES } from "./look-pages.ts";
 import { PLANTS, plantMarkup, plantStyle } from "./look-plant.ts";
@@ -163,10 +167,32 @@ function openEveryFold(): void {
  * Load `url` in `page`, wait for it to be drawn, and open every fold before it is measured, as the
  * mock's check opens them (E0.12-T03-S03): what a fold holds is measured too, and nothing hidden
  * in a closed one is measured as if it were shown.
+ *
+ * The tab's `sessionStorage` on `app` holds only `storage`, set before the page's own scripts run
+ * (E0.12-T03-S05, D264): a page drawn while acting needs the acted user there, and every other
+ * page needs it empty, since the pages of a session share a tab. The script runs on `app` alone,
+ * and is removed once the page has loaded.
  */
-// oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Playwright's own type.
-async function load(page: Page, url: string): Promise<void> {
+async function load(
+  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Playwright's own type.
+  page: Page,
+  url: string,
+  app: string,
+  storage: Readonly<Record<string, string>>,
+): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  // A script to evaluate on a new document runs only while the session's Page domain is enabled.
+  await cdp.send("Page.enable");
+  const source = `if (location.origin === ${JSON.stringify(app)}) {
+    sessionStorage.clear();
+    for (const [key, value] of Object.entries(${JSON.stringify(storage)})) {
+      sessionStorage.setItem(key, value);
+    }
+  }`;
+  const { identifier } = await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source });
   await page.goto(url, { waitUntil: "networkidle" });
+  await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  await cdp.detach();
   await page.waitForSelector("h1");
   await page.waitForTimeout(300);
   await page.evaluate(openEveryFold);
@@ -193,7 +219,7 @@ async function check(page: Page, spec: PageSpec, size: Size, label: string): Pro
     errors.push(`The page threw: ${error.message.slice(0, 110)}`);
   });
   const base = spec.signedIn ? (signedIn?.origins.app ?? origin) : origin;
-  await load(page, `${base}${spec.path}`);
+  await load(page, `${base}${spec.path}`, base, storageOf(spec));
   await page.evaluate(plantStyle, fault);
   await page.evaluate(plantMarkup, fault);
   const plantRule = RULE_PLANTS.get(fault);

@@ -1,6 +1,6 @@
 // The API's admin routes, for `/admin` (E0.9-T03-S01; D147, D150, D152, D155): `GET /admin/searches`,
-// `GET /admin/lines`, `GET /admin/settings` and `PATCH /admin/settings`. RFC 2119 keywords; the
-// capitals are load-bearing.
+// `GET /admin/lines`, `GET /admin/settings` and `PATCH /admin/settings`; and `GET /admin/users`
+// (E0.12-T03-S05; D212, D214, D252). RFC 2119 keywords; the capitals are load-bearing.
 //
 // - **Each answer's shape MUST be checked whole before the page reads it**, as `watch-api.ts`'
 //   readers do: an answer of another shape is the client's "unexpected" failure, in words. A line
@@ -8,7 +8,9 @@
 //   for a line the page cannot send back.
 // - **Only what the page shows is kept from an answer**: a search's id only as the key of its list
 //   item, never shown. The admin routes answer no watch's title, owner, user id or address, and
-//   nothing here would keep one if they did.
+//   nothing here would keep one if they did, **but `GET /admin/users`**, whose users' ids and
+//   addresses are what an admin chooses whom to act as from (D252): each id MUST be a UUIDv4 in
+//   lowercase with hyphens, since it is sent back as `X-Act-As`, and each address a string.
 // - **A search's URL MUST be `https://`** (`watch-api.ts`' `searchOf`), since the page puts it in a
 //   link.
 // - **`PATCH /admin/settings` is sent the whole settings item** (D147, 4 and 5), and the last write
@@ -22,6 +24,7 @@ import {
   lineOf,
   searchOf,
 } from "./watch-api.ts";
+import { isUuidV4 } from "./uuid.ts";
 
 /** The fewest days between reminders: 1 is every day (`store`'s `MIN_REMINDER_DAYS`). */
 export const MIN_REMINDER_DAYS = 1;
@@ -84,6 +87,12 @@ export interface AdminLines {
   readonly lines: readonly AdminLine[];
 }
 
+/** A user who is not an admin, as `GET /admin/users` answers them: whom an admin can act as. */
+export interface AdminUser {
+  readonly id: string;
+  readonly email: string;
+}
+
 /** The admin routes the client calls. */
 export interface AdminApi {
   /** `GET /admin/searches`: every search the watches hold, failing first. */
@@ -94,6 +103,8 @@ export interface AdminApi {
   readonly adminSettings: () => Promise<Result<AdminSettings>>;
   /** `PATCH /admin/settings`: replaces the settings whole, and answers what was stored. */
   readonly changeAdminSettings: (settings: AdminSettings) => Promise<Result<AdminSettings>>;
+  /** `GET /admin/users`: the users who are not admins, by address (E0.12-T02-S05, D252). */
+  readonly adminUsers: () => Promise<Result<readonly AdminUser[]>>;
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/u;
@@ -231,6 +242,20 @@ export function adminLinesOf(value: unknown): AdminLines | undefined {
   return { day, lines };
 }
 
+/** One user from `value`, or `undefined` when it is not one. */
+export function adminUserOf(value: unknown): AdminUser | undefined {
+  const { id, email } = fieldsOf(value);
+  return isUuidV4(id) && typeof email === "string" && email.trim() !== ""
+    ? { id, email }
+    : undefined;
+}
+
+/** The users from `value`, `GET /admin/users`' JSON, or `undefined` when it is not that. */
+export function adminUsersOf(value: unknown): readonly AdminUser[] | undefined {
+  const { users } = fieldsOf(value);
+  return listOf(users, adminUserOf);
+}
+
 /** The admin routes, each sent and read through `call`. */
 export function adminCalls(call: Call): AdminApi {
   return {
@@ -244,5 +269,6 @@ export function adminCalls(call: Call): AdminApi {
         { reminderDays: settings.reminderDays, pausedLines: [...settings.pausedLines] },
         adminSettingsOf,
       ),
+    adminUsers: () => call("GET", "/admin/users", undefined, adminUsersOf),
   };
 }

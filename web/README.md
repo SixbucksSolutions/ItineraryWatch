@@ -52,7 +52,7 @@ check](#the-look-check)).
 | `src/instance.ts` | Reads the instance's values from `ITINERARYWATCH_INSTANCE` and checks the app's part ("The instance's values") |
 | `src/configured.ts` | The app's part of the instance's values, which the build writes into the bundle |
 | `src/auth.ts` | The sign-in, `Auth`, behind a small interface over Clerk's package: whether a user is signed in, the session's token, sign-in and sign-out |
-| `src/api.ts` | The API's client: a fresh token before each call, and every failure mapped to words |
+| `src/api.ts`, `src/api-send.ts` | The API's client: a fresh token before each call, `X-Act-As` while acting, and every failure mapped to words |
 | `src/session.ts` | The page load's session: Clerk loaded, then `POST /login` when a user is signed in |
 | `src/context.ts` | What every page is given, the sign-in every page offers, the sign-out that only `/settings` draws, and the header's state and links |
 | `src/home.ts`, `src/home-rows.ts`, `src/settings.ts`, `src/not-found.ts` | The state of `/` and its rows, of `/settings`, its places by region and its words, and of "Not found" |
@@ -66,7 +66,9 @@ check](#the-look-check)).
 | `src/sailing-parts.ts` | The pieces a sailing's page is drawn from: a sentence's words and dates, a day of an itinerary, and a change as "Was" and "Now" |
 | `src/sailing-changes.ts` | What differs between two versions of a sailing, as "Was" and "Now", and which days are news |
 | `src/sailing-history.ts` | A sailing's path, `/sailings/{id}`, on the web app and the API, the API's query, and the reader that checks its answer whole |
-| `src/admin-api.ts` | The client's admin routes (`/admin/searches`, `/admin/lines` and `/admin/settings`), and the readers that check each answer whole |
+| `src/admin-api.ts` | The client's admin routes (`/admin/searches`, `/admin/lines`, `/admin/settings` and `/admin/users`), and the readers that check each answer whole |
+| `src/acting.ts`, `src/acting-ended.ts`, `src/acting-dom.ts` | Acting as another user: whom the tab acts as, kept in its `sessionStorage`, the bar's words, the note when the API's 404 ended it, and the bar's height and the list's place, measured in the page ([Acting as another user](#acting-as-another-user)) |
+| `src/act-as.ts`, `src/act-as-words.ts`, `src/act-as-place.ts`, `src/act-as-people.ts` | "Act as someone else" on `/admin`: the field and its list, their words, where the list goes, and the people, or the note that they could not be loaded |
 | `src/admin-view.ts`, `src/admin-lead.ts`, `src/admin.ts` | The admin page's words for a search, a line's use, a time taken and the reminder setting; its opening sentence, where checks have stopped and what a change said; and its state |
 | `src/uuid.ts` | The one check of a sailing's id, a UUIDv4 in lowercase with hyphens (D140) |
 | `src/time.ts` | The dates and times a person reads (D67, D120 6) |
@@ -75,13 +77,14 @@ check](#the-look-check)).
 | `src/headers.ts` | Cloudflare's `_headers` file: the cache rules and the security headers, and the check of a font's name against its hash |
 | `src/tokens.ts` | The design's color tokens, read from `app.css`, the pairs they are drawn in, and WCAG's contrast ratio ([The design system](#the-design-system)) |
 | `src/icons.ts`, `src/Icon.svelte` | The design's icons, and the component that draws one |
-| `src/App.svelte`, `src/pages/*.svelte` | The components: markup and wiring only. `App.svelte` is the shell: the skip link, the header and the footer |
+| `src/App.svelte`, `src/pages/*.svelte`, `src/*.svelte` | The components: markup and wiring only. `App.svelte` is the shell: the skip link, the acting bar (`ActingBar.svelte`), the header, the note that acting ended (`ActingEnded.svelte`) and the footer |
 | `src/svelte-ambient.d.ts` | The `*.svelte` module's type for plain `tsc` and oxlint's type-aware rules, since svelte-check 4.8.1 removes Svelte's own from `node_modules` on every run; `tsconfig.svelte.json` leaves it out |
 | `src/app.css` | The one stylesheet, which is the design system |
 | `src/*.test.ts` | Vitest's unit tests of the `.ts` modules |
 | `scripts/check-headers.ts` | The build's check that `dist/_headers` gives every hashed file and every font its immutable rule, and that each font's name carries its hash |
 | `scripts/look-check.ts`, `scripts/look.ts`, `scripts/look-measure.ts`, `scripts/look-plant.ts`, `scripts/look-signed-in.ts` | The look check, run on the host and not in CI: the runner, its rules, its measuring in the page, its planted faults, and its signed-in admin through the measuring tool's fakes ([The look check](#the-look-check)) |
 | `scripts/look-pages.ts`, `scripts/look-rule.ts`, `scripts/look-rules.ts`, `scripts/look-rule-*.ts`, `scripts/look-fixtures.ts`, `scripts/look-fixture-*.ts` | The look check's pages, a block a T03 story; what a rule of its own module is, the registered rules and each rule; and the registered fixtures, each a page's own fake data (D257) |
+| `scripts/look-acting.ts` | The look check's made-up people to act as, the pages drawn while acting, and the tab's `sessionStorage` each page is loaded with |
 | `scripts/deploy.ts`, `scripts/redact.ts` | `npm run deploy`: `wrangler deploy --config wrangler.generated.json`, each line it prints redacted, its exit status kept |
 | `scripts/measure.ts`, `scripts/measure-*.ts` | `npm run measure`, the page-load measuring tool ("Measuring page loads"): `measure.ts` is its command line, and the modules it runs are `measure-session.ts` (the browser and the runs), `measure-run.ts`, `measure-plan.ts` (the walk), `measure-page.ts` (the recorder in the page), `measure-intercept.ts`, `measure-fakes.ts`, `measure-clerk.ts` and `measure-world.ts` (the fakes of the API and of Clerk, and their made-up data), `measure-build.ts` and `measure-server.ts` (the local build and its server), `measure-headers.ts`, `measure-network.ts`, `measure-origins.ts`, `measure-text.ts`, `measure-stats.ts`, `measure-throttle.ts` and `measure-report.ts` |
 | `scripts/*.test.ts`, `scripts/tsconfig.json` | The scripts' tests, and their type check, with Node's types and the browser's, which the look check's measuring needs |
@@ -411,7 +414,20 @@ own files and touch a shared list in one line:
   Its `measure` runs in the page and MUST be self-contained, its `judge` is pure and tested, and its
   `plants` are its own faults, at least one, which `--plant` takes by name (`scripts/look-rule.ts`).
   **It is registered by one line in `scripts/look-rules.ts`**, in the order of the names. They are
-  listed below.
+  listed below. **`acting-bar` reads whom a page acts as from the page's spec**
+  (`scripts/look-acting.ts`' `actingOf`), and holds a page that names nobody to having no bar.
+- **A page drawn while acting gets its state from its spec** (D264): `scripts/look-acting.ts`'
+  `ACTING_PAGES`, listed in S05's block of `scripts/look-pages.ts`, each name whom it acts as, and
+  the runner puts that user in the tab's `sessionStorage` before the page's own scripts run, through
+  the Chrome DevTools Protocol's `Page.addScriptToEvaluateOnNewDocument`, on the app's origin
+  alone, removed once the page has loaded (`scripts/look-check.ts`' `load`). **Every other
+  page gets the tab's `sessionStorage` empty**, since the pages of a session share one tab.
+  `ENDED_PAGES` are loaded acting as one of `LOST`, a short address and a long one, whom
+  `scripts/look-fixture-acting.ts` reads at the login and then answers with the one 404, so that
+  acting ends as the page is drawn and the note that says so takes the bar's place. The
+  `acting-bar` rule judges that note as it does the bar for staying in view, the 30% cap and
+  covering nothing (`judgeHeld`), and its `acting-scrolls` fault plants it too. A flag seeded in
+  the storage could not show that place: a flag there when a page loads is shown at its top.
 - **A page that needs data the measuring tool's world does not hold gets a fixture of its own**,
   `scripts/look-fixture-<name>.ts`, registered by one line in `scripts/look-fixtures.ts` and asked
   before the world, for the signed-in look check alone. **`scripts/measure-world.ts` MUST NOT
@@ -432,6 +448,7 @@ The rules ported so far:
 
 | Rule | Story | What it finds | Its fault |
 | --- | --- | --- | --- |
+| `acting-bar` | E0.12-T03-S05 | A bar where nobody is acted as, or none where someone is; one that does not name them, with Admin in the navigation, its words or Stop off the column's edges, or on two lines at 2560; and a bar, or the note in its place, that leaves the view or takes over 30% of the screen once scrolled, or covers the focus, the skip link or its target | `acting-scrolls`, `acting-covers` |
 | `button-edge` | E0.12-T03-S02 | A button in `main` that ends between 0.6px and 24px short of the column's right edge: it MUST end on the edge or well short of it | `button-near-miss` |
 | `column-edges` | E0.12-T03-S01 | A heading, a lead, a part, a row's content or a back link's arrow (to its ink) off the column's edge it MUST meet | `column-edge` |
 | `date-whole` | E0.12-T03-S01 | A date, a time or a `.nb` chunk broken where its line could hold it whole | `date-broken` |
@@ -480,10 +497,12 @@ form of its own.
   instance's own, its Account Portal, which comes back to `redirect_url`
   (<https://clerk.com/docs/guides/account-portal/direct-links>).
 - **`POST /login` is called once on each page load on which Clerk reports a signed-in user**
-  (`src/session.ts`, D104), before any other call: its answer holds the user's id, which
-  `/users/{id}` and `?user=` (D125) need. The app keeps nothing of its own between page loads, so
-  each load logs in again; the Account Portal's return is a page load, so each sign-in is followed
-  by a login.
+  (`src/session.ts`, D104): its answer holds the user's id, which `/users/{id}` and `?user=`
+  (D125) need, so a page's own calls follow it. **While an admin acts as another user,
+  `GET /users/{id}` for that user is sent at once with it, not after it** (D264), since the acted
+  id is already in the tab ([Acting as another user](#acting-as-another-user)). The app keeps
+  nothing of its own between page loads, so each load logs in again; the Account Portal's return
+  is a page load, so each sign-in is followed by a login.
 - **The known cost**: each full page load loads Clerk, gets a token and sends `POST /login` before
   the page's own call, since the app stores nothing of its own.
 - **Each API call fetches the session's token from Clerk's `getToken()` just before it is sent**,
@@ -711,6 +730,13 @@ over the API's four admin routes (`crates/api-lambda/src/admin.rs`): `GET /admin
   the one "Not found" page. **A failed `GET /watches` drops the "Checks have stopped" tag alone**
   (D260): the page is drawn from its three admin reads. **While it loads it draws shapes alone**,
   after 250ms, and says "Loading" to a screen reader alone (D260).
+- **Under the searches, "Act as someone else"** (E0.12-T03-S05) lists, from `GET /admin/users`,
+  read at once with the others, everyone an admin can act as
+  ([Acting as another user](#acting-as-another-user)). Its 404 or an ended sign-in is the one
+  "Not found" page, as the other reads'; any other failure keeps the part and its heading, with a
+  calm note in place of the field, "The list of people could not be loaded.", and "Try again",
+  which reads `GET /admin/users` alone again (D264, `src/act-as-people.ts`); that read's 404 or an
+  ended sign-in is the one "Not found" page too.
 - **A change of either setting MUST be one `PATCH /admin/settings` of the whole item**, built from
   the settings the page last read or stored, and the page then shows what the answer says was
   stored, its switches and labels included. The last write wins: no version is checked (the epic).
@@ -723,6 +749,56 @@ over the API's four admin routes (`crates/api-lambda/src/admin.rs`): `GET /admin
 - **No watch's title, owner, user id or address is shown**, nor a search's id, which is only its
   list item's key. **Every time a person reads is `src/time.ts`' `instant`**, in the stored zone or
   the browser's, labelled (D67, D120 6).
+
+## Acting as another user
+
+**An admin can see ItineraryWatch as another user sees it, and act for them** (E0.12-T03-S05;
+D212, D214, D238, D252, D256), from `/admin`. The API's side is `crates/README.md`'s.
+
+- **Choosing whom**: one field with a list, the ARIA Authoring Practices' "Editable Combobox With
+  List Autocomplete" (`src/act-as.ts`, `src/ActAs.svelte`). Typing narrows the list to the
+  addresses that hold what was typed anywhere in them, in any case, the match heavier and
+  underlined. Choosing from the list only fills the field; a person is chosen while the field holds
+  their whole address, and a line under it says who. **"Act as this person" alone switches**, and
+  opens that person's home; Enter in the field never does. The list always opens downward, and
+  scrolls inside itself (`src/act-as-place.ts`).
+- **Acting is kept in the tab's `sessionStorage`**, the user's id and address, and nowhere else
+  (`src/acting.ts`, D238): it survives every page load in that tab, and a new or closed tab ends
+  it. **Stop, signing out, and the API's one 404 to a call that acted as someone end it** (D256); a
+  stored value that does not parse is ignored and cleared.
+- **When the API's 404 ends acting, the page says so, once** (D264, `src/acting-ended.ts`): a
+  one-shot flag in the tab's `sessionStorage` holds the address, and the shell shows it as a calm
+  note, "You are no longer acting as `<address>`. ItineraryWatch could not find them as someone
+  you can act as.", then clears it. **A 404 to one of a page's own calls shows it at once, in the
+  acting bar's place**, at least the bar's last height (`src/acting-dom.ts`' `holdHeight`), so that
+  the page does not move as the bar goes, and sticky as the bar is, with the root's `--bar`
+  following its height, until the page its next call loads, which does not show it again.
+  A page drawn as the flag is set, as when the session's own read of the acted user is the 404,
+  shows it at the top of the page once the session is known. A flag that does not parse is
+  ignored, and a caller who is no admin never sees it.
+- **A page left behind by acting's change in its tab is loaded again, and sends nothing** (D264):
+  a page restored from the back-forward cache reloads on `pageshow`, and the API's client holds the
+  acting the page was drawn for, so that a call made once the tab's acting has changed, as when
+  Back returns to a form filled in for the acted user after Stop, sends nothing and reloads the page
+  (`src/acting.ts`' `reloadIfStale` and `reloadIfRestored`). That reload leaves no note.
+- **A page whose own call got the API's 404 while acting is loaded again on its next call, and
+  sends nothing**: the 404 ends the tab's acting but MUST NOT change the acting the page was drawn
+  for, so that a second "Save" on a form drawn for the acted user is never sent as the admin. The
+  page loaded again is the admin's own; the note was shown on the page before it. Only the
+  session's own read of the acted user, whose 404 draws the page as the admin's own, takes the
+  tab's acting as the page's (`adopt`), so that page is not loaded again.
+- **Every API call while acting sends `X-Act-As: <their id>`, except `POST /login`, which MUST
+  never carry it** (D252, `src/api-send.ts`), and `GET /sailings/{id}`'s `?user=` names them. The
+  session is then theirs, never an admin's: `POST /login` and `GET /users/{id}` for them are sent at
+  once, so acting adds no round trip, and Admin leaves the header, and `/admin` is the one "Not
+  found" page.
+- **The bar** (`src/ActingBar.svelte`): on every page while acting, above the header, in the
+  acting colors, "You are acting as" and their address, and Stop, which ends acting and goes back to
+  `/admin`. It is drawn at once from the tab's storage, so that it never moves the page once drawn.
+  **It stays in view however the page is scrolled**; at 200% on a phone its foot, Stop included,
+  stays in view, and it takes at most 30% of the screen. **The page's `scroll-padding-top` and the
+  skip link follow its height**, the root's `--bar`, set through the CSSOM (`src/acting-dom.ts`),
+  which the Content Security Policy allows.
 
 ## How it deploys
 

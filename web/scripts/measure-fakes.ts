@@ -213,6 +213,10 @@ function adminAnswer(
       return json(200, adminLines(), headers);
     case "/admin/settings":
       return json(200, adminSettings(), headers);
+    case "/admin/users":
+      // `GET /admin/users` (E0.12-T03-S05, D252): nobody to act as, so that the world holds no
+      // more people than its one admin, and `measure-world.ts` is unchanged.
+      return json(200, { users: [] }, headers);
     default:
       return undefined;
   }

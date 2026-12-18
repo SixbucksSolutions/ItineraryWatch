@@ -11,16 +11,15 @@
 // - **While the session or the routes are being read, nothing is shown that names or hints at an
 //   admin page**: the loading shapes are the mock's generic ones, which say only "Loading".
 // - **The page calls no admin route for a caller whose login did not say `admin: true`**, and
-//   reads the three routes at once for one that did, with `GET /watches`, whose `checksStopped` and
-//   `lastCheckDay` say whether checks have stopped (E0.12-T02-S03, D247): four reads at once.
+//   reads them at once for one that did, with `GET /watches` for whether checks stopped (D247).
 // - **A change of either setting MUST be one `PATCH /admin/settings` of the whole item**, built
 //   from the settings the page last read or stored, and the page then shows what the answer says
 //   was stored. The last write wins (the epic): no version is checked. A 400 is shown in words.
 // - **A sign-in that ends after the page was shown offers "Sign in"**, as on every page; the page
 //   then shows what it last read, with the failure in words.
 // - **The page opens with one sentence on its state** (the mock's tie 7), **failing searches
-//   first**, and says first where checks have stopped.
-import type { AdminLines, AdminSearch, AdminSettings } from "./admin-api.ts";
+//   first**, and says first where checks have stopped; under them, whom to act as (D214, `people`).
+import type { AdminLines, AdminSearch, AdminSettings, AdminUser } from "./admin-api.ts";
 import {
   leadSentence,
   noFailing,
@@ -81,6 +80,8 @@ export interface AdminView {
   readonly canSignIn: boolean;
   /** Why the page could not be loaded, or why the sign-in ended, in words; else `null`. */
   readonly error: string | null;
+  /** Whom to act as, `GET /admin/users`', or `null` when it failed but for a 404 or a sign-in. */
+  readonly people: readonly AdminUser[] | null;
 }
 
 /** The sentence for a reminder choice the select does not offer. */
@@ -109,6 +110,7 @@ export const LOADING: AdminView = {
   said: null,
   canSignIn: false,
   error: null,
+  people: null,
 };
 
 /** The one "Not found" page. */
@@ -131,6 +133,7 @@ export class Admin {
   #read: Read | undefined;
   /** The settings last read or stored, which a change is built from. */
   #settings: AdminSettings | undefined;
+  #people: readonly AdminUser[] | null = null;
 
   public constructor(context: Context, show: (view: AdminView) => void) {
     this.#context = context;
@@ -141,6 +144,11 @@ export class Admin {
     this.#view = view;
     this.#show(view);
   }
+
+  /** Shows the one "Not found" page, as for a 404 to a read of `act-as-people.ts`' "Try again". */
+  public readonly lost = (): void => {
+    this.#set(NOT_FOUND);
+  };
 
   /** The page showing `read` with `settings`, and what the last change `said`. */
   #ready(read: Read, settings: AdminSettings, said: Said | null, choice: string): AdminView {
@@ -162,6 +170,7 @@ export class Admin {
       lines: read.lines.lines.map((line) => lineView(line, settings, stoppedDay)),
       reminderChoice: choice,
       said,
+      people: this.#people,
     };
   }
 
@@ -173,26 +182,23 @@ export class Admin {
       return;
     }
     const { api } = session;
-    const [searches, lines, settings, watches] = await Promise.all([
+    const [searches, lines, settings, watches, users] = await Promise.all([
       api.adminSearches(),
       api.adminLines(),
       api.adminSettings(),
       api.watches(),
+      api.adminUsers(),
     ]);
+    this.#people = users.ok ? users.value : null;
+    // **A 404 or an ended sign-in on any read is the one "Not found" page**, so a caller the API no
+    // longer takes for an admin never sees the heading; the people failing otherwise keep the page.
+    const failures = [searches, lines, settings, users].filter((result) => !result.ok);
+    if (failures.some(({ notFound, signIn: ended }) => notFound || ended)) {
+      this.lost();
+      return;
+    }
     if (!searches.ok || !lines.ok || !settings.ok) {
-      // **A 404 or an ended sign-in on any of the reads is the one "Not found" page**, even when
-      // another read failed first in some other way, so that a caller the API no longer takes for
-      // an admin is never shown the page's heading.
-      const failures = [searches, lines, settings].flatMap((result) => (result.ok ? [] : [result]));
-      const [first] = failures;
-      if (
-        first === undefined ||
-        failures.some(({ notFound, signIn: ended }) => notFound || ended)
-      ) {
-        this.#set(NOT_FOUND);
-        return;
-      }
-      this.#set({ ...LOADING, phase: "failed", error: first.error });
+      this.#set({ ...LOADING, phase: "failed", error: failures[0]?.error ?? null });
       return;
     }
     this.#api = api;
@@ -213,8 +219,7 @@ export class Admin {
     next: AdminSettings,
     said: (stored: AdminSettings) => string,
   ): Promise<void> {
-    const api = this.#api;
-    const read = this.#read;
+    const [api, read] = [this.#api, this.#read];
     if (api === undefined || read === undefined || this.#view.busy !== null) {
       return;
     }
@@ -222,7 +227,7 @@ export class Admin {
     const stored = await api.changeAdminSettings(next);
     if (!stored.ok) {
       if (stored.notFound) {
-        this.#set(NOT_FOUND);
+        this.lost();
         return;
       }
       this.#set({
