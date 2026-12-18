@@ -5362,3 +5362,20 @@ them.
 - **Whether a user is an admin comes from their user item's flag, refreshed at sign-in**, so a user
   given the admin claim in Clerk MAY be acted as, and is listed, until they next sign in. Accepted
   at its merge, PR #136: making an admin is Terry's own act, and that sign-in closes the gap.
+
+## D254: Cloudflare's connector, once, to turn off Web Analytics
+
+**Terry, 2026-12-17: "install and overrule D116 in this one case."** It is an exception to D116's
+"No agent MAY hold, read, print or ask for the token", and to nothing else.
+
+- **The finding**: E0.12-T02-S01's live runs showed Cloudflare adding its Web Analytics script,
+  `static.cloudflareinsights.com/beacon.min.js`, to every page the site serves a browser, and the
+  site's CSP refusing it, so it collects nothing and logs a refusal on every page load.
+- **Terry chose to turn Web Analytics off**, keeping the CSP strict, over allowing the script in
+  it.
+- **Cloudflare's own plugin and its connector are installed for this one change**: the architect
+  MAY use it to turn off Web Analytics, or its automatic setup, for `itinerarywatch.com`, and to
+  check that the script is gone. **No other Cloudflare setting MAY be read or changed through it**,
+  and no dev lead or subagent MAY use it.
+- **D116 holds again once the change is checked**: the architect asks Terry to remove the
+  connector, and no agent MAY use it in the meantime.
