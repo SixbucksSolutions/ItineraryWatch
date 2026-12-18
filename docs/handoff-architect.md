@@ -23,8 +23,13 @@ this before anything below, which is history:
    T02 branch, worktree or build directory left. **The site now serves the design system** (ff3cc34):
    tokens, Inter 4.1 from the app itself, the shell and the look check. The pages themselves are
    not yet rebuilt.
-3. **Next: T03, the pages, only when Terry says to start it.** Write its brief,
-   `docs/briefs/v0.12-T03.md`, from the epic and from what T02 left for it:
+3. **T03, the pages: Terry said "Start T03" on 2026-12-18 at about 9:30am EST.** Its brief,
+   [docs/briefs/v0.12-T03.md](briefs/v0.12-T03.md), is written (D256), and the keeper is taking
+   its `m` plan lease, which restarts the host. **On resume: wait for the keeper's own GO-AHEAD
+   (D222), start the dev lead with the brief, check it is Opus/high, then add `v0.12-T03` to
+   `scripts/milestones.json` (cap 4.5, tickets 129 to 133) and have the keeper move #129 to #133
+   to In Progress.** S05 waits on Terry's approval of the privacy words in the brief. What T02 left
+   for it:
    - **D250**: "Sign out" moves from the header to Settings in T03-S04; the look check's
      exemptions, listed page by page in PR #138, are turned on as each page is rebuilt; the
      privacy policy's long addresses are made breakable in CSS, never by changing its words.
