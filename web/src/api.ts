@@ -14,6 +14,7 @@
 //   a watch's id, title and searches; and what `watch-api.ts`' readers keep of its sailings.
 
 import { type AdminApi, adminCalls } from "./admin-api.ts";
+import { type ChecksFacts, checksFactsOf } from "./checks-facts.ts";
 import { type Call, type WatchApi, watchCalls } from "./watch-api.ts";
 import { type SailingHistory, sailingHistoryPath, sailingOfId } from "./sailing-history.ts";
 
@@ -46,6 +47,11 @@ export interface WatchSummary {
   readonly title: string;
 }
 
+/** `GET /watches`' answer: the caller's watches, and the checks' two facts (D247). */
+export interface WatchList extends ChecksFacts {
+  readonly watches: readonly WatchSummary[];
+}
+
 /**
  * A call's outcome: its value, or why it failed, in words, with `signIn` set when the failure is
  * that no one is signed in any more, so that the page offers "Sign in", and `notFound` set when
@@ -72,8 +78,8 @@ export interface Api extends WatchApi, AdminApi {
   readonly user: (id: string) => Promise<Result<User>>;
   /** `PATCH /users/{id}`: sets the caller's time zone, or clears it with `null`. */
   readonly setTimeZone: (id: string, zone: string | null) => Promise<Result<User>>;
-  /** `GET /watches`: the caller's watches. */
-  readonly watches: () => Promise<Result<readonly WatchSummary[]>>;
+  /** `GET /watches`: the caller's watches, and when the checks last ran (E0.12-T02-S03). */
+  readonly watches: () => Promise<Result<WatchList>>;
   /**
    * `GET /sailings/{id}?user={userId}` (E0.8-T03-S02, E0.8-T06-S01): the history of the sailing
    * `id`, a UUIDv4 (D140), for the caller's own user `user`, the id `POST /login` returned (D125).
@@ -161,10 +167,14 @@ export function userOf(value: unknown): User | undefined {
   return { id, timeZone, admin: admin === true };
 }
 
-/** The watches from `value`, `GET /watches`' JSON, or `undefined` when it is not that. */
-export function watchesOf(value: unknown): readonly WatchSummary[] | undefined {
+/**
+ * The watches and the checks' two facts from `value`, `GET /watches`' JSON, or `undefined` when it
+ * is not that, **an answer without the facts included** (E0.12-T02-S03, D247).
+ */
+export function watchesOf(value: unknown): WatchList | undefined {
   const { watches } = fieldsOf(value);
-  if (!Array.isArray(watches)) {
+  const facts = checksFactsOf(value);
+  if (!Array.isArray(watches) || facts === undefined) {
     return undefined;
   }
   const found: WatchSummary[] = [];
@@ -175,7 +185,7 @@ export function watchesOf(value: unknown): readonly WatchSummary[] | undefined {
     }
     found.push({ id, title });
   }
-  return found;
+  return { watches: found, ...facts };
 }
 
 /** The words for a failed answer's `status` and its error's `code`, if its body named one. */

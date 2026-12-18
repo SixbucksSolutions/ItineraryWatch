@@ -80,12 +80,18 @@ describe("the API's routes", () => {
             searches: [{ cruiseLine: "celebrity", url: "https://www.example.com/search" }],
           },
         ],
+        lastCheckDay: "2028-12-01",
+        checksStopped: true,
       },
     });
     const { api } = signedIn(fake.fetch);
     expect(await api.watches()).toEqual({
       ok: true,
-      value: [{ id: WATCH_ID, title: "2029-03 (Mediterranean)" }],
+      value: {
+        watches: [{ id: WATCH_ID, title: "2029-03 (Mediterranean)" }],
+        lastCheckDay: "2028-12-01",
+        checksStopped: true,
+      },
     });
     expect(fake.sent[0]?.url).toBe(`${API_ORIGIN}/watches`);
   });
@@ -95,7 +101,7 @@ describe("the token", () => {
   it("is fetched before every call and never reused", async () => {
     const fake = new FakeFetch(
       { status: 200, body: userJson(null) },
-      { status: 200, body: { watches: [] } },
+      { status: 200, body: { watches: [], lastCheckDay: "2028-12-01", checksStopped: false } },
       { status: 200, body: userJson(null) },
     );
     const { clerk, api } = signedIn(fake.fetch);
@@ -112,7 +118,10 @@ describe("the token", () => {
 
   it("is asked for before a call is sent, not when the client is made", async () => {
     let asked = 0;
-    const fake = new FakeFetch({ status: 200, body: { watches: [] } });
+    const fake = new FakeFetch({
+      status: 200,
+      body: { watches: [], lastCheckDay: "2028-12-01", checksStopped: false },
+    });
     const api = apiClient(
       API_ORIGIN,
       () => {
@@ -281,17 +290,41 @@ describe("userOf", () => {
   });
 });
 
+const FACTS = { lastCheckDay: "2028-12-01", checksStopped: false };
+
 describe("watchesOf", () => {
   it("reads an empty list", () => {
-    expect(watchesOf({ watches: [] })).toEqual([]);
+    expect(watchesOf({ watches: [], ...FACTS })).toEqual({ watches: [], ...FACTS });
+  });
+
+  it("reads no check yet, a null day that is not stopped", () => {
+    const none = { lastCheckDay: null, checksStopped: false };
+    expect(watchesOf({ watches: [], ...none })).toEqual({ watches: [], ...none });
+  });
+
+  it("reads each watch's id and title, and the two facts", () => {
+    const stopped = { lastCheckDay: "2028-11-20", checksStopped: true };
+    expect(
+      watchesOf({ watches: [{ id: WATCH_ID, title: "Title", searches: [] }], ...stopped }),
+    ).toEqual({ watches: [{ id: WATCH_ID, title: "Title" }], ...stopped });
   });
 
   it.each([
     null,
-    { watches: null },
-    { watches: [{ id: WATCH_ID }] },
-    { watches: [{ id: 1, title: "Title" }] },
-    { watches: ["text"] },
+    { watches: null, ...FACTS },
+    { watches: [{ id: WATCH_ID }], ...FACTS },
+    { watches: [{ id: 1, title: "Title" }], ...FACTS },
+    { watches: ["text"], ...FACTS },
+    // An answer without either fact, or with one of another shape, is refused whole (D247).
+    { watches: [] },
+    { watches: [], lastCheckDay: "2028-12-01" },
+    { watches: [], checksStopped: false },
+    { watches: [], lastCheckDay: undefined, checksStopped: false },
+    { watches: [], lastCheckDay: "2028-12-1", checksStopped: false },
+    { watches: [], lastCheckDay: 20_281_201, checksStopped: false },
+    { watches: [], lastCheckDay: "2028-12-01", checksStopped: "false" },
+    { watches: [], lastCheckDay: "2028-12-01", checksStopped: null },
+    { watches: [], lastCheckDay: "2028-12-01", checksStopped: 0 },
   ])("refuses %j", (value: unknown) => {
     expect(watchesOf(value)).toBeUndefined();
   });

@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 use store::SettingsStore;
 use watch::{EmailAddress, OwnedWatchStore, Watch};
 
+use crate::checks::ChecksFacts;
 use crate::config::{ConfigError, TokenSettings};
 use crate::event::{ApiRequest, ApiResponse};
 use crate::token::{Caller, Refusal, Verifier};
@@ -174,8 +175,13 @@ pub(crate) enum Answer {
         /// The searches queued for their check, and those the queue did not take.
         queued: Queued,
     },
-    /// The caller's watches: 200.
-    Watches(Vec<Watch>),
+    /// The caller's watches, and whether the instance's checks have stopped: 200.
+    Watches {
+        /// The caller's own watches.
+        watches: Vec<Watch>,
+        /// The instance's `lastCheckDay` and `checksStopped` (D247).
+        checks: ChecksFacts,
+    },
     /// The caller's watch was removed: 204.
     Removed,
     /// A sailing's history: 200, cached by the caller's browser for `max_age` seconds.
@@ -205,6 +211,7 @@ pub(crate) struct Queued {
 }
 
 /// How a route ended other than with an [`Answer`].
+#[derive(Debug)]
 pub(crate) enum Failure {
     /// The token was refused, or lacks what the route needs: 401, with the log's name.
     Unauthorized(&'static str),
@@ -274,7 +281,7 @@ impl Api {
     where
         A: AccountStore,
         W: OwnedWatchStore,
-        H: SailingIds,
+        H: SailingIds + Sync,
         Q: Queue,
         S: SettingsStore,
     {
@@ -300,7 +307,7 @@ impl Api {
     where
         A: AccountStore,
         W: OwnedWatchStore,
-        H: SailingIds,
+        H: SailingIds + Sync,
         Q: Queue,
         S: SettingsStore,
     {
@@ -327,9 +334,9 @@ impl Api {
             (Route::User(id), "PATCH") => caller()
                 .and_then(|caller| set_time_zone(accounts, &caller, id, body))
                 .map(Answer::User),
-            (Route::Watches, "GET") => {
-                caller().and_then(|caller| watches::list(accounts, watches, &caller))
-            }
+            (Route::Watches, "GET") => caller().and_then(|caller| {
+                watches::list(accounts, watches, history, settings, &caller, now)
+            }),
             (Route::Watches, "POST") => caller().and_then(|caller| {
                 watches::make(accounts, watches, queue, settings, &caller, body, now)
             }),
@@ -346,7 +353,15 @@ impl Api {
                 sailings::sailing(accounts, watches, history, &caller, id, &request.query, now)
             }),
             (Route::Sailings, "GET") => caller().and_then(|caller| {
-                sailings::of_watch(accounts, watches, history, &caller, &request.query)
+                sailings::of_watch(
+                    accounts,
+                    watches,
+                    history,
+                    settings,
+                    &caller,
+                    &request.query,
+                    now,
+                )
             }),
             // Every admin route makes the admin check first, before it reads anything (D147, 1).
             (Route::AdminSearches, "GET") => self
@@ -456,10 +471,13 @@ impl Api {
 fn answered(answer: Answer, route: &'static str) -> Handled {
     match answer {
         Answer::User(user) => Handled::of(user_response(&user), route, None),
-        Answer::Watches(list) => {
-            let watches: Option<Vec<Value>> = list.iter().map(watch_json).collect();
-            let response = watches.map_or_else(internal_error, |watches| {
-                ApiResponse::json(200, &json!({ "watches": watches }))
+        Answer::Watches { watches, checks } => {
+            let list: Option<Vec<Value>> = watches.iter().map(watch_json).collect();
+            let response = list.map_or_else(internal_error, |list| {
+                let mut fields = Map::new();
+                fields.insert("watches".to_owned(), Value::Array(list));
+                checks.put_into(&mut fields);
+                ApiResponse::json(200, &Value::Object(fields))
             });
             Handled::of(response, route, None)
         }

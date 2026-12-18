@@ -5258,3 +5258,104 @@ building. Terry MAY overrule any of it.
   from the search's `CHANGE#` items: new, changed and removed) **and `lastChangeDay`** (its newest
   change's day, or `null`), the latter MAY be read from the listing where a test shows the two
   sources agree; **per search, `lastReadDay`**, as `/admin/searches` decides it.
+
+## D248: CI lints the workflows and the shell scripts
+
+**The architect, 2026-12-17**, on E0.12-T02-S04 (card #127), merged as PR #134. Each call is the
+dev lead's, accepted; Terry MAY overrule any of them.
+
+- **`.github/workflows/lint-files.yml` is a workflow of its own**, one a concern as the repository
+  has them, on `ubuntu-24.04` as `markdown.yml`, `web.yml` and `rust.yml` are. It runs actionlint
+  1.7.12 over every tracked workflow and shellcheck 0.12.0 over every tracked shell script, found
+  by its extension or its first line's shebang, **each tool a pinned release checked against its
+  SHA-256 before it runs**, and each first shown to fail on a planted fault. shellcheck's hash is
+  GitHub's digest for the asset, since its release publishes no checksum file.
+- **This replaces D30's "`shellcheck`, on `scripts/*.sh`"**: every tracked shell script is linted,
+  wherever it is. PowerShell scripts have no linter here.
+- **The saved job is no longer kept in [research/workflow-linters.md](research/workflow-linters.md)**,
+  which now points to git history for it, so that the workflow is its one copy; this changes D235's
+  "What is kept" for that branch.
+- **Neither tool found anything** in the 10 workflows and 2 shell scripts of that day.
+
+## D249: The store reads a search's changes from a day on, in one ranged `Query`
+
+**The architect, 2026-12-17**, on three changes to shared crates in E0.12-T02-S03 (card #126). The
+first was built before it was asked, against the dev lead's brief, and is accepted on its merits.
+Terry MAY overrule any of them.
+
+- **`history::Store::changes_since(search, first)`**: a default method on the history trait that
+  filters `changes()`, and in `store`'s `DynamoStore` one consistent, paged `Query` on
+  `pk = SEARCH#<id>` with `sk BETWEEN CHANGE#<first day> AND CHANGE$`, `$` being the character after
+  `#`, so the range holds exactly the change items from that day on. It feeds `changeDays`'s 7-day
+  window. Not chosen: one `Query` a day, 7 a search, or `changes()` filtered, which reads every
+  change a search ever had on every page load. Same action on the same table: no IAM change, no new
+  item, no write. Its DynamoDB test runs in CI's `rust` job, against DynamoDB Local.
+- **`checker::days_searches_of`**, so that a route reuses the one `WATCHES` `Query` it already makes;
+  `days_searches` calls it.
+- **The per-search reads run on scoped threads, at most 8 at once**, within the request's 20-second
+  deadline (D247), so `Api::handle` and `respond` require their handler to be `Sync`.
+
+## D250: Three calls for the design system
+
+**The architect, 2026-12-17**, on E0.12-T02-S02 (card #125), asked by T02's dev lead before its PR.
+Terry MAY overrule any of them.
+
+- **"Sign out" stays in the header, after its three links, until E0.12-T03-S04 moves it to
+  Settings** (the mock's ruling 8). Taking it out first would leave the live site with no way to
+  sign out until then.
+- **`look-check.ts` counts every rule on the shell of every page, and on a page T03 has not rebuilt
+  it lists that page's own boxes and broken words as not counted**; T03 turns each page's flag on as
+  it rebuilds it. WCAG 2.5.5's exception for a link inside a sentence, and the privacy policy's long
+  addresses at 200% text, are T03's to settle, the latter in CSS and never by changing the policy's
+  words.
+- **Inter is the release's whole variable `woff2`**, Inter 4.1, 352,240 bytes, served immutable
+  under a name holding its SHA-256's prefix, with `font-display: optional`, so a throttled first
+  visit MAY draw in the system font. **Whether to subset it is E0.12-T04-S01's call**, with the
+  baseline's and T04's numbers.
+
+## D251: A sailing's last change day prefers the change items in the 7-day window
+
+**The architect, 2026-12-17**, on a finding of E0.12-T02-S03's review (card #126), which D247 made
+the condition for reading `lastChangeDay` from the listing. Terry MAY overrule it.
+
+- **The finding**: after a check is cut off between writing a listing with a pending change and
+  committing it, the next check that finds no net change retracts the pending change and writes the
+  listing with `lastChange` `null` (history's `compare`), though an earlier committed change is
+  still stored as a `CHANGE#` item. The listing and the change items then disagree. It is rare: it
+  needs a cut-off check.
+- **`lastChangeDay` is the newest day in `changeDays` when that is not empty, else the listing's
+  `lastChange` day if that is older than the window, else `null`**: a listing day inside the window
+  that `changeDays` lacks is a change not yet committed. No read is added, and within the 7-day
+  window, all that the pages mark, the two never disagree. **Outside it, after a cut-off check, an
+  older change MAY read `null`**, which `crates/README.md` says. Not chosen: reading every change
+  item a search has on every page load (what D249 avoided), or changing `compare` in this story.
+- **`compare` dropping a committed `lastChange` is a history bug of its own**, card #135 in
+  Backlog for later; which epic takes it is Terry's call.
+
+## D252: How the API lets an admin act as another user
+
+**The architect, 2026-12-17**, on E0.12-T02-S05's four questions (card #128), asked before
+building, and on the calls its implementer proposed. Each is accepted; Terry MAY overrule any of
+them.
+
+- **`USERS`, `USER#<uuid>` is put by a new `AccountStore::list_user`**, one unconditioned `PutItem`
+  holding the user's id only, as `ADMINS` holds, called last on every `POST /login`; the next login
+  puts right one cut off before it. **It is read by a new `users()`**, one consistent `Query` on
+  `pk = USERS`. No IAM change: the API's role already holds both actions on the table.
+- **`GET /admin/users` answers `{"users": [{"id", "email"}]}`**, the users who are not admins, sorted
+  by address and then id, `private, no-store`, each user's item read concurrently, at most 8 at
+  once (D247). A listed user whose item is missing, or who is an admin, is left out; an unreadable
+  item is a 500.
+- **One check of `X-Act-As` in `Api::respond`**, after routing, the 405 and the preflight: the caller
+  MUST hold the admin claim and a user item of their own, and the value MUST be one UUIDv4, of a
+  user whose own item exists and is not an admin. **Anything else is the one 404**, a missing or
+  refused token with the header included, byte for byte the same as an unknown path's. A doubled
+  header, which API Gateway joins with a comma, is malformed.
+- **While acting, every route answers as the acted user, and the admin routes, `GET /admin/users`
+  among them, and `POST /login` are the one 404**, with nothing written. Every request with the
+  header that passes the check adds the admin's id and the acted user's id to its log line, and
+  nothing else of either.
+- **A leftover user item from a lost race (D108) MAY be acted as by an admin who types its id**: it
+  is never in `USERS`, so nothing offers it.
+- **CORS allows the header** through `API_CORS_HEADERS` in `infra/itinerarywatch_infra/api.py`, API
+  Gateway's CORS configuration and not IAM.

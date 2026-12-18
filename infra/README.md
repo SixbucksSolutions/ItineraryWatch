@@ -1154,6 +1154,7 @@ so its version is written here, in `.github/workflows/infra.yml` and in
 | `ruff`, `mypy`, `pytest` | 0.17.6, 2.4.1, 9.2.0 | `pyproject.toml`, `uv.lock` |
 | `boto3`, `botocore`, `boto3-stubs` | 1.44.23 | `pyproject.toml`, `uv.lock`; the setup command's (E0.10) |
 | `httpx`, `cryptography` | 0.29.0, 51.0.1 | `pyproject.toml`, `uv.lock`; the setup command's (E0.10) |
+| `actionlint`, `shellcheck` | 1.7.12, 0.12.0 | `ACTIONLINT_VERSION` and `SHELLCHECK_VERSION` in `.github/workflows/lint-files.yml`, each with its release's SHA-256 beside it; a new release MUST change the version and the hash together |
 | `uv_build` | `>=0.13.10,<0.14`, which holds the `uv` above | `pyproject.toml` (`[build-system]`), which installs the project for the `itinerarywatch` script; it has no dependencies |
 
 ## Python version

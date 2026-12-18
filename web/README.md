@@ -52,6 +52,7 @@ E0.9-T03-S01 added `/admin`, which an admin uses to see and run the instance, an
 | `src/context.ts` | What every page is given, the sign-in and sign-out every page offers, and the header's state |
 | `src/home.ts`, `src/settings.ts` | The state of `/` and of `/settings` |
 | `src/watch-api.ts` | The client's watch routes and `GET /sailings?watch={id}`, the supported lines and their names, and the readers that check each answer's shape |
+| `src/checks-facts.ts` | The readers of the checks' two facts, `lastCheckDay` and `checksStopped`, and of a day and a list of days, which `src/api.ts` and `src/watch-api.ts` use (E0.12-T02-S03, D247) |
 | `src/watch-form.ts`, `src/watch-page.ts` | The state of the watch's form, new or changed, and of a watch's page |
 | `src/sailing.ts` | The state of a sailing's history page, and its words for a stop, a version and a listing |
 | `src/sailing-history.ts` | A sailing's path, `/sailings/{id}`, on the web app and the API, the API's query, and the reader that checks its answer whole |
@@ -331,6 +332,15 @@ to sign in, comes back to the page after, and calls no API; a sign-in that ends 
   could not be read with its reason in the summaries' words, or that it has not been checked yet.
   Under it are the sailings the search has listed, each by its ship and date, whether it is listed
   now, and its first and last listed days.
+- **The readers MUST refuse an answer that lacks the checks' facts** (E0.12-T02-S03, D247). `GET
+  /watches` and `GET /sailings?watch={id}` each answer `lastCheckDay` (a `YYYY-MM-DD` day, or
+  `null` before any check) and `checksStopped` (a boolean); `GET /sailings?watch={id}` also answers
+  each search's `lastReadDay` (a day or `null`) and each sailing's `changeDays` (days, each once,
+  newest first) and `lastChangeDay` (a day or `null`). **An answer without any of them, or with one
+  of another shape, is the client's "unexpected" failure** (`src/checks-facts.ts`, `src/api.ts`'
+  `watchesOf` and `src/watch-api.ts`' `watchSailingsOf`), so `api.watches()` answers `{ watches,
+  lastCheckDay, checksStopped }` and `api.watchSailings(id)` answers `{ searches, lastCheckDay,
+  checksStopped }`. **No page shows them yet**; the next stories do.
 - **Every sailing's link MUST be by its id, `src/sailing-history.ts`' `sailingPath`**, which names
   `/sailings/{id}` (D140). **A sailing whose `id` is `null` MUST be shown with no link** (D143 6),
   its words unchanged; `src/watch-page.ts`' `sailingLink` decides it. An answer holding an `id`

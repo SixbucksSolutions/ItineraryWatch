@@ -29,7 +29,9 @@ use crate::{
 ///   that needs less than [`Store::search_state`] or [`Store::checks`] give** (the API's sailings'
 ///   routes, E0.8-T01-S02). Each has a default built on those two, which is correct for any store;
 ///   **a store over a table SHOULD override each with its one item or its narrower read**, as
-///   `DynamoDB`'s and [`MemoryStore`](crate::MemoryStore) do.
+///   `DynamoDB`'s and [`MemoryStore`](crate::MemoryStore) do. **[`Store::changes_since`] is the
+///   same for [`Store::changes`]** (E0.12-T02-S03, D247): its default is correct for any store,
+///   and `DynamoDB`'s is the one bounded `Query`.
 pub trait Store {
     /// Why a read or a write failed.
     type Error: std::error::Error;
@@ -128,6 +130,21 @@ pub trait Store {
     ///
     /// When the store cannot be read.
     fn changes(&self, search: &SearchId) -> Result<Vec<Change>, Self::Error>;
+
+    /// The search's changes dated `first` or later, by day and then by sailing, as
+    /// [`Store::changes`] gives them (E0.12-T02-S03, D247). **A store over a table SHOULD override
+    /// it with one `Query` bounded by the day** (`CHANGE#<first>` to the end of the prefix), so
+    /// that a reader of the last few days does not read every change the search has ever
+    /// reported; the default reads them all and drops the older.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read.
+    fn changes_since(&self, search: &SearchId, first: Date) -> Result<Vec<Change>, Self::Error> {
+        let mut changes = self.changes(search)?;
+        changes.retain(|change| change.day >= first);
+        Ok(changes)
+    }
 
     /// Every version of the sailing, oldest first.
     ///

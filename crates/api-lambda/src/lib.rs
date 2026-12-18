@@ -1,6 +1,6 @@
 //! The API Lambda function's library (E0.7-T02-S01, E0.7-T03-S01, E0.8-T01-S01, E0.8-T01-S02,
-//! E0.8-T04-S01, E0.8-T06-S01, E0.9-T02-S01; D92, D104, D106, D108, D112, D113, D120, D127, D139,
-//! D140, D143, D147, D152):
+//! E0.8-T04-S01, E0.8-T06-S01, E0.9-T02-S01, E0.12-T02-S03; D92, D104, D106, D108, D112, D113,
+//! D120, D127, D139, D140, D143, D147, D152, D247):
 //! API Gateway's HTTP API payload format 2.0 in and out ([`ApiRequest`], [`ApiResponse`]), Clerk's
 //! session token verified with no network call ([`Verifier`]), and the routes ([`Api`]): `POST
 //! /login`; `GET` and `PATCH /users/{id}`; `GET` and `POST /watches`; `GET`, `PATCH` and `DELETE
@@ -46,6 +46,14 @@
 //! - **Authentication comes before the route's 404** for `/login`, `/users/{id}`, `/watches`,
 //!   `/watches/{id}`, `/sailings` and `/sailings/{id}`, and every refusal is the same 401, so an
 //!   unauthenticated caller learns nothing.
+//! - **`GET /watches` and `GET /sailings?watch={id}` each answer `lastCheckDay` and
+//!   `checksStopped`** (E0.12-T02-S03, D247): the newest check day over every search the watches
+//!   hold whose line is not paused, and whether it is before yesterday by the UTC day. They are
+//!   read as `GET /admin/lines` reads, the latest checks at once, and **tell a user nothing of
+//!   another's watches but that date and that flag**. `GET /sailings?watch={id}` also answers each
+//!   search's `lastReadDay` and each sailing's `changeDays` and `lastChangeDay`. `crate::checks`
+//!   and `crate::sailings` say how. **The history [`Api::handle`] is given MUST be `Sync`**, since
+//!   those reads are made from several threads.
 //! - **`OPTIONS`, the CORS preflight, MUST be a 204 with no body on every path, one no route has
 //!   included, before anything else** (D127, D152): before the path is routed, before
 //!   authentication and before the 405, so that a preflight never tells one path from another.
@@ -112,8 +120,10 @@ use std::time::Duration;
 
 mod admin;
 mod api;
+mod checks;
 mod config;
 mod event;
+mod parallel;
 mod sailings;
 mod token;
 mod watches;

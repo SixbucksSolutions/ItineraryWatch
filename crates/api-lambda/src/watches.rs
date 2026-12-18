@@ -14,6 +14,10 @@
 //!   a `UUIDv4`, and it has no `owner` for a write's condition to match.
 //! - **`GET /watches` filters the one `WATCHES` query by owner** (D108). An item that cannot be
 //!   read is left out, not an error of the whole list: whose it is cannot be known.
+//! - **`GET /watches` answers `lastCheckDay` and `checksStopped` beside `watches`** (E0.12-T02-S03,
+//!   D247, `crate::checks`), to a caller with no user yet too. It makes no read of its own for
+//!   them but the settings and each unpaused search's latest check, since the one `WATCHES` query
+//!   holds every search; **they tell the caller nothing of another user's watches**.
 //! - **A body is `{"title": "<text>", "searches": [{"cruiseLine": "<line>", "url": "<URL>"}]}`**,
 //!   the watch crate's JSON for a search, and no other key. `POST` needs both; `PATCH` needs at
 //!   least one, keeps what it leaves out, and its `searches` replace the watch's list whole.
@@ -44,15 +48,16 @@
 use std::collections::BTreeSet;
 
 use account::{AccountStore, UserId};
-use checker::{DaySearch, days_searches, line_name, line_search_id};
+use checker::{DaySearch, days_searches, days_searches_of, line_name, line_search_id};
 use dispatcher_lambda::{Failed, Queue, queue_searches};
-use history::{SearchId, UtcSeconds};
+use history::{SearchId, Store, UtcSeconds};
 use sailing::CruiseLine;
 use serde_json::{Map, Value};
 use store::SettingsStore;
 use watch::{OwnedWatch, OwnedWatchStore, Search, WatchId, WatchStore, WatchWrite, parse_uuid_v4};
 
 use crate::api::{Answer, Failure, Queued};
+use crate::checks::instance_checks;
 use crate::token::Caller;
 
 /// The code a search is reported with in the log when the settings could not be read, so that
@@ -74,26 +79,47 @@ struct Body {
     searches: Option<Vec<Checked>>,
 }
 
-/// `GET /watches`: the caller's watches, in the order of their ids; none for a caller with no
-/// user yet.
-pub(crate) fn list<A: AccountStore, W: WatchStore>(
+/// `GET /watches`: the caller's watches, in the order of their ids, none for a caller with no
+/// user yet; and the instance's `lastCheckDay` and `checksStopped` (E0.12-T02-S03, D247), which
+/// every caller gets, one with no user included.
+///
+/// Its reads are the caller's user, the one `Query` of `WATCHES` (which gives the caller's
+/// watches and every search the watches hold), the settings and each unpaused search's latest
+/// check, made at once (`crate::checks`).
+pub(crate) fn list<A, W, H, S>(
     accounts: &A,
     watches: &W,
+    history: &H,
+    settings: &S,
     caller: &Caller,
-) -> Result<Answer, Failure> {
-    let Some(user) = user_of(accounts, caller)? else {
-        return Ok(Answer::Watches(Vec::new()));
+    now: u64,
+) -> Result<Answer, Failure>
+where
+    A: AccountStore,
+    W: WatchStore,
+    H: Store + Sync,
+    S: SettingsStore,
+{
+    let user = user_of(accounts, caller)?;
+    let all = watches.watches().map_err(|_| Failure::Store)?;
+    let checks = instance_checks(settings, history, &days_searches_of(&all), now)?.facts;
+    let Some(user) = user else {
+        return Ok(Answer::Watches {
+            watches: Vec::new(),
+            checks,
+        });
     };
     let owner = user.to_uuid();
-    let mine = watches
-        .watches()
-        .map_err(|_| Failure::Store)?
+    let mine = all
         .into_iter()
         // An unreadable item is left out: whose it is cannot be known.
         .filter_map(Result::ok)
         .filter(|watch| watch.owner() == Some(owner))
         .collect();
-    Ok(Answer::Watches(mine))
+    Ok(Answer::Watches {
+        watches: mine,
+        checks,
+    })
 }
 
 /// `GET /watches/{id}`: one of the caller's watches, and 404 for any other id.
