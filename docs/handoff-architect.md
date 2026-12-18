@@ -19,7 +19,7 @@ this before anything below, which is history:
    and D238 to D255 in [docs/decisions.md](decisions.md).** v0.12 is approved (D240) and its
    milestone `v0.12` still reports; its epic card stays In Progress until Terry accepts its demo.
 2. **T01 and T02 are done and closed** (D245, D255): every story merged and deployed, cards #123 to
-   #128 and #133 in Ready For Review, both dev leads archived, both turn milestones stopped, and no
+   #128 in Ready For Review, both dev leads archived, both turn milestones stopped, and no
    T02 branch, worktree or build directory left. **The site now serves the design system** (ff3cc34):
    tokens, Inter 4.1 from the app itself, the shell and the look check. The pages themselves are
    not yet rebuilt.

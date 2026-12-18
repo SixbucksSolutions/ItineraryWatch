@@ -5420,3 +5420,19 @@ them.
   `v0.12-T02` is out of `scripts/milestones.json` and stopped.
 - **Terry ended the day at T02's close**: no new work started, and the keeper releases both leases
   once the architect says work has stopped. **T03 starts only when Terry says so.**
+
+## D256: T03's brief, and a link inside a sentence
+
+**The architect, 2026-12-18**, writing `docs/briefs/v0.12-T03.md` on Terry's "Start T03". Terry MAY
+overrule it.
+
+- **A link inside a sentence of body text is exempt from the 24px target size**, by WCAG 2.5.5's
+  own exception for inline targets. **`look.ts` MUST hold it as one rule with its test**, for every
+  page, and never as a page's flag; a link that stands alone, a button and a field are never exempt.
+  It settles D250's open point for "Not found" and Admin.
+- **Each T03 story turns its pages' `look-check` flag on and runs `measure.ts` on them before its
+  PR**, so that T04 starts from what each page measured, not from the baseline alone.
+- **A 404 while acting ends acting** in the web app, since the API gives the one 404 for every
+  refused act-as request (D252) and the web app cannot tell which.
+- **The privacy policy's new words for acting are proposed in the brief**, for Terry's approval,
+  which E0.12-T03-S05 waits on (the epic's "What Terry provides").
