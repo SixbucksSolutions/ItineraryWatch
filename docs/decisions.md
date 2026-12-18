@@ -5650,3 +5650,22 @@ in two and raising its cap to about 4.5 hours.
   meet the warm 1.0s target in them**, or the gap comes to the architect.
 - **`v0.12-T04`'s cap is 4.5 hours**, its budget of 180 minutes plus 50%, and **`v0.12`'s is
   20.5**, from 19 (D261). The second story needs a card, which the keeper makes.
+
+## D269: A watch's changes, in its sailings
+
+**The architect, 2026-12-18**, approving E0.12-T04-S01's shape for D266 (card #134). Terry MAY
+overrule it.
+
+- **Each search's listed sailing in `GET /sailings?watch={id}` gains `changes`**, beside
+  `changeDays`: one entry for each of its changes in that search in the same 7 days, newest first,
+  each `{day, kind, words}`. `kind` is the change's own (`new`, `changed`, `removed`); `words` is
+  `summary::differences` for a changed one, as `GET /sailings/{id}` says it, the itinerary's title
+  for a new one, and empty for a removed one or a version not stored.
+- **It adds no request**: a changed sailing's latest-version `Query` becomes one bounded `Query`
+  for its newest versions back to the oldest a change names (`history::Store::versions_from`). For
+  50 listed sailings with 12 changed once each, it reads 62 items, not 50. The API's role holds no
+  `BatchGetItem`, and none is added.
+- **The web app's reader requires the field**, since `deploy.yml` deploys the API before the web
+  app, and a test proves the reader a page already open runs accepts the new answer.
+- **The per-listing reads still run one after another** (D249). Running them at once would not
+  show on `measure.ts`, which fakes the API, and is **left open for after v0.12**.
