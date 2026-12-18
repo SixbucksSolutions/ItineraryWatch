@@ -637,12 +637,15 @@ def test_the_default_stage_is_throttled_and_deploys_itself() -> None:
 
 
 def test_cors_allows_the_web_origin_alone_with_the_apis_methods_and_headers() -> None:
-    """API Gateway's own CORS: one origin, four methods, two headers, no credentials, a day."""
+    """API Gateway's own CORS: one origin, four methods, three headers, no credentials, a day.
+
+    `X-Act-As` is the user an admin acts as (E0.12-T02-S05, D252), which the web app sends.
+    """
     _, api = _only(_template(), "AWS::ApiGatewayV2::Api")
     assert api["CorsConfiguration"] == {
         "AllowOrigins": [WEB_ORIGIN],
         "AllowMethods": ["GET", "POST", "PATCH", "DELETE"],
-        "AllowHeaders": ["Authorization", "Content-Type"],
+        "AllowHeaders": ["Authorization", "Content-Type", "X-Act-As"],
         "AllowCredentials": False,
         "MaxAge": 86400,
     }

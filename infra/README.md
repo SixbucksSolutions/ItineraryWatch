@@ -704,7 +704,8 @@ which `app_stack.py` calls with the data table and the checks queue).
   switched off (`DisableExecuteApiEndpoint`), so it is reached only through its custom domain.
 - **CORS is API Gateway's own configuration** (E0.8-T01-S01), on the HTTP API, for the web app at
   the instance's `webOrigin` (`web/README.md`): that one origin; the methods `GET`,
-  `POST`, `PATCH` and `DELETE`; the headers `Authorization` and `Content-Type`; no credentials,
+  `POST`, `PATCH` and `DELETE`; the headers `Authorization`, `Content-Type` and, since
+  E0.12-T02-S05 (D252), `X-Act-As`, the user an admin acts as; no credentials,
   since the token is a header and never a cookie (D106); and a preflight `max-age` of 86,400
   seconds. **AWS documents that, once CORS is configured, API Gateway adds the configured headers
   to each answer from the integration, and ignores an integration's own CORS headers**

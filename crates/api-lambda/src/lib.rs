@@ -1,14 +1,15 @@
 //! The API Lambda function's library (E0.7-T02-S01, E0.7-T03-S01, E0.8-T01-S01, E0.8-T01-S02,
-//! E0.8-T04-S01, E0.8-T06-S01, E0.9-T02-S01, E0.12-T02-S03; D92, D104, D106, D108, D112, D113,
-//! D120, D127, D139, D140, D143, D147, D152, D247):
+//! E0.8-T04-S01, E0.8-T06-S01, E0.9-T02-S01, E0.12-T02-S03, E0.12-T02-S05; D92, D104, D106, D108,
+//! D112, D113, D120, D127, D139, D140, D143, D147, D152, D212, D247, D252):
 //! API Gateway's HTTP API payload format 2.0 in and out ([`ApiRequest`], [`ApiResponse`]), Clerk's
 //! session token verified with no network call ([`Verifier`]), and the routes ([`Api`]): `POST
 //! /login`; `GET` and `PATCH /users/{id}`; `GET` and `POST /watches`; `GET`, `PATCH` and `DELETE
 //! /watches/{id}`; read from the history alone, `GET /sailings/{id}?user={userId}`, a sailing's
 //! history,
 //! and `GET /sailings?watch={id}`, the sailings a watch's searches have listed; for an admin
-//! only, `GET /admin/searches`, `GET /admin/lines`, and `GET` and `PATCH /admin/settings`; and
-//! `OPTIONS` on every path, the CORS preflight.
+//! only, `GET /admin/searches`, `GET /admin/lines`, `GET` and `PATCH /admin/settings`, and `GET
+//! /admin/users`; `OPTIONS` on every path, the CORS preflight; and `X-Act-As`, an admin acting as
+//! another user.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -34,15 +35,27 @@
 //!   makes an admin only when it is the JSON value `true`** ([`Caller::is_admin`], E0.9-T01-S03),
 //!   and no value of it refuses a token.
 //! - **`POST /login` marks the caller's user an admin or not from that claim, on every login**,
-//!   the first included, through `account::AccountStore::set_admin`, and **the user's JSON, from
-//!   it and from `GET` and `PATCH /users/{id}`, always holds `admin`, a boolean** (D147, 3).
+//!   the first included, through `account::AccountStore::set_admin`, then **puts the user's users'
+//!   item last, through `account::AccountStore::list_user`** (E0.12-T02-S05, D252), and **the
+//!   user's JSON, from it and from `GET` and `PATCH /users/{id}`, always holds `admin`, a boolean**
+//!   (D147, 3).
 //! - **Every admin route MUST first make the one admin check** (`Api::admin`, private): the
 //!   caller whose token's `admin` claim is `true`, and **the one 404 to everyone else**, signed in
 //!   or not (D113, D147, 1). **The admin routes** (E0.9-T02-S01), `GET /admin/searches`, `GET
-//!   /admin/lines`, and `GET` and `PATCH /admin/settings`, each make it first; `crate::admin`'s
-//!   rustdoc gives their bodies and their reads. **No admin route MAY read a cruise line, queue
-//!   anything, or write anything but `PATCH /admin/settings`'s settings item**, and no answer of
-//!   theirs MAY hold a watch's title, owner or id, a user's id or an address.
+//!   /admin/lines`, `GET` and `PATCH /admin/settings`, and `GET /admin/users` (E0.12-T02-S05), each
+//!   make it first; `crate::admin`'s rustdoc gives their bodies and their reads. **No admin route
+//!   MAY read a cruise line, queue anything, or write anything but `PATCH /admin/settings`'s
+//!   settings item**, and no answer of theirs MAY hold a watch's title, owner or id, a user's id or
+//!   an address, but `GET /admin/users`' list of the users who are not admins (D252).
+//! - **`X-Act-As: <user id>` is checked in one place, on every request that carries it**
+//!   (E0.12-T02-S05, D212, D252; `Api::respond`, private `Api::acting`): the caller's token MUST be
+//!   an admin's, the value one `UUIDv4` in lowercase with hyphens, checked before anything is
+//!   read, the admin MUST have a user of their own, and the named user's own item MUST be stored
+//!   and not an admin's. **Anything else is the one 404**, byte for byte an unknown path's, a
+//!   missing or refused token included. **While acting, the admin routes and `POST /login` are the
+//!   one 404, with nothing written, and every other route answers as the acted user**, `?user=` on
+//!   a sailing naming them. **The request's log line names the admin's user id and the acted
+//!   user's id, and nothing else of either** ([`Handled::log_lines`]).
 //! - **Authentication comes before the route's 404** for `/login`, `/users/{id}`, `/watches`,
 //!   `/watches/{id}`, `/sailings` and `/sailings/{id}`, and every refusal is the same 401, so an
 //!   unauthenticated caller learns nothing.
@@ -65,8 +78,9 @@
 //!   (D111), **except on an admin path, where it is the one 404, with no `Allow`, for every
 //!   caller** (D152). A path no route has, `/` since E0.8-T04-S01 included, is the one 404
 //!   whatever the method but `OPTIONS`.
-//! - **The API MUST read only the user its caller's identity points at** (D108), and answers 404
-//!   for any other id, a malformed one, and a caller with no user yet.
+//! - **The API MUST read only the user its caller's identity points at** (D108), or, while an
+//!   admin acts as another user, that user, whom the check of `X-Act-As` read (D252), and answers
+//!   404 for any other id, a malformed one, and a caller with no user yet.
 //! - **A watch is read, changed and removed only by its owner, and every other case is the one
 //!   404**: a malformed id, a free one, another user's and a v0.6 watch's alike, so that no route
 //!   tells a free id from another's (D104, D108). **A watch's id is one the API makes**, never
@@ -91,8 +105,9 @@
 //!   dispatcher's [`dispatcher_lambda::Queue`] with its message (D112). **The write is the commit
 //!   point**: a send the queue refuses leaves the answer a success, and [`Handled::unqueued`]
 //!   names it by its search's id and error code for the log.
-//! - **No response body other than the caller's own user MAY hold an address, and none MAY hold
-//!   the token or the `sub`** (D92, D104). A watch's answer holds its own title and URLs, to its
+//! - **No response body other than the caller's own user, the acted user's own while acting, and
+//!   `GET /admin/users`' list MAY hold an address, and none MAY hold the token or the `sub`** (D92,
+//!   D104, D252). A watch's answer holds its own title and URLs, to its
 //!   owner only. A store's error is a 500 with no detail.
 //! - **Every response carries `Cache-Control: private, no-store`** (D104), **except a sailing's
 //!   history, a 200 of `GET /sailings/{id}`, which carries `private, max-age=<n>`**, `n` the
@@ -123,17 +138,19 @@ mod api;
 mod checks;
 mod config;
 mod event;
+mod log;
 mod parallel;
 mod sailings;
 mod token;
 mod watches;
 
-pub use api::{Api, Handled};
+pub use api::{Acted, Api, Handled};
 pub use config::{
     AUTHORIZED_PARTIES_VARIABLE, Config, ConfigError, ISSUER_VARIABLE, PUBLIC_KEY_VARIABLE,
     QUEUE_VARIABLE, TABLE_VARIABLE, TokenSettings, config_from,
 };
 pub use event::{ApiRequest, ApiResponse, BadEvent, Payload, WARMING_PING, is_warming_ping};
+pub use log::{Level, LogLine, method_name};
 pub use sailings::{FRESH_UNTIL, max_age};
 pub use token::{Caller, LEEWAY_SECONDS, Refusal, Verifier};
 pub use watches::{HOLD_BACK_FROM, MAX_URL_BYTES};
