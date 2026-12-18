@@ -5,6 +5,7 @@ import type { ClerkLike } from "./auth.ts";
 import {
   Header,
   HEADER_LOADING,
+  HEADER_SIGNED_OUT,
   type HeaderView,
   intlZone,
   navLinks,
@@ -107,7 +108,7 @@ describe("Header", () => {
   it("offers its links and signing out to a signed-in user, and signs them out", async () => {
     const clerk = new FakeClerk(true);
     expect(await shown(clerk, new FakeFetch(LOGIN).fetch)).toEqual([
-      { signedIn: true, links: USER_LINKS, error: null },
+      { known: true, signedIn: true, links: USER_LINKS, error: null },
     ]);
     expect(clerk.signOutsTo).toEqual([`${APP_ORIGIN}/`]);
   });
@@ -121,7 +122,16 @@ describe("Header", () => {
 
   it("offers signing out when the login failed, without Admin", async () => {
     const views = await shown(new FakeClerk(true), new FakeFetch({ status: 500 }).fetch);
-    expect(views[0]).toEqual({ signedIn: true, links: USER_LINKS, error: null });
+    expect(views[0]).toEqual({ known: true, signedIn: true, links: USER_LINKS, error: null });
+  });
+
+  it("is not known until the session is, and then always is (D260)", async () => {
+    expect(HEADER_LOADING.known).toBe(false);
+    const signedOut = await shown(new FakeClerk(false), offline().fetch);
+    const signedIn = await shown(new FakeClerk(true), new FakeFetch(LOGIN).fetch);
+    expect([...signedOut, ...signedIn].map(({ known }) => known)).toEqual(
+      [...signedOut, ...signedIn].map(() => true),
+    );
   });
 
   it("offers nothing when Clerk could not be loaded", async () => {
@@ -129,7 +139,7 @@ describe("Header", () => {
     await new Header(fakeContext("unavailable", offline().fetch), (view) => {
       views.push(view);
     }).start();
-    expect(views).toEqual([HEADER_LOADING]);
+    expect(views).toEqual([HEADER_SIGNED_OUT]);
   });
 
   it("offers nothing to a signed-out user", async () => {
@@ -137,14 +147,19 @@ describe("Header", () => {
     await new Header(fakeContext(new FakeClerk(false), offline().fetch), (view) => {
       views.push(view);
     }).start();
-    expect(views).toEqual([HEADER_LOADING]);
+    expect(views).toEqual([HEADER_SIGNED_OUT]);
   });
 
   it("shows a failed sign-out in words", async () => {
     const clerk = new FakeClerk(true);
     clerk.failRedirects = true;
     const views = await shown(clerk, new FakeFetch(LOGIN).fetch);
-    expect(views.at(-1)).toEqual({ signedIn: true, links: USER_LINKS, error: SWITCH_FAILED });
+    expect(views.at(-1)).toEqual({
+      known: true,
+      signedIn: true,
+      links: USER_LINKS,
+      error: SWITCH_FAILED,
+    });
   });
 });
 

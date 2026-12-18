@@ -89,23 +89,42 @@ export function navLinks(pathname: string, admin: boolean): readonly NavLink[] {
 
 /** The header's state: its links, whether to offer signing out, and the last failure, in words. */
 export interface HeaderView {
+  /**
+   * Whether the session is known. Until it is, the shell draws neither the page nor the footer
+   * (E0.12-T03-S01, D260): the header's links, which take a second row on a phone, would otherwise
+   * push a page already drawn down the screen, a layout shift.
+   */
+  readonly known: boolean;
   readonly signedIn: boolean;
   readonly links: readonly NavLink[];
   readonly error: string | null;
 }
 
 /** The header before the session is known: the wordmark alone, so that nothing is drawn twice. */
-export const HEADER_LOADING: HeaderView = { signedIn: false, links: [], error: null };
+export const HEADER_LOADING: HeaderView = { known: false, signedIn: false, links: [], error: null };
+
+/** The header of a visitor who is not signed in: the wordmark alone. */
+export const HEADER_SIGNED_OUT: HeaderView = {
+  known: true,
+  signedIn: false,
+  links: [],
+  error: null,
+};
 
 /** The header's state for `session` on `pathname`. */
 export function headerOf(session: Session, pathname: string): HeaderView {
   if (session.kind === "signedIn") {
-    return { signedIn: true, links: navLinks(pathname, session.user.admin), error: null };
+    return {
+      known: true,
+      signedIn: true,
+      links: navLinks(pathname, session.user.admin),
+      error: null,
+    };
   }
   if (session.kind === "failed") {
-    return { signedIn: true, links: navLinks(pathname, false), error: null };
+    return { known: true, signedIn: true, links: navLinks(pathname, false), error: null };
   }
-  return HEADER_LOADING;
+  return HEADER_SIGNED_OUT;
 }
 
 /**

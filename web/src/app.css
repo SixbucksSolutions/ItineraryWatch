@@ -332,6 +332,14 @@ footer {
   padding-bottom: 6.5rem;
 }
 
+/* Until the session is known (E0.12-T03-S01, D260), the page and the footer are laid out but not
+   drawn: the header's links, which take a second row on a phone, then arrive with the page, and
+   push down nothing already drawn. */
+.app.unknown > main,
+.app.unknown > footer {
+  visibility: hidden;
+}
+
 /* The skip link waits out of sight, blocking nothing, until it has the focus. */
 .skip {
   position: absolute;
@@ -1036,6 +1044,11 @@ details > .inside {
 }
 
 /* Loading: shapes the size of what is coming, shown only after 250ms (.waiting). */
+/* The loading state holds the first screen's height (D260), so that nothing below it moves. */
+main .waiting {
+  min-height: 100dvh;
+}
+
 .bones {
   display: grid;
   gap: 0.875rem;
@@ -1109,6 +1122,11 @@ details > .inside {
     grid-template-columns: 1fr auto;
     align-items: end;
     row-gap: 2rem;
+  }
+
+  /* The heading stays where loading drew it when the line under it arrives (D260). */
+  .head.split > .tight {
+    align-self: start;
   }
 
   .head.split .button {

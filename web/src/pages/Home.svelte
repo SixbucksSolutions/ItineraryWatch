@@ -136,7 +136,8 @@
     {/if}
   </div>
   {#if view.kind === "loading"}
-    <div class="waiting pending" role="status" aria-label="Loading your watches">
+    <div class="waiting pending" role="status">
+      <p class="hidden-text">Loading your watches</p>
       {#each [0, 1, 2, 3] as n (n)}
         <div class="bones">
           <div class="bone"></div>

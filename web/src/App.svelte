@@ -19,7 +19,7 @@
   void header.start();
 </script>
 
-<div class="app">
+<div class="app" class:unknown={!view.known}>
   <a class="skip" href="#main">Skip to the content</a>
   <header class="site">
     <a class="brand" href="/"><Icon name="brand" />Itinerary<wbr />Watch</a>
