@@ -5534,3 +5534,21 @@ Terry MAY overrule any of them.
   and **says no "It will try again tomorrow." when checks have stopped**, since that is not true
   then.
 - **Each story measures once, at its end**, since the measuring lock (D257) makes runs wait.
+
+## D263: A watch's page, its "Saved" note, and a warm load over the target
+
+**The architect, 2026-12-18**, on E0.12-T03-S02's points (card #130). Terry MAY overrule them.
+
+- **A watch's page misses the warm target**: about 1.13 seconds against 1.0, and 2.04 cold, from
+  D259's second round of reads, about 12 histories, each with its preflight. **Whether that is the
+  live site's number depends on whether Chrome caches an answer the measuring tool fulfils**
+  (D253), though the fakes send the real route's `max-age` and the preflight's one-day
+  `access-control-max-age`. **S02's review MUST count the warm load's requests and say which it
+  is**, and the record states it. D259's single drawing stays; a real miss goes to Terry, since the
+  ways down change the API.
+- **"Your changes are saved." is shown once** on a watch's page after its form saves, by a one-shot
+  flag in `sessionStorage` keyed by the watch, ignored if it does not parse and cleared once shown.
+- **The words S02 added are accepted**: the hidden status words, "Sign in to make a watch." and
+  "Sign in to change this watch." under the kept heading (D260), the error for a title holding a
+  control character, the news heading kept while checks have stopped, and a signed-out or failed
+  watch page's heading in place of its title, which is never known then.
