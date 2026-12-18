@@ -51,7 +51,7 @@
 {/snippet}
 
 {#if view.phase === "notFound"}
-  <NotFound />
+  <NotFound {context} />
 {:else if view.phase === "loading"}
   <div class="head">
     <p class="hidden-text" role="status">{LOADING_WORDS}</p>

@@ -10,7 +10,10 @@
 // - **Targets**: a button or a field MUST be at least 56px tall, and a link or a fold's summary 48px,
 //   each in proportion to the root's size, at 200% text and past 2275 pixels, and at least 47.5px
 //   wide, as the mock's check has it; and MUST be one
-//   box, not broken across lines, and what a finger lands on MUST be the target itself.
+//   box, not broken across lines, and what a finger lands on MUST be the target itself. **A link
+//   inside a sentence of body text is exempt from the size alone** (D256, WCAG 2.5.5's exception
+//   for inline targets), on every page and never by a page's flag: a link whose line holds other
+//   words of the same block. A link that stands alone, a button and a field are never exempt.
 // - **Overflow**: nothing MAY reach past the window's right edge, and no word MAY be broken.
 // - **Words**: each line a person reads MUST start with a capital, a digit or an address (AGENTS.md).
 // - **The shell**: one `h1`; the header's links exactly as the page's session gives them, which
@@ -46,6 +49,11 @@ export interface TargetSample {
   readonly covered: string | null;
   /** Whether it is in `main`, the page, rather than in the shell around it. */
   readonly inMain: boolean;
+  /**
+   * Whether it is a link inside a sentence (D256): drawn inline, with other words of its block on
+   * one of its lines. Such a link is exempt from the target's size, and from nothing else.
+   */
+  readonly inSentence: boolean;
 }
 
 /** Everything `look-measure.ts` measures in one page at one size. */
@@ -227,7 +235,8 @@ export function findings(m: Measurement, page: PageSpec, size: Size): readonly s
 export function targetFindings(target: TargetSample, root: number): string[] {
   const found: string[] = [];
   const height = leastHeightOf(target.kind, root);
-  if (target.height < height || target.width < LEAST_WIDTH) {
+  const sized = !(target.kind === "link" && target.inSentence);
+  if (sized && (target.height < height || target.width < LEAST_WIDTH)) {
     found.push(
       `A ${target.kind} under ${height.toFixed(1)}px tall or ${LEAST_WIDTH}px wide: ${Math.round(target.width)} by ${Math.round(target.height)}, "${target.name}"`,
     );

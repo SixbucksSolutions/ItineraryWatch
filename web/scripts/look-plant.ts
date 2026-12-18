@@ -21,6 +21,9 @@ export const PLANTS = [
   "csp",
   "nav-link",
   "nav-edge",
+  "lone-link",
+  "link-pair",
+  "sentence-link",
 ] as const;
 
 /** Plant `fault` if it is a change of style. Runs in the page: it MUST be self-contained. */
@@ -62,6 +65,19 @@ export function plantMarkup(fault: string): void {
     // A style attribute, which the Content Security Policy MUST refuse.
     csp: '<p style="color: red">Planted inline style</p>',
   };
+  // D256's exemption, both ways, in the page. A link that stands alone, under 48px, and a pair of
+  // links with only a dot between them are not inside a sentence, so each is found. A link inside a
+  // real sentence is exempt from the size alone: **`sentence-link` is the one fault that MUST
+  // pass**, which shows the exemption at work in the browser.
+  const inMain: Readonly<Record<string, string>> = {
+    "lone-link": '<p><a href="/">Planted alone</a>.</p>',
+    "link-pair": '<p><a href="/">Change</a> · <a href="/">Remove</a></p>',
+    "sentence-link": '<p>Read the <a href="/">Policy</a> first.</p>',
+  };
+  if (inMain[fault] !== undefined) {
+    document.querySelector("main")?.insertAdjacentHTML("afterbegin", inMain[fault]);
+    return;
+  }
   footer?.insertAdjacentHTML("beforeend", markup[fault] ?? "");
   const added = footer?.lastElementChild;
   if (!(added instanceof HTMLElement) || markup[fault] === undefined) {

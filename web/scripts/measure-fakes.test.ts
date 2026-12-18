@@ -77,6 +77,15 @@ describe("the API's fakes, read by the app's own readers", () => {
     );
   });
 
+  it("answers GET /sailings?watch= for every watch home lists, and for no other", () => {
+    for (const { id } of WATCHES) {
+      expect(
+        watchSailingsOf(body(apiAnswer(request("GET", "/sailings", { watch: id })))),
+      ).toBeDefined();
+    }
+    expect(apiAnswer(request("GET", "/sailings", { watch: "other" }))).toBeUndefined();
+  });
+
   it("answers GET /sailings/{id}?user= with a history read whole, and only for the fake user", () => {
     const query = { user: USER_ID };
     const history = sailingOfId(SAILING_ID)(

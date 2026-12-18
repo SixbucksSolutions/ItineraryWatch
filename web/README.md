@@ -22,7 +22,7 @@ check](#the-look-check)).
 
 | Path | Page | Component | Made by |
 | --- | --- | --- | --- |
-| `/` | `home` | `src/pages/Home.svelte`: signed out, what ItineraryWatch is and "Sign in"; signed in, the caller's watches | E0.8-T01-S01, E0.8-T02-S01 |
+| `/` | `home` | `src/pages/Home.svelte`: signed out, what ItineraryWatch is, an example of a change, how it works and "Sign in"; signed in, the caller's watches, each with its news of the last 7 days or its latest check, drawn whole once every watch's sailings are read (D259) | E0.8-T01-S01, E0.8-T02-S01, E0.12-T03-S01 |
 | `/settings` | `settings` | `src/pages/Settings.svelte`: the caller's time zone, as the device's own or a place chosen from a list, and "Sign out", alone (E0.12-T03-S04, D250) | E0.8-T02-S01 |
 | `/privacy` | `privacy` | `src/pages/Privacy.svelte`: the instance's privacy policy, signed in or out, and the privacy policy of its Google OAuth app (D120 10) | E0.8-T02-S02 |
 | `/watches/new` | `watchNew` | `src/pages/WatchForm.svelte`: a new watch's form, a name and one search's address a line | E0.8-T03-S01, E0.12-T03-S02 |
@@ -30,7 +30,7 @@ check](#the-look-check)).
 | `/watches/{id}/change` | `watchChange` | `src/pages/WatchForm.svelte`: the form, filled in from the watch, and its removal | E0.8-T03-S01, E0.12-T03-S02 |
 | `/sailings/{id}` | `sailing` | `src/pages/Sailing.svelte`: whether a sailing is listed now, its latest change as "Was" and "Now", its days, and its earlier changes and searches folded; a 404 is `NotFound.svelte` itself | E0.8-T03-S02, E0.8-T06-S01, E0.12-T03-S03 |
 | `/admin` | `admin` | `src/pages/Admin.svelte`: for an admin, one sentence on the instance's state, then the failing searches, the other searches, each cruise line's use with its pause switch, and the reminder setting; to anyone else, `NotFound.svelte` itself | E0.9-T03-S01 |
-| Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page | E0.8-T01-S01 |
+| Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page, with the mock's button back to the caller's watches or to the home page, as the session gives it (D262); a link inside one of its sentences would still be held by D256's rule in `scripts/look.ts`, which every page shares | E0.8-T01-S01, E0.12-T03-S01 |
 
 - **Every page MUST link to `/privacy`**, from the footer in `src/App.svelte`, signed in or out:
   Google asks that an OAuth app's privacy policy be prominent in its interface (E0.8-T02-S02).
@@ -48,13 +48,14 @@ check](#the-look-check)).
 | `src/main.ts` | The entry: it starts loading Clerk and the session, asks the router for the address's page and mounts it |
 | `src/router.ts` | The router: a path to the name of its page |
 | `src/pages.ts` | Each page's name to its Svelte component |
+| `src/shell.ts` | Which pages wait for the session, and which are drawn at once (D262) |
 | `src/instance.ts` | Reads the instance's values from `ITINERARYWATCH_INSTANCE` and checks the app's part ("The instance's values") |
 | `src/configured.ts` | The app's part of the instance's values, which the build writes into the bundle |
 | `src/auth.ts` | The sign-in, `Auth`, behind a small interface over Clerk's package: whether a user is signed in, the session's token, sign-in and sign-out |
 | `src/api.ts` | The API's client: a fresh token before each call, and every failure mapped to words |
 | `src/session.ts` | The page load's session: Clerk loaded, then `POST /login` when a user is signed in |
 | `src/context.ts` | What every page is given, the sign-in every page offers, the sign-out that only `/settings` draws, and the header's state and links |
-| `src/home.ts`, `src/settings.ts` | The state of `/` and of `/settings`, its places by region and its words |
+| `src/home.ts`, `src/home-rows.ts`, `src/settings.ts`, `src/not-found.ts` | The state of `/` and its rows, of `/settings`, its places by region and its words, and of "Not found" |
 | `src/watch-api.ts` | The client's watch routes and `GET /sailings?watch={id}`, the supported lines and their names, and the readers that check each answer's shape |
 | `src/checks-facts.ts` | The readers of the checks' two facts, `lastCheckDay` and `checksStopped`, and of a day and a list of days, which `src/api.ts` and `src/watch-api.ts` use (E0.12-T02-S03, D247) |
 | `src/watch-form.ts`, `src/watch-form-view.ts`, `src/watch-fields.ts` | The watch's form, new or changed, and its removal: its state, its words, and its fields with what the form can tell of them before sending |
@@ -269,15 +270,35 @@ user is signed in, its links, "Your watches", "Settings" and, for an admin alone
 to the page shown marked `aria-current` (`src/context.ts`' `navLinks`), then the page, then the
 footer with the privacy policy's link. **The header holds no "Sign out"**: it moved to `/settings`,
 alone there (E0.12-T03-S04, D250, the mock's ruling 8). The header draws its links only once the
-session is known, so nothing in it is drawn twice.
+session is known, so nothing in it is drawn twice. **The header holds its signed-in height from the
+start** (E0.12-T03-S01, D260, D262): under its links, in the same cell, it draws an admin's three
+links from one snippet with them, `inert`, hidden, unseen and going nowhere (`.reserve`,
+`src/context.ts`' `reservedLinks`), so it is as tall as an admin's header at every width and text
+size, before the session is known, signed out and for any user. So the links arrive without moving
+a page already drawn. **A page that does not depend on the session is drawn at once** (the privacy
+policy and "Not found"); **every other page waits**: until the session is known the shell lays out
+neither it nor the footer (`src/shell.ts`' `waitsForSession`, `src/context.ts`' `HeaderView.known`,
+the `.app.unknown` class).
 
 **The shared pieces are CSS classes**, each to be used by T03's pages and by none yet but the shell:
 `.button` (outlined), `.button.main` (filled) and `.button.danger` (removal); `.link`, a link
 standing alone as a 48px target; `.panel` and `.panel.news`, which reach past the column by their
 own padding; a fold, `details` with its `summary`; `.tag`, `.tag.old` and `.tag.plain`, the marks;
-`.note`, `.note.good`, `.note.calm` and `.note.bad`, the messages; `.head`, `.part` and `.stack`,
-a page's layout; `.soft`, `.small`, `.lead`, `.figures` and `.hidden-text`. `src/Icon.svelte` draws
-an icon of `src/icons.ts` in the text's color, hidden from a screen reader.
+`.note`, `.note.good`, `.note.calm` and `.note.bad`, the messages; `.head`, `.part` and `.stack`, a
+page's layout; `.soft`, `.small`, `.lead`, `.figures` and `.hidden-text`. E0.12-T03-S01 added, in
+its own block of `app.css`: `.rows`, a list whose whole row is one link (`.over`), parted by
+hairlines, with its `.name` and `.facts`, and `.rows.watches`; `.changes` and `.wasnow`, a change's
+Was and Now; `.times` and `.chunk`, labelled times that never break inside; `.wd`, a weekday with
+its date; `time`, a date; `.steps`, numbered steps; `.hero`; `.head.split` with `.tight`, a heading
+beside its button; `.note.stopped`, the checks-stopped message; and `.bones` and `.bone`, the
+loading shapes, in a `.waiting` element. **A page that waits for its session or its data MUST hold a
+`.pending` element meanwhile**: the footer is not drawn while it does, so that nothing drawn moves
+when the page arrives. **A page's loading state, `main`'s child `.waiting` or `.loading`, holds the
+first screen's height by one shared rule**, `.app > main:has(> .waiting, > .loading)` at
+`min-height: 100svh` (D260, D265; svh on every page), which every page relies on and none repeats.
+**A page that says a check failed MUST mark that line `.failed-check`**: the look check's
+`nothing-changed` rule reads it there. `src/Icon.svelte` draws an icon of `src/icons.ts` in the
+text's color, hidden from a screen reader.
 
 **A page T03 has not rebuilt is drawn unstyled but sound**: its elements carry no class, so they
 get the type, the colors, the links, and the button's and field's look and size, and plain flow
@@ -325,12 +346,22 @@ across lines; every line starting with a capital; one `h1`; the header's links a
 page's session gives them, never "Sign out"; the wordmark, the footer's link and the header's last
 item on the column's edges; the skip link shown when it has the focus; and no breach
 of the Content Security Policy and no error thrown. It measures at 390 pixels, 390 at 200% text,
-1280 and 2560. **The mock's rules for pieces that no page draws yet are not ported**: a date, a
-time or a `.nb` chunk whole where its line could hold it; each class's size at a wide width (a
-tag, a lead, a heading, a button, a label); a panel's reach and the text inside its padding; a
-"Nothing changed" with its
-date; and the acting bar. **It opens every fold before it measures** (E0.12-T03-S03), as the mock's
-check opens them, so what a fold holds is measured too.
+1280 and 2560. **A link inside a sentence of body text is exempt from the target's size alone**
+(D256, WCAG 2.5.5's exception), on every page by one rule and never by a page's flag: a link drawn
+inline, with another word of its block on one of its lines (`inSentence`). A link that stands alone,
+a button and a field are never exempt, and the `lone-link` and `link-pair` faults show that one
+under 48px, or a pair with only a dot between them, is still found: a word of another link, a
+button, a label, a field, `.hidden-text` or what is `aria-hidden` or `inert` is not a sentence's
+word. **The `sentence-link` fault is the one that MUST pass**: a link inside a real sentence, under
+48px, which shows the exemption at work in the browser. "Not found" has the mock's one button back
+(D262), and a link inside one of its sentences would be held by the same rule. **E0.12-T03-S01
+ported the mock's `column-edges`, `date-whole`, `fill-padding`, `fill-reach`, `nothing-changed` and
+`type-scale` rules** (listed below), `column-edges` with a back link's arrow (`.back svg`) held to
+its ink, as the mock holds it. **The mock's rules for pieces that no page draws yet are not
+ported**: the acting bar. **It opens every fold before it measures** (E0.12-T03-S03), as the mock's
+check opens them, so what a fold holds is measured too. "Nothing changed" is doubted on a page that
+holds `.note.stopped`, or beside a line marked `.failed-check` in the same row's `.facts`, or
+anywhere on a page whose answer is not in rows.
 
 **It runs on the agentspace host only, never in CI** (the epic), from `web/`, after the build:
 
@@ -363,11 +394,11 @@ npm run look-check
   inside a sentence and the privacy policy's long addresses at 200% text, the latter in CSS and
   never by changing the policy's words (D250).
 - **`--plant <fault>` plants one fault of a kind in every page before it is measured** (contrast,
-  size, body, link, control, covered, overflow, broken, capital, h1, edge, skip, csp, and, in the
-  signed-in header, nav-link and nav-edge; `scripts/look-plant.ts`), `--page <path>` checks one
-  path, and `--session signed-in` or `--session signed-out` one session; a registered rule's own
-  faults are planted by their names too. **A pass MUST NOT be
-  believed until each kind has been seen to fail.**
+  size, body, link, control, covered, overflow, broken, capital, h1, edge, skip, csp, lone-link,
+  link-pair, sentence-link, which MUST pass, and, in the signed-in header, nav-link and nav-edge;
+  `scripts/look-plant.ts`), `--page <path>` checks one path, and `--session signed-in` or `--session
+  signed-out` one session; a registered rule's own faults are planted by their names too. **A pass
+  MUST NOT be believed until each kind but `sentence-link` has been seen to fail.**
 - **It exits 1 on any finding, and 0 when there is none.**
 
 **T03 grows the check in modules of their own** (D257), so that stories running at once add their
@@ -379,16 +410,15 @@ own files and touch a shared list in one line:
   own**, `scripts/look-rule-<name>.ts`, by the story whose pages draw it, with its test beside it.
   Its `measure` runs in the page and MUST be self-contained, its `judge` is pure and tested, and its
   `plants` are its own faults, at least one, which `--plant` takes by name (`scripts/look-rule.ts`).
-  **It is registered by one line in `scripts/look-rules.ts`**, in the order of the names. **Ported
-  so far**: `select-text` (E0.12-T03-S04), that a `select`'s chosen text is not cut off, with its
-  fault `select-cut`.
+  **It is registered by one line in `scripts/look-rules.ts`**, in the order of the names. They are
+  listed below.
 - **A page that needs data the measuring tool's world does not hold gets a fixture of its own**,
   `scripts/look-fixture-<name>.ts`, registered by one line in `scripts/look-fixtures.ts` and asked
   before the world, for the signed-in look check alone. **`scripts/measure-world.ts` MUST NOT
   change for the look check**: it is the baseline's fixture, and T04 measures with it.
 - **`scripts/look-rules.test.ts` refuses a rule or a fixture module that is not registered**, two
   rules of one name, a rule with no fault, and a fault's name that another already holds.
-- **The rules ported so far** (E0.12-T03-S03): `day-heading`, each day's heading in "Day by day" on
+- **The rules E0.12-T03-S03 ported**: `day-heading`, each day's heading in "Day by day" on
   one line, but at 200% text; and `first-now`, the first change's "Now" ending within the first
   screen at 390 pixels (844px) and at 2560 (1300px), the mock's numbers, on a sailing's page, or,
   on a sailing no longer listed, its "No longer listed" part starting within it. The
@@ -403,6 +433,15 @@ The rules ported so far:
 | Rule | Story | What it finds | Its fault |
 | --- | --- | --- | --- |
 | `button-edge` | E0.12-T03-S02 | A button in `main` that ends between 0.6px and 24px short of the column's right edge: it MUST end on the edge or well short of it | `button-near-miss` |
+| `column-edges` | E0.12-T03-S01 | A heading, a lead, a part, a row's content or a back link's arrow (to its ink) off the column's edge it MUST meet | `column-edge` |
+| `date-whole` | E0.12-T03-S01 | A date, a time or a `.nb` chunk broken where its line could hold it whole | `date-broken` |
+| `day-heading` | E0.12-T03-S03 | A day's heading in "Day by day" on more than one line, but at 200% text | `day-heading` |
+| `fill-padding` | E0.12-T03-S01 | A line of words in a panel, a changed day or a message that reaches into its fill's right padding | `fill-padding` |
+| `fill-reach` | E0.12-T03-S01 | A fill, a panel or a changed day, that does not reach past its column by one amount on both sides, the same for every fill on the page | `fill-reach` |
+| `first-now` | E0.12-T03-S03 | A sailing's first "Now", or its "No longer listed" part, not within the first screen | `first-now` |
+| `nothing-changed` | E0.12-T03-S01 | "Nothing changed" with no date, or beside a stopped or a failed check (`.note.stopped`, `.failed-check`) | `nothing-changed`, `nothing-doubted` |
+| `select-text` | E0.12-T03-S04 | A `select`'s chosen text cut off | `select-cut` |
+| `type-scale` | E0.12-T03-S01 | A text not the size its class is meant to be at its width; an address inside a sentence (`.address.inline`) keeps the sentence's size | `type-scale` |
 
 ## Signing in
 

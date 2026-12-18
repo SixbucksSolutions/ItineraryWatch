@@ -87,24 +87,41 @@ export function navLinks(pathname: string, admin: boolean): readonly NavLink[] {
   return admin ? [...links, link("/admin", "Admin")] : links;
 }
 
-/** The header's state: whether its links are drawn, and the links. */
+/**
+ * The links whose space the header holds from the start, drawn but not seen (D262): an admin's, the
+ * most a header holds. So the header's height is the signed-in one before the session is known, at
+ * every width and text size, and stays so for anyone signed out or not an admin: nothing moves.
+ */
+export function reservedLinks(pathname: string): readonly NavLink[] {
+  return navLinks(pathname, true);
+}
+
+/** The header's state: whether the session is known, whether its links are drawn, and the links. */
 export interface HeaderView {
+  /**
+   * Whether the session is known. Until it is, the shell lays out neither a page that waits for
+   * it nor the footer (E0.12-T03-S01, D262; `shell.ts`).
+   */
+  readonly known: boolean;
   readonly signedIn: boolean;
   readonly links: readonly NavLink[];
 }
 
 /** The header before the session is known: the wordmark alone, so that nothing is drawn twice. */
-export const HEADER_LOADING: HeaderView = { signedIn: false, links: [] };
+export const HEADER_LOADING: HeaderView = { known: false, signedIn: false, links: [] };
+
+/** The header of a visitor who is not signed in: the wordmark alone. */
+export const HEADER_SIGNED_OUT: HeaderView = { known: true, signedIn: false, links: [] };
 
 /** The header's state for `session` on `pathname`. */
 export function headerOf(session: Session, pathname: string): HeaderView {
   if (session.kind === "signedIn") {
-    return { signedIn: true, links: navLinks(pathname, session.user.admin) };
+    return { known: true, signedIn: true, links: navLinks(pathname, session.user.admin) };
   }
   if (session.kind === "failed") {
-    return { signedIn: true, links: navLinks(pathname, false) };
+    return { known: true, signedIn: true, links: navLinks(pathname, false) };
   }
-  return HEADER_LOADING;
+  return HEADER_SIGNED_OUT;
 }
 
 /**

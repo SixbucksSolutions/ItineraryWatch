@@ -20,6 +20,11 @@ export interface TextNode {
   readonly font: string;
   /** Whether it is in the viewport. */
   readonly inView: boolean;
+  /**
+   * Whether it is drawn: not inside `.hidden-text`, words for a screen reader that nobody sees
+   * (D262), which are never counted as replaced.
+   */
+  readonly drawn: boolean;
 }
 
 /** The rendered text nodes at one animation frame. */
@@ -56,7 +61,9 @@ export function analyze(frames: readonly TextFrame[]): TextReport {
   const drawn = new Map<number, TextNode>();
   const replaced: Replaced[] = [];
   const fontChanges: FontChange[] = [];
-  for (const frame of frames) {
+  for (const { t, nodes: all } of frames) {
+    const nodes = all.filter(({ drawn: shown }) => shown);
+    const frame = { t, nodes };
     const current = new Map(frame.nodes.map((node) => [node.id, node]));
     const words = new Set(frame.nodes.filter(({ inView }) => inView).map(({ text }) => text));
     for (const [id, before] of drawn) {

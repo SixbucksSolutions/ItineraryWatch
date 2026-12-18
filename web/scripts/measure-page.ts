@@ -162,7 +162,10 @@ export function installRecorder(previousKey: string): void {
       }
       const inView =
         box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
-      nodes.push({ id, text, font, inView });
+      // Words in `.hidden-text` are for a screen reader, and not drawn (D262), as `look-measure.ts`
+      // has it.
+      const drawn = parent.closest(".hidden-text") === null;
+      nodes.push({ id, text, font, inView, drawn });
     }
     const key = JSON.stringify(nodes);
     if (key !== last) {

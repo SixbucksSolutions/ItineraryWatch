@@ -144,7 +144,9 @@ function getAnswer(
   if (pathname === `/watches/${WATCH_ID}`) {
     return json(200, watch(), headers);
   }
-  if (pathname === "/sailings" && query["watch"] === WATCH_ID) {
+  // Every watch's sailings, which home reads for each watch at once (E0.12-T03-S01, D259): the
+  // world holds one watch's, and gives the same to the others.
+  if (pathname === "/sailings" && WATCHES.some(({ id }) => id === query["watch"])) {
     return json(200, watchSailings(), headers);
   }
   const history = pathname.startsWith("/sailings/") ? historyOf(pathname.slice(10)) : undefined;
