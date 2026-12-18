@@ -257,7 +257,11 @@ root's size, at least 47.5px wide, in one piece, and not covered; no overflow an
 across lines; every line starting with a capital; one `h1`; the wordmark, the footer's link and the
 header's last link on the column's edges; the skip link shown when it has the focus; and no breach
 of the Content Security Policy and no error thrown. It measures at 390 pixels, 390 at 200% text,
-1280 and 2560.
+1280 and 2560. **The mock's rules for pieces that no page draws yet are not ported**: a date, a
+time or a `.nb` chunk whole where its line could hold it; each class's size at a wide width (a
+tag, a lead, a heading, a button, a label); a panel's reach and the text inside its padding; a
+button that nearly meets the column's edge; a `select`'s text cut off; "Nothing changed" with its
+date; a day's heading on one line; the first "Now" on a phone's first screen; and the acting bar.
 
 **It runs on the agentspace host only, never in CI** (the epic), from `web/`, after the build:
 
@@ -276,7 +280,8 @@ npm run look-check
 - **Every request to another origin is answered 503**, so nothing leaves the host. Clerk's package
   then loads with no session, as when its Frontend API is down, and each page is drawn signed out:
   **it checks the shell and today's signed-out pages**, eight paths. The signed-in pages need Clerk
-  and the API faked.
+  and the API faked. **So the header's links and "Sign out", drawn for a signed-in user alone, are
+  not measured yet**, and nor is the header's last link on the column's right edge.
 - **A page T03 has not rebuilt** (`rebuilt: false` in its list) has its own targets and its own
   broken words listed as not counted, since its markup decides both; the shell's always count, and
   every other rule holds on every page. T03 MUST set `rebuilt` on each page it rebuilds.
@@ -586,8 +591,8 @@ minted once by the setup command's `cloudflare` stage (D120 3, D168, D220), or m
 with the same Workers Routes, Edit, since its Worker exists and nothing tears it down (D218): a new
 Account API token, on the entire account and the live site's zone, with no expiry, which
 deployed the live site twice on 2026-12-17 (E0.11-T02-S02,
-[docs/runs/v0.11-loose-ends.md](../docs/runs/v0.11-loose-ends.md)). **What is proved, and what is
-not:**
+[docs/runs/v0.11-loose-ends.md](../docs/runs/v0.11-loose-ends.md)), and a third time that evening,
+with a changed web file (D244). **What is proved, and what is not:**
 
 - **The Legacy "Workers Scripts", Edit (`Workers Scripts Write`)**, with Workers Routes, Edit, is
   what every deploy up to the one that ended at 3:56pm EST on 2026-12-17 was made with. The setup
