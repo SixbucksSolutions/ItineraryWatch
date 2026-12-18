@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ACTING_KEY, type Acting, actingOf, actingStoreOf, addressPieces } from "./acting.ts";
-import { fakeStorage } from "./testing.ts";
+import { fakeStorage, ignore } from "./testing.ts";
 
 const HAROLD: Acting = { id: "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f", email: "harold@example.com" };
 
@@ -45,11 +45,11 @@ describe("actingOf", () => {
 describe("ActingStore", () => {
   it("keeps acting in the tab's storage, under its key, until it ends", () => {
     const storage = fakeStorage();
-    const store = actingStoreOf(storage);
+    const store = actingStoreOf(storage, ignore);
     expect(store.current()).toBeNull();
     store.start(HAROLD);
     expect(storage.items.get(ACTING_KEY)).toBe(JSON.stringify(HAROLD));
-    expect(actingStoreOf(storage).current()).toStrictEqual(HAROLD);
+    expect(actingStoreOf(storage, ignore).current()).toStrictEqual(HAROLD);
     store.end();
     expect(storage.items.has(ACTING_KEY)).toBe(false);
     expect(store.current()).toBeNull();
@@ -58,12 +58,12 @@ describe("ActingStore", () => {
   it("ignores and clears a stored value that does not parse, never throwing", () => {
     const storage = fakeStorage();
     storage.setItem(ACTING_KEY, "{not json");
-    expect(actingStoreOf(storage).current()).toBeNull();
+    expect(actingStoreOf(storage, ignore).current()).toBeNull();
     expect(storage.items.has(ACTING_KEY)).toBe(false);
   });
 
   it("is nobody, and never throws, where the browser refuses the storage or gives none", () => {
-    for (const store of [actingStoreOf(REFUSING), actingStoreOf()]) {
+    for (const store of [actingStoreOf(REFUSING, ignore), actingStoreOf(undefined, ignore)]) {
       expect(store.current()).toBeNull();
       store.start(HAROLD);
       expect(store.current()).toBeNull();
@@ -72,7 +72,7 @@ describe("ActingStore", () => {
   });
 
   it("tells each listener when acting starts and ends, and stops telling one that stopped", () => {
-    const store = actingStoreOf(fakeStorage());
+    const store = actingStoreOf(fakeStorage(), ignore);
     const heard: (Acting | null)[] = [];
     const stop = store.listen((acting) => {
       heard.push(acting);

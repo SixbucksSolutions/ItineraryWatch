@@ -23,6 +23,7 @@ import {
   fakeStorage,
   fakeApi,
   fakeContext,
+  ignore,
   SAILING_ID,
   type Sent,
   USER_ID,
@@ -44,7 +45,7 @@ const SERVER_ERROR: Answer = { status: 500, body: { error: "internal_error", mes
 /** A store acting as Harold, over a storage of its own, and the storage. */
 function actingAsHarold(): { readonly store: ActingStore; readonly storage: FakeStorage } {
   const storage = fakeStorage();
-  const store = actingStoreOf(storage);
+  const store = actingStoreOf(storage, ignore);
   store.start(HAROLD);
   return { store, storage };
 }
@@ -150,7 +151,7 @@ describe("the API's client while acting", () => {
   });
 
   it("sends no X-Act-As, and the caller's own ?user=, when not acting", async () => {
-    const store = actingStoreOf(fakeStorage());
+    const store = actingStoreOf(fakeStorage(), ignore);
     const fake = new FakeFetch(ADMIN_LOGIN, SERVER_ERROR);
     const api = fakeApi(authOf(new FakeClerk(true)), fake.fetch, store);
     await api.login();
@@ -397,10 +398,15 @@ async function admin(
 
 describe("Admin and acting", () => {
   it("reads the people to act as at once with its other reads", async () => {
-    const { views, fake } = await admin(actingStoreOf(fakeStorage()), ADMIN_LOGIN, ...READS, {
-      status: 200,
-      body: USERS_ANSWER,
-    });
+    const { views, fake } = await admin(
+      actingStoreOf(fakeStorage(), ignore),
+      ADMIN_LOGIN,
+      ...READS,
+      {
+        status: 200,
+        body: USERS_ANSWER,
+      },
+    );
     expect(views.at(-1)?.phase).toBe("ready");
     expect(views.at(-1)?.people).toStrictEqual(USERS_ANSWER.users);
     expect(lines(fake.sent).at(-1)).toBe("GET /admin/users -");
@@ -408,7 +414,7 @@ describe("Admin and acting", () => {
 
   it("leaves the part out, and still draws, when the people cannot be read", async () => {
     const { views } = await admin(
-      actingStoreOf(fakeStorage()),
+      actingStoreOf(fakeStorage(), ignore),
       ADMIN_LOGIN,
       ...READS,
       SERVER_ERROR,
@@ -418,7 +424,7 @@ describe("Admin and acting", () => {
 
   it("is the one Not found page when the people's read is the one 404", async () => {
     const { views } = await admin(
-      actingStoreOf(fakeStorage()),
+      actingStoreOf(fakeStorage(), ignore),
       ADMIN_LOGIN,
       ...READS,
       NOT_FOUND_ANSWER,

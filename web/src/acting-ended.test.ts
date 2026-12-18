@@ -10,7 +10,7 @@ import {
   takeEnded,
 } from "./acting-ended.ts";
 import type { Session } from "./session.ts";
-import { fakeStorage } from "./testing.ts";
+import { fakeStorage, ignore } from "./testing.ts";
 
 const HAROLD: Acting = { id: "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f", email: "harold@example.com" };
 
@@ -66,7 +66,7 @@ describe("the note that acting ended", () => {
 describe("losing acting", () => {
   it("ends acting and leaves the note for its address, telling the listeners after", () => {
     const storage = fakeStorage();
-    const store = actingStoreOf(storage);
+    const store = actingStoreOf(storage, ignore);
     store.start(HAROLD);
     const heard: (string | null)[] = [];
     store.listen(() => {
@@ -79,7 +79,7 @@ describe("losing acting", () => {
   });
 
   it("leaves no note when Stop or signing out ends acting, or when nobody was acted as", () => {
-    const store = actingStoreOf(fakeStorage());
+    const store = actingStoreOf(fakeStorage(), ignore);
     store.lose();
     expect(store.takeEnded()).toBeNull();
     store.start(HAROLD);
@@ -92,7 +92,7 @@ describe("followEnded", () => {
   const SIGNED_OUT: Session = { kind: "unavailable", error: "Not here." };
 
   it("shows a waiting note once the session is known, and each one left later", async () => {
-    const store = actingStoreOf(fakeStorage());
+    const store = actingStoreOf(fakeStorage(), ignore);
     store.start(HAROLD);
     store.lose();
     const shown: string[] = [];
@@ -107,7 +107,7 @@ describe("followEnded", () => {
   });
 
   it("never shows a note the session discarded before it was known", async () => {
-    const store = actingStoreOf(fakeStorage());
+    const store = actingStoreOf(fakeStorage(), ignore);
     store.start(HAROLD);
     store.lose();
     const shown: string[] = [];

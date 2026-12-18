@@ -121,7 +121,7 @@ export function fakeContext(
   pathname = "/",
   browserZone: string | null = "Asia/Tokyo",
   navigate: (path: string) => void = ignore,
-  acting: ActingStore = actingStoreOf(fakeStorage()),
+  acting: ActingStore = actingStoreOf(fakeStorage(), ignore),
 ): Context {
   const session = startSession(
     () =>
