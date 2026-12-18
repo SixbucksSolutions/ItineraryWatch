@@ -28,13 +28,9 @@
         {#each view.links as link (link.href)}
           <a href={link.href} aria-current={link.current}>{link.text}</a>
         {/each}
-        <button type="button" class="signout" onclick={header.signOut}>Sign out</button>
       </nav>
     {/if}
   </header>
-  {#if view.error}
-    <p role="alert">{view.error}</p>
-  {/if}
   <main id="main">
     <Page {context} />
   </main>

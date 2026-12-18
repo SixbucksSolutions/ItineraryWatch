@@ -23,13 +23,13 @@ check](#the-look-check)).
 | Path | Page | Component | Made by |
 | --- | --- | --- | --- |
 | `/` | `home` | `src/pages/Home.svelte`: signed out, what ItineraryWatch is and "Sign in"; signed in, the caller's watches | E0.8-T01-S01, E0.8-T02-S01 |
-| `/settings` | `settings` | `src/pages/Settings.svelte`: the caller's time zone | E0.8-T02-S01 |
+| `/settings` | `settings` | `src/pages/Settings.svelte`: the caller's time zone, as the device's own or a place chosen from a list, and "Sign out", alone (E0.12-T03-S04, D250) | E0.8-T02-S01 |
 | `/privacy` | `privacy` | `src/pages/Privacy.svelte`: the instance's privacy policy, signed in or out, and the privacy policy of its Google OAuth app (D120 10) | E0.8-T02-S02 |
 | `/watches/new` | `watchNew` | `src/pages/WatchForm.svelte`: a new watch's form, a name and one search's address a line | E0.8-T03-S01, E0.12-T03-S02 |
 | `/watches/{id}` | `watch` | `src/pages/Watch.svelte`: the watch, opened on what changed in the last 7 days, then each line in one short block, and "Change or remove this watch" | E0.8-T03-S01, E0.12-T03-S02 |
 | `/watches/{id}/change` | `watchChange` | `src/pages/WatchForm.svelte`: the form, filled in from the watch, and its removal | E0.8-T03-S01, E0.12-T03-S02 |
 | `/sailings/{id}` | `sailing` | `src/pages/Sailing.svelte`: a sailing's versions, newest first, and the caller's searches that listed it; a 404 is `NotFound.svelte` itself | E0.8-T03-S02, E0.8-T06-S01 |
-| `/admin` | `admin` | `src/pages/Admin.svelte`: for an admin, every search the instance checks, failing first, each line's use today with its pause switch, and the reminder setting; to anyone else, `NotFound.svelte` itself | E0.9-T03-S01 |
+| `/admin` | `admin` | `src/pages/Admin.svelte`: for an admin, one sentence on the instance's state, then the failing searches, the other searches, each cruise line's use with its pause switch, and the reminder setting; to anyone else, `NotFound.svelte` itself | E0.9-T03-S01 |
 | Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page | E0.8-T01-S01 |
 
 - **Every page MUST link to `/privacy`**, from the footer in `src/App.svelte`, signed in or out:
@@ -53,8 +53,8 @@ check](#the-look-check)).
 | `src/auth.ts` | The sign-in, `Auth`, behind a small interface over Clerk's package: whether a user is signed in, the session's token, sign-in and sign-out |
 | `src/api.ts` | The API's client: a fresh token before each call, and every failure mapped to words |
 | `src/session.ts` | The page load's session: Clerk loaded, then `POST /login` when a user is signed in |
-| `src/context.ts` | What every page is given, the sign-in and sign-out every page offers, and the header's state and links |
-| `src/home.ts`, `src/settings.ts` | The state of `/` and of `/settings` |
+| `src/context.ts` | What every page is given, the sign-in every page offers, the sign-out that only `/settings` draws, and the header's state and links |
+| `src/home.ts`, `src/settings.ts` | The state of `/` and of `/settings`, its places by region and its words |
 | `src/watch-api.ts` | The client's watch routes and `GET /sailings?watch={id}`, the supported lines and their names, and the readers that check each answer's shape |
 | `src/checks-facts.ts` | The readers of the checks' two facts, `lastCheckDay` and `checksStopped`, and of a day and a list of days, which `src/api.ts` and `src/watch-api.ts` use (E0.12-T02-S03, D247) |
 | `src/watch-form.ts`, `src/watch-form-view.ts`, `src/watch-fields.ts` | The watch's form, new or changed, and its removal: its state, its words, and its fields with what the form can tell of them before sending |
@@ -63,7 +63,7 @@ check](#the-look-check)).
 | `src/sailing.ts` | The state of a sailing's history page, and its words for a stop, a version and a listing |
 | `src/sailing-history.ts` | A sailing's path, `/sailings/{id}`, on the web app and the API, the API's query, and the reader that checks its answer whole |
 | `src/admin-api.ts` | The client's admin routes (`/admin/searches`, `/admin/lines` and `/admin/settings`), and the readers that check each answer whole |
-| `src/admin-view.ts`, `src/admin.ts` | The admin page's words for a search, a line's use, a time taken and the reminder setting, and its state |
+| `src/admin-view.ts`, `src/admin-lead.ts`, `src/admin.ts` | The admin page's words for a search, a line's use, a time taken and the reminder setting; its opening sentence, where checks have stopped and what a change said; and its state |
 | `src/uuid.ts` | The one check of a sailing's id, a UUIDv4 in lowercase with hyphens (D140) |
 | `src/time.ts` | The dates and times a person reads (D67, D120 6) |
 | `src/testing.ts`, `src/fake-clerk.ts` | The tests' fakes: a `fetch` that records each request, and a Clerk whose every token is new |
@@ -263,10 +263,10 @@ mock in `/home/ubuntu/.cache/itinerarywatch-mock/final/` on the host is the refe
 
 **The shell is `src/App.svelte`**: the skip link to `main`, the header with the wordmark and, once a
 user is signed in, its links, "Your watches", "Settings" and, for an admin alone, "Admin", the link
-to the page shown marked `aria-current` (`src/context.ts`' `navLinks`), and "Sign out" after them,
-which stays there until E0.12-T03-S04 moves it to Settings (D250), then the page, then the footer
-with the privacy policy's link. The header draws its links only once the session is known,
-so nothing in it is drawn twice.
+to the page shown marked `aria-current` (`src/context.ts`' `navLinks`), then the page, then the
+footer with the privacy policy's link. **The header holds no "Sign out"**: it moved to `/settings`,
+alone there (E0.12-T03-S04, D250, the mock's ruling 8). The header draws its links only once the
+session is known, so nothing in it is drawn twice.
 
 **The shared pieces are CSS classes**, each to be used by T03's pages and by none yet but the shell:
 `.button` (outlined), `.button.main` (filled) and `.button.danger` (removal); `.link`, a link
@@ -318,14 +318,14 @@ bytes, with the release's `LICENSE.txt`, the SIL Open Font License 1.1, beside i
 in light and in dark; the body text's size at each width, and nothing under 18px, or 21px at 2560
 pixels; a button or a field at least 56px tall and a link or a fold 48px, in proportion to the
 root's size, at least 47.5px wide, in one piece, and not covered; no overflow and no word broken
-across lines; every line starting with a capital; one `h1`; the header's links and "Sign out" as the
-page's session gives them; the wordmark, the footer's link and the header's last item on the
-column's edges; the skip link shown when it has the focus; and no breach
+across lines; every line starting with a capital; one `h1`; the header's links as the
+page's session gives them, never "Sign out"; the wordmark, the footer's link and the header's last
+item on the column's edges; the skip link shown when it has the focus; and no breach
 of the Content Security Policy and no error thrown. It measures at 390 pixels, 390 at 200% text,
 1280 and 2560. **The mock's rules for pieces that no page draws yet are not ported**: a date, a
 time or a `.nb` chunk whole where its line could hold it; each class's size at a wide width (a
 tag, a lead, a heading, a button, a label); a panel's reach and the text inside its padding; a
-`select`'s text cut off; "Nothing changed" with its
+"Nothing changed" with its
 date; a day's heading on one line; the first "Now" on a phone's first screen; and the acting bar.
 
 **It runs on the agentspace host only, never in CI** (the epic), from `web/`, after the build:
@@ -350,8 +350,8 @@ npm run look-check
   (`scripts/look-signed-in.ts`, D257): a build with a made-up `pk_live_` key, made in a folder of
   its own and removed by its exact path, served by `scripts/measure-server.ts`, and the API's and Clerk's
   requests answered through the Chrome DevTools Protocol's Fetch domain, unthrottled. So the
-  header's three links, "Sign out" and the header's last item on the column's right edge are
-  measured. A request no fake answers is refused and is a finding.
+  header's three links and the header's last item on the column's right edge are measured. A
+  request no fake answers is refused and is a finding.
 - **A page T03 has not rebuilt** (`rebuilt: false` in its list, which is every page today) has its
   own targets and its own broken words listed as not counted, by size, since its markup decides
   both (D250); the shell's always count, and every other rule holds on every page. **T03 MUST set
@@ -375,7 +375,9 @@ own files and touch a shared list in one line:
   own**, `scripts/look-rule-<name>.ts`, by the story whose pages draw it, with its test beside it.
   Its `measure` runs in the page and MUST be self-contained, its `judge` is pure and tested, and its
   `plants` are its own faults, at least one, which `--plant` takes by name (`scripts/look-rule.ts`).
-  **It is registered by one line in `scripts/look-rules.ts`**, in the order of the names.
+  **It is registered by one line in `scripts/look-rules.ts`**, in the order of the names. **Ported
+  so far**: `select-text` (E0.12-T03-S04), that a `select`'s chosen text is not cut off, with its
+  fault `select-cut`.
 - **A page that needs data the measuring tool's world does not hold gets a fixture of its own**,
   `scripts/look-fixture-<name>.ts`, registered by one line in `scripts/look-fixtures.ts` and asked
   before the world, for the signed-in look check alone. **`scripts/measure-world.ts` MUST NOT
@@ -447,14 +449,22 @@ form of its own.
   2): `src/api.ts`' `Result` sets `notFound` on a 404 alone, so that changing a sentence can never
   change what a page does. The watch's page, its change and a sailing's history each draw the one
   "Not found" page from it.
-- **"Sign out"** calls Clerk's `signOut` with `redirectUrl` the app's `/`, the signed-out home page.
+- **"Sign out"** is on `/settings` alone (E0.12-T03-S04, D250), and calls Clerk's `signOut` with
+  `redirectUrl` the app's `/`, the signed-out home page. A failed sign-out is said in words there.
 - **What a page shows**: the signed-in `/` lists the caller's watches from `GET /watches`, each by
   its title and linked to `/watches/{id}`, with "New watch" (`/watches/new`) and "Settings", and
   "Admin" (`/admin`) for an admin only.
-  `/settings` shows the stored time zone from `GET /users/{id}`, sets one typed in or the
-  browser's own (`Intl.DateTimeFormat().resolvedOptions().timeZone`) and clears it, with
-  `PATCH /users/{id}` (D120 6). A signed-out visit to `/settings` asks the visitor to sign in, and
-  comes back to it. A user's address is not shown.
+  `/settings` shows the stored time zone from `GET /users/{id}` as one of two choices: the device's
+  own time (the browser's `Intl.DateTimeFormat().resolvedOptions().timeZone`), which stores none, or
+  a place chosen from the browser's list of zones (`Intl.supportedValuesOf("timeZone")`, grouped by
+  region), stored with `PATCH /users/{id}`, a `null` for the device's (D120 6). The API's refusal of
+  a zone is shown in words beside the button. Then "Sign out", alone in its own part. A signed-out
+  visit to `/settings` asks the visitor to sign in, and comes back to it. A user's address is not
+  shown. **Its heading is "Settings" in every state** (D260): a signed-out visitor's "Sign in to see
+  your settings", and a failed page's note ("This page could not be loaded" and the API's words,
+  with "Try again" or, when the sign-in ended, "Sign in") go under it, and **a failed session
+  still gets "Sign out"**. While it loads it draws the mock's shapes after 250ms and says
+  "Loading your settings" to a screen reader alone.
 - **The tests use a fake Clerk and a fake `fetch`** (`src/fake-clerk.ts`, `src/testing.ts`): no
   test loads Clerk's package or makes a request.
 
@@ -622,15 +632,25 @@ over the API's four admin routes (`crates/api-lambda/src/admin.rs`): `GET /admin
   (E0.9-T01-S03): the page calls no admin route for anyone else, and the signed-in `/` shows its
   link to an admin only, with no second call. The API decides again from the token on every admin
   route; the web app's check only spares a call.
-- **What it shows**: the searches, failing first, in the API's order (D152), each with its line,
-  its URL, its latest check in a watch page's words (its day, when it was read, and its count of
-  sailings or its failure's reason), the last day it was read successfully, the day it started
-  failing, and "Paused" while its line is paused; a search with no check says so. Then each line's
-  use on the API's UTC day (D152): its searches checked, their requests, the time they took, in a
-  unit a person reads (`850 ms`, `12.3 s`, `2 min 5 s`, `1 h 5 min`), and its fixed caps on a read
-  (D57, D89), with its pause switch. **A time taken that a check did not record MUST be said to be
-  not known, never shown as 0.** Then the reminder setting: every day, every 2 to 30 days, or
-  never (D147, 4).
+- **What it shows** (E0.12-T03-S04, the mock): one sentence on its state, such as "1 search is
+  failing. No cruise line is paused.", and, where checks have stopped, a tag that says so first
+  (`GET /watches`' `checksStopped` and `lastCheckDay`, read at once with the three admin routes: no
+  added round trip). Then the failing searches, and the other searches, in the API's order (D152),
+  each with its line, the reason it failed or its count of sailings, the day and time it was read,
+  the last day it was read successfully, the day it started failing, "Paused with its cruise line."
+  while its line is paused, a link to the search on the cruise line's site and a fold with its
+  address, which breaks anywhere (`.address`); a search with no check says so. Then each line's use
+  on the API's UTC day (D152): its searches checked, their requests, the time they took, in a unit
+  a person reads (`850 ms`, `12.3 s`, `2 min 5 s`, `1 h 5 min`), and its fixed caps on a read (D57,
+  D89), with its pause switch. **A time taken that a check did not record MUST be said to be not
+  known, never shown as 0.** Then the reminder setting: every day, every 2 to 30 days, or never
+  (D147, 4). **A day and the time of a read are each drawn whole on one line**, and a change says
+  what it did beside its button ("Saved. ..."), or why it was not saved.
+- **A page that could not be loaded** says so under its "Admin" heading ("This page could not be
+  loaded", the API's words, "Try again"), unless the cause is a 404 or an ended sign-in, which are
+  the one "Not found" page. **A failed `GET /watches` drops the "Checks have stopped" tag alone**
+  (D260): the page is drawn from its three admin reads. **While it loads it draws shapes alone**,
+  after 250ms, and says "Loading" to a screen reader alone (D260).
 - **A change of either setting MUST be one `PATCH /admin/settings` of the whole item**, built from
   the settings the page last read or stored, and the page then shows what the answer says was
   stored, its switches and labels included. The last write wins: no version is checked (the epic).
