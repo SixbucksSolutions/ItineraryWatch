@@ -5294,3 +5294,21 @@ Terry MAY overrule any of them.
   `days_searches` calls it.
 - **The per-search reads run on scoped threads, at most 8 at once**, within the request's 20-second
   deadline (D247), so `Api::handle` and `respond` require their handler to be `Sync`.
+
+## D250: Three calls for the design system
+
+**The architect, 2026-12-17**, on E0.12-T02-S02 (card #125), asked by T02's dev lead before its PR.
+Terry MAY overrule any of them.
+
+- **"Sign out" stays in the header, after its three links, until E0.12-T03-S04 moves it to
+  Settings** (the mock's ruling 8). Taking it out first would leave the live site with no way to
+  sign out until then.
+- **`look-check.ts` counts every rule on the shell of every page, and on a page T03 has not rebuilt
+  it lists that page's own boxes and broken words as not counted**; T03 turns each page's flag on as
+  it rebuilds it. WCAG 2.5.5's exception for a link inside a sentence, and the privacy policy's long
+  addresses at 200% text, are T03's to settle, the latter in CSS and never by changing the policy's
+  words.
+- **Inter is the release's whole variable `woff2`**, Inter 4.1, 352,240 bytes, served immutable
+  under a name holding its SHA-256's prefix, with `font-display: optional`, so a throttled first
+  visit MAY draw in the system font. **Whether to subset it is E0.12-T04-S01's call**, with the
+  baseline's and T04's numbers.
