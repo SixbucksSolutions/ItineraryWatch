@@ -5328,5 +5328,5 @@ the condition for reading `lastChangeDay` from the listing. Terry MAY overrule i
   two never disagree. **Outside it, after a cut-off check, an older change MAY read `null`**, which
   `crates/README.md` says. Not chosen: reading every change item a search has on every page load
   (what D249 avoided), or changing `compare` in this story.
-- **`compare` dropping a committed `lastChange` is a history bug of its own**, on the board in
+- **`compare` dropping a committed `lastChange` is a history bug of its own**, card #135 in
   Backlog for later; which epic takes it is Terry's call.
