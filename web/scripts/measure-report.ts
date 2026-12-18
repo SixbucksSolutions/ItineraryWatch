@@ -82,7 +82,7 @@ export function cellsOf(samples: readonly Recorded[]): readonly Cell[] {
   );
 }
 
-const MISSING = "none";
+const MISSING = "None";
 
 function cellText(summary: Summary | null, digits: number): string {
   return summary === null ? MISSING : format(summary, digits);
@@ -98,7 +98,7 @@ export function tableMarkdown(cells: readonly Cell[]): string {
     [
       LABELS[cell.page],
       String(cell.width),
-      cell.mode,
+      cell.mode === "cold" ? "Cold" : "Warm",
       cellText(cell.lcp, 0),
       cellText(cell.clsLoad, 4),
       cellText(cell.clsLeave, 4),
@@ -133,7 +133,7 @@ function worst(cells: readonly Cell[], value: (cell: Cell) => number | null): st
   }
   return found === undefined
     ? "no value"
-    : `worst ${found.value.toFixed(found.value < 10 ? 4 : 0)} at ${LABELS[found.cell.page]}, ${String(found.cell.width)}px, ${found.cell.mode}`;
+    : `worst ${found.value.toFixed(found.value < 10 && !Number.isInteger(found.value) ? 4 : 0)} at ${LABELS[found.cell.page]}, ${String(found.cell.width)}px, ${found.cell.mode}`;
 }
 
 /**
@@ -162,7 +162,7 @@ export function evaluateTargets(cells: readonly Cell[]): readonly TargetResult[]
       target:
         "No font swap: Inter preloaded with `font-display: optional`, a page drawn once in one font",
       met: false,
-      detail: `Inter is not served yet, so the target's means are not met; ${String(fonts.length)} of ${String(cells.length)} cells loaded a web font or changed the font family of drawn text`,
+      detail: `Inter is not served yet, so the means the target names are not in place; ${String(fonts.length)} of ${String(cells.length)} cells loaded a web font or changed the font family of drawn text`,
     },
     {
       target: "Nothing drawn is replaced by other words",

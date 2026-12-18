@@ -82,11 +82,11 @@ describe("tableMarkdown", () => {
     expect(lines).toHaveLength(3);
     expect(lines[0]).toMatch(/^\| Page \| Width \| Visit \| LCP \(ms\) /u);
     expect(lines[2]).toContain("| 400 [400–400] |");
-    expect(lines[2]).toMatch(/^\| `\/` \| 1280 \| cold \|/u);
+    expect(lines[2]).toMatch(/^\| `\/` \| 1280 \| Cold \|/u);
   });
 
-  it("writes none for a number no run had", () => {
-    expect(tableMarkdown([cellOf({ clsLeave: null })])).toContain("| none |");
+  it("writes None for a number no run had", () => {
+    expect(tableMarkdown([cellOf({ clsLeave: null })])).toContain("| None |");
   });
 });
 
