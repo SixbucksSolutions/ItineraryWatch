@@ -5550,6 +5550,11 @@ Terry MAY overrule any of them.
   `access-control-max-age`. **S02's review MUST count the warm load's requests and say which it
   is**, and the record states it. D259's single drawing stays; a real miss goes to Terry, since the
   ways down change the API.
+- **S02's review settled it: the miss is real.** The recorded warm sample is a watch's page reached
+  from home, its first visit in the context, so no history was cached for the live site either; it
+  sent 12 history `GET`s and 12 preflights, since a preflight is cached per URL. **D259's second
+  stage costs two round trips on a watch's first visit**, not one. The tool's lack of a cache for
+  what it fulfils makes only a second visit, and the warm sailing sample, worse than they are live.
 - **"Your changes are saved." is shown once** on a watch's page after its form saves, by a one-shot
   flag in `sessionStorage` keyed by the watch, ignored if it does not parse and cleared once shown.
 - **The words S02 added are accepted**: the hidden status words, "Sign in to make a watch." and
