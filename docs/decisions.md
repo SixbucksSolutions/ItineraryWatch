@@ -5601,3 +5601,16 @@ Terry MAY overrule any of them.
 - **The back link is "Your watches"**, to home, in T03. A failed page is the one every T03 page uses
   (D260).
 - **A loading state's height is given in `svh`** on every page, the steadiest unit on a phone.
+
+## D266: One request carries a watch's changes
+
+**Terry, 2026-12-18: "I like your recommendation -- reduce round trips"**, on D263's finding that a
+watch's page, reached from home, misses the warm target, since each changed sailing's history costs
+a preflight and a `GET`.
+
+- **`GET /sailings?watch=` gains, for each sailing changed in the last 7 days, what it was and what
+  it is now**, enough for the watch's "What changed" in words, so that **the watch's page reads no
+  history** and loses D259's second round trip.
+- **It is built in T04**, as an API change and the web app's use of it, measured against the
+  targets. E0.12-T03-S02 ships as D259 built it until then. The architect writes it into T04's brief
+  and the epic, and says its cost in reads.
