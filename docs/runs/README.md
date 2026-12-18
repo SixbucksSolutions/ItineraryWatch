@@ -4,6 +4,11 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 This folder holds the records of the runs:
 
+- [`v0.12-beautification.md`](v0.12-beautification.md): v0.12's baseline, on 2026-12-17: every
+  page's Largest Contentful Paint, layout shift, text drawn and replaced, and bytes loaded, at 390,
+  1280 and 2560 pixels, cold and warm, signed out on the live site and signed in on a local build
+  with Clerk and the API faked, under Lighthouse's desktop throttling, beside the epic's targets
+  for item 4 (E0.12-T02-S01, [docs/epics/v0.12.md](../epics/v0.12.md)).
 - [`v0.11-loose-ends.md`](v0.11-loose-ends.md): the second walk of the setup command, on 2026-12-16
   and 2026-12-17: Terry setting a throwaway instance up and tearing it down, the demo's first point
   seen in full, the setup's time target missed again and the teardown's met as run, Workers Admin
