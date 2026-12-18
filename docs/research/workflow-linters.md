@@ -3,10 +3,10 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 **D30 chose `actionlint` for the workflows and `shellcheck` for `scripts/*.sh`, and no workflow ran
-either until E0.12-T02-S04.** The job below did both for v0.1. It was left unmerged when T04 was
-aborted (D36), and was saved from the branch `claude/e0.1-t04-s03-more-linters` (commit ce38c9e) on
-2026-12-17, before the branch was deleted (D235). Its Markdown step is left out, since that linting
-came in with PR #41.
+either until E0.12-T02-S04.** The job this file saved did both for v0.1. It was left unmerged when
+T04 was aborted (D36), and was saved from the branch `claude/e0.1-t04-s03-more-linters` (commit
+ce38c9e) on 2026-12-17, before the branch was deleted (D235). Its Markdown step was left out, since
+that linting came in with PR #41.
 
 **E0.12-T02-S04 took it up (card #127): `.github/workflows/lint-files.yml` now runs both tools on
 every pull request and every push to `main`.** It differs from the saved job in four ways:
@@ -23,5 +23,5 @@ every pull request and every push to `main`.** It differs from the saved job in 
   passes everything cannot read as a clean repository.
 - **Its Markdown step stays out**, since `markdown.yml` lints Markdown (D69).
 
-`infra/tests/test_workflows.py` pins the job. The saved YAML is not kept here: the workflow is the
-one copy.
+`infra/tests/test_workflows.py` pins the job. The saved YAML is no longer kept here, since the
+workflow is the one copy to change; it stays in `main`'s history, in this file at commit 7ab4129.
