@@ -13,6 +13,8 @@ export const RULES: readonly Rule[] = [
   // One line each, in the order of their names: `(await import("./look-rule-<name>.ts")).rule,`.
   (await import("./look-rule-acting-bar.ts")).rule,
   (await import("./look-rule-button-edge.ts")).rule,
+  (await import("./look-rule-day-heading.ts")).rule,
+  (await import("./look-rule-first-now.ts")).rule,
   (await import("./look-rule-select-text.ts")).rule,
 ];
 

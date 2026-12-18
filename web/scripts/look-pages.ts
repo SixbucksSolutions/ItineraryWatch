@@ -42,8 +42,15 @@ export const PAGES: readonly PageSpec[] = [
   admin("/watches/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d", true),
   admin("/watches/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/change", true),
 
-  // E0.12-T03-S03: a sailing.
-  out("/sailings/0b7e7f2c-3f0a-4d4b-9c1e-2a5f6d7e8f90"),
+  // E0.12-T03-S03: a sailing: the walk's (three versions, its changes weeks old), and the look
+  // fixture's four (`look-fixture-sailing.ts`): a change yesterday and one older, one no longer
+  // listed since yesterday, one changed once, weeks ago, and one both no longer listed and changed.
+  out("/sailings/0b7e7f2c-3f0a-4d4b-9c1e-2a5f6d7e8f90", true),
+  admin("/sailings/d4e5f6a7-b8c9-4d0e-9f2a-3b4c5d6e7f80", true),
+  admin("/sailings/6f1d2c3b-4a5e-4f60-8172-93a4b5c6d7e8", true),
+  admin("/sailings/7a2e3d4c-5b6f-4071-9283-a4b5c6d7e8f9", true),
+  admin("/sailings/8b3f4e5d-6c70-4182-a394-b5c6d7e8f9a0", true),
+  admin("/sailings/9c4a5f6e-7d81-4293-b4a5-c6d7e8f9a0b1", true),
 
   // E0.12-T03-S04: Settings, the privacy page and Admin.
   out("/privacy", true),
