@@ -5235,3 +5235,26 @@ building. Terry MAY overrule any of it.
   faked answer is delayed by the latency where the browser's emulation does not apply to it.
 - **Each cell runs 5 times**, with its median, minimum and maximum recorded, so that T04 can tell a
   change from noise. The record is `docs/runs/v0.12-beautification.md`.
+
+## D247: How the API says that checks have stopped
+
+**The architect, 2026-12-17**, on E0.12-T02-S03's design (card #126), sent by T02's dev lead before
+building. Terry MAY overrule any of it.
+
+- **The fact is the check item**, `SEARCH#<id>`, `CHECK#<day>`, which a day's check writes whether
+  its read worked or failed (D9), so a failing search never looks stopped. **The instance's
+  `lastCheckDay` is the newest such day over every distinct search the watches hold, leaving out
+  each search of a paused line**, so a paused line never looks stopped. Attempts are not counted.
+- **`checksStopped` is true when `lastCheckDay` is before yesterday, by the API's UTC day** (the
+  mock's "more than a day old"). A missed run is said from 00:00 UTC the next day. **No check at all
+  is not stopped**, with `lastCheckDay` `null`: a new instance, every line paused, or no watches.
+- **It is read as `/admin/lines` reads**: the settings, the watches' one `Query`, and each unpaused
+  search's latest check, with no scan, no new item and no write; the searches' reads are made
+  concurrently, within the request's deadline. Unreadable settings are a 500, as on the admin routes.
+- **Both `GET /watches` and `GET /sailings?watch={id}` answer `lastCheckDay` and `checksStopped`**,
+  their other keys unchanged, since home and every watch say it first. **They tell a user nothing
+  of another user's watches but that date and that flag**, and a test holds it.
+- **Per sailing, `changeDays`** (the UTC days of its changes in the last 7 UTC days, newest first,
+  from the search's `CHANGE#` items: new, changed and removed) **and `lastChangeDay`** (its newest
+  change's day, or `null`), the latter MAY be read from the listing where a test shows the two
+  sources agree; **per search, `lastReadDay`**, as `/admin/searches` decides it.
