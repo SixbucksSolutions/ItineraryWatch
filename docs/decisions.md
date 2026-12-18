@@ -5331,3 +5331,31 @@ the condition for reading `lastChangeDay` from the listing. Terry MAY overrule i
   item a search has on every page load (what D249 avoided), or changing `compare` in this story.
 - **`compare` dropping a committed `lastChange` is a history bug of its own**, card #135 in
   Backlog for later; which epic takes it is Terry's call.
+
+## D252: How the API lets an admin act as another user
+
+**The architect, 2026-12-17**, on E0.12-T02-S05's four questions (card #128), asked before
+building, and on the calls its implementer proposed. Each is accepted; Terry MAY overrule any of
+them.
+
+- **`USERS`, `USER#<uuid>` is put by a new `AccountStore::list_user`**, one unconditioned `PutItem`
+  holding the user's id only, as `ADMINS` holds, called last on every `POST /login`; the next login
+  puts right one cut off before it. **It is read by a new `users()`**, one consistent `Query` on
+  `pk = USERS`. No IAM change: the API's role already holds both actions on the table.
+- **`GET /admin/users` answers `{"users": [{"id", "email"}]}`**, the users who are not admins, sorted
+  by address and then id, `private, no-store`, each user's item read concurrently, at most 8 at
+  once (D247). A listed user whose item is missing, or who is an admin, is left out; an unreadable
+  item is a 500.
+- **One check of `X-Act-As` in `Api::respond`**, after routing, the 405 and the preflight: the caller
+  MUST hold the admin claim and a user item of their own, and the value MUST be one UUIDv4, of a
+  user whose own item exists and is not an admin. **Anything else is the one 404**, a missing or
+  refused token with the header included, byte for byte the same as an unknown path's. A doubled
+  header, which API Gateway joins with a comma, is malformed.
+- **While acting, every route answers as the acted user, and the admin routes, `GET /admin/users`
+  among them, and `POST /login` are the one 404**, with nothing written. Every request with the
+  header that passes the check adds the admin's id and the acted user's id to its log line, and
+  nothing else of either.
+- **A leftover user item from a lost race (D108) MAY be acted as by an admin who types its id**: it
+  is never in `USERS`, so nothing offers it.
+- **CORS allows the header** through `API_CORS_HEADERS` in `infra/itinerarywatch_infra/api.py`, API
+  Gateway's CORS configuration and not IAM.
