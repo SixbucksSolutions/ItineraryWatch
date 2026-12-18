@@ -5601,6 +5601,9 @@ Terry MAY overrule any of them.
 - **The back link is "Your watches"**, to home, in T03. A failed page is the one every T03 page uses
   (D260).
 - **A loading state's height is given in `svh`** on every page, the steadiest unit on a phone.
+- **A port that loses one of its times shows the time it keeps**, such as "Departs 5:00pm", rather
+  than the mock's "No times given", which is kept for a port that has lost both: the mock's words
+  were untrue.
 
 ## D266: One request carries a watch's changes
 
