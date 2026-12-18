@@ -270,33 +270,21 @@ footer,
   padding-inline: var(--gutter);
 }
 
-/* The header holds its signed-in height from the start (D262): on a phone, the wordmark's row and
-   the links' row under it; from 48rem, one row. The links then arrive without moving a page drawn
-   at once, and a signed-out header keeps the same height, so nothing moves when it is known. */
 .site {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0 2rem;
-  min-height: calc(0.75rem + var(--control) + var(--target));
   padding-top: 0.75rem;
   view-transition-name: site;
 }
 
-@container page (min-width: 48rem) {
-  .site {
-    min-height: calc(0.75rem + var(--control));
-  }
-}
-
-/* The wordmark is as tall as "Sign out", a control, so that the header's row keeps its height
-   when the links arrive beside it (D260). */
 .brand {
   display: inline-flex;
   align-items: center;
   gap: 0.625rem;
-  min-height: var(--control);
+  min-height: var(--target);
   color: var(--ink);
   font-size: 1.375rem;
   font-weight: 720;
@@ -315,13 +303,27 @@ footer,
   color: var(--link);
 }
 
-.site nav {
+/* The header's links, over the space it holds for an admin's from the start (D262): the two share
+   one cell, so the header is as tall as the taller, whoever is signed in, and from the start. */
+.site .links {
+  display: grid;
+}
+
+.links > * {
+  grid-area: 1 / 1;
+}
+
+.site .reserve {
+  visibility: hidden;
+}
+
+.site :is(nav, .reserve) {
   display: flex;
   flex-wrap: wrap;
   gap: 0 1.5rem;
 }
 
-.site nav a {
+.site :is(nav, .reserve) a {
   display: inline-flex;
   align-items: center;
   min-height: var(--target);
@@ -329,7 +331,7 @@ footer,
   text-underline-offset: 0.35em;
 }
 
-.site nav a[aria-current] {
+.site :is(nav, .reserve) a[aria-current] {
   color: var(--ink);
   font-weight: 680;
   text-decoration-thickness: 4px;
@@ -662,6 +664,13 @@ details > .inside {
   animation: appear 1ms step-end 250ms both;
 }
 
+/* A page's loading state holds the first screen's height (D260), so that nothing below it moves
+   when the page arrives: one rule for every page, whose loading state is main's child `.waiting`
+   or `.loading` (E0.12-T03-S01, E0.12-T03-S04). */
+.app > main:has(> .waiting, > .loading) {
+  min-height: 100dvh;
+}
+
 @keyframes appear {
   from {
     opacity: 0;
@@ -738,11 +747,11 @@ details > .inside {
   }
 
   .site {
-    min-height: calc(1.5rem + var(--control));
     padding-top: 1.5rem;
   }
 
-  .site nav {
+  .site :is(nav, .reserve) {
+    justify-content: flex-end;
     gap: 2.25rem;
   }
 
@@ -847,10 +856,6 @@ details > .inside {
   display: none;
 }
 
-.head .lead {
-  line-height: 1.5;
-}
-
 .head .button {
   justify-self: start;
   margin-top: 0.5rem;
@@ -863,7 +868,7 @@ details > .inside {
 
 /* "Not found"'s way back: its space is held until the session gives its words (D262), the
    button's own height and its margin. */
-.head .back {
+.head .way-back {
   min-height: calc(var(--control) + 0.5rem);
 }
 
@@ -1063,11 +1068,6 @@ details > .inside {
 }
 
 /* Loading: shapes the size of what is coming, shown only after 250ms (.waiting). */
-/* The loading state holds the first screen's height (D260), so that nothing below it moves. */
-main .waiting {
-  min-height: 100dvh;
-}
-
 .bones {
   display: grid;
   gap: 0.875rem;

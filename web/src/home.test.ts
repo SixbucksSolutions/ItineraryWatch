@@ -4,19 +4,8 @@ import { type Fetch, WORDS } from "./api.ts";
 import type { ClerkLike } from "./auth.ts";
 import { SWITCH_FAILED } from "./context.ts";
 import { FakeClerk } from "./fake-clerk.ts";
-import {
-  answerOf,
-  countOf,
-  HEADING,
-  headingOf,
-  Home,
-  type HomeView,
-  newsOf,
-  newsWords,
-  rowOf,
-  UNKNOWN,
-  watchHref,
-} from "./home.ts";
+import { HEADING, headingOf, Home, type HomeView, UNKNOWN } from "./home.ts";
+import { answerOf, countOf, newsOf, newsWords, rowOf, watchHref } from "./home-rows.ts";
 import { UNAVAILABLE } from "./session.ts";
 import { APP_ORIGIN, FakeFetch, fakeContext, ignore, userJson } from "./testing.ts";
 import type { ListedSailing, SearchSailings } from "./watch-api.ts";
@@ -311,7 +300,7 @@ describe("Home", () => {
   it("keeps the heading, and says the failure under it, when the list could not be read", async () => {
     const views = await started(new FakeClerk(true), new FakeFetch(LOGIN, "offline").fetch);
     expect(views).toEqual([{ kind: "loading" }, { kind: "failed", error: WORDS.network }]);
-    expect(views.map(headingOf)).toEqual([HEADING, HEADING]);
+    expect(views.map((view) => headingOf(view))).toEqual([HEADING, HEADING]);
   });
 
   it("says the page could not be loaded when the login failed, offering no sign-in", async () => {

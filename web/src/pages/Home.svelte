@@ -5,7 +5,8 @@
   import { untrack } from "svelte";
 
   import type { Context } from "../context.ts";
-  import { headingOf, Home, type HomeView, newsWords, UNKNOWN } from "../home.ts";
+  import { headingOf, Home, type HomeView, UNKNOWN } from "../home.ts";
+  import { newsWords } from "../home-rows.ts";
   import Icon from "../Icon.svelte";
 
   // The context is the page load's, and never changes, so its first value is the one kept.

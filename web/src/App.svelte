@@ -4,7 +4,14 @@
   // (D120 11): the page is chosen by router.ts, in main.ts, and the header's state is context.ts's.
   import { type Component, untrack } from "svelte";
 
-  import { type Context, Header, HEADER_LOADING, type HeaderView } from "./context.ts";
+  import {
+    type Context,
+    Header,
+    HEADER_LOADING,
+    type HeaderView,
+    type NavLink,
+    reservedLinks,
+  } from "./context.ts";
   import Icon from "./Icon.svelte";
   import type { PageProps } from "./pages.ts";
 
@@ -22,18 +29,27 @@
   void header.start();
 </script>
 
+{#snippet items(links: readonly NavLink[], signOut: () => void)}
+  {#each links as link (link.href)}
+    <a href={link.href} aria-current={link.current}>{link.text}</a>
+  {/each}
+  <button type="button" class="signout" onclick={signOut}>Sign out</button>
+{/snippet}
+
 <div class="app" class:unknown={waits && !view.known}>
   <a class="skip" href="#main">Skip to the content</a>
   <header class="site">
     <a class="brand" href="/"><Icon name="brand" />Itinerary<wbr />Watch</a>
-    {#if view.signedIn}
-      <nav aria-label="Pages">
-        {#each view.links as link (link.href)}
-          <a href={link.href} aria-current={link.current}>{link.text}</a>
-        {/each}
-        <button type="button" class="signout" onclick={header.signOut}>Sign out</button>
-      </nav>
-    {/if}
+    <!-- The header holds the space of an admin's links from the start, drawn but not seen, under
+         the links themselves (D262): its height never changes, so nothing below it moves. -->
+    <div class="links">
+      <div class="reserve" aria-hidden="true" inert>
+        {@render items(reservedLinks(context.pathname), () => undefined)}
+      </div>
+      {#if view.signedIn}
+        <nav aria-label="Pages">{@render items(view.links, header.signOut)}</nav>
+      {/if}
+    </div>
   </header>
   {#if view.error}
     <p role="alert">{view.error}</p>

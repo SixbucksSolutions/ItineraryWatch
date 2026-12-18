@@ -55,7 +55,7 @@ check](#the-look-check)).
 | `src/api.ts` | The API's client: a fresh token before each call, and every failure mapped to words |
 | `src/session.ts` | The page load's session: Clerk loaded, then `POST /login` when a user is signed in |
 | `src/context.ts` | What every page is given, the sign-in and sign-out every page offers, and the header's state and links |
-| `src/home.ts`, `src/settings.ts`, `src/not-found.ts` | The state of `/`, of `/settings` and of "Not found" |
+| `src/home.ts`, `src/home-rows.ts`, `src/settings.ts`, `src/not-found.ts` | The state of `/` and its rows, of `/settings` and of "Not found" |
 | `src/watch-api.ts` | The client's watch routes and `GET /sailings?watch={id}`, the supported lines and their names, and the readers that check each answer's shape |
 | `src/checks-facts.ts` | The readers of the checks' two facts, `lastCheckDay` and `checksStopped`, and of a day and a list of days, which `src/api.ts` and `src/watch-api.ts` use (E0.12-T02-S03, D247) |
 | `src/watch-form.ts`, `src/watch-page.ts` | The state of the watch's form, new or changed, and of a watch's page |
@@ -263,9 +263,12 @@ to the page shown marked `aria-current` (`src/context.ts`' `navLinks`), and "Sig
 which stays there until E0.12-T03-S04 moves it to Settings (D250), then the page, then the footer
 with the privacy policy's link. The header draws its links only once the session is known,
 so nothing in it is drawn twice. **The header holds its signed-in height from the start**
-(E0.12-T03-S01, D260, D262): on a phone the wordmark's row and the links' row under it, and from
-48rem one row, as tall as a control. So the links arrive without moving a page already drawn, and
-a signed-out header keeps the same height. **A page that does not depend on the session is drawn
+(E0.12-T03-S01, D260, D262): under its links, in the same cell, it draws an admin's links and
+"Sign out" from one snippet with them, `inert`, hidden and not seen (`.reserve`,
+`src/context.ts`' `reservedLinks`), so it is as tall as an admin's header at every width and text
+size, before the session is known, signed out and for any user. So the links arrive without moving
+a page already drawn. When E0.12-T03-S04 takes "Sign out" out of the header, it goes from the one
+snippet, and the reserve is then three links. **A page that does not depend on the session is drawn
 at once** (the privacy policy and "Not found"); **every other page waits**: until the session is
 known the shell lays out neither it nor the footer (`src/shell.ts`' `waitsForSession`,
 `src/context.ts`' `HeaderView.known`, the `.app.unknown` class).
@@ -274,16 +277,19 @@ known the shell lays out neither it nor the footer (`src/shell.ts`' `waitsForSes
 `.button` (outlined), `.button.main` (filled) and `.button.danger` (removal); `.link`, a link
 standing alone as a 48px target; `.panel` and `.panel.news`, which reach past the column by their
 own padding; a fold, `details` with its `summary`; `.tag`, `.tag.old` and `.tag.plain`, the marks;
-`.note`, `.note.good`, `.note.calm` and `.note.bad`, the messages; `.head`, `.part` and `.stack`,
-a page's layout; `.soft`, `.small`, `.lead`, `.figures` and `.hidden-text`. E0.12-T03-S01 added,
-in its own block of `app.css`: `.rows`, a list whose whole row is one link (`.over`), parted by
+`.note`, `.note.good`, `.note.calm` and `.note.bad`, the messages; `.head`, `.part` and `.stack`, a
+page's layout; `.soft`, `.small`, `.lead`, `.figures` and `.hidden-text`. E0.12-T03-S01 added, in
+its own block of `app.css`: `.rows`, a list whose whole row is one link (`.over`), parted by
 hairlines, with its `.name` and `.facts`, and `.rows.watches`; `.changes` and `.wasnow`, a change's
 Was and Now; `.times` and `.chunk`, labelled times that never break inside; `.wd`, a weekday with
 its date; `time`, a date; `.steps`, numbered steps; `.hero`; `.head.split` with `.tight`, a heading
 beside its button; `.note.stopped`, the checks-stopped message; and `.bones` and `.bone`, the
-loading shapes, in a `.waiting` element. **A page that waits for its session or its data MUST hold
-a `.pending` element meanwhile**: the footer is not drawn while it does, so that nothing drawn
-moves when the page arrives. `src/Icon.svelte` draws
+loading shapes, in a `.waiting` element. **A page that waits for its session or its data MUST hold a
+`.pending` element meanwhile**: the footer is not drawn while it does, so that nothing drawn moves
+when the page arrives. **A page's loading state, `main`'s child `.waiting` or `.loading`, holds the
+first screen's height by one shared rule**, `.app > main:has(> .waiting, > .loading)` (D260), which
+every page relies on and none repeats. **A page that says a check failed MUST mark that line
+`.failed-check`**: the look check's `nothing-changed` rule reads it there. `src/Icon.svelte` draws
 an icon of `src/icons.ts` in the text's color, hidden from a screen reader.
 
 **A page T03 has not rebuilt is drawn unstyled but sound**: its elements carry no class, so they
@@ -334,14 +340,20 @@ column's edges; the skip link shown when it has the focus; and no breach
 of the Content Security Policy and no error thrown. It measures at 390 pixels, 390 at 200% text,
 1280 and 2560. **A link inside a sentence of body text is exempt from the target's size alone**
 (D256, WCAG 2.5.5's exception), on every page by one rule and never by a page's flag: a link drawn
-inline, with another word of its block on one of its lines (`inSentence`). A link that stands
-alone, a button and a field are never exempt, and the `lone-link` fault shows that one under 48px
-is still found. **E0.12-T03-S01 ported the mock's `column-edges`, `date-whole`, `fill-padding`,
-`fill-reach`, `nothing-changed` and `type-scale` rules** (below). **The mock's rules for pieces
-that no page draws yet are not ported**: a button that nearly meets the column's edge; a `select`'s
-text cut off; a day's heading on one line; the first "Now" on a phone's first screen; and the
-acting bar. "Nothing changed" is doubted on a
-page that holds `.note.stopped`, or beside a `.failed-check` line in the same row's `.facts`.
+inline, with another word of its block on one of its lines (`inSentence`). A link that stands alone,
+a button and a field are never exempt, and the `lone-link` and `link-pair` faults show that one
+under 48px, or a pair with only a dot between them, is still found: a word of another link, a
+button, a label, a field, `.hidden-text` or what is `aria-hidden` or `inert` is not a sentence's
+word. **The `sentence-link` fault is the one that MUST pass**: a link inside a real sentence, under
+48px, which shows the exemption at work in the browser. "Not found" has the mock's one button back
+(D262), and a link inside one of its sentences would be held by the same rule. **E0.12-T03-S01
+ported the mock's `column-edges`, `date-whole`, `fill-padding`, `fill-reach`, `nothing-changed` and
+`type-scale` rules** (below), `column-edges` with a back link's arrow (`.back svg`) held to its ink,
+as the mock holds it. **The mock's rules for pieces that no page draws yet are not ported**: a
+button that nearly meets the column's edge; a `select`'s text cut off; a day's heading on one line;
+the first "Now" on a phone's first screen; and the acting bar. "Nothing changed" is doubted on a
+page that holds `.note.stopped`, or beside a line marked `.failed-check` in the same row's `.facts`,
+or anywhere on a page whose answer is not in rows.
 
 **It runs on the agentspace host only, never in CI** (the epic), from `web/`, after the build:
 
@@ -375,10 +387,10 @@ npm run look-check
   never by changing the policy's words (D250).
 - **`--plant <fault>` plants one fault of a kind in every page before it is measured** (contrast,
   size, body, link, control, covered, overflow, broken, capital, h1, edge, skip, csp, lone-link,
-  and, in the signed-in header, nav-link and nav-edge; `scripts/look-plant.ts`), `--page <path>`
-  checks one path, and `--session signed-in` or `--session signed-out` one session; a registered
-  rule's own faults are planted by their names too. **A pass MUST NOT be believed until each kind
-  has been seen to fail.**
+  link-pair, sentence-link, which MUST pass, and, in the signed-in header, nav-link and nav-edge;
+  `scripts/look-plant.ts`), `--page <path>` checks one path, and `--session signed-in` or `--session
+  signed-out` one session; a registered rule's own faults are planted by their names too. **A pass
+  MUST NOT be believed until each kind but `sentence-link` has been seen to fail.**
 - **It exits 1 on any finding, and 0 when there is none.**
 
 **T03 grows the check in modules of their own** (D257), so that stories running at once add their

@@ -9,6 +9,7 @@ import {
   type HeaderView,
   intlZone,
   navLinks,
+  reservedLinks,
   signIn,
   signOut,
   SWITCH_FAILED,
@@ -123,6 +124,15 @@ describe("Header", () => {
   it("offers signing out when the login failed, without Admin", async () => {
     const views = await shown(new FakeClerk(true), new FakeFetch({ status: 500 }).fetch);
     expect(views[0]).toEqual({ known: true, signedIn: true, links: USER_LINKS, error: null });
+  });
+
+  it("holds the space of an admin's links, the most a header holds (D262)", () => {
+    expect(reservedLinks("/settings")).toEqual(navLinks("/settings", true));
+    expect(reservedLinks("/").map(({ text }) => text)).toEqual([
+      "Your watches",
+      "Settings",
+      "Admin",
+    ]);
   });
 
   it("is not known until the session is, and then always is (D260)", async () => {

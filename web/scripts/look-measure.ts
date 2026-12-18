@@ -4,7 +4,8 @@
 // **Each function here MUST be self-contained**: Playwright sends its source alone to the page, so
 // it MUST NOT call anything outside itself, which is why each keeps its small helpers inside it.
 // The only import is a type. They measure and judge nothing: `look.ts`' `findings` holds every
-// rule, and is unit-tested.
+// rule, and is unit-tested. An `[inert]` subtree, the space the header holds for its links (D262),
+// is laid out but never seen, and is measured no more than `.hidden-text` is.
 import type { Measurement, Rgba, TargetSample, TextSample } from "./look.ts";
 
 /** Every run of text a person reads, and every line that starts with a small letter. */
@@ -36,7 +37,7 @@ export function measureTexts(): Pick<Measurement, "texts" | "small"> {
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
     const element = node.parentElement;
     const text = (node.textContent ?? "").trim();
-    const hidden = element?.closest("[hidden], .hidden-text, script") !== null;
+    const hidden = element?.closest("[hidden], .hidden-text, [inert], script") !== null;
     if (element !== null && text !== "" && element.getClientRects().length > 0 && !hidden) {
       const style = getComputedStyle(element);
       texts.push({
@@ -65,8 +66,11 @@ export function measureTargets(): Pick<Measurement, "targets"> {
     [0.97, 0.88],
   ] as const;
   // A link inside a sentence (D256): drawn inline, and another word of its block, outside it,
-  // stands on one of its lines. Punctuation alone beside a link that stands alone is not a word.
-  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types, unicorn/consistent-function-scoping -- The DOM's own type; self-contained, as above.
+  // stands on one of its lines. Punctuation alone beside a link that stands alone is not a word,
+  // and nor is a word of another target or of what is not seen: a pair of links is not a sentence.
+  const notWords =
+    'a, button, summary, label, select, textarea, .hidden-text, [aria-hidden="true"], [inert]';
+  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The DOM's own type.
   const inSentence = (element: HTMLElement): boolean => {
     if (!element.matches("a:not(.button)") || getComputedStyle(element).display !== "inline") {
       return false;
@@ -82,7 +86,8 @@ export function measureTargets(): Pick<Measurement, "targets"> {
     const words = document.createTreeWalker(block ?? element, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
     for (let node = words.nextNode(); node !== null; node = words.nextNode()) {
-      if (!element.contains(node) && /[\p{L}\p{N}]/u.test(node.textContent ?? "")) {
+      const counted = node.parentElement?.closest(notWords) === null;
+      if (counted && /[\p{L}\p{N}]/u.test(node.textContent ?? "")) {
         range.selectNodeContents(node);
         for (const box of range.getClientRects()) {
           if (
@@ -108,7 +113,7 @@ export function measureTargets(): Pick<Measurement, "targets"> {
       ? (element.closest("label") ?? element)
       : element;
     const box = target.getBoundingClientRect();
-    if (box.width > 0 && target.closest("[hidden], .hidden-text") === null) {
+    if (box.width > 0 && target.closest("[hidden], .hidden-text, [inert]") === null) {
       target.scrollIntoView({ block: "center" });
       const at = target.getBoundingClientRect();
       // What a finger lands on, in the middle and near each end, MUST be the target itself.
@@ -142,7 +147,7 @@ export function measureTargets(): Pick<Measurement, "targets"> {
 /** Words broken across lines: a range over each word, drawn on more than one line. */
 export function measureBroken(): Pick<Measurement, "broken"> {
   const main = document.querySelector("main");
-  const skipped = "[hidden], .hidden-text, textarea, select, .address, script";
+  const skipped = "[hidden], .hidden-text, [inert], textarea, select, .address, script";
   const broken: { word: string; inMain: boolean }[] = [];
   const range = document.createRange();
   const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -169,7 +174,7 @@ export function measureBroken(): Pick<Measurement, "broken"> {
 /** The page's scale, its overflow, its headings and the shell's edges. */
 export function measureLayout(): Omit<Measurement, "texts" | "small" | "targets" | "broken"> {
   const main = document.querySelector("main");
-  const hiddenBy = "[hidden], .hidden-text";
+  const hiddenBy = "[hidden], .hidden-text, [inert]";
   // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The DOM's own type.
   const shown = (element: Element | null): element is Element =>
     element !== null && element.getClientRects().length > 0 && element.closest(hiddenBy) === null;

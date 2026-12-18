@@ -87,6 +87,15 @@ export function navLinks(pathname: string, admin: boolean): readonly NavLink[] {
   return admin ? [...links, link("/admin", "Admin")] : links;
 }
 
+/**
+ * The links whose space the header holds from the start, drawn but not seen (D262): an admin's, the
+ * most a header holds. So the header's height is the signed-in one before the session is known, at
+ * every width and text size, and stays so for anyone signed out or not an admin: nothing moves.
+ */
+export function reservedLinks(pathname: string): readonly NavLink[] {
+  return navLinks(pathname, true);
+}
+
 /** The header's state: its links, whether to offer signing out, and the last failure, in words. */
 export interface HeaderView {
   /**

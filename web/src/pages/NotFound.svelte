@@ -21,7 +21,7 @@
   <p class="lead">The address may be mistyped, or the page may be gone.</p>
   <!-- The way back's words depend on the session, so its space is held until the session is
        known (D262), and the page is drawn at once. -->
-  <div class="back">
+  <div class="way-back">
     {#if view.kind === "known"}
       <a class="button main" href="/">{view.back}</a>
     {/if}
