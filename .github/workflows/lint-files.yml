@@ -88,14 +88,26 @@ jobs:
           actionlint -color -shellcheck "$shellcheck_path" "${workflows[@]}"
 
       # Every tracked file with a .sh or .bash extension, and every tracked file whose first line is
-      # a shell shebang, wherever it lives. scripts/*.ps1 is PowerShell, which shellcheck cannot
-      # read, so it has no linter here. The shellcheck rules are its defaults.
+      # a shell shebang, wherever it lives. Only the first line is read, so a document that shows a
+      # script in a code block is not taken for one. scripts/*.ps1 is PowerShell, which shellcheck
+      # cannot read, so it has no linter here. The shellcheck rules are its defaults.
       - name: Lint the shell scripts
         run: |
           set -euo pipefail
+          git ls-files -z > "$RUNNER_TEMP/tracked-files.list"
+          shebang='^#!.*[/ ](ba|da|k|z|)sh( |$)'
           {
             git ls-files -z -- '*.sh' '*.bash'
-            git ls-files -z | xargs -0 --no-run-if-empty grep -IlZE '^#!.*[/ ](ba|da|k|z|)sh( |$)' --
+            while IFS= read -r -d '' file; do
+              first_line=""
+              if [ -f "$file" ]; then
+                IFS= read -r first_line < "$file" || true
+              fi
+              first_line="${first_line%$'\r'}"
+              if [[ $first_line =~ $shebang ]]; then
+                printf '%s\0' "$file"
+              fi
+            done < "$RUNNER_TEMP/tracked-files.list"
           } | sort -zu > "$RUNNER_TEMP/shell-scripts.list"
           mapfile -d '' scripts < "$RUNNER_TEMP/shell-scripts.list"
           if [ "${#scripts[@]}" -eq 0 ]; then

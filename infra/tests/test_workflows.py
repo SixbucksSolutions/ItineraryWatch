@@ -551,6 +551,45 @@ def test_the_lint_files_workflow_lints_every_tracked_workflow_and_shell_script()
     text = _lint_files_text()
     assert "git ls-files -z -- '.github/workflows/*.yml' '.github/workflows/*.yaml'" in text
     assert "git ls-files -z -- '*.sh' '*.bash'" in text
-    assert "grep -IlZE '^#!" in text
+    assert 'git ls-files -z > "$RUNNER_TEMP/tracked-files.list"' in text
+    assert 'IFS= read -r first_line < "$file" || true' in text
     assert text.count("-eq 0 ]") == len(("workflows", "scripts")), "An empty list fails its step"
-    assert 'actionlint -color -shellcheck "$shellcheck_path"' in text
+    assert 'actionlint -color -shellcheck "$shellcheck_path" "${workflows[@]}"\n' in text
+    assert '          shellcheck "${scripts[@]}"\n' in text
+
+
+def test_the_lint_files_workflow_takes_a_shell_shebang_on_the_first_line_and_no_other() -> None:
+    """The step's own pattern, from the workflow, against first lines it MUST and MUST NOT take.
+
+    It sees only a file's first line, so a Markdown code block that shows a script is not taken.
+    """
+    found = re.search(r"^          shebang='([^']+)'$", _lint_files_text(), re.MULTILINE)
+    assert found, "The shell step names its shebang pattern"
+    shebang = re.compile(found.group(1))
+    for line in (
+        "#!/bin/sh",
+        "#!/bin/bash",
+        "#!/usr/bin/env bash",
+        "#! /bin/bash -eu",
+        "#!/usr/bin/env -S bash -e",
+        "#!/bin/dash",
+    ):
+        assert shebang.search(line), line
+    for line in ("#!/usr/bin/env python3", "#![deny(warnings)]", "#!/usr/bin/fish", "# sh", ""):
+        assert not shebang.search(line), line
+
+
+def test_the_lint_files_workflow_fails_on_any_finding() -> None:
+    """Every step stops at its first failure, and no linter's failure is let pass unseen.
+
+    Each linter is also proved able to find a fault before its pass is believed.
+    """
+    text = _lint_files_text()
+    steps = ("install", "prove", "lint the workflows", "lint the shell scripts")
+    runs = text.count("        run: |\n")
+    assert runs == len(steps)
+    assert text.count("        run: |\n          set -euo pipefail\n") == runs
+    for forbidden in ("continue-on-error", "set +e", '"${scripts[@]}" |', '"${workflows[@]}" |'):
+        assert forbidden not in text, forbidden
+    assert "- name: Prove the linters find a known fault\n" in text
+    assert 'if [ "$shellcheck_path" != "$RUNNER_TEMP/lint-tools/bin/shellcheck" ]; then' in text

@@ -16,8 +16,9 @@ every pull request and every push to `main`.** It differs from the saved job in 
   the release itself: actionlint's from its `checksums.txt` asset, and shellcheck's from the
   SHA-256 that GitHub shows for the asset, since its release has no checksum file.
 - **Its lists come from `git ls-files`**: every tracked workflow, and every tracked shell script by
-  its `.sh` or `.bash` extension or its shell shebang, so a new one is linted with no change to the
-  job. A step MUST fail when its list is empty.
+  its `.sh` or `.bash` extension or by a shell shebang on its first line, so a new one is linted
+  with no change to the job. Only the first line is read, so that a document showing a script is
+  not taken for one. A step MUST fail when its list is empty.
 - **A step proves each linter finds a known fault** before the real runs, so that a linter that
   passes everything cannot read as a clean repository.
 - **Its Markdown step stays out**, since `markdown.yml` lints Markdown (D69).
