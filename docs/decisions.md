@@ -5481,3 +5481,136 @@ overrule it.
   by T04 or the architect: the ways down change the API, which T03 does not.
 - **E0.12-T03-S01 ports the mock's checks of content on the column's edges** into `look.ts`, as its
   own rule with its planted fault and test.
+
+## D260: Settings, Admin and the privacy page, and loading on every page
+
+**The architect, 2026-12-18**, on E0.12-T03-S04's calls (card #132), some built before asking.
+Terry MAY overrule any of them.
+
+- **The privacy page keeps "sign-in" whole** with markup around its six occurrences; its text is
+  identical, character for character. Admin reads `GET /watches` beside its own reads, at once, for
+  whether checks have stopped, and **a failed `GET /watches` drops only that tag**. Settings
+  follows the mock's two choices of time zone. The privacy page signed out has no link home, since
+  its words would depend on the session. A failed page is the mock's.
+- **Four sentences the mock does not hold are accepted**: "You were not signed out", "No search was
+  checked.", "That was not saved" followed by the API's words, and a "Sign in" button where the
+  sign-in has ended.
+- **On every page, a loading state's words are for screen readers only**, visually hidden with
+  `role="status"`, and only its shapes are drawn: the epic's "nothing drawn is replaced by other
+  words" wins over the mock's visible status line.
+- **Each page's loading state MUST hold the height of the first screen it is replaced by**, aiming
+  at CLS 0. **The shell's own shift**, seen on "Not found" at 390 pixels, **is E0.12-T03-S01's to
+  find and fix**, since every story's numbers carry it.
+- **A page whose heading does not depend on the session draws it at once and keeps it in every
+  state**, such as "Settings" or "Make a new watch": signed out and a failed page put their words
+  under it as its lead, so that the heading is never replaced.
+
+## D261: T03's cap rises to 7 hours
+
+**Terry, 2026-12-18 at about 12:15pm EST: "yes"**, to the architect's proposal to raise T03's cap.
+
+- **`v0.12-T03`'s cap is 7 hours**, from D107's 4.5, and **`v0.12`'s is 19**, from 16.5.
+- **Why**: at 2.5 hours, no T03 story had merged and three were still in their first build. The
+  architect estimated 6 to 6.5 hours, for three reasons: design calls the mock and the epic left
+  open (D257 to D260), the one lock that makes the stories' measurements wait their turn on a
+  4-core host (D257), and pages larger than the plan's budget, each with every state the mock shows.
+- **The turn's lease, to 9:34pm EST, is unchanged.**
+
+## D262: The shell waits only where the page does
+
+**The architect, 2026-12-18**, on E0.12-T03-S01's calls (card #129). Terry MAY overrule them.
+
+- **The shell's shift came from the session arriving**: the header gained its links, a second row
+  on a phone, and pushed the page down. **The header MUST hold its signed-in height before the
+  session is known**, and a page that does not depend on the session, such as the privacy policy
+  or "Not found", is drawn at once. If that cannot reach CLS 0 in the time S01 has, the shell MAY
+  hide the page and footer until the session is known, as S01 built it, with its cost to those
+  pages' LCP stated, for E0.12-T04-S01 to take up.
+- **`measure.ts` measures what is drawn**: it skips text hidden for screen readers alone (D260), as
+  `look-check` does.
+- **"Not found" has the mock's one button back**, "Go to your watches" signed in and "Go to the home
+  page" otherwise. D256's rule for a link inside a sentence is in `look.ts` all the same.
+- **Home says "in the last 7 days"**, since a sailing's change days count back from today (D251),
+  and **says no "It will try again tomorrow." when checks have stopped**, since that is not true
+  then.
+- **Each story measures once, at its end**, since the measuring lock (D257) makes runs wait.
+- **A page waits at most 10 seconds for the session**, then is drawn as when Clerk is unavailable,
+  so that a Clerk that never answers cannot hide a page and its footer for good.
+- **Beside a failed search, the other search is "checked on `<day>`, with no changes" only when it had
+  none that day**; otherwise the last words are left out, since they would be untrue.
+
+## D263: A watch's page, its "Saved" note, and a warm load over the target
+
+**The architect, 2026-12-18**, on E0.12-T03-S02's points (card #130). Terry MAY overrule them.
+
+- **A watch's page misses the warm target**: about 1.13 seconds against 1.0, and 2.04 cold, from
+  D259's second round of reads, about 12 histories, each with its preflight. **Whether that is the
+  live site's number depends on whether Chrome caches an answer the measuring tool fulfils**
+  (D253), though the fakes send the real route's `max-age` and the preflight's one-day
+  `access-control-max-age`. **S02's review MUST count the warm load's requests and say which it
+  is**, and the record states it. D259's single drawing stays; a real miss goes to Terry, since the
+  ways down change the API.
+- **S02's review settled it: the miss is real.** The recorded warm sample is a watch's page reached
+  from home, its first visit in the context, so no history was cached for the live site either; it
+  sent 12 history `GET`s and 12 preflights, since a preflight is cached per URL. **D259's second
+  stage costs two round trips on a watch's first visit**, not one. The tool's lack of a cache for
+  what it fulfils makes only a second visit, and the warm sailing sample, worse than they are live.
+- **"Your changes are saved." is shown once** on a watch's page after its form saves, by a one-shot
+  flag in `sessionStorage` keyed by the watch, ignored if it does not parse and cleared once shown.
+- **The words S02 added are accepted**: the hidden status words, "Sign in to make a watch." and
+  "Sign in to change this watch." under the kept heading (D260), the error for a title holding a
+  control character, the news heading kept while checks have stopped, and a signed-out or failed
+  watch page's heading in place of its title, which is never known then.
+
+## D264: Acting as another user, in the web app
+
+**The architect, 2026-12-18**, on E0.12-T03-S05's calls (card #133). Terry MAY overrule them.
+
+- **When a 404 ends acting, the next page drawn says so once**, from a one-shot flag in
+  `sessionStorage`: "You are no longer acting as `<address>`. ItineraryWatch could not find them as
+  someone you can act as." The words cover the person being removed and their being made an admin.
+- **While acting, the session reads `GET /users/{acted}` at once with `POST /login`**, so acting
+  adds no round trip. A login that is not an admin's, or an acted read that answers 404, ends
+  acting, and the admin gets their own session. Any other failure of that read keeps acting and
+  draws the failed page, whose "Try again" retries it. A visit whose Clerk session has gone ends
+  acting, as signing out does (D238).
+- **The bar is drawn at once from `sessionStorage`**, so it never moves the page, and is removed if
+  the session ends acting; its Stop is the epic's 56px control.
+- **`look-check` gives an acting page its state** before it loads, through the Chrome DevTools
+  Protocol, on the app's own origin only, for tests alone. The measuring tool's `/admin` lists
+  nobody to act as; the acting checks use their own made-up people.
+- **A page MUST NOT act for anyone but the person it was drawn for**, found in S05's review: a page
+  the browser restores from its back-forward cache reloads, and the API client holds the acting
+  state the page was drawn with, sends nothing and reloads the page if `sessionStorage` no longer
+  matches it. Otherwise Back after Stop could make a watch in the admin's own account from a form
+  drawn for the acted user.
+- **A failed `GET /admin/users` keeps Admin's "Act as someone else" heading**, with the note "The
+  list of people could not be loaded." and "Try again".
+
+## D265: A sailing's page
+
+**The architect, 2026-12-18**, on E0.12-T03-S03's calls (card #131). Terry MAY overrule them.
+
+- **Left out, since the API does not say them**: "New on" a day, which `GET /sailings/{id}` cannot
+  tell from a search's first check; and a failed check or stopped checks, which this route does not
+  give and would cost a round trip.
+- **"Listed when it was last checked, on" a day is shown** whenever the newest read is before today,
+  as the mock does, though that is every morning before the day's check: it is true.
+- **A sailing no longer listed and also changed shows "No longer listed" first**, as the bigger news.
+  The check that the first "Now" is on a phone's first screen then checks that part instead.
+- **The back link is "Your watches"**, to home, in T03. A failed page is the one every T03 page uses
+  (D260).
+- **A loading state's height is given in `svh`** on every page, the steadiest unit on a phone.
+
+## D266: One request carries a watch's changes
+
+**Terry, 2026-12-18: "I like your recommendation -- reduce round trips"**, on D263's finding that a
+watch's page, reached from home, misses the warm target, since each changed sailing's history costs
+a preflight and a `GET`.
+
+- **`GET /sailings?watch=` gains, for each sailing changed in the last 7 days, what it was and what
+  it is now**, enough for the watch's "What changed" in words, so that **the watch's page reads no
+  history** and loses D259's second round trip.
+- **It is built in T04**, as an API change and the web app's use of it, measured against the
+  targets. E0.12-T03-S02 ships as D259 built it until then. The architect writes it into T04's brief
+  and the epic, and says its cost in reads.
