@@ -5570,3 +5570,10 @@ Terry MAY overrule any of them.
 - **`look-check` gives an acting page its state** before it loads, through the Chrome DevTools
   Protocol, on the app's own origin only, for tests alone. The measuring tool's `/admin` lists
   nobody to act as; the acting checks use their own made-up people.
+- **A page MUST NOT act for anyone but the person it was drawn for**, found in S05's review: a page
+  the browser restores from its back-forward cache reloads, and the API client holds the acting
+  state the page was drawn with, sends nothing and reloads the page if `sessionStorage` no longer
+  matches it. Otherwise Back after Stop could make a watch in the admin's own account from a form
+  drawn for the acted user.
+- **A failed `GET /admin/users` keeps Admin's "Act as someone else" heading**, with the note "The
+  list of people could not be loaded." and "Try again".
