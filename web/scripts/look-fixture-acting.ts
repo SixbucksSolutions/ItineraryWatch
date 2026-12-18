@@ -5,7 +5,7 @@
 //   (`crates/README.md`, `api-lambda`; `src/admin-api.ts`' `adminUsersOf`).
 // - **A call with `X-Act-As` naming one of them is answered as that person**, as the API does
 //   (D252): `GET /users/{id}` with their user, never an admin; `GET /sailings/{id}?user={id}`
-//   with the world's sailing; for Arnold, who has no watches, `GET /watches` with none; and every
+//   with each of the world's sailings; for Arnold, who has no watches, `GET /watches` with none; and every
 //   other call by the world. **The admin routes and `POST /login` with the header are the one 404**,
 //   as the API answers them, and so is a header naming anyone else.
 // - **`LOST`'s people are read at the login, and every later call for them is the one 404**
@@ -13,8 +13,14 @@
 // - **It answers only the paths and ids it makes up, and the world's ids it reads** (`measure-world.ts`,
 //   which it MUST NOT change), with `example.com` addresses alone.
 import { ARNOLD, HAROLD, LOST, PEOPLE, type Person } from "./look-acting.ts";
-import { type FakeAnswer, type FakeRequest, type Fixture, json } from "./measure-fakes.ts";
-import { CHECKS_FACTS, SAILING_ID, sailingHistory } from "./measure-world.ts";
+import {
+  apiAnswer,
+  type FakeAnswer,
+  type FakeRequest,
+  type Fixture,
+  json,
+} from "./measure-fakes.ts";
+import { CHECKS_FACTS, USER_ID } from "./measure-world.ts";
 
 /** The API's one 404 (D113): `{"error", "message"}` (`crates/README.md`). */
 const NOT_FOUND = { error: "not_found", message: "Not found." } as const;
@@ -41,8 +47,10 @@ function actingAnswer(
   if (pathname === `/users/${person.id}`) {
     return json(200, userOf(person), headers);
   }
-  if (pathname === `/sailings/${SAILING_ID}` && query["user"] === person.id) {
-    return json(200, sailingHistory(), { ...headers, "cache-control": "private, max-age=3600" });
+  if (pathname.startsWith("/sailings/") && query["user"] === person.id) {
+    // Every sailing's history the world holds, as the world's user's (D259): a watch's page reads
+    // the history of each of its sailings changed in the last 7 days.
+    return apiAnswer({ ...request, query: { ...query, user: USER_ID } });
   }
   if (pathname === "/watches" && person === ARNOLD) {
     return json(200, { watches: [], ...CHECKS_FACTS }, headers);

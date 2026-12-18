@@ -19,7 +19,7 @@ import {
 } from "./look-acting.ts";
 import { fixture } from "./look-fixture-acting.ts";
 import { apiAnswer, type FakeAnswer, type FakeRequest } from "./measure-fakes.ts";
-import { SAILING_ID, WATCH_ID } from "./measure-world.ts";
+import { SAILING_ID, sailingId, WATCH_ID } from "./measure-world.ts";
 
 const HEADERS = { "cache-control": "private, no-store" };
 const BEARER = { authorization: "Bearer made-up", origin: "http://127.0.0.1:41000" };
@@ -62,6 +62,12 @@ describe("the acting fixture, read by the app's own readers", () => {
       HEADERS,
     );
     expect(sailingOfId(SAILING_ID)(body(sailing))).toBeDefined();
+    const listed = sailingId("norwegian", 1);
+    const other = fixture(
+      request("GET", `/sailings/${listed}`, HAROLD.id, { user: HAROLD.id }),
+      HEADERS,
+    );
+    expect(sailingOfId(listed)(body(other))).toBeDefined();
     const watches = watchesOf(body(fixture(request("GET", "/watches", ARNOLD.id), HEADERS)));
     expect(watches?.watches).toStrictEqual([]);
   });
