@@ -6,6 +6,7 @@ import {
   adminSearchesOf,
   adminSearchOf,
   adminSettingsOf,
+  adminUsersOf,
 } from "./admin-api.ts";
 import {
   CELEBRITY_LINE,
@@ -238,5 +239,23 @@ describe("adminLineOf", () => {
       day: "2029-03-07",
       lines: [],
     });
+  });
+});
+
+describe("adminUsersOf", () => {
+  const HAROLD = { id: "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f", email: "harold@example.com" };
+
+  it("reads the people to act as, keeping only their ids and addresses", () => {
+    expect(adminUsersOf({ users: [{ ...HAROLD, admin: false }] })).toStrictEqual([HAROLD]);
+    expect(adminUsersOf({ users: [] })).toStrictEqual([]);
+  });
+
+  it.each([
+    ["no list", {}],
+    ["an id that is not a UUIDv4", { users: [{ ...HAROLD, id: "harold" }] }],
+    ["an empty address", { users: [{ ...HAROLD, email: "" }] }],
+    ["an address that is not text", { users: [{ ...HAROLD, email: 1 }] }],
+  ])("refuses an answer with %s, whole", (_name: string, value: unknown) => {
+    expect(adminUsersOf(value)).toBeUndefined();
   });
 });
