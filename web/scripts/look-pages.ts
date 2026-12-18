@@ -7,8 +7,8 @@
 // running at once do not touch the same lines.
 import type { PageSpec } from "./look.ts";
 
-/** The header's navigation for a signed-in admin (D250: "Sign out" stays until T03-S04). */
-export const ADMIN_NAV: readonly string[] = ["Your watches", "Settings", "Admin", "Sign out"];
+/** The header's navigation for a signed-in admin: three links, and no "Sign out" (D250). */
+export const ADMIN_NAV: readonly string[] = ["Your watches", "Settings", "Admin"];
 
 /** A page drawn signed out. */
 const out = (path: string, rebuilt = false): PageSpec => ({
@@ -48,9 +48,12 @@ export const PAGES: readonly PageSpec[] = [
   admin("/sailings/9c4a5f6e-7d81-4293-b4a5-c6d7e8f9a0b1", true),
 
   // E0.12-T03-S04: Settings, the privacy page and Admin.
-  out("/privacy"),
-  out("/settings"),
-  out("/admin"),
+  out("/privacy", true),
+  out("/settings", true),
+  out("/admin", true),
+  admin("/privacy", true),
+  admin("/settings", true),
+  admin("/admin", true),
 
   // E0.12-T03-S05: acting as another user.
 ];

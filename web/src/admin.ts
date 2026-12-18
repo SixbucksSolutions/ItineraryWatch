@@ -8,92 +8,117 @@
 //   route's 404. **The page tells a 404 by `notFound`, never by its words** (D137 2). **Unlike
 //   `/settings`, it offers no "Sign in"** to a visitor it has not shown itself to, since that would
 //   tell them it exists.
-// - **While the session or the routes are being read, nothing is shown**, so that nothing names
-//   or hints at an admin page before the caller is known to be an admin.
+// - **While the session or the routes are being read, nothing is shown that names or hints at an
+//   admin page**: the loading shapes are the mock's generic ones, which say only "Loading".
 // - **The page calls no admin route for a caller whose login did not say `admin: true`**, and
-//   reads the three routes at once for one that did.
+//   reads the three routes at once for one that did, with `GET /watches`, whose `checksStopped` and
+//   `lastCheckDay` say whether checks have stopped (E0.12-T02-S03, D247): four reads at once.
 // - **A change of either setting MUST be one `PATCH /admin/settings` of the whole item**, built
 //   from the settings the page last read or stored, and the page then shows what the answer says
 //   was stored. The last write wins (the epic): no version is checked. A 400 is shown in words.
 // - **A sign-in that ends after the page was shown offers "Sign in"**, as on every page; the page
 //   then shows what it last read, with the failure in words.
+// - **The page opens with one sentence on its state** (the mock's tie 7), **failing searches
+//   first**, and says first where checks have stopped.
 import type { AdminLines, AdminSearch, AdminSettings } from "./admin-api.ts";
+import {
+  leadSentence,
+  noFailing,
+  pausedWords,
+  reminderSaved,
+  type Said,
+  stoppedTag,
+  useWords,
+} from "./admin-lead.ts";
 import {
   type AdminLineView,
   type AdminSearchView,
   choiceOf,
   lineView,
   NO_SEARCHES,
+  type Piece,
   REMINDER_CHOICES,
   type ReminderChoice,
   reminderOf,
-  reminderText,
   searchView,
-  storedNotice,
   withPaused,
 } from "./admin-view.ts";
 import type { Api } from "./api.ts";
+import type { ChecksFacts } from "./checks-facts.ts";
 import { type Context, signIn } from "./context.ts";
 import type { Zones } from "./time.ts";
 import type { CruiseLine } from "./watch-api.ts";
 
+/** Which part of its life the page is in. */
+export type AdminPhase = "loading" | "notFound" | "failed" | "ready";
+
 /** The admin page's state. */
 export interface AdminView {
-  /** Whether the session or the routes are still being read: nothing is shown. */
-  readonly loading: boolean;
-  /** Whether the page is the one "Not found" page. */
-  readonly notFound: boolean;
-  /** Whether the routes were read: the searches, the lines and the setting are shown. */
-  readonly ready: boolean;
-  /** The UTC day the lines' use is counted for (D152), `YYYY-MM-DD`. */
-  readonly day: string;
-  readonly searches: readonly AdminSearchView[];
+  readonly phase: AdminPhase;
+  /** Where checks have stopped, the tag that says so and when the last was; else `null`. */
+  readonly stopped: readonly Piece[] | null;
+  /** The one sentence the page opens with. */
+  readonly lead: string;
+  /** The searches failing now, first as the API orders them. */
+  readonly failing: readonly AdminSearchView[];
+  /** What the failing searches' part says when none is failing. */
+  readonly noFailing: readonly Piece[];
+  /** Every other search. */
+  readonly others: readonly AdminSearchView[];
   /** The sentence for an instance whose watches hold no search, or `null`. */
   readonly emptySearches: string | null;
+  /** The words above the lines' use: the UTC day it is counted for (D152). */
+  readonly use: readonly Piece[];
   readonly lines: readonly AdminLineView[];
-  /** The reminder setting as stored, in words. */
-  readonly reminder: string;
   /** The reminder select's value: the stored setting's, or the one chosen and not yet stored. */
   readonly reminderChoice: string;
   readonly reminderChoices: readonly ReminderChoice[];
-  /** Whether a change is being sent, so that the controls wait. */
-  readonly busy: boolean;
+  /** What is being sent, a cruise line or `reminder`, so that its button waits; or `null`. */
+  readonly busy: string | null;
+  /** What the last change did, beside its button, or `null`. */
+  readonly said: Said | null;
   /** Whether "Sign in" is offered: the sign-in ended after the page was shown. */
   readonly canSignIn: boolean;
-  /** What the last change stored, in words, or `null`. */
-  readonly notice: string | null;
-  /** The last failure, in words, or `null`. */
+  /** Why the page could not be loaded, or why the sign-in ended, in words; else `null`. */
   readonly error: string | null;
 }
 
 /** The sentence for a reminder choice the select does not offer. */
 export const CHOOSE_A_REMINDER = "Choose how often to remind the admins.";
 
-/** The admin page's state before the session is known: nothing is shown. */
+/** The title of the note of a page that could not be loaded (the mock's heading). */
+export const FAILED_TITLE = "This page could not be loaded";
+
+/** The words of a page that is loading, which name nothing: shown after 250ms. */
+export const LOADING_WORDS = "Loading";
+
+/** The admin page's state before the session is known: only the mock's generic shapes. */
 export const LOADING: AdminView = {
-  loading: true,
-  notFound: false,
-  ready: false,
-  day: "",
-  searches: [],
+  phase: "loading",
+  stopped: null,
+  lead: "",
+  failing: [],
+  noFailing: [],
+  others: [],
   emptySearches: null,
+  use: [],
   lines: [],
-  reminder: "",
   reminderChoice: "",
   reminderChoices: REMINDER_CHOICES,
-  busy: false,
+  busy: null,
+  said: null,
   canSignIn: false,
-  notice: null,
   error: null,
 };
 
 /** The one "Not found" page. */
-export const NOT_FOUND: AdminView = { ...LOADING, loading: false, notFound: true };
+export const NOT_FOUND: AdminView = { ...LOADING, phase: "notFound" };
 
-/** What the page last read: the searches, the lines and the zones its times are shown in. */
+/** What the page last read: the searches, the lines, the checks' facts and the zones. */
 interface Read {
   readonly searches: readonly AdminSearch[];
   readonly lines: AdminLines;
+  readonly facts: ChecksFacts;
   readonly zones: Zones;
 }
 
@@ -117,20 +142,26 @@ export class Admin {
     this.#show(view);
   }
 
-  /** The page showing `read` with `settings`, and `notice`. */
-  #ready(read: Read, settings: AdminSettings, notice: string | null): AdminView {
-    const searches = read.searches.map((search) => searchView(search, settings, read.zones));
+  /** The page showing `read` with `settings`, and what the last change `said`. */
+  #ready(read: Read, settings: AdminSettings, said: Said | null, choice: string): AdminView {
+    const views = read.searches.map((search) => searchView(search, settings, read.zones));
+    const failing = views.filter((view) => view.failing !== null);
+    const others = views.filter((view) => view.failing === null);
+    const { checksStopped, lastCheckDay } = read.facts;
+    const stoppedDay = checksStopped ? lastCheckDay : null;
     return {
       ...LOADING,
-      loading: false,
-      ready: true,
-      day: read.lines.day,
-      searches,
-      emptySearches: searches.length === 0 ? NO_SEARCHES : null,
-      lines: read.lines.lines.map((line) => lineView(line, settings)),
-      reminder: reminderText(settings.reminderDays),
-      reminderChoice: choiceOf(settings.reminderDays),
-      notice,
+      phase: "ready",
+      stopped: checksStopped ? stoppedTag(lastCheckDay) : null,
+      lead: leadSentence(failing.length, settings.pausedLines, checksStopped),
+      failing,
+      noFailing: noFailing(stoppedDay),
+      others,
+      emptySearches: views.length === 0 ? NO_SEARCHES : null,
+      use: useWords(read.lines.day),
+      lines: read.lines.lines.map((line) => lineView(line, settings, stoppedDay)),
+      reminderChoice: choice,
+      said,
     };
   }
 
@@ -142,15 +173,16 @@ export class Admin {
       return;
     }
     const { api } = session;
-    const [searches, lines, settings] = await Promise.all([
+    const [searches, lines, settings, watches] = await Promise.all([
       api.adminSearches(),
       api.adminLines(),
       api.adminSettings(),
+      api.watches(),
     ]);
     if (!searches.ok || !lines.ok || !settings.ok) {
-      // **A 404 or an ended sign-in on any of the three reads is the one "Not found" page**, even
-      // when another read failed first in some other way, so that a caller the API no longer takes
-      // for an admin is never shown the page's heading.
+      // **A 404 or an ended sign-in on any of the reads is the one "Not found" page**, even when
+      // another read failed first in some other way, so that a caller the API no longer takes for
+      // an admin is never shown the page's heading.
       const failures = [searches, lines, settings].flatMap((result) => (result.ok ? [] : [result]));
       const [first] = failures;
       if (
@@ -160,24 +192,33 @@ export class Admin {
         this.#set(NOT_FOUND);
         return;
       }
-      this.#set({ ...LOADING, loading: false, error: first.error });
+      this.#set({ ...LOADING, phase: "failed", error: first.error });
       return;
     }
     this.#api = api;
     const zones = { stored: session.user.timeZone, browser: this.#context.browserZone() };
-    this.#read = { searches: searches.value, lines: lines.value, zones };
+    // **A failed `GET /watches` drops the "Checks have stopped" tag alone** (D260): the page is
+    // still drawn from its own three reads.
+    const facts = watches.ok
+      ? { lastCheckDay: watches.value.lastCheckDay, checksStopped: watches.value.checksStopped }
+      : { lastCheckDay: null, checksStopped: false };
+    this.#read = { searches: searches.value, lines: lines.value, facts, zones };
     this.#settings = settings.value;
-    this.#set(this.#ready(this.#read, settings.value, null));
+    this.#set(this.#ready(this.#read, settings.value, null, choiceOf(settings.value.reminderDays)));
   }
 
-  /** Sends `next`, the whole settings item, and shows what was stored. */
-  async #store(next: AdminSettings): Promise<void> {
+  /** Sends `next`, the whole settings item, for `key`, and shows what was stored. */
+  async #store(
+    key: string,
+    next: AdminSettings,
+    said: (stored: AdminSettings) => string,
+  ): Promise<void> {
     const api = this.#api;
     const read = this.#read;
-    if (api === undefined || read === undefined || this.#view.busy) {
+    if (api === undefined || read === undefined || this.#view.busy !== null) {
       return;
     }
-    this.#set({ ...this.#view, busy: true, notice: null, error: null });
+    this.#set({ ...this.#view, busy: key, said: null, error: null });
     const stored = await api.changeAdminSettings(next);
     if (!stored.ok) {
       if (stored.notFound) {
@@ -186,27 +227,38 @@ export class Admin {
       }
       this.#set({
         ...this.#view,
-        busy: false,
+        busy: null,
         canSignIn: this.#view.canSignIn || stored.signIn,
-        error: stored.error,
+        said: { key, ok: false, words: stored.error },
+        error: stored.signIn ? stored.error : null,
       });
       return;
     }
+    // A pause keeps a reminder the person chose and has not stored; the reminder's own change, and
+    // a choice never made, show what was stored.
+    const chosen = this.#view.reminderChoice;
+    const kept = key !== "reminder" && chosen !== choiceOf(this.#settings?.reminderDays ?? null);
+    const choice = kept ? chosen : choiceOf(stored.value.reminderDays);
     this.#settings = stored.value;
-    this.#set(this.#ready(read, stored.value, storedNotice(stored.value)));
+    this.#set(
+      this.#ready(read, stored.value, { key, ok: true, words: said(stored.value) }, choice),
+    );
   }
 
   /** Pauses `line` if the page's settings have it running, or resumes it if they have it paused. */
   public readonly togglePause = async (line: CruiseLine): Promise<void> => {
     const settings = this.#settings;
     if (settings !== undefined) {
-      await this.#store(withPaused(settings, line, !settings.pausedLines.includes(line)));
+      const pause = !settings.pausedLines.includes(line);
+      await this.#store(line, withPaused(settings, line, pause), (stored) =>
+        pausedWords(line, stored.pausedLines.includes(line)),
+      );
     }
   };
 
   /** Chooses the reminder setting `value`, a select's value, to be stored by `saveReminder`. */
   public readonly chooseReminder = (value: string): void => {
-    this.#set({ ...this.#view, reminderChoice: value });
+    this.#set({ ...this.#view, reminderChoice: value, said: null });
   };
 
   /** Stores the chosen reminder setting, from the form's submission `event`, which goes no further. */
@@ -220,10 +272,12 @@ export class Admin {
     }
     const days = reminderOf(this.#view.reminderChoice);
     if (days === undefined) {
-      this.#set({ ...this.#view, notice: null, error: CHOOSE_A_REMINDER });
+      this.#set({ ...this.#view, said: { key: "reminder", ok: false, words: CHOOSE_A_REMINDER } });
       return;
     }
-    await this.#store({ ...settings, reminderDays: days });
+    await this.#store("reminder", { ...settings, reminderDays: days }, (stored) =>
+      reminderSaved(stored.reminderDays),
+    );
   };
 
   /** Sends the browser to sign in, to come back here; shows the failure, if any. */
@@ -232,5 +286,10 @@ export class Admin {
     if (error !== null) {
       this.#set({ ...this.#view, error });
     }
+  };
+
+  /** Loads the page again, after it could not be loaded. */
+  public readonly tryAgain = (): void => {
+    this.#context.navigate(this.#context.pathname);
   };
 }
