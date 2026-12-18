@@ -19,8 +19,9 @@
 //!   returns, so that a browser's cache, which does not key on `Authorization`, keys each user's
 //!   answer apart. A missing, empty, malformed or other id, any other parameter, and a caller with
 //!   no user are each the one 404. **It is checked only after authentication**, against the user
-//!   the caller's identity points at, and **it MUST NOT be logged**: the log names the route's
-//!   pattern only.
+//!   the caller's identity points at, **or, while an admin acts as another user, against the acted
+//!   user, whom it MUST name** (E0.12-T02-S05, D252), and **the query MUST NOT be logged**: the log
+//!   names the route's pattern only, and, while acting, the two ids D252 has it name.
 //! - **A sailing's history is answered only to a caller one of whose own watches holds a search
 //!   that has a `LISTED#<sailing key>` item**, listed today or not (D120, 5). **Every other case is
 //!   the one 404, with identical headers and body** (D113): a caller with no user, a malformed or
@@ -96,10 +97,9 @@ use store::SettingsStore;
 use watch::{OwnedWatchStore, WatchStore, parse_uuid_v4};
 
 use crate::admin::last_read_day;
-use crate::api::{Answer, Failure};
+use crate::api::{Answer, Failure, Who};
 use crate::checks::{InstanceChecks, day_of, days_before, instance_checks};
 use crate::parallel::concurrently;
-use crate::token::Caller;
 use crate::watches::{target, user_of};
 
 /// The seconds in a UTC day, which counts no leap second.
@@ -134,7 +134,7 @@ pub(crate) fn sailing<A, W, H>(
     accounts: &A,
     watches: &W,
     history: &H,
-    caller: &Caller,
+    who: &Who<'_>,
     id: &str,
     query: &str,
     now: u64,
@@ -145,7 +145,7 @@ where
     H: SailingIds,
 {
     let id = parse_uuid_v4(id).ok_or(Failure::NotFound)?;
-    let user = user_of(accounts, caller)?.ok_or(Failure::NotFound)?;
+    let user = user_of(accounts, who)?.ok_or(Failure::NotFound)?;
     let named = only_parameter(query, "user")
         .and_then(|text| UserId::parse(text).ok())
         .ok_or(Failure::NotFound)?;
@@ -219,7 +219,7 @@ pub(crate) fn of_watch<A, W, H, S>(
     watches: &W,
     history: &H,
     settings: &S,
-    caller: &Caller,
+    who: &Who<'_>,
     query: &str,
     now: u64,
 ) -> Result<Answer, Failure>
@@ -230,7 +230,7 @@ where
     S: SettingsStore,
 {
     let text = only_parameter(query, "watch").ok_or(Failure::NotFound)?;
-    let (user, id) = target(accounts, caller, text)?;
+    let (user, id) = target(accounts, who, text)?;
     let watch = watches
         .owned_watch(user.to_uuid(), &id)
         .map_err(|_| Failure::Store)?

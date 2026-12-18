@@ -10,7 +10,8 @@ use crate::{AccountStore, Identity, MadeUser, TimeZone, User, UserId};
 /// An in-memory store with the table's behaviour: a user is made with its identity written last,
 /// an identity that has a user is not made again, a write to a user that is not stored writes
 /// nothing, and an admin's flag is written before their admins' item, which every
-/// [`AccountStore::set_admin`] puts or deletes.
+/// [`AccountStore::set_admin`] puts or deletes; a users' item ([`AccountStore::list_user`]) is
+/// one write with no condition.
 ///
 /// [`MemoryAccountStore::cut_off_after`] makes it refuse every [`AccountStore`] write after a
 /// given number, as if the API stopped there, so that a test can leave a user item with no
@@ -26,6 +27,7 @@ pub struct MemoryAccountStore {
     users: BTreeMap<UserId, User>,
     identities: BTreeMap<Identity, UserId>,
     admins: BTreeSet<UserId>,
+    listed: BTreeSet<UserId>,
     allowed: Option<usize>,
 }
 
@@ -57,7 +59,7 @@ impl MemoryAccountStore {
     }
 
     /// Lets `writes` more [`AccountStore`] writes through (each of a user item, an identity item
-    /// and an admins' item, put or deleted, is one), then refuses every one with
+    /// an admins' item, put or deleted, and a users' item put is one), then refuses every one with
     /// [`MemoryAccountError::CutOff`], storing nothing, until [`MemoryAccountStore::reconnect`].
     pub fn cut_off_after(&mut self, writes: usize) {
         self.allowed = Some(writes);
@@ -195,6 +197,17 @@ impl AccountStore for MemoryAccountStore {
 
     fn admins(&self) -> Result<Vec<UserId>, Self::Error> {
         Ok(self.admins.iter().copied().collect())
+    }
+
+    fn list_user(&mut self, id: &UserId) -> Result<(), Self::Error> {
+        // One write, with no condition, as the table's `PutItem` is.
+        self.admit()?;
+        self.listed.insert(*id);
+        Ok(())
+    }
+
+    fn users(&self) -> Result<Vec<UserId>, Self::Error> {
+        Ok(self.listed.iter().copied().collect())
     }
 }
 
@@ -571,5 +584,32 @@ mod tests {
         let text = format!("{store:?} {error} {error:?}");
         assert!(!text.contains("example.com"), "{text}");
         assert!(!text.contains("2example"), "{text}");
+    }
+
+    #[test]
+    fn a_users_item_is_put_once_whatever_the_calls_and_is_one_write() {
+        let mut store = MemoryAccountStore::new();
+        assert_eq!(store.users(), Ok(Vec::new()));
+        let one = UserId::random();
+        let two = UserId::random();
+        store.list_user(&one).expect("Put");
+        store.list_user(&one).expect("Put again");
+        store.list_user(&two).expect("Put");
+        let mut listed = store.users().expect("Read");
+        listed.sort_unstable();
+        let mut wanted = vec![one, two];
+        wanted.sort_unstable();
+        assert_eq!(listed, wanted);
+        // It reads no user: neither id has a user item.
+        assert_eq!(store.user_ids(), Vec::<UserId>::new());
+        // One write: a store with one write left puts it, and then refuses the next.
+        let three = UserId::random();
+        store.cut_off_after(1);
+        store.list_user(&three).expect("The one write left");
+        assert_eq!(
+            store.list_user(&UserId::random()),
+            Err(MemoryAccountError::CutOff)
+        );
+        assert_eq!(store.users().expect("Read").len(), 3);
     }
 }

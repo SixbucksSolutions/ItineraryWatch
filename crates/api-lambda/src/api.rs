@@ -2,9 +2,16 @@
 //! and `POST /watches`, `GET`, `PATCH` and `DELETE /watches/{id}`), which [`crate::watches`]
 //! answers, and the sailings' two (`GET /sailings/{id}` and `GET /sailings?watch={id}`), which
 //! [`crate::sailings`] answers. **`/sailings/{line}/{ship}/{date}` is no route** since
-//! E0.8-T06-S01 (D140, 3): it is the one 404, with no redirect. The admin routes' four (`GET
-//! /admin/searches`, `GET /admin/lines`, `GET` and `PATCH /admin/settings`, E0.9-T02-S01), which
-//! [`crate::admin`] answers, each after [`Api::admin`]'s check.
+//! E0.8-T06-S01 (D140, 3): it is the one 404, with no redirect. The admin routes' five (`GET
+//! /admin/searches`, `GET /admin/lines`, `GET` and `PATCH /admin/settings`, E0.9-T02-S01, and `GET
+//! /admin/users`, E0.12-T02-S05), which [`crate::admin`] answers, each after [`Api::admin`]'s
+//! check.
+//!
+//! **`X-Act-As` is checked in one place, [`Api::acting`]** (E0.12-T02-S05, D212, D252), on every
+//! request that carries it, after the preflight, the routing and the 405, and before any route
+//! reads anything. Anything but an admin acting as a user who is not one is the one 404; while
+//! acting, every route answers as the acted user, and the admin routes and `POST /login` are the
+//! one 404, with nothing written.
 
 use account::{AccountStore, MadeUser, TimeZone, User, UserId};
 use dispatcher_lambda::{Failed, Queue};
@@ -16,6 +23,7 @@ use watch::{EmailAddress, OwnedWatchStore, Watch};
 use crate::checks::ChecksFacts;
 use crate::config::{ConfigError, TokenSettings};
 use crate::event::{ApiRequest, ApiResponse};
+use crate::log::{Level, LogLine};
 use crate::token::{Caller, Refusal, Verifier};
 use crate::{admin, sailings, watches};
 
@@ -54,6 +62,19 @@ pub struct Handled {
     /// line is paused (E0.9-T02-S03, D152); the dispatcher skips them too, until the line is
     /// resumed.
     pub paused: usize,
+    /// Whom an admin acted as, when the request carried `X-Act-As` and passed its check
+    /// (E0.12-T02-S05, D252): the two user ids, for the log line, and nothing else of either.
+    pub acting: Option<Acted>,
+}
+
+/// The two user ids of a request made while acting, for its log line (E0.12-T02-S05, D212, D252):
+/// **the admin's and the acted user's, and nothing else of either**, no address, `sub` or token.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Acted {
+    /// The admin's own user id, the one their identity points at.
+    pub admin: UserId,
+    /// The id of the user the admin acted as.
+    pub user: UserId,
 }
 
 impl Handled {
@@ -67,6 +88,113 @@ impl Handled {
             unqueued: Vec::new(),
             held_back: 0,
             paused: 0,
+            acting: None,
+        }
+    }
+
+    /// The request's log lines, for `method` as [`method_name`](crate::method_name) gives it: **one
+    /// line holding the method, the route's pattern, the status, on a 401 the refusal's name, the
+    /// count of searches queued, and, while acting, the admin's user id and the acted user's**
+    /// (E0.12-T02-S05, D252), and nothing else; then one line for searches held back, one for
+    /// searches of a paused line, and one warning for each search the queue did not take, by its
+    /// id and its error's code only. **No line holds an address, a token, a `sub`, a body, a
+    /// header's value but the two ids, a URL, a queue's address or a client's address.**
+    #[must_use]
+    pub fn log_lines(&self, method: &str) -> Vec<LogLine> {
+        let status = self.response.status;
+        let route = self.route;
+        let queued = self.queued;
+        let acting = self.acting.map_or_else(String::new, |acted| {
+            format!(", admin {}, acting as {}", acted.admin, acted.user)
+        });
+        let first = match self.refusal {
+            Some(refusal) => LogLine::new(
+                Level::Info,
+                format!("Request {method} {route}: status {status}, refusal {refusal}{acting}"),
+            ),
+            None if status >= 500 => LogLine::new(
+                Level::Error,
+                format!("Request {method} {route}: status {status}{acting}"),
+            ),
+            None if queued > 0 => LogLine::new(
+                Level::Info,
+                format!("Request {method} {route}: status {status}, queued {queued}{acting}"),
+            ),
+            None => LogLine::new(
+                Level::Info,
+                format!("Request {method} {route}: status {status}{acting}"),
+            ),
+        };
+        let mut lines = vec![first];
+        if self.held_back > 0 {
+            lines.push(LogLine::new(
+                Level::Info,
+                format!(
+                    "Request {method} {route}: {} new searches held back for the next day's \
+                     dispatcher",
+                    self.held_back
+                ),
+            ));
+        }
+        if self.paused > 0 {
+            lines.push(LogLine::new(
+                Level::Info,
+                format!(
+                    "Request {method} {route}: {} new searches of a paused line not queued",
+                    self.paused
+                ),
+            ));
+        }
+        for failed in &self.unqueued {
+            lines.push(LogLine::new(
+                Level::Warn,
+                format!(
+                    "Request {method} {route}: search {} was not queued: code {}",
+                    failed.search_id, failed.code
+                ),
+            ));
+        }
+        lines
+    }
+}
+
+/// An admin acting as another user, checked by [`Api::acting`] (E0.12-T02-S05, D252).
+pub(crate) struct Acting {
+    /// The admin's own user id, the one their identity points at.
+    admin: UserId,
+    /// The user acted as, as their own item holds them: stored, and not an admin.
+    user: User,
+}
+
+impl Acting {
+    /// The two ids, for the log line.
+    fn acted(&self) -> Acted {
+        Acted {
+            admin: self.admin,
+            user: *self.user.id(),
+        }
+    }
+}
+
+/// Whom a route answers for (E0.12-T02-S05, D252): **the caller, through the user their own
+/// identity points at** (D108), **or the user an admin acts as**, already checked by
+/// [`Api::acting`], whose own item was read there.
+pub(crate) enum Who<'a> {
+    /// The caller, as their token says, with no `X-Act-As`.
+    Caller(Caller),
+    /// An admin acting as another user.
+    Acting(&'a Acting),
+}
+
+impl Who<'_> {
+    /// The user the route answers for, if there is one: the one the caller's identity points at
+    /// (D108), or the acted user. A caller with no user yet has none.
+    pub(crate) fn user<A: AccountStore>(&self, accounts: &A) -> Result<Option<User>, Failure> {
+        match self {
+            Self::Caller(caller) => accounts
+                .user_for_identity(caller.identity())
+                .map_err(|_| Failure::Store),
+            Self::Acting(acting) => Ok(Some(acting.user.clone())),
         }
     }
 }
@@ -91,6 +219,8 @@ enum Route<'a> {
     AdminLines,
     /// `/admin/settings`.
     AdminSettings,
+    /// `/admin/users` (E0.12-T02-S05).
+    AdminUsers,
 }
 
 impl Route<'_> {
@@ -106,7 +236,32 @@ impl Route<'_> {
             Self::AdminSearches => "/admin/searches",
             Self::AdminLines => "/admin/lines",
             Self::AdminSettings => "/admin/settings",
+            Self::AdminUsers => "/admin/users",
         }
+    }
+
+    /// Whether the route serves `method`, matched exactly: the methods [`Route::allow`] lists, and
+    /// an admin route's own, which it lists to no one.
+    fn serves(&self, method: &str) -> bool {
+        match self {
+            Self::Sailing(_)
+            | Self::Sailings
+            | Self::AdminSearches
+            | Self::AdminLines
+            | Self::AdminUsers => method == "GET",
+            Self::Login => method == "POST",
+            Self::User(_) | Self::AdminSettings => matches!(method, "GET" | "PATCH"),
+            Self::Watches => matches!(method, "GET" | "POST"),
+            Self::Watch(_) => matches!(method, "GET" | "PATCH" | "DELETE"),
+        }
+    }
+
+    /// Whether the route is an admin route, which answers only an admin who is not acting.
+    const fn is_admin(&self) -> bool {
+        matches!(
+            self,
+            Self::AdminSearches | Self::AdminLines | Self::AdminSettings | Self::AdminUsers
+        )
     }
 
     /// The methods the route answers, as an `Allow` header lists them; `None` for an admin
@@ -119,7 +274,7 @@ impl Route<'_> {
             Self::User(_) => Some("GET, PATCH"),
             Self::Watches => Some("GET, POST"),
             Self::Watch(_) => Some("GET, PATCH, DELETE"),
-            Self::AdminSearches | Self::AdminLines | Self::AdminSettings => None,
+            Self::AdminSearches | Self::AdminLines | Self::AdminSettings | Self::AdminUsers => None,
         }
     }
 }
@@ -136,6 +291,7 @@ fn route(path: &str) -> Option<Route<'_>> {
         "/admin/searches" => Some(Route::AdminSearches),
         "/admin/lines" => Some(Route::AdminLines),
         "/admin/settings" => Some(Route::AdminSettings),
+        "/admin/users" => Some(Route::AdminUsers),
         _ => segment(path, "/users/")
             .map(Route::User)
             .or_else(|| segment(path, "/watches/").map(Route::Watch))
@@ -279,7 +435,7 @@ impl Api {
         now: u64,
     ) -> ApiResponse
     where
-        A: AccountStore,
+        A: AccountStore + Sync,
         W: OwnedWatchStore,
         H: SailingIds + Sync,
         Q: Queue,
@@ -305,7 +461,7 @@ impl Api {
         now: u64,
     ) -> Handled
     where
-        A: AccountStore,
+        A: AccountStore + Sync,
         W: OwnedWatchStore,
         H: SailingIds + Sync,
         Q: Queue,
@@ -324,41 +480,55 @@ impl Api {
             return Handled::of(not_found(), NO_ROUTE, None);
         };
         let pattern = route.pattern();
+        let method = request.method.as_str();
+        if !route.serves(method) {
+            return unserved(&route);
+        }
+        // `X-Act-As`, checked here and nowhere else, before any route reads anything (D252).
+        let acting = match self.act_as(accounts, request, &route, now) {
+            Ok(acting) => acting,
+            Err(handled) => return *handled,
+        };
+        let acted = acting.as_ref().map(Acting::acted);
         let body = request.body.as_deref();
-        let caller = || self.caller(request, now);
-        let outcome = match (&route, request.method.as_str()) {
-            (Route::Login, "POST") => self.login(accounts, request, now).map(Answer::User),
-            (Route::User(id), "GET") => caller()
-                .and_then(|caller| own_user(accounts, &caller, id))
-                .map(Answer::User),
-            (Route::User(id), "PATCH") => caller()
-                .and_then(|caller| set_time_zone(accounts, &caller, id, body))
-                .map(Answer::User),
-            (Route::Watches, "GET") => caller().and_then(|caller| {
-                watches::list(accounts, watches, history, settings, &caller, now)
-            }),
-            (Route::Watches, "POST") => caller().and_then(|caller| {
-                watches::make(accounts, watches, queue, settings, &caller, body, now)
-            }),
-            (Route::Watch(id), "GET") => {
-                caller().and_then(|caller| watches::read(accounts, watches, &caller, id))
+        let who = || -> Result<Who<'_>, Failure> {
+            match &acting {
+                Some(acting) => Ok(Who::Acting(acting)),
+                None => Ok(Who::Caller(self.caller(request, now)?)),
             }
-            (Route::Watch(id), "PATCH") => caller().and_then(|caller| {
-                watches::change(accounts, watches, queue, settings, &caller, id, body, now)
+        };
+        let outcome = match (&route, method) {
+            (Route::Login, "POST") => self.login(accounts, request, now).map(Answer::User),
+            (Route::User(id), "GET") => who()
+                .and_then(|who| own_user(accounts, &who, id))
+                .map(Answer::User),
+            (Route::User(id), "PATCH") => who()
+                .and_then(|who| set_time_zone(accounts, &who, id, body))
+                .map(Answer::User),
+            (Route::Watches, "GET") => {
+                who().and_then(|who| watches::list(accounts, watches, history, settings, &who, now))
+            }
+            (Route::Watches, "POST") => who()
+                .and_then(|who| watches::make(accounts, watches, queue, settings, &who, body, now)),
+            (Route::Watch(id), "GET") => {
+                who().and_then(|who| watches::read(accounts, watches, &who, id))
+            }
+            (Route::Watch(id), "PATCH") => who().and_then(|who| {
+                watches::change(accounts, watches, queue, settings, &who, id, body, now)
             }),
             (Route::Watch(id), "DELETE") => {
-                caller().and_then(|caller| watches::remove(accounts, watches, &caller, id))
+                who().and_then(|who| watches::remove(accounts, watches, &who, id))
             }
-            (Route::Sailing(id), "GET") => caller().and_then(|caller| {
-                sailings::sailing(accounts, watches, history, &caller, id, &request.query, now)
+            (Route::Sailing(id), "GET") => who().and_then(|who| {
+                sailings::sailing(accounts, watches, history, &who, id, &request.query, now)
             }),
-            (Route::Sailings, "GET") => caller().and_then(|caller| {
+            (Route::Sailings, "GET") => who().and_then(|who| {
                 sailings::of_watch(
                     accounts,
                     watches,
                     history,
                     settings,
-                    &caller,
+                    &who,
                     &request.query,
                     now,
                 )
@@ -377,29 +547,96 @@ impl Api {
             (Route::AdminSettings, "PATCH") => self
                 .admin(request, now)
                 .and_then(|_| admin::change_settings(settings, body)),
-            _ => {
-                // An admin path's unserved method is the one 404, with no `Allow` (D152).
-                let Some(allow) = route.allow() else {
-                    return Handled::of(not_found(), pattern, None);
-                };
-                let mut response = ApiResponse::error(
-                    405,
-                    "method_not_allowed",
-                    "This path does not answer that method.",
-                );
-                response
-                    .headers
-                    .push(("Allow".to_owned(), allow.to_owned()));
-                return Handled::of(response, pattern, None);
-            }
+            (Route::AdminUsers, "GET") => self
+                .admin(request, now)
+                .and_then(|_| admin::users(accounts)),
+            // `Route::serves` let through only the pairs above.
+            _ => Err(Failure::NotFound),
         };
-        match outcome {
+        let mut handled = match outcome {
             Ok(answer) => answered(answer, pattern),
             Err(failure) => {
                 let (response, refusal) = failed(failure);
                 Handled::of(response, pattern, refusal)
             }
+        };
+        handled.acting = acted;
+        handled
+    }
+
+    /// The request's `X-Act-As`, for `route`: `None` with no header; the admin and the acted user
+    /// when [`Api::acting`] passes and the route is one the acted user could call; and otherwise
+    /// what to answer at once: the check's one 404 (or a store's 500), or, **while acting, the one
+    /// 404 of an admin route and of `POST /login`**, with nothing read beyond the check and nothing
+    /// written, its log line naming the two ids (D212, D252).
+    fn act_as<A: AccountStore>(
+        &self,
+        accounts: &A,
+        request: &ApiRequest,
+        route: &Route<'_>,
+        now: u64,
+    ) -> Result<Option<Acting>, Box<Handled>> {
+        let Some(value) = request.act_as.as_deref() else {
+            return Ok(None);
+        };
+        let pattern = route.pattern();
+        let acting = self
+            .acting(accounts, request, value, now)
+            .map_err(|failure| {
+                let (response, refusal) = failed(failure);
+                Box::new(Handled::of(response, pattern, refusal))
+            })?;
+        if route.is_admin() || matches!(route, Route::Login) {
+            let mut handled = Handled::of(not_found(), pattern, None);
+            handled.acting = Some(acting.acted());
+            return Err(Box::new(handled));
         }
+        Ok(Some(acting))
+    }
+
+    /// The check of `X-Act-As` (E0.12-T02-S05, D212, D252), **the one place it is made**, on every
+    /// request that carries it, whose `value` is the header's. **Anything but the following is
+    /// the one 404** (D113), the same in headers and body as an unknown path's, so that the header
+    /// tells no one anything:
+    ///
+    /// 1. **The caller's token is verified and its `admin` claim is `true`**; a missing or refused
+    ///    token is the one 404 here, not the 401.
+    /// 2. **The value is one `UUIDv4` in lowercase with hyphens**, checked as every user id is
+    ///    (`account::UserId::parse`, D108), before anything is read: empty, uppercase, no hyphens,
+    ///    braces, a URN, another version, or two values joined by a comma are each refused.
+    /// 3. **The admin has a user of their own**, the one their identity points at, whose id the log
+    ///    line names.
+    /// 4. **The named user's own item is stored and is not an admin's** (its `admin` flag), and is
+    ///    not the admin's own. A leftover user item (D108) passes, as D252 accepts.
+    ///
+    /// A store that cannot be read is the 500 any store error is.
+    fn acting<A: AccountStore>(
+        &self,
+        accounts: &A,
+        request: &ApiRequest,
+        value: &str,
+        now: u64,
+    ) -> Result<Acting, Failure> {
+        let caller = self.caller(request, now).map_err(|_| Failure::NotFound)?;
+        if !caller.is_admin() {
+            return Err(Failure::NotFound);
+        }
+        let wanted = UserId::parse(value).map_err(|_| Failure::NotFound)?;
+        let admin = accounts
+            .user_for_identity(caller.identity())
+            .map_err(|_| Failure::Store)?
+            .ok_or(Failure::NotFound)?;
+        let user = accounts
+            .user(&wanted)
+            .map_err(|_| Failure::Store)?
+            .ok_or(Failure::NotFound)?;
+        if user.is_admin() || user.id() == admin.id() {
+            return Err(Failure::NotFound);
+        }
+        Ok(Acting {
+            admin: *admin.id(),
+            user,
+        })
     }
 
     /// The caller, verified.
@@ -424,8 +661,9 @@ impl Api {
     }
 
     /// `POST /login`: the caller's user, found through its identity or made, with its address
-    /// brought up to the token's, in lower case (D200), and **marked an admin or not from the token's `admin` claim**
-    /// (E0.9-T01-S03, D147, 3), on the first login and every later one alike.
+    /// brought up to the token's, in lower case (D200), **marked an admin or not from the token's
+    /// `admin` claim** (E0.9-T01-S03, D147, 3), and **named by its users' item** (E0.12-T02-S05,
+    /// D252), on the first login and every later one alike.
     fn login<A: AccountStore>(
         &self,
         store: &mut A,
@@ -460,11 +698,33 @@ impl Api {
         };
         // The flag, then the admins' item, which `set_admin` writes on every login, so that a
         // login cut off between them is put right by the next.
-        store
+        let user = store
             .set_admin(user.id(), caller.is_admin())
             .map_err(|_| Failure::Store)?
-            .ok_or(Failure::Store)
+            .ok_or(Failure::Store)?;
+        // Last, the users' item (E0.12-T02-S05, D252), on every login, so that a login cut off
+        // before it is put right by the next.
+        store.list_user(user.id()).map_err(|_| Failure::Store)?;
+        Ok(user)
     }
+}
+
+/// The answer to a method `route` does not serve: a 405 with `Allow`, **and on an admin path the
+/// one 404, with no `Allow`** (D152).
+fn unserved(route: &Route<'_>) -> Handled {
+    let pattern = route.pattern();
+    let Some(allow) = route.allow() else {
+        return Handled::of(not_found(), pattern, None);
+    };
+    let mut response = ApiResponse::error(
+        405,
+        "method_not_allowed",
+        "This path does not answer that method.",
+    );
+    response
+        .headers
+        .push(("Allow".to_owned(), allow.to_owned()));
+    Handled::of(response, pattern, None)
 }
 
 /// The response and the log's refusal for a route's success.
@@ -503,6 +763,7 @@ fn answered(answer: Answer, route: &'static str) -> Handled {
                 unqueued: queued.failed,
                 held_back: queued.held_back,
                 paused: queued.paused,
+                acting: None,
             }
         }
         Answer::Removed => Handled::of(ApiResponse::no_content(), route, None),
@@ -577,14 +838,12 @@ fn refresh<A: AccountStore>(
         .ok_or(Failure::Store)
 }
 
-/// `GET /users/{id}`: the user the caller's identity points at, when `id` is its id. **No other
-/// user is read** (D108): a malformed id, another id and a caller with no user are each 404.
-fn own_user<A: AccountStore>(store: &A, caller: &Caller, id: &str) -> Result<User, Failure> {
+/// `GET /users/{id}`: the user the caller's identity points at, or the acted user while acting
+/// (D252), when `id` is its id. **No other user is read** (D108): a malformed id, another id and a
+/// caller with no user are each 404.
+fn own_user<A: AccountStore>(store: &A, who: &Who<'_>, id: &str) -> Result<User, Failure> {
     let wanted = UserId::parse(id).map_err(|_| Failure::NotFound)?;
-    let user = store
-        .user_for_identity(caller.identity())
-        .map_err(|_| Failure::Store)?
-        .ok_or(Failure::NotFound)?;
+    let user = who.user(store)?.ok_or(Failure::NotFound)?;
     if *user.id() == wanted {
         Ok(user)
     } else {
@@ -592,14 +851,15 @@ fn own_user<A: AccountStore>(store: &A, caller: &Caller, id: &str) -> Result<Use
     }
 }
 
-/// `PATCH /users/{id}`: sets or clears the caller's own time zone, and 404 for any other id.
+/// `PATCH /users/{id}`: sets or clears the caller's own time zone, or the acted user's while
+/// acting (D252), and 404 for any other id.
 fn set_time_zone<A: AccountStore>(
     store: &mut A,
-    caller: &Caller,
+    who: &Who<'_>,
     id: &str,
     body: Option<&[u8]>,
 ) -> Result<User, Failure> {
-    let user = own_user(store, caller, id)?;
+    let user = own_user(store, who, id)?;
     let zone = time_zone_of(body)?;
     store
         .set_time_zone(user.id(), zone.as_ref())
@@ -751,6 +1011,7 @@ mod tests {
             path: "/admin/settings".to_owned(),
             query: String::new(),
             authorization,
+            act_as: None,
             body: None,
         }
     }
@@ -861,6 +1122,7 @@ mod tests {
             route("/admin/settings"),
             Some(Route::AdminSettings)
         ));
+        assert!(matches!(route("/admin/users"), Some(Route::AdminUsers)));
         assert!(matches!(
             route("/sailings/3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13"),
             Some(Route::Sailing("3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13"))
@@ -907,7 +1169,8 @@ mod tests {
             "/admin/Lines",
             "/ADMIN/settings",
             "/admin/settings/",
-            "/admin/users",
+            "/admin/users/",
+            "/admin/Users",
             "/admin//settings",
         ] {
             assert!(route(path).is_none(), "{path}");
@@ -954,9 +1217,15 @@ mod tests {
 
     #[test]
     fn an_admin_path_has_no_allow_list() {
-        for path in ["/admin/searches", "/admin/lines", "/admin/settings"] {
+        for path in [
+            "/admin/searches",
+            "/admin/lines",
+            "/admin/settings",
+            "/admin/users",
+        ] {
             let route = route(path).expect("A known path");
             assert_eq!(route.allow(), None, "{path}");
+            assert!(route.is_admin(), "{path}");
         }
     }
 

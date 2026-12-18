@@ -3,9 +3,11 @@
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
-//! - **The caller's user MUST be found only through `user_for_identity`** (D108, D111), and a
-//!   watch's `owner` is that user's UUID. A caller with no user yet owns no watch: `GET /watches`
-//!   answers an empty list, `POST /watches` a 409, and `/watches/{id}` a 404.
+//! - **The caller's user MUST be found only through `user_for_identity`** (D108, D111), or be the
+//!   acted user that the check of `X-Act-As` read (E0.12-T02-S05, D252), and a watch's `owner` is
+//!   that user's UUID: a watch made while acting is the acted user's. A caller with no user yet
+//!   owns no watch: `GET /watches` answers an empty list, `POST /watches` a 409, and
+//!   `/watches/{id}` a 404.
 //! - **A watch's id is a `UUIDv4` the API makes** ([`WatchId::random`]). **No route MAY make a
 //!   watch at an id its caller chose, or tell a free id from another's**: a malformed id, a v0.6
 //!   watch's slug, a free id and another user's watch each answer the one 404, since
@@ -56,9 +58,8 @@ use serde_json::{Map, Value};
 use store::SettingsStore;
 use watch::{OwnedWatch, OwnedWatchStore, Search, WatchId, WatchStore, WatchWrite, parse_uuid_v4};
 
-use crate::api::{Answer, Failure, Queued};
+use crate::api::{Answer, Failure, Queued, Who};
 use crate::checks::instance_checks;
-use crate::token::Caller;
 
 /// The code a search is reported with in the log when the settings could not be read, so that
 /// nothing was queued (D152). It holds nothing of the item or of the error.
@@ -91,7 +92,7 @@ pub(crate) fn list<A, W, H, S>(
     watches: &W,
     history: &H,
     settings: &S,
-    caller: &Caller,
+    who: &Who<'_>,
     now: u64,
 ) -> Result<Answer, Failure>
 where
@@ -100,7 +101,7 @@ where
     H: Store + Sync,
     S: SettingsStore,
 {
-    let user = user_of(accounts, caller)?;
+    let user = user_of(accounts, who)?;
     let all = watches.watches().map_err(|_| Failure::Store)?;
     let checks = instance_checks(settings, history, &days_searches_of(&all), now)?.facts;
     let Some(user) = user else {
@@ -126,10 +127,10 @@ where
 pub(crate) fn read<A: AccountStore, W: OwnedWatchStore>(
     accounts: &A,
     watches: &W,
-    caller: &Caller,
+    who: &Who<'_>,
     id: &str,
 ) -> Result<Answer, Failure> {
-    let (user, id) = target(accounts, caller, id)?;
+    let (user, id) = target(accounts, who, id)?;
     let watch = watches
         .owned_watch(user.to_uuid(), &id)
         .map_err(|_| Failure::Store)?
@@ -148,7 +149,7 @@ pub(crate) fn make<A, W, Q, S>(
     watches: &mut W,
     queue: &mut Q,
     settings: &S,
-    caller: &Caller,
+    who: &Who<'_>,
     body: Option<&[u8]>,
     now: u64,
 ) -> Result<Answer, Failure>
@@ -158,7 +159,7 @@ where
     Q: Queue,
     S: SettingsStore,
 {
-    let user = user_of(accounts, caller)?.ok_or(Failure::NoUser)?;
+    let user = user_of(accounts, who)?.ok_or(Failure::NoUser)?;
     let Body {
         title: Some(title),
         searches: Some(searches),
@@ -195,7 +196,7 @@ pub(crate) fn change<A, W, Q, S>(
     watches: &mut W,
     queue: &mut Q,
     settings: &S,
-    caller: &Caller,
+    who: &Who<'_>,
     id: &str,
     body: Option<&[u8]>,
     now: u64,
@@ -206,7 +207,7 @@ where
     Q: Queue,
     S: SettingsStore,
 {
-    let (user, id) = target(accounts, caller, id)?;
+    let (user, id) = target(accounts, who, id)?;
     let current = watches
         .owned_watch(user.to_uuid(), &id)
         .map_err(|_| Failure::Store)?
@@ -244,10 +245,10 @@ where
 pub(crate) fn remove<A: AccountStore, W: OwnedWatchStore>(
     accounts: &A,
     watches: &mut W,
-    caller: &Caller,
+    who: &Who<'_>,
     id: &str,
 ) -> Result<Answer, Failure> {
-    let (user, id) = target(accounts, caller, id)?;
+    let (user, id) = target(accounts, who, id)?;
     match watches
         .delete_owned_watch(user.to_uuid(), &id)
         .map_err(|_| Failure::Store)?
@@ -257,27 +258,25 @@ pub(crate) fn remove<A: AccountStore, W: OwnedWatchStore>(
     }
 }
 
-/// The user the caller's identity points at, if it has one (D108).
+/// The id of the user the route answers for, if there is one: the one the caller's identity
+/// points at (D108), or the acted user while an admin acts as them (E0.12-T02-S05, D252).
 pub(crate) fn user_of<A: AccountStore>(
     accounts: &A,
-    caller: &Caller,
+    who: &Who<'_>,
 ) -> Result<Option<UserId>, Failure> {
-    Ok(accounts
-        .user_for_identity(caller.identity())
-        .map_err(|_| Failure::Store)?
-        .map(|user| *user.id()))
+    Ok(who.user(accounts)?.map(|user| *user.id()))
 }
 
-/// The caller's user and the watch id `text`: 404 when `text` is not a `UUIDv4` in lowercase with
-/// hyphens, the one form the API makes, or the caller has no user.
+/// The user the route answers for and the watch id `text`: 404 when `text` is not a `UUIDv4` in
+/// lowercase with hyphens, the one form the API makes, or there is no such user.
 pub(crate) fn target<A: AccountStore>(
     accounts: &A,
-    caller: &Caller,
+    who: &Who<'_>,
     text: &str,
 ) -> Result<(UserId, WatchId), Failure> {
     parse_uuid_v4(text).ok_or(Failure::NotFound)?;
     let id = WatchId::new(text).map_err(|_| Failure::NotFound)?;
-    let user = user_of(accounts, caller)?.ok_or(Failure::NotFound)?;
+    let user = user_of(accounts, who)?.ok_or(Failure::NotFound)?;
     Ok((user, id))
 }
 

@@ -1,6 +1,7 @@
 //! The user and identity items (E0.7-T01-S02, D66, D104): a user made with its identity item as the
 //! commit point, found by identity and by id, its address, time zone and admin flag written whole
-//! on a condition, the admins' items (E0.9-T01-S03, D147) put and deleted with the flag, and no
+//! on a condition, the admins' items (E0.9-T01-S03, D147) put and deleted with the flag, the
+//! users' items (E0.12-T02-S05, D252) put with no condition and found with one `Query`, and no
 //! item but the identity holding a provider's id, over the layout in `docs/history-table.md`.
 //! Items are put behind the store's back where the layout is held to the document. The tests run
 //! against `DynamoDB` Local, and skip without it.
@@ -649,6 +650,66 @@ fn an_admins_item_that_breaks_a_rule_is_refused_and_its_error_holds_no_address()
     item.insert("email".to_owned(), s("someone@example.com"));
     harness.put_item(&table, item);
     let error = store.admins().expect_err("Refused");
+    let text = format!("{error} {error:?}");
+    assert!(!text.contains("example.com"), "{text}");
+}
+
+/// The users' item for `id`, as the document lays it out (E0.12-T02-S05, D252).
+fn users_item(id: &UserId) -> Item {
+    HashMap::from([
+        ("pk".to_owned(), s("USERS")),
+        ("sk".to_owned(), s(&format!("USER#{id}"))),
+        ("userId".to_owned(), s(&id.to_string())),
+    ])
+}
+
+#[test]
+fn a_users_item_is_put_once_under_the_documented_keys_and_every_one_is_found_with_one_query() {
+    let harness = start!();
+    let (mut store, table) = harness.store_and_table();
+    assert_eq!(store.users().expect("Reads"), Vec::new());
+    let mut expected = Vec::new();
+    for (subject, address) in [
+        (CLERK_ONE, "one@example.com"),
+        (CLERK_TWO, "two@example.com"),
+    ] {
+        let user = made(
+            store
+                .make_user(&identity(subject), &email(address))
+                .expect("Made"),
+        );
+        store.list_user(user.id()).expect("Put");
+        // Again: idempotent, the same one item.
+        store.list_user(user.id()).expect("Put again");
+        expected.push(*user.id());
+    }
+    let listed: Vec<Item> = harness
+        .scan(&table)
+        .into_iter()
+        .filter(|item| item.get("pk") == Some(&s("USERS")))
+        .collect();
+    assert_eq!(listed.len(), 2);
+    for id in &expected {
+        assert!(listed.contains(&users_item(id)), "{id}");
+    }
+    // Two users and two identities, and one users' item each: no address outside a user item.
+    assert_eq!(harness.keys(&table).len(), 6);
+    let mut found = store.users().expect("Reads");
+    found.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(found, expected);
+    // The admins' items are apart: none is put.
+    assert_eq!(store.admins().expect("Reads"), Vec::new());
+}
+
+#[test]
+fn a_users_item_that_breaks_a_rule_is_refused_and_its_error_holds_no_address() {
+    let harness = start!();
+    let (store, table) = harness.store_and_table();
+    let mut item = users_item(&UserId::random());
+    item.insert("email".to_owned(), s("someone@example.com"));
+    harness.put_item(&table, item);
+    let error = store.users().expect_err("Refused");
     let text = format!("{error} {error:?}");
     assert!(!text.contains("example.com"), "{text}");
 }

@@ -20,10 +20,12 @@ use crate::admin_routes_support::{Untouchable, admin, non_admins};
 use crate::common::{Harness, NOW, Token, check_every_response, request, settings};
 
 /// The admin paths, each with the methods it serves.
-const ADMIN_ROUTES: [(&str, &[&str]); 3] = [
+const ADMIN_ROUTES: [(&str, &[&str]); 4] = [
     ("/admin/searches", &["GET"]),
     ("/admin/lines", &["GET"]),
     ("/admin/settings", &["GET", "PATCH"]),
+    // E0.12-T02-S05 (D252).
+    ("/admin/users", &["GET"]),
 ];
 
 /// The methods the matrix tries.
@@ -264,6 +266,7 @@ fn the_untouchable_stores_count_an_admins_reads() {
         ("/admin/settings", "PATCH", Some(GOOD_BODY)),
         ("/admin/searches", "GET", None),
         ("/admin/lines", "GET", None),
+        ("/admin/users", "GET", None),
     ] {
         let mut accounts = Untouchable::default();
         let mut watches = Untouchable::default();
@@ -284,9 +287,17 @@ fn the_untouchable_stores_count_an_admins_reads() {
 
         assert_eq!(response.status, 500, "{method} {path}");
         assert!(
-            watches.calls.get() + history.calls.get() + settings_store.calls.get() > 0,
+            accounts.calls.get()
+                + watches.calls.get()
+                + history.calls.get()
+                + settings_store.calls.get()
+                > 0,
             "{method} {path} touched nothing"
         );
+        // Only `GET /admin/users` reads the users (E0.12-T02-S05, D252).
+        if path != "/admin/users" {
+            assert_eq!(accounts.calls.get(), 0, "{method} {path} read the users");
+        }
         assert_eq!(queue.calls.get(), 0, "{method} {path} queued");
     }
 }

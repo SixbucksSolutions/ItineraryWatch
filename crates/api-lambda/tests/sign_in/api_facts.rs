@@ -415,6 +415,55 @@ fn an_answer_tells_a_user_nothing_of_anothers_watches_but_the_date_and_the_flag(
     assert!(!carols.body().contains(&bobs));
 }
 
+/// **While an admin acts as a user (E0.12-T02-S05, D252), `GET /watches` and `GET
+/// /sailings?watch={id}` answer exactly what that user gets themselves**: their watches, and the
+/// instance's `lastCheckDay` and `checksStopped`, which come from every user's searches, here the
+/// admin's own newer check, not the acted user's older one.
+#[test]
+fn while_acting_the_facts_are_the_instances_and_the_answer_is_the_acted_users_own() {
+    let mut harness = Harness::new();
+    harness.login_as(&admin());
+    harness.make_watch(
+        &admin(),
+        "The admin's own",
+        &[search("norwegian", NORWEGIAN)],
+    );
+    let bob = harness.login_as(&Token::bob());
+    let bobs = harness.make_watch(&Token::bob(), "Bob's", &[search("celebrity", CELEBRITY)]);
+    record_read(
+        &mut harness.history,
+        &id_of(CruiseLine::Norwegian, NORWEGIAN),
+        CruiseLine::Norwegian,
+        1,
+        old_cost(1),
+        2,
+    );
+    record_read(
+        &mut harness.history,
+        &id_of(CruiseLine::Celebrity, CELEBRITY),
+        CruiseLine::Celebrity,
+        5,
+        old_cost(1),
+        1,
+    );
+
+    for path in routes(&bobs) {
+        let own = harness.get(&path, Some(&Token::bob()));
+        let mut acting = request("GET", &path, Some(&admin()), None);
+        acting.act_as = Some(bob.to_string());
+        let acted = harness.send(&acting);
+        assert_eq!(acted.status(), 200, "{path}: {}", acted.body());
+        assert_eq!(acted.0, own.0, "{path}: the acted user's own answer");
+        assert_eq!(
+            facts(&acted.json()),
+            (json!(day_ago(1).to_string()), json!(false)),
+            "{path}: the instance's facts"
+        );
+        assert!(!acted.body().contains("The admin's own"), "{path}");
+        assert!(!acted.body().contains(NORWEGIAN), "{path}");
+    }
+}
+
 /// The names of an object's keys, sorted.
 fn keys_of(value: &Value) -> Vec<String> {
     let mut keys: Vec<String> = value

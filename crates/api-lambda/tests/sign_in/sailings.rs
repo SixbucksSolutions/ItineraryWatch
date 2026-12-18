@@ -434,12 +434,25 @@ impl Rig {
     /// Handles `method` and `target` (a path, and a query when it holds a `?`) at `now`, and
     /// checks the answer as every answer of these routes is checked.
     fn send_exact(&mut self, method: &str, target: &str, token: Option<&Token>, now: u64) -> Reply {
+        self.send_acting(method, target, token, None, now)
+    }
+
+    /// [`Rig::send_exact`], with `X-Act-As: act_as` when it is given (E0.12-T02-S05, D252).
+    fn send_acting(
+        &mut self,
+        method: &str,
+        target: &str,
+        token: Option<&Token>,
+        act_as: Option<UserId>,
+        now: u64,
+    ) -> Reply {
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let request = ApiRequest {
             method: method.to_owned(),
             path: path.to_owned(),
             query: query.to_owned(),
             authorization: token.map(Token::bearer),
+            act_as: act_as.map(|id| id.to_string()),
             body: None,
         };
         let response = self.harness.api.handle(
@@ -1614,6 +1627,7 @@ fn the_user_query_is_checked_after_authentication_and_never_logged() {
         path: path.to_owned(),
         query: query.to_owned(),
         authorization: Some(Token::alice().bearer()),
+        act_as: None,
         body: None,
     };
     let handled = rig.harness.api.respond(
@@ -1774,4 +1788,62 @@ fn two_users_holding_one_search_under_two_urls_each_see_only_their_own() {
         .find(|listing| listing["url"] == CELEBRITY)
         .expect("Alice's listing of the shared search");
     assert_eq!(bobs.json()["listings"][0]["spans"], alices_listing["spans"]);
+}
+
+/// **While an admin acts as a user, `?user=` on a sailing MUST name the acted user** (D125, D252),
+/// so that the browser caches each user's answer apart: the acted user's id gives the acted user's
+/// answer, exactly as they get it themselves, and the admin's own id, or another user's, is the one
+/// 404. `GET /sailings?watch=` answers the acted user's watch, and no other.
+#[test]
+fn while_acting_the_user_query_of_a_sailing_names_the_acted_user() {
+    let mut rig = Rig::new();
+    let admin =
+        Token::for_user("user_test91", Some("admin.rig@example.com")).with("admin", json!(true));
+    let admin_id = rig.harness.login_as(&admin);
+    let bob = rig.bob;
+    let path = rig.path(&bobs_sailing());
+
+    let acted = rig.send_acting(
+        "GET",
+        &format!("{path}?user={bob}"),
+        Some(&admin),
+        Some(bob),
+        NOW,
+    );
+    let own = rig.bob_gets(&path);
+    assert_eq!(acted.status(), 200, "{}", acted.body());
+    assert_eq!(acted.0, own.0, "The acted user's answer is their own");
+
+    let baseline = rig.get_exact(&free_path(), Some(&Token::bob()));
+    for (who, user) in [("the admin", admin_id), ("Alice", rig.alice)] {
+        let reply = rig.send_acting(
+            "GET",
+            &format!("{path}?user={user}"),
+            Some(&admin),
+            Some(bob),
+            NOW,
+        );
+        assert_same_404(
+            &reply,
+            &baseline,
+            &format!("?user= naming {who} while acting"),
+        );
+    }
+    // A sailing only Alice's searches list is not the acted user's.
+    let alices = rig.eclipse_path();
+    let reply = rig.send_acting(
+        "GET",
+        &format!("{alices}?user={bob}"),
+        Some(&admin),
+        Some(bob),
+        NOW,
+    );
+    assert_same_404(&reply, &baseline, "Alice's sailing while acting as Bob");
+
+    let bobs = watch_path(&rig.bobs.clone());
+    let watch = rig.send_acting("GET", &bobs, Some(&admin), Some(bob), NOW);
+    assert_eq!(watch.0, rig.bob_gets(&bobs).0);
+    let both = watch_path(&rig.both.clone());
+    let reply = rig.send_acting("GET", &both, Some(&admin), Some(bob), NOW);
+    assert_same_404(&reply, &baseline, "Alice's watch while acting as Bob");
 }

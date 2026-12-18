@@ -5359,3 +5359,6 @@ them.
   is never in `USERS`, so nothing offers it.
 - **CORS allows the header** through `API_CORS_HEADERS` in `infra/itinerarywatch_infra/api.py`, API
   Gateway's CORS configuration and not IAM.
+- **Whether a user is an admin comes from their user item's flag, refreshed at sign-in**, so a user
+  given the admin claim in Clerk MAY be acted as, and is listed, until they next sign in. Accepted
+  at its merge, PR #136: making an admin is Terry's own act, and that sign-in closes the gap.
