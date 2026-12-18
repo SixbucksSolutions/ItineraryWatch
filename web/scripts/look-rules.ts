@@ -11,6 +11,7 @@ import type { InPage, Rule } from "./look-rule.ts";
 /** Every registered rule, by name. */
 export const RULES: readonly Rule[] = [
   // One line each, in the order of their names: `(await import("./look-rule-<name>.ts")).rule,`.
+  (await import("./look-rule-button-edge.ts")).rule,
   (await import("./look-rule-select-text.ts")).rule,
 ];
 
