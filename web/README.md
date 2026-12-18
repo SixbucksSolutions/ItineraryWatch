@@ -28,7 +28,7 @@ check](#the-look-check)).
 | `/watches/new` | `watchNew` | `src/pages/WatchForm.svelte`: a new watch's form, a title and one search URL a line | E0.8-T03-S01 |
 | `/watches/{id}` | `watch` | `src/pages/Watch.svelte`: the watch's title, its searches with their latest checks and listed sailings, "Change" and "Remove" | E0.8-T03-S01 |
 | `/watches/{id}/change` | `watchChange` | `src/pages/WatchForm.svelte`: the form, filled in from the watch | E0.8-T03-S01 |
-| `/sailings/{id}` | `sailing` | `src/pages/Sailing.svelte`: a sailing's versions, newest first, and the caller's searches that listed it; a 404 is `NotFound.svelte` itself | E0.8-T03-S02, E0.8-T06-S01 |
+| `/sailings/{id}` | `sailing` | `src/pages/Sailing.svelte`: whether a sailing is listed now, its latest change as "Was" and "Now", its days, and its earlier changes and searches folded; a 404 is `NotFound.svelte` itself | E0.8-T03-S02, E0.8-T06-S01, E0.12-T03-S03 |
 | `/admin` | `admin` | `src/pages/Admin.svelte`: for an admin, every search the instance checks, failing first, each line's use today with its pause switch, and the reminder setting; to anyone else, `NotFound.svelte` itself | E0.9-T03-S01 |
 | Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page | E0.8-T01-S01 |
 
@@ -58,7 +58,10 @@ check](#the-look-check)).
 | `src/watch-api.ts` | The client's watch routes and `GET /sailings?watch={id}`, the supported lines and their names, and the readers that check each answer's shape |
 | `src/checks-facts.ts` | The readers of the checks' two facts, `lastCheckDay` and `checksStopped`, and of a day and a list of days, which `src/api.ts` and `src/watch-api.ts` use (E0.12-T02-S03, D247) |
 | `src/watch-form.ts`, `src/watch-page.ts` | The state of the watch's form, new or changed, and of a watch's page |
-| `src/sailing.ts` | The state of a sailing's history page, and its words for a stop, a version and a listing |
+| `src/sailing.ts` | The state of a sailing's page: loading, not found, sign in, a failure, or the sailing read |
+| `src/sailing-found.ts` | A sailing that was read, as its page shows it: whether it is listed now, the latest change, its days, its earlier changes and its searches |
+| `src/sailing-parts.ts` | The pieces a sailing's page is drawn from: a sentence's words and dates, a day of an itinerary, and a change as "Was" and "Now" |
+| `src/sailing-changes.ts` | What differs between two versions of a sailing, as "Was" and "Now", and which days are news |
 | `src/sailing-history.ts` | A sailing's path, `/sailings/{id}`, on the web app and the API, the API's query, and the reader that checks its answer whole |
 | `src/admin-api.ts` | The client's admin routes (`/admin/searches`, `/admin/lines` and `/admin/settings`), and the readers that check each answer whole |
 | `src/admin-view.ts`, `src/admin.ts` | The admin page's words for a search, a line's use, a time taken and the reminder setting, and its state |
@@ -321,7 +324,8 @@ of the Content Security Policy and no error thrown. It measures at 390 pixels, 3
 time or a `.nb` chunk whole where its line could hold it; each class's size at a wide width (a
 tag, a lead, a heading, a button, a label); a panel's reach and the text inside its padding; a
 button that nearly meets the column's edge; a `select`'s text cut off; "Nothing changed" with its
-date; a day's heading on one line; the first "Now" on a phone's first screen; and the acting bar.
+date; and the acting bar. **It opens every fold before it measures** (E0.12-T03-S03), as the mock's
+check opens them, so what a fold holds is measured too.
 
 **It runs on the agentspace host only, never in CI** (the epic), from `web/`, after the build:
 
@@ -377,6 +381,12 @@ own files and touch a shared list in one line:
   change for the look check**: it is the baseline's fixture, and T04 measures with it.
 - **`scripts/look-rules.test.ts` refuses a rule or a fixture module that is not registered**, two
   rules of one name, a rule with no fault, and a fault's name that another already holds.
+- **The rules ported so far** (E0.12-T03-S03): `day-heading`, each day's heading in "Day by day" on
+  one line, but at 200% text; and `first-now`, the first change's "Now" ending within the first
+  screen at 390 pixels (844px) and at 2560 (1300px), the mock's numbers, on a sailing's page. The
+  fixture `scripts/look-fixture-sailing.ts` adds three sailings, its dates counted from the day it
+  runs: one changed yesterday and earlier, one no longer listed since the day before yesterday,
+  and one changed once, weeks ago.
 
 ## Signing in
 
@@ -546,15 +556,23 @@ sailing's UUIDv4, which the service makes the first time a search lists the sail
   versions whose numbers do not rise, oldest first, an `id` that is not a UUIDv4, and an `id` that
   is not the one the page asked for. A listing's URL MUST be `https://`, since the page puts it in
   a link, as for a watch's search.
-- **What it shows**: the ship, its line and its date, from the answer's `line`, `ship` and
-  `date`, since the path names only the id; **the versions newest first**, each with its
-  itinerary, its days and their stops worded as a summary words them (D97), "At sea", a port's
-  "arrives" and "departs", a scenic cruising's "starts" and "ends", each time the line's local time
-  with no zone (`localTime`, D57, D67) and left out when the record has none; when it was first and
-  last read, in the stored zone or else the browser's, labelled (`instant`, D120 6); and what
-  changed from the version before, in the API's words, with none for the first. Then **the
-  caller's searches that listed it**: each one's line, its URL, whether it lists the sailing now,
-  and the UTC days it listed it (D76).
+- **What it shows** (E0.12-T03-S03, in the mock's design, D209, D210): the ship, when it departs
+  and returns, and **whether it is listed now, in words**: "Listed now" with when it was last
+  checked, "Listed when it was last checked" when that was before today, or "No longer listed"
+  with the day it was last listed, which a part of its own then says first. Then **the latest
+  change as "Was" and "Now" pairs**, worked out on the page from the two newest versions' records
+  (`src/sailing-changes.ts`), never from the API's own words, with the day it was first read;
+  **yellow while it is news and plain after**, "news" being today and the six UTC days before it.
+  With one version, a sailing listed now says instead that its itinerary stayed the same. **"Day
+  by day" is open**, each day's heading one line, its changed days marked with how they were
+  before; each time is the line's local time with no zone (`localTime`, D57, D67).
+- **Folded under it**: the itinerary before the change, or "Earlier changes" saying how many,
+  newest first, each with what changed and its whole itinerary folded; and "More about this
+  sailing": the UTC days it was listed (D76), the line's code for the itinerary when the API gives
+  one, and a link to each of the caller's searches that listed it, its address folded.
+- **Nothing drawn is replaced by other words**: until the session and the sailing are known the
+  page draws only loading shapes, which appear after 250ms, and nothing that depends on the
+  session.
 - **Signed out, the page asks the visitor to sign in**, comes back to the same path, and asks the
   API for nothing. A 401 is shown in words; a token Clerk does not give offers "Sign in", as on
   every page.
