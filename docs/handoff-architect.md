@@ -12,6 +12,24 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ## Start here
 
+**First, if you are an architect session started after 2:30pm EST on 2026-12-18**: T03 stopped
+mid-turn when Terry's monthly spend limit was reached (its weekly limit resets 2026-12-22 at 10am
+EST). Nothing of T03 is lost: each story's work is on its branch or in its worktree, and its dev
+lead, "ItineraryWatch v0.12 T03 dev lead (EC2)", `local_78e05f5a-3267-40f2-8fee-7505e2bce001`, and
+its subagents resume by message once Terry raises the limit or it resets.
+
+1. **S04, card #132, PR #140**: green at `6b4440f`; the architect set it to merge once no deploy
+   runs. If it has not merged, merge it, watch its deploy, and have the keeper move #132.
+2. **S01 (#129), branch `t03/s01`**: review fixes, D262's 10-second bound and the shared `svh`
+   loading rule (D265) in progress. **S02 (#130), `t03/s02`**: review fixes and the "Saved" note
+   (D263) in progress; it ships as D259 built it, citing D266. **S03 (#131), `t03/s03`**: built,
+   review unfinished. **S05 (#133), `t03/s05`**: the sticky note (D264) in progress, then S04 and
+   S01 merged in, one `measure.ts` run, and the privacy policy's date set to its merge day.
+3. **Decided since T03 began**: D257 to D266. **D266 adds an API change to T04**: the watch's
+   sailings carry each recent change, so a watch's page reads no history.
+4. **`v0.12-T03`'s cap is 7 hours** (D261), from 9:39am EST. The keeper holds T03's `m` lease to
+   9:34pm EST on 2026-12-18, and SHOULD ask Terry whether to release it while T03 waits.
+
 **First, if you are an architect session started or cleared after 10:15pm EST on 2026-12-17**, do
 this before anything below, which is history:
 
