@@ -5379,6 +5379,10 @@ them.
   and no dev lead or subagent MAY use it.
 - **D116 holds again once the change is checked**: the architect asks Terry to remove the
   connector, and no agent MAY use it in the meantime.
+- **Done, 2026-12-17**: the zone's Real User Monitoring setting was turned off, the zone's Web
+  Analytics site then read disabled, and pages fetched as a browser no longer carried the script.
+  The account's other Web Analytics sites were left as they were.
+- **Terry disconnected and removed the connector the same day, and D116 holds again.**
 
 ## D253: How the measuring tool fakes the network, changed from D246
 
