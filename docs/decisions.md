@@ -5325,8 +5325,8 @@ the condition for reading `lastChangeDay` from the listing. Terry MAY overrule i
   needs a cut-off check.
 - **`lastChangeDay` is the newest day in `changeDays` when that is not empty, else the listing's
   `lastChange` day if that is older than the window, else `null`**: a listing day inside the window
-  that `changeDays` lacks is a change not yet committed. No read is added, and within the 7-day window, all that the pages mark, the
-  two never disagree. **Outside it, after a cut-off check, an older change MAY read `null`**, which
+  that `changeDays` lacks is a change not yet committed. No read is added, and within the 7-day
+  window, all that the pages mark, the two never disagree. **Outside it, after a cut-off check, an older change MAY read `null`**, which
   `crates/README.md` says. Not chosen: reading every change item a search has on every page load
   (what D249 avoided), or changing `compare` in this story.
 - **`compare` dropping a committed `lastChange` is a history bug of its own**, card #135 in
