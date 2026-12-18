@@ -18,9 +18,12 @@ this before anything below, which is history:
 1. **T03 is done and closed** (D267): all five stories merged and deployed, D256 to D266 their
    calls, its dev lead archived and `v0.12-T03` stopped. Terry asked the keeper to keep T03's `m`
    lease to 12:58am EST on 2026-12-19.
-2. **T04 is next, and starts only when Terry says so.** Its brief MUST carry D266: `GET
-   /sailings?watch=` carries each recently changed sailing's was and now, so that a watch's page
-   reads no history, with its cost in reads stated.
+2. **T04 started on Terry's "start T04" at about 4:15pm EST** (D268): two stories, its brief
+   [docs/briefs/v0.12-T04.md](briefs/v0.12-T04.md), cap 4.5 hours. **On resume: wait for the
+   keeper's own GO-AHEAD on T04's plan lease (D222), start the dev lead with the brief, check it is
+   Opus/high, then add `v0.12-T04` to `scripts/milestones.json` (cap 4.5, tickets 134 and S02's)
+   and raise `v0.12`'s cap to 20.5.** S01's field needs the architect's approval before it is
+   built.
 
 **First, if you are an architect session started or cleared after 10:15pm EST on 2026-12-17**, do
 this before anything below, which is history:

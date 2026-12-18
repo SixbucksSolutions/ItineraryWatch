@@ -5635,3 +5635,18 @@ stop of about 15 minutes when Terry's spend limit was reached.
 - **Terry said "Archive and stop"**: T03's dev lead is archived, its worktree and every story's
   worktree, branch, scratch and lock file are gone from the host, and `v0.12-T03` is out of
   `scripts/milestones.json` and stopped by the keeper.
+
+## D268: T04 is two stories
+
+**Terry, 2026-12-18 at about 4:15pm EST: "start T04"**, after the architect proposed splitting it
+in two and raising its cap to about 4.5 hours.
+
+- **E0.12-T04-S01 builds D266**: `GET /sailings?watch={id}` carries, for each sailing changed in
+  the last 7 days, what a watch's page says of its changes, and the page reads no history. **Its
+  field's shape is the architect's to approve before it is built**, and its PR states the reads it
+  adds to each request and how many items they touch for a watch with many changes.
+- **E0.12-T04-S02 is the epic's T04-S01 as written**, the numbers after and the last fixes, and
+  starts only once S01 is merged, so that its numbers are the shipped app's. **A watch's page MUST
+  meet the warm 1.0s target in them**, or the gap comes to the architect.
+- **`v0.12-T04`'s cap is 4.5 hours**, its budget of 180 minutes plus 50%, and **`v0.12`'s is
+  20.5**, from 19 (D261). The second story needs a card, which the keeper makes.
