@@ -74,7 +74,7 @@
 {#if view.phase === "notFound"}
   <NotFound />
 {:else}
-  <div class="watch-page">
+  <div class="watch-page" class:pending={view.phase === "unknown" || view.phase === "loading"}>
     {#if view.phase === "signedOut"}
       <div class="head">
         <h1 tabindex="-1">{SIGN_IN_HEADING}</h1>
@@ -93,11 +93,9 @@
     {:else if view.phase === "loading" || view.phase === "ready"}
       <a class="back" href="/"><Icon name="back" />Your watches</a>
       {#if view.phase === "loading"}
-        <div class="head">
-          <h1 tabindex="-1" class="bone title"><span class="hidden-text">{LOADING_WORDS}</span></h1>
-          <p class="soft waiting" role="status">{LOADING_WORDS}</p>
-        </div>
-        <div class="waiting" aria-hidden="true">
+        <!-- Shapes alone, and no words, so that nothing drawn is replaced by other words. -->
+        <div class="waiting" role="status" aria-label={LOADING_WORDS}>
+          <div class="head"><div class="bone title"></div></div>
           {#each [0, 1, 2, 3] as bone (bone)}
             <div class="bones">
               <div class="bone"></div>

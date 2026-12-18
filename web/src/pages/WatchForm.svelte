@@ -27,7 +27,7 @@
 {#if view.phase === "notFound"}
   <NotFound />
 {:else}
-  <div class="watch-form">
+  <div class="watch-form" class:pending={view.phase === "unknown" || view.phase === "loading"}>
     {#if view.phase !== "unknown"}
       {#if view.back}
         <a class="back" href={view.back.href}><Icon name="back" /><span>{view.back.text}</span></a>
@@ -45,12 +45,11 @@
         {:else if view.phase === "failed"}
           <p class="lead" role="alert">{view.error}</p>
           <button class="button main" type="button" onclick={form.again}>Try again</button>
-        {:else if view.phase === "loading"}
-          <p class="soft waiting" role="status">Loading this watch</p>
         {/if}
       </div>
       {#if view.phase === "loading"}
-        <div class="waiting" aria-hidden="true">
+        <!-- Shapes alone, and no words, so that nothing drawn is replaced by other words. -->
+        <div class="waiting" role="status" aria-label="Loading this watch">
           {#each [0, 1] as bone (bone)}
             <div class="bones">
               <div class="bone"></div>
