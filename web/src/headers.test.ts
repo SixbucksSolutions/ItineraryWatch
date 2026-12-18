@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { contentSecurityPolicy, filesNotImmutable, headersFile, MAX_RULES } from "./headers.ts";
+import {
+  contentSecurityPolicy,
+  filesNotImmutable,
+  fontNameHolds,
+  fontPaths,
+  headersFile,
+  MAX_RULES,
+} from "./headers.ts";
 import type { Instance } from "./instance.ts";
 
 const INSTANCE: Instance = {
@@ -130,6 +137,10 @@ describe("headersFile", () => {
     "assets/..",
     "assets/.hidden",
     "assets/",
+    "fonts/",
+    "fonts/sub/x.woff2",
+    "fonts/*",
+    "public/fonts/x.woff2",
   ])("refuses %j as a hashed file", (path) => {
     expect(() => headersFile(INSTANCE, [path])).toThrow(path);
   });
@@ -143,6 +154,40 @@ describe("headersFile", () => {
   it("keeps each line within Cloudflare's 2,000 characters", () => {
     const lines = headersFile(INSTANCE, HASHED).split("\n");
     expect(Math.max(...lines.map((line) => line.length))).toBeLessThanOrEqual(2000);
+  });
+});
+
+describe("fonts", () => {
+  const font = "fonts/InterVariable-693b77d4f32ee9b8.woff2";
+  const found = rules(headersFile(INSTANCE, [...HASHED, font]));
+
+  it("gives a font under /fonts/ its own immutable rule, and no wildcard", () => {
+    expect(found.get(`/${font}`)).toEqual(IMMUTABLE);
+    expect(found.has("/fonts/*")).toBe(false);
+  });
+
+  it("takes only the .woff2 files of the fonts' folder", () => {
+    expect(fontPaths(["InterVariable-693b77d4f32ee9b8.woff2", "Inter-LICENSE.txt"])).toEqual([
+      font,
+    ]);
+  });
+
+  const sha256 = "693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3";
+
+  it("accepts a font's name that starts its SHA-256", () => {
+    expect(fontNameHolds("InterVariable-693b77d4f32ee9b8.woff2", sha256)).toBe(true);
+    expect(fontNameHolds("InterVariable-693b77d4f32ee9b8.woff2", sha256.toUpperCase())).toBe(true);
+  });
+
+  it.each([
+    "InterVariable-693b77d4f32ee9b9.woff2",
+    "InterVariable-693b77d4f32ee9b.woff2",
+    "InterVariable-693B77D4F32EE9B8.woff2",
+    "InterVariable.woff2",
+    "InterVariable-693b77d4f32ee9b8.woff",
+    "Inter-Variable-693b77d4f32ee9b8.woff2",
+  ])("refuses %j for that font", (name) => {
+    expect(fontNameHolds(name, sha256)).toBe(false);
   });
 });
 

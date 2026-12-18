@@ -12,6 +12,10 @@
 //   hold, such as an old build's script, with `index.html`, which MUST NOT be cached for a year
 //   under a name a later build MAY serve again. The `/*` rule's `Cache-Control` is detached first,
 //   since Cloudflare joins two values of one header with a comma.
+// - **Each font under `/fonts/` is immutable too** (E0.12-T02-S02): it is copied from `public/`, which
+//   Vite does not hash, so its name MUST carry its own hash, the first 16 hexadecimal digits of its
+//   SHA-256, as `InterVariable-693b77d4f32ee9b8.woff2` does. `fontNameHolds` checks the name against
+//   the file, in `npm run check:headers` and in the unit tests, so a changed font is a new name.
 // - **The Content Security Policy allows only the app's own scripts, styles, images and fonts;
 //   connections to the API's origin and Clerk's Frontend API's origin, both from the instance's
 //   values; and workers from `blob:` URLs, which Clerk's package makes for its session's timers**
@@ -23,6 +27,12 @@ import type { Instance } from "./instance.ts";
 /** The folder under which Vite writes the hashed scripts and styles (`build.assetsDir`). */
 export const ASSETS_DIR = "assets";
 
+/** The folder under `public/`, and so under the build output, that holds the fonts. */
+export const FONTS_DIR = "fonts";
+
+// A font's name: a stem, a hyphen, the first 16 hexadecimal digits of its SHA-256, then `.woff2`.
+const FONT_NAME = /^[A-Za-z0-9]+-(?<hash>[0-9a-f]{16})\.woff2$/u;
+
 /** A year, in seconds: the hashed assets' lifetime. */
 const YEAR_SECONDS = 31_536_000;
 
@@ -32,10 +42,24 @@ export const MAX_RULES = 100;
 /** The `Cache-Control` a hashed file's rule gives it. */
 const IMMUTABLE = `Cache-Control: public, max-age=${YEAR_SECONDS}, immutable`;
 
-// A hashed file's path in the build output: `ASSETS_DIR`, then one plain file name, which MUST NOT
-// start with a dot, so that `.` and `..` are refused, and holds no `*` or `:`, which a rule's
-// pattern would read as a wildcard or a placeholder.
-const HASHED_PATH = new RegExp(`^${ASSETS_DIR}/[A-Za-z0-9_-][A-Za-z0-9_.-]*$`, "u");
+// A hashed file's path in the build output: `ASSETS_DIR` or `FONTS_DIR`, then one plain file name,
+// which MUST NOT start with a dot, so that `.` and `..` are refused, and holds no `*` or `:`, which a
+// rule's pattern would read as a wildcard or a placeholder.
+const HASHED_PATH = new RegExp(
+  `^(?:${ASSETS_DIR}|${FONTS_DIR})/[A-Za-z0-9_-][A-Za-z0-9_.-]*$`,
+  "u",
+);
+
+/** Whether `name` is a font's name (`FONT_NAME`) whose hash is the start of `sha256`, in hex. */
+export function fontNameHolds(name: string, sha256: string): boolean {
+  const hash = FONT_NAME.exec(name)?.groups?.["hash"];
+  return hash !== undefined && sha256.toLowerCase().startsWith(hash);
+}
+
+/** The paths in the build output of the fonts among `names`, the file names in `FONTS_DIR`. */
+export function fontPaths(names: readonly string[]): readonly string[] {
+  return names.filter((name) => name.endsWith(".woff2")).map((name) => `${FONTS_DIR}/${name}`);
+}
 
 /** Return the Content Security Policy for `instance`. */
 export function contentSecurityPolicy(instance: Instance): string {
@@ -74,7 +98,8 @@ function rule(pattern: string, lines: readonly string[]): string {
 
 /**
  * Return the text of `_headers` for `instance`, with `hashed` the build's files under
- * `ASSETS_DIR`, each as its path in the build output, such as `assets/index-D4lHNyBQ.js`.
+ * `ASSETS_DIR` and its fonts under `FONTS_DIR`, each as its path in the build output, such as
+ * `assets/index-D4lHNyBQ.js`.
  *
  * It refuses a path outside `ASSETS_DIR` or one a rule's pattern would read as a wildcard or a
  * placeholder, and more files than Cloudflare's rules allow.
@@ -91,7 +116,7 @@ export function headersFile(instance: Instance, hashed: readonly string[]): stri
   ]);
   const immutable = hashed.toSorted().map((path) => {
     if (!HASHED_PATH.test(path)) {
-      throw new Error(`${path} is not a plain file name under ${ASSETS_DIR}/.`);
+      throw new Error(`${path} is not a plain file name under ${ASSETS_DIR}/ or ${FONTS_DIR}/.`);
     }
     return rule(`/${path}`, ["! Cache-Control", IMMUTABLE]);
   });
@@ -104,7 +129,7 @@ export function headersFile(instance: Instance, hashed: readonly string[]): stri
 }
 
 /**
- * Return each of `files`, the build's files under `ASSETS_DIR` as paths in the build output, that
+ * Return each of `files`, the build's hashed files as paths in the build output, that
  * `headers`, the built `_headers` text, gives no rule of its own with the immutable
  * `Cache-Control`. An empty list means every hashed file is cached as it MUST be.
  */
