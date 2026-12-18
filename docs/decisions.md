@@ -5501,3 +5501,6 @@ Terry MAY overrule any of them.
 - **Each page's loading state MUST hold the height of the first screen it is replaced by**, aiming
   at CLS 0. **The shell's own shift**, seen on "Not found" at 390 pixels, **is E0.12-T03-S01's to
   find and fix**, since every story's numbers carry it.
+- **A page whose heading does not depend on the session draws it at once and keeps it in every
+  state**, such as "Settings" or "Make a new watch": signed out and a failed page put their words
+  under it as its lead, so that the heading is never replaced.
