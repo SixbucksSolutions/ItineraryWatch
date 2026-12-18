@@ -33,9 +33,13 @@ export const PAGES: readonly PageSpec[] = [
   out("/no-such-page"),
   admin("/"),
 
-  // E0.12-T03-S02: a watch, and its form.
-  out("/watches/new"),
-  out("/watches/example"),
+  // E0.12-T03-S02: a watch, and its form. The watch is `measure-world.ts`' `WATCH_ID`, written out
+  // so that this block holds every line the story changes.
+  out("/watches/new", true),
+  out("/watches/example", true),
+  admin("/watches/new", true),
+  admin("/watches/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d", true),
+  admin("/watches/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/change", true),
 
   // E0.12-T03-S03: a sailing.
   out("/sailings/0b7e7f2c-3f0a-4d4b-9c1e-2a5f6d7e8f90"),
