@@ -1,8 +1,9 @@
 // The look check's signed-in admin (E0.12-T02-S02, D250), through the measuring tool's fakes
 // (E0.12-T02-S01, D246). RFC 2119 keywords; the capitals are load-bearing.
 //
-// - **It adds no fake of its own**: the build is `measure-build.ts`', with a made-up `pk_live_`
-//   key; its server is `measure-server.ts`, which gives each response `dist/_headers`' headers; the
+// - **It adds nothing to the measuring tool's world**, only each page's own fixtures
+//   (`look-fixtures.ts`, D257): the build is `measure-build.ts`', with a made-up `pk_live_` key; its
+//   server is `measure-server.ts`, which gives each response `dist/_headers`' headers; the
 //   API's and Clerk's origins are answered by `measure-intercept.ts`, through the Chrome DevTools
 //   Protocol's Fetch domain, since Playwright's `page.route` answers a CORS preflight itself.
 // - **The fakes are not held back**: the look check times nothing.
@@ -13,6 +14,7 @@ import { join } from "node:path";
 
 import type { CDPSession } from "playwright-core";
 
+import { FIXTURES } from "./look-fixtures.ts";
 import { buildLocal } from "./measure-build.ts";
 import { intercept, type Problems } from "./measure-intercept.ts";
 import type { Origins } from "./measure-network.ts";
@@ -60,8 +62,11 @@ export async function serveSignedIn(): Promise<SignedIn> {
   }
 }
 
-/** Answer the API's and Clerk's requests of `cdp`'s page with the fakes, as a signed-in admin. */
+/**
+ * Answer the API's and Clerk's requests of `cdp`'s page with the fakes, as a signed-in admin, each
+ * page's own fixtures first (`look-fixtures.ts`, D257).
+ */
 // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Playwright's own type.
 export async function signIn(cdp: CDPSession, signedIn: SignedIn): Promise<void> {
-  await intercept(cdp, signedIn.origins, true, UNTHROTTLED, signedIn.problems);
+  await intercept(cdp, signedIn.origins, true, UNTHROTTLED, signedIn.problems, FIXTURES);
 }

@@ -75,6 +75,7 @@ check](#the-look-check)).
 | `src/*.test.ts` | Vitest's unit tests of the `.ts` modules |
 | `scripts/check-headers.ts` | The build's check that `dist/_headers` gives every hashed file and every font its immutable rule, and that each font's name carries its hash |
 | `scripts/look-check.ts`, `scripts/look.ts`, `scripts/look-measure.ts`, `scripts/look-plant.ts`, `scripts/look-signed-in.ts` | The look check, run on the host and not in CI: the runner, its rules, its measuring in the page, its planted faults, and its signed-in admin through the measuring tool's fakes ([The look check](#the-look-check)) |
+| `scripts/look-pages.ts`, `scripts/look-rule.ts`, `scripts/look-rules.ts`, `scripts/look-rule-*.ts`, `scripts/look-fixtures.ts`, `scripts/look-fixture-*.ts` | The look check's pages, a block a T03 story; what a rule of its own module is, the registered rules and each rule; and the registered fixtures, each a page's own fake data (D257) |
 | `scripts/deploy.ts`, `scripts/redact.ts` | `npm run deploy`: `wrangler deploy --config wrangler.generated.json`, each line it prints redacted, its exit status kept |
 | `scripts/measure.ts`, `scripts/measure-*.ts` | `npm run measure`, the page-load measuring tool ("Measuring page loads"): `measure.ts` is its command line, and the modules it runs are `measure-session.ts` (the browser and the runs), `measure-run.ts`, `measure-plan.ts` (the walk), `measure-page.ts` (the recorder in the page), `measure-intercept.ts`, `measure-fakes.ts`, `measure-clerk.ts` and `measure-world.ts` (the fakes of the API and of Clerk, and their made-up data), `measure-build.ts` and `measure-server.ts` (the local build and its server), `measure-headers.ts`, `measure-network.ts`, `measure-origins.ts`, `measure-text.ts`, `measure-stats.ts`, `measure-throttle.ts` and `measure-report.ts` |
 | `scripts/*.test.ts`, `scripts/tsconfig.json` | The scripts' tests, and their type check, with Node's types and the browser's, which the look check's measuring needs |
@@ -340,9 +341,9 @@ npm run look-check
   Clerk's package then loads with no session, as when its Frontend API is down, and each page is
   drawn signed out: **it checks the shell and today's signed-out pages**, eight paths.
 - **Signed in, it checks the shell on an admin's home page** (D250), through the measuring tool's
-  fakes ([Measuring page loads](#measuring-page-loads)) and none of its own
-  (`scripts/look-signed-in.ts`): a build with a made-up `pk_live_` key, made in a folder of its own
-  and removed by its exact path, served by `scripts/measure-server.ts`, and the API's and Clerk's
+  fakes ([Measuring page loads](#measuring-page-loads)) and each page's own fixtures
+  (`scripts/look-signed-in.ts`, D257): a build with a made-up `pk_live_` key, made in a folder of
+  its own and removed by its exact path, served by `scripts/measure-server.ts`, and the API's and Clerk's
   requests answered through the Chrome DevTools Protocol's Fetch domain, unthrottled. So the
   header's three links, "Sign out" and the header's last item on the column's right edge are
   measured. A request no fake answers is refused and is a finding.
@@ -355,9 +356,27 @@ npm run look-check
 - **`--plant <fault>` plants one fault of a kind in every page before it is measured** (contrast,
   size, body, link, control, covered, overflow, broken, capital, h1, edge, skip, csp, and, in the
   signed-in header, nav-link and nav-edge; `scripts/look-plant.ts`), `--page <path>` checks one
-  path, and `--session signed-in` or `--session signed-out` one session. **A pass MUST NOT be
+  path, and `--session signed-in` or `--session signed-out` one session; a registered rule's own
+  faults are planted by their names too. **A pass MUST NOT be
   believed until each kind has been seen to fail.**
 - **It exits 1 on any finding, and 0 when there is none.**
+
+**T03 grows the check in modules of their own** (D257), so that stories running at once add their
+own files and touch a shared list in one line:
+
+- **The pages are in `scripts/look-pages.ts`**, in one block a story. A story MUST change only its
+  own block: it sets `rebuilt` on its pages and adds them signed in.
+- **Each rule the mock's `check.mjs` holds and `look.ts` does not is ported into a module of its
+  own**, `scripts/look-rule-<name>.ts`, by the story whose pages draw it, with its test beside it.
+  Its `measure` runs in the page and MUST be self-contained, its `judge` is pure and tested, and its
+  `plants` are its own faults, at least one, which `--plant` takes by name (`scripts/look-rule.ts`).
+  **It is registered by one line in `scripts/look-rules.ts`**, in the order of the names.
+- **A page that needs data the measuring tool's world does not hold gets a fixture of its own**,
+  `scripts/look-fixture-<name>.ts`, registered by one line in `scripts/look-fixtures.ts` and asked
+  before the world, for the signed-in look check alone. **`scripts/measure-world.ts` MUST NOT
+  change for the look check**: it is the baseline's fixture, and T04 measures with it.
+- **`scripts/look-rules.test.ts` refuses a rule or a fixture module that is not registered**, two
+  rules of one name, a rule with no fault, and a fault's name that another already holds.
 
 ## Signing in
 

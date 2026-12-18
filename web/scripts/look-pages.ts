@@ -1,0 +1,49 @@
+// Each page the look check checks, its session, and whether T03 has rebuilt it in the design yet
+// (`look.ts`' `PageSpec`, D250, D257). RFC 2119 keywords; the capitals are load-bearing.
+//
+// **Each T03 story changes only its own block below**: it sets `rebuilt` on its pages, signed out
+// and signed in, and adds its pages signed in, through the measuring tool's fakes and its own
+// fixtures (`look-fixtures.ts`). The blocks are kept apart by their comments, so that stories
+// running at once do not touch the same lines.
+import type { PageSpec } from "./look.ts";
+
+/** The header's navigation for a signed-in admin (D250: "Sign out" stays until T03-S04). */
+export const ADMIN_NAV: readonly string[] = ["Your watches", "Settings", "Admin", "Sign out"];
+
+/** A page drawn signed out. */
+const out = (path: string, rebuilt = false): PageSpec => ({
+  path,
+  signedIn: false,
+  nav: [],
+  rebuilt,
+});
+
+/** A page drawn for the signed-in admin. */
+const admin = (path: string, rebuilt = false): PageSpec => ({
+  path,
+  signedIn: true,
+  nav: ADMIN_NAV,
+  rebuilt,
+});
+
+/** Every page checked, signed out first, then signed in, in the order they are checked. */
+export const PAGES: readonly PageSpec[] = [
+  // E0.12-T03-S01: home and "Not found".
+  out("/"),
+  out("/no-such-page"),
+  admin("/"),
+
+  // E0.12-T03-S02: a watch, and its form.
+  out("/watches/new"),
+  out("/watches/example"),
+
+  // E0.12-T03-S03: a sailing.
+  out("/sailings/0b7e7f2c-3f0a-4d4b-9c1e-2a5f6d7e8f90"),
+
+  // E0.12-T03-S04: Settings, the privacy page and Admin.
+  out("/privacy"),
+  out("/settings"),
+  out("/admin"),
+
+  // E0.12-T03-S05: acting as another user.
+];

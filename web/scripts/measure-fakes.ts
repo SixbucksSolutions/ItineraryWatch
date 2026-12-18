@@ -83,14 +83,29 @@ function apiCors(origin: string | undefined, preflight: boolean): Record<string,
 const NO_STORE = { "cache-control": "private, no-store" };
 
 /**
+ * A page's own fake data for the look check (D257), beside the walk's world, which it MUST NOT
+ * change: the world is the baseline's fixture, and T04 measures with it. A fixture answers a
+ * signed-in call that is not a preflight, given the headers every such answer carries, or gives
+ * `undefined` to leave it to the world. **The measuring tool uses none.**
+ */
+export type Fixture = (
+  request: Readonly<FakeRequest>,
+  headers: Readonly<Record<string, string>>,
+) => FakeAnswer | undefined;
+
+/**
  * The API, for the routes the signed-in pages of the walk call (`crates/README.md`, `api-lambda`;
  * the readers in `src/api.ts`, `src/watch-api.ts`, `src/sailing-history.ts`, `src/admin-api.ts`).
  * `OPTIONS` on any path is the preflight's `204` with no body, `Cache-Control` alone from the
  * function and the CORS headers from API Gateway (D127, D152). **Every other route needs a
  * `Bearer` token, and the sailing's `?user=` MUST be the fake user's id** (D125); a request that
- * fails either, or no fake answers, is `undefined`, which fails the run.
+ * fails either, or no fake answers, is `undefined`, which fails the run. `fixtures` are asked
+ * first, in order, for a call the token lets through (`Fixture`).
  */
-export function apiAnswer(request: Readonly<FakeRequest>): FakeAnswer | undefined {
+export function apiAnswer(
+  request: Readonly<FakeRequest>,
+  fixtures: readonly Fixture[] = [],
+): FakeAnswer | undefined {
   const { method, pathname, query } = request;
   const origin = request.headers["origin"];
   if (method === "OPTIONS") {
@@ -100,6 +115,12 @@ export function apiAnswer(request: Readonly<FakeRequest>): FakeAnswer | undefine
     return undefined;
   }
   const headers = { ...NO_STORE, ...apiCors(origin, false) };
+  for (const fixture of fixtures) {
+    const answer = fixture(request, headers);
+    if (answer !== undefined) {
+      return answer;
+    }
+  }
   if (method === "POST" && pathname === "/login") {
     // `POST /login`: the user, `{"id", "email", "timeZone", "admin"}` (`crates/README.md`).
     return json(200, user(), headers);
