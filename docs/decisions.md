@@ -5276,3 +5276,21 @@ dev lead's, accepted; Terry MAY overrule any of them.
   which now points to git history for it, so that the workflow is its one copy; this changes D235's
   "What is kept" for that branch.
 - **Neither tool found anything** in the 10 workflows and 2 shell scripts of that day.
+
+## D249: The store reads a search's changes from a day on, in one ranged `Query`
+
+**The architect, 2026-12-17**, on three changes to shared crates in E0.12-T02-S03 (card #126). The
+first was built before it was asked, against the dev lead's brief, and is accepted on its merits.
+Terry MAY overrule any of them.
+
+- **`history::Store::changes_since(search, first)`**: a default method on the history trait that
+  filters `changes()`, and in `store`'s `DynamoStore` one consistent, paged `Query` on
+  `pk = SEARCH#<id>` with `sk BETWEEN CHANGE#<first day> AND CHANGE$`, `$` being the character after
+  `#`, so the range holds exactly the change items from that day on. It feeds `changeDays`'s 7-day
+  window. Not chosen: one `Query` a day, 7 a search, or `changes()` filtered, which reads every
+  change a search ever had on every page load. Same action on the same table: no IAM change, no new
+  item, no write. Its DynamoDB test runs in CI's `rust` job, against DynamoDB Local.
+- **`checker::days_searches_of`**, so that a route reuses the one `WATCHES` `Query` it already makes;
+  `days_searches` calls it.
+- **The per-search reads run on scoped threads, at most 8 at once**, within the request's 20-second
+  deadline (D247), so `Api::handle` and `respond` require their handler to be `Sync`.
