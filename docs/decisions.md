@@ -5481,3 +5481,23 @@ overrule it.
   by T04 or the architect: the ways down change the API, which T03 does not.
 - **E0.12-T03-S01 ports the mock's checks of content on the column's edges** into `look.ts`, as its
   own rule with its planted fault and test.
+
+## D260: Settings, Admin and the privacy page, and loading on every page
+
+**The architect, 2026-12-18**, on E0.12-T03-S04's calls (card #132), some built before asking.
+Terry MAY overrule any of them.
+
+- **The privacy page keeps "sign-in" whole** with markup around its six occurrences; its text is
+  identical, character for character. Admin reads `GET /watches` beside its own reads, at once, for
+  whether checks have stopped, and **a failed `GET /watches` drops only that tag**. Settings
+  follows the mock's two choices of time zone. The privacy page signed out has no link home, since
+  its words would depend on the session. A failed page is the mock's.
+- **Four sentences the mock does not hold are accepted**: "You were not signed out", "No search was
+  checked.", "That was not saved" followed by the API's words, and a "Sign in" button where the
+  sign-in has ended.
+- **On every page, a loading state's words are for screen readers only**, visually hidden with
+  `role="status"`, and only its shapes are drawn: the epic's "nothing drawn is replaced by other
+  words" wins over the mock's visible status line.
+- **Each page's loading state MUST hold the height of the first screen it is replaced by**, aiming
+  at CLS 0. **The shell's own shift**, seen on "Not found" at 390 pixels, **is E0.12-T03-S01's to
+  find and fix**, since every story's numbers carry it.
