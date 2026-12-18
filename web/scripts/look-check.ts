@@ -29,7 +29,7 @@
 //   origin.
 // - **A page drawn while an admin acts as another user** (`look-acting.ts`, E0.12-T03-S05) gets
 //   the acted user in the tab's `sessionStorage` before the page's own scripts run, through the
-//   Chrome DevTools Protocol; every other page gets it empty (`loadWith`).
+//   Chrome DevTools Protocol; every other page gets it empty (`load`).
 // - **`--plant <fault>` plants one fault of a kind in every page before it is measured**, so that a
 //   pass is believed only once each kind has been seen to fail (`PLANTS`).
 import { readFileSync } from "node:fs";
@@ -156,13 +156,24 @@ async function pageAt(
   return page;
 }
 
+/** Opens every fold. Runs in the page: self-contained. */
+function openEveryFold(): void {
+  for (const fold of document.querySelectorAll("details")) {
+    fold.open = true;
+  }
+}
+
 /**
- * Load `url` in `page` with the tab's `sessionStorage` on `app` holding only `storage`, set
- * before the page's own scripts run (E0.12-T03-S05, D264): a page drawn while acting needs the
- * acted user there, and every other page needs it empty, since the pages of a session share a tab.
- * The script runs on `app` alone, and is removed once the page has loaded.
+ * Load `url` in `page`, wait for it to be drawn, and open every fold before it is measured, as the
+ * mock's check opens them (E0.12-T03-S03): what a fold holds is measured too, and nothing hidden
+ * in a closed one is measured as if it were shown.
+ *
+ * The tab's `sessionStorage` on `app` holds only `storage`, set before the page's own scripts run
+ * (E0.12-T03-S05, D264): a page drawn while acting needs the acted user there, and every other
+ * page needs it empty, since the pages of a session share a tab. The script runs on `app` alone,
+ * and is removed once the page has loaded.
  */
-async function loadWith(
+async function load(
   // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Playwright's own type.
   page: Page,
   url: string,
@@ -182,6 +193,12 @@ async function loadWith(
   await page.goto(url, { waitUntil: "networkidle" });
   await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
   await cdp.detach();
+  await page.waitForSelector("h1");
+  await page.waitForTimeout(300);
+  await page.evaluate(openEveryFold);
+  // A fold opens in the stylesheet's 240ms (`--fold`), its content clipped until then
+  // (E0.12-T03-S02): what it holds is measured once it is open.
+  await page.waitForTimeout(300);
 }
 
 /** Measure `spec` in `page`, at `size`, and print what it finds. */
@@ -202,9 +219,7 @@ async function check(page: Page, spec: PageSpec, size: Size, label: string): Pro
     errors.push(`The page threw: ${error.message.slice(0, 110)}`);
   });
   const base = spec.signedIn ? (signedIn?.origins.app ?? origin) : origin;
-  await loadWith(page, `${base}${spec.path}`, base, storageOf(spec));
-  await page.waitForSelector("h1");
-  await page.waitForTimeout(300);
+  await load(page, `${base}${spec.path}`, base, storageOf(spec));
   await page.evaluate(plantStyle, fault);
   await page.evaluate(plantMarkup, fault);
   const plantRule = RULE_PLANTS.get(fault);

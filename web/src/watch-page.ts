@@ -1,185 +1,158 @@
-// A watch's page at `/watches/{id}` (E0.8-T03-S01, D67, D120 6, D140): its title, its searches with
-// each one's latest check, the sailings each has listed, each linked to its history, and "Change"
-// and "Remove". RFC 2119 keywords; the capitals are load-bearing.
+// A watch's page at `/watches/{id}` (E0.8-T03-S01, E0.12-T03-S02, D67, D120 6, D140, D247, D259),
+// opened on its news (the mock's ruling 7). RFC 2119 keywords; the capitals are load-bearing.
 //
-// - **The watch is read with `GET /watches/{id}`, and its searches' checks and sailings with
-//   `GET /sailings?watch={id}`.** A watch that is not found shows the one "Not found" page; a
-//   watch read whose sailings could not be shows its searches, and the failure in words.
-// - **A time a person reads is `time.ts`' `instant`**, in the user's stored zone, or the browser's
-//   labelled, and a date stays `YYYY-MM-DD` (D67).
-// - **Every sailing's link MUST be by its id, `sailingPath`'s `/sailings/{id}`** (D140), and **a
-//   sailing whose id is `null` MUST be shown with no link** (D143 6), its words unchanged.
-// - **"Remove" removes only after a confirmation on the page**, and the browser goes to `/` on the
-//   204. Signed out, the page asks the user to sign in, comes back here after, and calls nothing.
-// - **No address and no raw id is shown**: an id is only in a link's path.
-import type { Api } from "./api.ts";
+// - **It reads `GET /watches/{id}` and `GET /sailings?watch={id}` at once, then
+//   `GET /sailings/{id}?user=` for each sailing changed in the last 7 days, all at once, and draws
+//   the page once** (D259). A history the browser has cached costs no request (D83, D120). **A
+//   history that cannot be read leaves that sailing's row with its link and its change days, and
+//   the rest of the page is drawn.**
+// - **Nothing is drawn that depends on the session until the session is known** (the mock's ruling
+//   7), and the loading shapes appear only after 250ms, in CSS.
+// - **Checks that have stopped are said first** (D247): "ItineraryWatch has not checked since …",
+//   and the page then says "Nothing changed" nowhere. **A search that could not be read says so
+//   where its answer would be, with its last read day, calm and uncolored, and the page MUST NOT
+//   say "Nothing changed" for it.** "Nothing changed" always carries its date.
+// - **Each cruise line is one short block**: its name, one sentence on its last check and count,
+//   and a fold, always folded at first, holding its sailings, those no longer listed, its link to
+//   the line's site and "Show the search's address" (the mock's ruling 7 and tie 4). **The folds a
+//   person leaves open are kept in `sessionStorage`** (`watch-folds.ts`).
+// - **"Change or remove this watch" is one outlined button at its foot** (the mock's tie 1); the
+//   removal itself is on the change page (`watch-form.ts`).
+// - **A watch that is not found shows the one "Not found" page** (D113, D137 2), told by
+//   `notFound`, never by words. **No address and no raw id is shown**: an id is only in a path.
+import type { Result } from "./api.ts";
 import { type Context, signIn } from "./context.ts";
 import { watchHref } from "./home.ts";
 import { resolve } from "./router.ts";
-import { sailingPath } from "./sailing-history.ts";
-import { instant, type Zones } from "./time.ts";
+import type { SailingHistory } from "./sailing-history.ts";
+import type { Zones } from "./time.ts";
+import type { Watch, WatchSailings } from "./watch-api.ts";
 import {
-  type LatestCheck,
-  type ListedSailing,
-  lineName,
-  type SearchSailings,
-  type Watch,
-} from "./watch-api.ts";
+  answerOf,
+  type AnswerView,
+  type LineView,
+  lineView,
+  type SaidLine,
+  stoppedOf,
+  topOf,
+} from "./watch-lines.ts";
+import { changedIds, type Histories, type NewsDay, newsDays } from "./watch-news.ts";
+import type { Words } from "./watch-words.ts";
 
-/** A listed sailing, as the page links it. */
-export interface SailingLink {
-  /** Its history page's path, or `null` for a sailing with no id, which is shown with no link. */
-  readonly href: string | null;
-  /** The link's text: the ship and the date. */
-  readonly text: string;
-  /** Whether it is listed now, and the days it was first and last listed. */
-  readonly listing: string;
-}
+// `/admin` words a search's check as a watch's page did before E0.12-T03-S02 (`admin-view.ts`).
+export { checkSentence, NOT_CHECKED } from "./watch-lines.ts";
 
-/** One of the watch's searches, as the page shows it. */
-export interface SearchView {
-  /** The line's name, such as "Celebrity Cruises". */
-  readonly line: string;
-  readonly url: string;
-  /** Its latest check, in words, or `null` when the sailings could not be read. */
-  readonly check: string | null;
-  readonly sailings: readonly SailingLink[];
-  /** The sentence for a search with no sailing listed, or `null`. */
-  readonly empty: string | null;
-}
+/** What the page shows: nothing yet, the shapes, a sign-in, a failure, Not found, or the watch. */
+export type WatchPhase = "unknown" | "loading" | "signedOut" | "failed" | "notFound" | "ready";
 
 /** The watch page's state. */
 export interface WatchPageView {
-  readonly loading: boolean;
-  /** Whether "Sign in" is offered, with `prompt`. */
+  readonly phase: WatchPhase;
+  /** Whether "Sign in" is offered. */
   readonly canSignIn: boolean;
-  /** The sentence that asks a signed-out user to sign in, or `null`. */
-  readonly prompt: string | null;
-  /** Whether the watch was not found: the "Not found" page is shown. */
-  readonly notFound: boolean;
-  /** Whether the watch was read: its title, searches, "Change" and "Remove" are shown. */
-  readonly ready: boolean;
-  /** The watch's title, or `""` until it is read. */
-  readonly title: string;
-  /** Where "Change" goes. */
-  readonly changeHref: string;
-  readonly searches: readonly SearchView[];
-  /** Whether the removal's confirmation is shown. */
-  readonly confirming: boolean;
-  /** The confirmation's question. */
-  readonly confirmText: string;
-  /** Whether the removal is being sent, so that the buttons wait. */
-  readonly busy: boolean;
   /** The last failure, in words, or `null`. */
   readonly error: string | null;
+  /** The watch's title, or `""` until it is read. */
+  readonly title: string;
+  /** Where "Change or remove this watch" goes. */
+  readonly changeHref: string;
+  /** "ItineraryWatch has not checked since …", or `null` while checks run. */
+  readonly stopped: Words | null;
+  /** The searches that could not be read, said above the news, or none. */
+  readonly top: readonly SaidLine[];
+  /** "What changed" in the last 7 days, one group a day, or none. */
+  readonly news: readonly NewsDay[];
+  /** "What changed" when there is no news, or `null` when nothing has been checked. */
+  readonly answer: AnswerView | null;
+  readonly lines: readonly LineView[];
 }
 
-/** The sentence that asks a signed-out user to sign in. */
-export const SIGN_IN_PROMPT = "Sign in to see this watch.";
+/** The heading of the news. */
+export const NEWS_HEADING = "What changed in the last 7\u00A0days";
 
-/** The sentence for a search that has not been checked yet. */
-export const NOT_CHECKED = "Not checked yet.";
+/** The heading of a page for a visitor who is not signed in. */
+export const SIGN_IN_HEADING = "Sign in to see this watch";
 
-/** The sentence for a search that has listed no sailing. */
-export const NO_SAILINGS = "No sailings listed yet.";
+/** The words under it. */
+export const SIGN_IN_LEAD = "You will come straight back to this page.";
 
-/** The watch page's state before the session is known. */
-export const LOADING: WatchPageView = {
-  loading: true,
+/** The heading of a page that could not be read. */
+export const FAILED_HEADING = "This page could not be loaded";
+
+/** The words of a page that is still loading, for a screen reader and after 250ms. */
+export const LOADING_WORDS = "Loading this watch";
+
+/** The watch page's state before the session is known: nothing is drawn. */
+export const UNKNOWN: WatchPageView = {
+  phase: "unknown",
   canSignIn: false,
-  prompt: null,
-  notFound: false,
-  ready: false,
+  error: null,
   title: "",
   changeHref: "/",
-  searches: [],
-  confirming: false,
-  confirmText: "",
-  busy: false,
-  error: null,
+  stopped: null,
+  top: [],
+  news: [],
+  answer: null,
+  lines: [],
 };
 
-/** A few words for each D9 reason, as the summaries word them (`summary`'s `failure_words`). */
-export const REASONS: ReadonlyMap<string, string> = new Map([
-  ["unreachable", "the site could not be reached"],
-  ["refused", "the site refused the request"],
-  ["challenge", "the site answered with a bot challenge"],
-  ["maintenance_page", "the site showed a maintenance page"],
-  ["http_status", "the site answered with an error"],
-  ["not_json", "the site's answer could not be read"],
-  ["unexpected_shape", "the site's answer was not in the expected form"],
-  ["filters_not_echoed", "the site's answer did not match the search"],
-  ["incomplete", "the site's answer was incomplete"],
-  ["other_market", "the site answered for another market"],
-  ["empty_unconfirmed", "the site listed no sailings without saying there were none"],
-  ["not_implemented", "this cruise line cannot be read yet"],
-  ["browser_error", "the browser reading the site failed"],
-]);
-
-/** The latest check in words, its read time in `zones`; or that there has been none. */
-export function checkSentence(check: LatestCheck | null, zones: Zones): string {
-  if (check === null) {
-    return NOT_CHECKED;
-  }
-  const when = instant(check.readAt, zones);
-  const read = when === undefined ? "" : `, read ${when}`;
-  if (check.outcome === "failed") {
-    const why = REASONS.get(check.reason) ?? "for a reason this page does not know";
-    return `Checked for ${check.day}${read}: it could not be read: ${why}.`;
-  }
-  const count = check.sailings === 1 ? "1 sailing" : `${String(check.sailings)} sailings`;
-  return `Checked for ${check.day}${read}: ${count} found.`;
-}
-
-/** Whether `sailing` is listed now, and the days it was first and last listed. */
-export function listingSentence(sailing: ListedSailing): string {
-  const now = sailing.listed ? "Listed now." : "No longer listed.";
-  const first = sailing.firstListed === null ? "" : ` First listed ${sailing.firstListed}.`;
-  const last = sailing.lastListed === null ? "" : ` Last listed ${sailing.lastListed}.`;
-  return `${now}${first}${last}`;
-}
-
-/** `sailing` as the page links it, to its history page by its id (D140); with no id, no link. */
-export function sailingLink(sailing: ListedSailing): SailingLink {
+/** The page drawn from the watch, its sailings if they were read, and the histories read. */
+export function readyView(
+  id: string,
+  watch: Watch,
+  sailings: WatchSailings | undefined,
+  histories: Histories,
+  zones: Zones,
+): WatchPageView {
+  const searches = sailings?.searches ?? [];
+  const news = newsDays(searches, histories);
   return {
-    href: sailing.id === null ? null : sailingPath(sailing.id),
-    text: `${sailing.ship}, ${sailing.date}`,
-    listing: listingSentence(sailing),
+    ...UNKNOWN,
+    phase: "ready",
+    title: watch.title,
+    changeHref: `${watchHref(id)}/change`,
+    stopped: sailings === undefined ? null : stoppedOf(sailings),
+    top: news.length === 0 ? [] : topOf(searches),
+    news,
+    answer: sailings === undefined || news.length > 0 ? null : answerOf(sailings),
+    lines: watch.searches.map(({ cruiseLine, url }) =>
+      lineView(
+        cruiseLine,
+        url,
+        searches.find((search) => search.cruiseLine === cruiseLine),
+        histories,
+        zones,
+      ),
+    ),
   };
 }
 
-/** The watch's searches, in its own order, each with its checks and sailings, if they were read. */
-export function searchViews(
-  watch: Watch,
-  sailings: readonly SearchSailings[] | undefined,
-  zones: Zones,
-): readonly SearchView[] {
-  return watch.searches.map(({ cruiseLine, url }) => {
-    const found = sailings?.find((search) => search.cruiseLine === cruiseLine);
-    const links = found?.sailings.map(sailingLink) ?? [];
-    return {
-      line: lineName(cruiseLine),
-      url,
-      check: found === undefined ? null : checkSentence(found.latestCheck, zones),
-      sailings: links,
-      empty: found !== undefined && links.length === 0 ? NO_SAILINGS : null,
-    };
-  });
+/** The histories read, by id, leaving out any that could not be read. */
+export function historiesOf(
+  ids: readonly string[],
+  results: readonly Result<SailingHistory>[],
+): Histories {
+  return Object.fromEntries(
+    results.flatMap((result, index) => {
+      const id = ids[index];
+      return id !== undefined && result.ok ? [[id, result.value] as const] : [];
+    }),
+  );
 }
 
 /** The watch's page. */
 export class WatchPage {
   readonly #context: Context;
   readonly #show: (view: WatchPageView) => void;
-  readonly #id: string;
-  #view: WatchPageView = LOADING;
-  #api: Api | undefined;
+  /** The watch's id, from the page's path. */
+  public readonly id: string;
+  #view: WatchPageView = UNKNOWN;
 
   public constructor(context: Context, show: (view: WatchPageView) => void) {
     this.#context = context;
     this.#show = show;
     const { id = "" } = resolve(context.pathname).params;
-    this.#id = id;
+    this.id = id;
   }
 
   #set(view: WatchPageView): void {
@@ -187,80 +160,47 @@ export class WatchPage {
     this.#show(view);
   }
 
-  /** Finds the session and, if a user is logged in, reads the watch and its sailings. */
+  /** Finds the session and, if a user is logged in, reads the watch, then draws it once. */
   public async start(): Promise<void> {
     const session = await this.#context.session();
-    const done = { ...LOADING, loading: false };
     if (session.kind === "unavailable") {
-      this.#set({ ...done, error: session.error });
+      this.#set({ ...UNKNOWN, phase: "failed", error: session.error });
       return;
     }
     if (session.kind === "failed") {
-      this.#set({ ...done, canSignIn: session.signIn, error: session.error });
+      const phase = session.signIn ? "signedOut" : "failed";
+      this.#set({ ...UNKNOWN, phase, canSignIn: session.signIn, error: session.error });
       return;
     }
     if (session.kind === "signedOut") {
-      this.#set({ ...done, canSignIn: true, prompt: SIGN_IN_PROMPT });
+      this.#set({ ...UNKNOWN, phase: "signedOut", canSignIn: true });
       return;
     }
-    this.#api = session.api;
+    this.#set({ ...UNKNOWN, phase: "loading" });
     const [watch, sailings] = await Promise.all([
-      session.api.watch(this.#id),
-      session.api.watchSailings(this.#id),
+      session.api.watch(this.id),
+      session.api.watchSailings(this.id),
     ]);
     if (!watch.ok) {
-      const { notFound } = watch;
-      this.#set({
-        ...done,
-        notFound,
-        canSignIn: watch.signIn,
-        error: notFound ? null : watch.error,
-      });
+      const { notFound, signIn: offer } = watch;
+      const phase = notFound ? "notFound" : offer ? "signedOut" : "failed";
+      this.#set({ ...UNKNOWN, phase, canSignIn: offer, error: notFound ? null : watch.error });
       return;
     }
+    const read = sailings.ok ? sailings.value : undefined;
+    const ids = read === undefined ? [] : changedIds(read.searches);
+    const results = await Promise.all(ids.map((id) => session.api.sailing(id, session.user.id)));
     const zones = { stored: session.user.timeZone, browser: this.#context.browserZone() };
     this.#set({
-      ...done,
-      ready: true,
-      title: watch.value.title,
-      changeHref: `${watchHref(this.#id)}/change`,
-      searches: searchViews(watch.value, sailings.ok ? sailings.value.searches : undefined, zones),
-      confirmText: `Remove “${watch.value.title}”? Its history is kept.`,
+      ...readyView(this.id, watch.value, read, historiesOf(ids, results), zones),
       canSignIn: sailings.ok ? false : sailings.signIn,
       error: sailings.ok ? null : sailings.error,
     });
   }
 
-  /** Shows the removal's confirmation. */
-  public readonly askToRemove = (): void => {
-    this.#set({ ...this.#view, confirming: true, error: null });
-  };
-
-  /** Hides the removal's confirmation, removing nothing. */
-  public readonly cancelRemove = (): void => {
-    this.#set({ ...this.#view, confirming: false });
-  };
-
-  /** Removes the watch, once confirmed, and sends the browser to `/`. */
-  public readonly remove = async (): Promise<void> => {
-    const api = this.#api;
-    if (api === undefined || !this.#view.confirming || this.#view.busy) {
-      return;
-    }
-    this.#set({ ...this.#view, busy: true, error: null });
-    const removed = await api.removeWatch(this.#id);
-    if (!removed.ok) {
-      this.#set({
-        ...this.#view,
-        busy: false,
-        confirming: false,
-        canSignIn: this.#view.canSignIn || removed.signIn,
-        error: removed.error,
-      });
-      return;
-    }
-    // The page is left, so the buttons keep waiting.
-    this.#context.navigate("/");
+  /** Loads the page again, as "Try again" does. */
+  public readonly again = (): void => {
+    this.#context.navigate(this.#context.pathname);
   };
 
   /** Sends the browser to sign in, to come back here; shows the failure, if any. */

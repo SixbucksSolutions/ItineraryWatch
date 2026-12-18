@@ -25,9 +25,9 @@ check](#the-look-check)).
 | `/` | `home` | `src/pages/Home.svelte`: signed out, what ItineraryWatch is and "Sign in"; signed in, the caller's watches | E0.8-T01-S01, E0.8-T02-S01 |
 | `/settings` | `settings` | `src/pages/Settings.svelte`: the caller's time zone, as the device's own or a place chosen from a list, and "Sign out", alone (E0.12-T03-S04, D250) | E0.8-T02-S01 |
 | `/privacy` | `privacy` | `src/pages/Privacy.svelte`: the instance's privacy policy, signed in or out, and the privacy policy of its Google OAuth app (D120 10) | E0.8-T02-S02 |
-| `/watches/new` | `watchNew` | `src/pages/WatchForm.svelte`: a new watch's form, a title and one search URL a line | E0.8-T03-S01 |
-| `/watches/{id}` | `watch` | `src/pages/Watch.svelte`: the watch's title, its searches with their latest checks and listed sailings, "Change" and "Remove" | E0.8-T03-S01 |
-| `/watches/{id}/change` | `watchChange` | `src/pages/WatchForm.svelte`: the form, filled in from the watch | E0.8-T03-S01 |
+| `/watches/new` | `watchNew` | `src/pages/WatchForm.svelte`: a new watch's form, a name and one search's address a line | E0.8-T03-S01, E0.12-T03-S02 |
+| `/watches/{id}` | `watch` | `src/pages/Watch.svelte`: the watch, opened on what changed in the last 7 days, then each line in one short block, and "Change or remove this watch" | E0.8-T03-S01, E0.12-T03-S02 |
+| `/watches/{id}/change` | `watchChange` | `src/pages/WatchForm.svelte`: the form, filled in from the watch, and its removal | E0.8-T03-S01, E0.12-T03-S02 |
 | `/sailings/{id}` | `sailing` | `src/pages/Sailing.svelte`: a sailing's versions, newest first, and the caller's searches that listed it; a 404 is `NotFound.svelte` itself | E0.8-T03-S02, E0.8-T06-S01 |
 | `/admin` | `admin` | `src/pages/Admin.svelte`: for an admin, one sentence on the instance's state, then the failing searches, the other searches, each cruise line's use with its pause switch, and the reminder setting; to anyone else, `NotFound.svelte` itself | E0.9-T03-S01 |
 | Any other path | `notFound` | `src/pages/NotFound.svelte`: the one "Not found" page | E0.8-T01-S01 |
@@ -57,7 +57,9 @@ check](#the-look-check)).
 | `src/home.ts`, `src/settings.ts` | The state of `/` and of `/settings`, its places by region and its words |
 | `src/watch-api.ts` | The client's watch routes and `GET /sailings?watch={id}`, the supported lines and their names, and the readers that check each answer's shape |
 | `src/checks-facts.ts` | The readers of the checks' two facts, `lastCheckDay` and `checksStopped`, and of a day and a list of days, which `src/api.ts` and `src/watch-api.ts` use (E0.12-T02-S03, D247) |
-| `src/watch-form.ts`, `src/watch-page.ts` | The state of the watch's form, new or changed, and of a watch's page |
+| `src/watch-form.ts`, `src/watch-form-view.ts`, `src/watch-fields.ts` | The watch's form, new or changed, and its removal: its state, its words, and its fields with what the form can tell of them before sending |
+| `src/watch-page.ts`, `src/watch-lines.ts`, `src/watch-news.ts`, `src/watch-folds.ts` | A watch's page: its state and reads; each line's words and "What changed" when nothing is news; the news, grouped by day; and the folds left open, kept for the tab |
+| `src/watch-words.ts`, `src/Pieces.svelte` | A sentence in its pieces, its dates and times apart, and the component that draws one |
 | `src/sailing.ts` | The state of a sailing's history page, and its words for a stop, a version and a listing |
 | `src/sailing-history.ts` | A sailing's path, `/sailings/{id}`, on the web app and the API, the API's query, and the reader that checks its answer whole |
 | `src/admin-api.ts` | The client's admin routes (`/admin/searches`, `/admin/lines`, `/admin/settings` and `/admin/users`), and the readers that check each answer whole |
@@ -174,7 +176,10 @@ node scripts/measure.ts compare <first file> <second file>
   `index.html`, as the Worker does. The signed-in pages are measured against fakes of Clerk's
   Frontend API and of the API, on `https://clerk.example.com` and `https://api.example.com`
   (`measure-clerk.ts`, `measure-fakes.ts`). **A request to either origin that no fake answers stops
-  the run.** The folder is removed when the run ends.
+  the run.** The fake answers the history of every sailing the walk's watch lists, since a watch's
+  page reads each one changed in the last 7 days (E0.12-T03-S02, D259): the walk's sailing's own,
+  and for each other sailing the same history under its id, line, ship and date. The folder is
+  removed when the run ends.
 - **`live` measures the live site's signed-out pages**, `/`, `/privacy` and `/no-such-page`, and
   only reads them: the API's and Clerk's origins are read from the live page's Content Security
   Policy, a `GET` to Clerk's origin is let through, and any other request to either origin is
@@ -323,7 +328,7 @@ of the Content Security Policy and no error thrown. It measures at 390 pixels, 3
 1280 and 2560. **The mock's rules for pieces that no page draws yet are not ported**: a date, a
 time or a `.nb` chunk whole where its line could hold it; each class's size at a wide width (a
 tag, a lead, a heading, a button, a label); a panel's reach and the text inside its padding; a
-button that nearly meets the column's edge; "Nothing changed" with its
+"Nothing changed" with its
 date; a day's heading on one line; the first "Now" on a phone's first screen; and the acting bar.
 
 **It runs on the agentspace host only, never in CI** (the epic), from `web/`, after the build:
@@ -384,7 +389,7 @@ own files and touch a shared list in one line:
   `ACTING_PAGES`, listed in S05's block of `scripts/look-pages.ts`, each name whom it acts as, and
   the runner puts that user in the tab's `sessionStorage` before the page's own scripts run, through
   the Chrome DevTools Protocol's `Page.addScriptToEvaluateOnNewDocument`, on the app's origin
-  alone, removed once the page has loaded (`scripts/look-check.ts`' `loadWith`). **Every other
+  alone, removed once the page has loaded (`scripts/look-check.ts`' `load`). **Every other
   page gets the tab's `sessionStorage` empty**, since the pages of a session share one tab.
   `ENDED_PAGES` are loaded acting as one of `LOST`, a short address and a long one, whom
   `scripts/look-fixture-acting.ts` reads at the login and then answers with the one 404, so that
@@ -398,6 +403,12 @@ own files and touch a shared list in one line:
   change for the look check**: it is the baseline's fixture, and T04 measures with it.
 - **`scripts/look-rules.test.ts` refuses a rule or a fixture module that is not registered**, two
   rules of one name, a rule with no fault, and a fault's name that another already holds.
+
+The rules ported so far:
+
+| Rule | Story | What it finds | Its fault |
+| --- | --- | --- | --- |
+| `button-edge` | E0.12-T03-S02 | A button in `main` that ends between 0.6px and 24px short of the column's right edge: it MUST end on the edge or well short of it | `button-near-miss` |
 
 ## Signing in
 
@@ -502,54 +513,88 @@ for styling", in its UI. The `no-rhc` build's code names none of those hosts and
 ## The watch pages
 
 **E0.8-T03-S01's three pages manage a user's watches** over the API's watch routes and
-`GET /sailings?watch={id}` (`crates/README.md`, `api-lambda`). Each page asks a signed-out visitor
-to sign in, comes back to the page after, and calls no API; a sign-in that ends mid-page offers
-"Sign in", as on `/` and `/settings`.
+`GET /sailings?watch={id}` (`crates/README.md`, `api-lambda`), and **E0.12-T03-S02 rebuilt them in
+the design**, as the mock draws them. Each page asks a signed-out visitor to sign in, comes back to
+the page after, and calls no API; a sign-in that ends mid-page offers "Sign in", as on `/` and
+`/settings`. **Nothing that depends on the session is drawn until the session is known**, and the
+loading shapes appear only after 250ms (the mock's ruling 7). **A loading state's words are for a
+screen reader alone**, visually hidden with `role="status"`, and it holds the first screen's height,
+so that nothing drawn moves or is replaced (D260); the footer and main's padding are the shell's
+(D262). **The form's heading,
+"Make a new watch" or "Change this watch", is drawn from the first and kept in every state**, the
+sign-in's words or the failure's note under it; a watch's page, whose heading is the watch's name,
+draws a shape in its place until the watch is read (D260).
 
-- **The form, at `/watches/new`**, has a title and one search URL field for each line
+- **A watch's page, at `/watches/{id}`, opens on its news** (`src/watch-page.ts`). It reads
+  `GET /watches/{id}` and `GET /sailings?watch={id}` at once, then **`GET /sailings/{id}?user=` for
+  each sailing changed in the last 7 days, all at once, and draws the page once** (D259); the
+  browser caches each history (D83, D120). **A history that cannot be read leaves its row with its
+  link and its day**, and the rest of the page is drawn.
+- **Checks that have stopped are said first**, "ItineraryWatch has not checked since …" (D247).
+  **"What changed in the last 7 days" groups the changes under each day, newest first**, on the
+  news's yellow panel, each row told by its word and icon, "New", "Changed" or "No longer listed",
+  with the API's words of the change or a new sailing's itinerary from its history
+  (`src/watch-news.ts`). A day's kind is read from the sailing's listing and its history, since
+  `changeDays` gives days alone. **With no news, "What changed" says what is known**: "Nothing
+  changed on …", always with its date, "No sailings found on …", or, where checks have stopped, "Last
+  checked on …", with the day of the last change.
+- **A search that could not be read says so, calm and uncolored**, with the day it was last read,
+  and the page MUST NOT say "Nothing changed" for it (`src/watch-lines.ts`). A failed check's
+  reason is a sentence, never its code, and **each sentence of a failed check is marked
+  `.failed-check`**, which the look check's "Nothing changed" rule reads.
+- **Each cruise line is one short block**: its name, one sentence on its last check and count, and
+  a fold, always folded at first, holding its sailings, those no longer listed, the link to the
+  search on the line's site and "Show the search's address" (the mock's tie 4). **The folds a person
+  leaves open are kept in the tab's `sessionStorage`, by the watch** (`src/watch-folds.ts`); a value
+  that does not parse is ignored, and storage that is refused leaves every fold closed.
+- **A row is one link, the whole row** (the mock's agreed 8), to `/sailings/{id}`
+  (`src/sailing-history.ts`' `sailingPath`, D140). **A sailing whose `id` is `null` MUST be shown
+  with no link** (D143 6), and its row says "Its page is not ready yet." An answer holding an `id`
+  that is neither a UUIDv4 nor `null` is refused whole (`src/watch-api.ts`' `listedSailingOf`).
+- **"Change or remove this watch" is one outlined button at the page's foot** (the mock's tie 1).
+- **The form, at `/watches/new`**, has a name and one search's address for each line
   `src/watch-api.ts` names, Celebrity Cruises and Norwegian Cruise Line, each optional: a watch
-  holds at most one search a line (D2). It sends `POST /watches` with the title and the lines filled
-  in, each trimmed, and the browser goes to the new watch's page on the 201.
+  holds at most one search a line (D2). It sends `POST /watches` with the name and the lines filled
+  in, each trimmed, and the browser goes to the new watch's page on the 201. **That page says "Your
+  new watch is saved." once**, or "Your changes are saved." after a change, from a one-shot flag in
+  the tab's `sessionStorage` keyed by the watch, cleared as the page reads it (`src/watch-saved.ts`,
+  D263); a flag that is not one of the two, or storage that is refused, shows nothing. "How do I
+  find a search's address?" is a fold under the searches' heading (the mock's agreed 11).
 - **The same form, at `/watches/{id}/change`**, is filled in from `GET /watches/{id}`, and sends
-  `PATCH /watches/{id}` with the title and the whole list of searches, so an emptied field removes
+  `PATCH /watches/{id}` with the name and the whole list of searches, so an emptied field removes
   its line's search. The browser goes back to the watch's page on the 200.
-- **The form refuses an empty title, one over 100 characters, one holding a control character such
-  as a tab, and no search at all before anything is sent**, in the words the API's own 400 gets.
-  **Each of the API's 400s for a watch's body is a sentence a person can act on** (`src/api.ts`'
-  `WORDS`): `invalid_body`, `invalid_title`, `no_searches`, `two_searches_for_one_line`,
-  `unsupported_cruise_line` and `invalid_search`; a 409 `no_user` keeps its words. The API's own
-  message MUST NOT be shown. `invalid_body`'s words are given on every route, so `/settings`'
-  `PATCH /users/{id}` gets them too, where it got "ItineraryWatch refused that request." before.
-  A search's URL MUST be `https://` to be read from an answer (`searchOf`), since the page puts it
-  in a link.
-- **A watch's page, at `/watches/{id}`**, reads `GET /watches/{id}` and `GET /sailings?watch={id}`
-  and shows the title and, for each search in the watch's order, its line's name, its URL and its
-  latest check: the day it was for, when it was read, and the count of sailings found, or that it
-  could not be read with its reason in the summaries' words, or that it has not been checked yet.
-  Under it are the sailings the search has listed, each by its ship and date, whether it is listed
-  now, and its first and last listed days.
+- **What the form can tell before sending is said beside each field and in a summary before the
+  form**, each line of it a link that brings its whole field into view and focuses its input, and
+  the focus moves to the summary once, never again as the person types
+  (`src/watch-fields.ts`, the mock's agreed 9): an empty name, one over 100 characters, one holding
+  a control character, an address that is not a whole `https` address, one from another line's
+  site, and no search at all, which is tied to the first line's field. Nothing is sent while any is
+  wrong.
+- **A failure to save or to remove is said above the button that caused it, and stays** (the
+  mock's agreed 10): "The watch was not saved" or "The watch was not removed", with the client's
+  words. **Each of the API's 400s for a watch's body is a sentence a person can act on**
+  (`src/api.ts`' `WORDS`): `invalid_body`, `invalid_title`, `no_searches`,
+  `two_searches_for_one_line`, `unsupported_cruise_line` and `invalid_search`; a 409 `no_user` keeps
+  its words. The API's own message MUST NOT be shown. A search's URL MUST be `https://` to be read
+  from an answer (`searchOf`), since the page puts it in a link.
+- **Removal is at the foot of the change page, and removes nothing until it is confirmed**:
+  "Remove “…”?", the watch's name in its quotes, with "No, keep it" filled, the default, and "Yes,
+  remove it" outlined in the bad color (the mock's agreed 4). It sends `DELETE /watches/{id}`, and
+  the browser goes to `/` on the 204.
 - **The readers MUST refuse an answer that lacks the checks' facts** (E0.12-T02-S03, D247). `GET
   /watches` and `GET /sailings?watch={id}` each answer `lastCheckDay` (a `YYYY-MM-DD` day, or
   `null` before any check) and `checksStopped` (a boolean); `GET /sailings?watch={id}` also answers
   each search's `lastReadDay` (a day or `null`) and each sailing's `changeDays` (days, each once,
   newest first) and `lastChangeDay` (a day or `null`). **An answer without any of them, or with one
   of another shape, is the client's "unexpected" failure** (`src/checks-facts.ts`, `src/api.ts`'
-  `watchesOf` and `src/watch-api.ts`' `watchSailingsOf`), so `api.watches()` answers `{ watches,
-  lastCheckDay, checksStopped }` and `api.watchSailings(id)` answers `{ searches, lastCheckDay,
-  checksStopped }`. **No page shows them yet**; the next stories do.
-- **Every sailing's link MUST be by its id, `src/sailing-history.ts`' `sailingPath`**, which names
-  `/sailings/{id}` (D140). **A sailing whose `id` is `null` MUST be shown with no link** (D143 6),
-  its words unchanged; `src/watch-page.ts`' `sailingLink` decides it. An answer holding an `id`
-  that is neither a UUIDv4 nor `null` is refused whole (`src/watch-api.ts`' `listedSailingOf`).
+  `watchesOf` and `src/watch-api.ts`' `watchSailingsOf`).
 - **Every time a person reads MUST be `src/time.ts`' `instant`**, in the user's stored zone, or
   the browser's labelled with its abbreviation (D120 6), or with its offset from GMT, such as
-  `GMT+9`, for a zone `Intl` names no abbreviation for. A date stays `YYYY-MM-DD` (D67).
-- **"Remove" removes nothing until "Yes, remove" is chosen** in the confirmation the page shows,
-  "Remove “…”? Its history is kept.", the watch's title in its quotes, with "Cancel" beside it. It sends
-  `DELETE /watches/{id}`, and the browser goes to `/` on the 204.
-- **A watch that is not found shows the one "Not found" page's text**, on the watch's page and its
-  change alike. When the watch is read and its sailings are not, the page shows the watch, "Change"
-  and "Remove", and the failure in words.
+  `GMT+9`, for a zone `Intl` names no abbreviation for. A date stays `YYYY-MM-DD` (D67), with its
+  weekday where the mock gives one, and MUST NOT break inside where its line could hold it.
+- **A watch that is not found shows the one "Not found" page**, on the watch's page and its change
+  alike. When the watch is read and its sailings are not, the page shows the watch, each line's
+  link and address, "Change or remove this watch", and the failure in words.
 - **Going to another page is a full page load**: a page calls `Context`'s `navigate`, which is
   `location.assign` in `src/main.ts` and records the path in the tests. Every module but `main.ts`
   MUST NOT touch `location`.
