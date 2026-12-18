@@ -6,8 +6,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 search's checks, listings and changes and each sailing's versions (D10, D11), as epic v0.4 sets it
 out in "The design calls in this epic" (D66), and, since epic v0.6 (D96), the watches, the owner
 (retired in v0.9), each watch's days, the owner's days (the admins' days from v0.9) and each
-search's alert state; since v0.7 the users and their identities, and since v0.9 the admins and the
-instance's settings (D147). It is for the stories
+search's alert state; since v0.7 the users and their identities, since v0.9 the admins and the
+instance's settings (D147), and since v0.12 the list of users (D252). It is for the stories
 that read and write the table: E0.4-T02-S01's store and E0.4-T03's functions. The table itself is
 made by the application stack (E0.4-T01-S03); [infra/README.md](../infra/README.md), "The tables",
 says how.
@@ -23,8 +23,8 @@ says how.
   one** (D104). **No item MAY use a `pk` other than `SEARCH#<id>` and `SAILING#<sailing key>`
   (v0.4), `WATCHES`, `WATCH#<id>` and `OWNER` (v0.6), `USER#<uuid>` and
   `IDENTITY#<provider>|<id>` (v0.7), `SAILINGID#<uuid>` (v0.8, E0.8-T06-S01, D143), and
-  `ADMINS` and `SETTINGS` (v0.9, E0.9-T01-S03 and E0.9-T01-S04, D147)**; a later epic adds its own
-  prefix here before it writes one.
+  `ADMINS` and `SETTINGS` (v0.9, E0.9-T01-S03 and E0.9-T01-S04, D147), and `USERS` (v0.12,
+  E0.12-T02-S05, D252)**; a later epic adds its own prefix here before it writes one.
 
 ## The items
 
@@ -43,6 +43,7 @@ says how.
 | The owner, retired | `OWNER` | `META` | Retired by E0.9-T02-S02 (D147, 3): nothing reads it, and Terry deletes it after that story's deploy. It held the owner's address, time zone and `userId` (D96, D104) |
 | A user | `USER#<uuid>` | `META` | Its id, its address and its time zone, or none, and from v0.9 `admin` while the user is an admin; made by the API (E0.7-T01-S02, D104; E0.9-T01-S03, D147) |
 | An admin | `ADMINS` | `USER#<uuid>` | The admin's user id, so that one `Query` finds every admin; put and deleted by `POST /login` (E0.9-T01-S03, D147) |
+| A listed user | `USERS` | `USER#<uuid>` | The user's id and nothing else, so that one `Query` finds every user who has signed in since v0.12; put by every `POST /login` (E0.12-T02-S05, D252) |
 | An identity | `IDENTITY#<provider>\|<id>` | `META` | The provider, the caller's id there and the user it points at; **the only item that holds a provider's id**, and the commit point of making a user (D104) |
 | A watch's day | `WATCH#<watch id>` | `DAY#<YYYY-MM-DD>` | Who claimed the watch's UTC day and when, and what the notifier did, once it recorded it (D96) |
 | The admins' day | `OWNER` | `DAY#<YYYY-MM-DD>` | When the notifier claimed the admins' UTC day, and what it did with the day's alert email to each admin, once it recorded it (E0.6-T02-S01's owner's day, E0.9-T02-S02) |
@@ -545,6 +546,31 @@ no provider's id.**
 - `GetItem`, `PutItem`, `DeleteItem` and `Query` are in the API function's deployed role (D47), so
   no role changes.
 
+### A listed user
+
+**Written by the API's `POST /login`** (E0.12-T02-S05, D212, D252), by the `account` crate's
+`AccountStore::list_user` over `store`'s `DynamoStore`: `USERS`, `USER#<uuid>`, one item for each
+user who has signed in since v0.12, an admin included. **It holds no address and no provider's
+id**: a user's address is read from their own user item.
+
+| Attribute | Type | Holds |
+| --- | --- | --- |
+| `userId` | `S` | The user's id, as in its `sk` |
+
+- **It is put last on every login, with one `PutItem` and no condition**, after the user, the
+  identity and the admin's flag and item, so that putting it again changes nothing and a login cut
+  off before it is put right by the user's next login. It is never deleted.
+- **Every listed user is found with one `Query` on `pk = USERS`, `sk` beginning with `USER#`,
+  every page** (`AccountStore::users`), in no promised order, and **no scan of the users is made**.
+  **So a user from before v0.12 is listed only after their next sign-in.**
+- **`GET /admin/users` reads it**, for an admin who is not acting (D252): the `Query`, then each
+  listed user's own item with one `GetItem` each, at most 8 at once, leaving out a user whose item
+  is not stored and one whose item marks them an admin.
+- **A store MUST refuse to read a listed user's item** whose `userId` is not a version 4 UUID in
+  lowercase with hyphens or does not give back its `sk`, or that has a field this table does not
+  list.
+- `PutItem` and `Query` are in the API function's deployed role (D47), so no role changes.
+
 ### The settings
 
 **One item for the instance** (E0.9-T01-S04, D147, 4 and 5): `SETTINGS`, `META`, in the `store`
@@ -615,6 +641,7 @@ by three functions more**, each through `SettingsStore::settings`, which is one 
 | A search's listings | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `LISTED#` |
 | A search's listing of one sailing | `GetItem` of `SEARCH#<id>`, `LISTED#<sailing key>` |
 | A search's changes on one day | `Query` on `pk = SEARCH#<id>`, `sk` beginning with `CHANGE#<YYYY-MM-DD>#` |
+| A search's changes from one day on (E0.12-T02-S03, D247) | `Query`, consistent, on `pk = SEARCH#<id>` and `sk BETWEEN CHANGE#<first day> AND CHANGE$`, every page (`history::Store::changes_since`). **`CHANGE$` is the first key after every `CHANGE#` key**, because `$` (0x24) is the byte after `#` (0x23) in DynamoDB's byte order of the sort key, so the range holds exactly the change items from that day on, and nothing of `CHECK#`, `LISTED#`, `ATTEMPT#`, `ALERT` or `META` |
 | A sailing's latest version | `Query` on `pk = SAILING#<sailing key>`, `sk` beginning with `V#`, newest first, limit 1 |
 | A sailing's versions, oldest first | `Query` on `pk = SAILING#<sailing key>`, `sk` beginning with `V#` |
 | A sailing's id, by its key | `GetItem`, consistent, of `SAILING#<sailing key>`, `ID` |
@@ -624,15 +651,20 @@ by three functions more**, each through `SettingsStore::settings`, which is one 
 | A user | `GetItem` of `USER#<uuid>`, `META` |
 | The user an identity points at | `GetItem` of `IDENTITY#<provider>\|<id>`, `META`, then `GetItem` of the user it names |
 | Every admin | `Query` on `pk = ADMINS`, `sk` beginning with `USER#`, every page |
+| Every listed user (E0.12-T02-S05, D252) | `Query`, consistent, on `pk = USERS`, `sk` beginning with `USER#`, every page |
 | A watch's day | `GetItem` of `WATCH#<watch id>`, `DAY#<YYYY-MM-DD>` |
 | The admins' day | `GetItem` of `OWNER`, `DAY#<YYYY-MM-DD>` |
 | A search's alert state | `GetItem` of `SEARCH#<id>`, `ALERT` |
 | The settings, for the dispatcher, the API's queue-at-once, and the notifier's summary and admins' alert (E0.9-T02-S02, E0.9-T02-S03) | `Query`, consistent, on `pk = SETTINGS` and `sk = META`; no item is the defaults |
+| The caller's watches, for `GET /watches` (E0.7-T03-S01; E0.12-T02-S03, D247) | The user the caller's identity points at (two `GetItem`s, or one when it has none); every watch (the one `Query`, every page), kept to the caller's own; and **the instance's checks, below**, from the same `Query`'s watches |
 | A sailing's history, for `GET /sailings/{id}?user={user id}` (E0.8-T01-S02, D125; E0.8-T06-S01, D140) | The user the caller's identity points at, which the query's id MUST name; the sailing by its id, as above; every watch, kept to the caller's own; for each distinct search of theirs on the sailing's line, its listing of the sailing (`history::Store::listing`); and, only if one is found, the sailing's versions, oldest first |
-| A watch's sailings, for `GET /sailings?watch={id}` (E0.8-T01-S02, E0.8-T06-S01) | The user the caller's identity points at; the watch by its id; and for each of its searches, its latest check (`history::Store::latest_check`), its listings (`history::Store::listings`), each listed sailing's latest version, and each listed sailing's id, by its key (`history::SailingIds::sailing_id`), or none |
+| A watch's sailings, for `GET /sailings?watch={id}` (E0.8-T01-S02, E0.8-T06-S01; E0.12-T02-S03, D247) | The user the caller's identity points at (two `GetItem`s); the watch by its id (`GetItem`); **the instance's checks, below**; and for each of its searches, at once with the others: its latest check (`history::Store::latest_check`, **not read again when the instance's checks read it**), **only when that check failed, its checks whole (`history::Store::checks`), for its last read day**, its listings (`history::Store::listings`), each listed sailing's latest version, each listed sailing's id, by its key (`history::SailingIds::sailing_id`), or none, **and its changes of the last 7 UTC days (`history::Store::changes_since`, one bounded `Query`)**. A sailing's last day of change is its listing's `last_change`, which that read already holds |
+| The instance's checks, for `GET /watches` and `GET /sailings?watch={id}` (E0.12-T02-S03, D247) | The settings, as above; every watch, which `GET /watches` reads anyway and `GET /sailings?watch={id}` reads for this alone, for its distinct searches (`checker::days_searches_of`); and for each search whose line is not paused, its latest check (`history::Store::latest_check`), at once, at most 8 at a time. The newest day among them is `lastCheckDay`. No scan, no alert state and no write |
 | Every search's standing, for `GET /admin/searches` (E0.9-T02-S01, D152) | The settings, as above; every watch, for its distinct searches (`checker::days_searches`); and for each search, its checks, oldest first (`history::Store::checks`), from which its latest check, whether it is failing, since when, and its last read day are decided. No alert state is read |
 | Each line's use today, for `GET /admin/lines` (E0.9-T02-S01, D152) | The settings, as above; every watch, for its distinct searches; and for each search, its latest check (`history::Store::latest_check`), counted when its day is the function's current UTC day |
 | The settings, for `GET /admin/settings` (E0.9-T02-S01) | The settings, as above, alone |
+| The users who are not admins, for `GET /admin/users` (E0.12-T02-S05, D252) | Every listed user, as above; then each one's user item (`GetItem` of `USER#<uuid>`, `META`), at once, at most 8 at a time. No identity and no admin's item is read |
+| The check of `X-Act-As` (E0.12-T02-S05, D252) | Only for an admin's token and a value that is one user id: the user the admin's identity points at (two `GetItem`s), then the named user's item (one `GetItem`). The route then reads as the acted user, as above, with no read of an identity of theirs |
 
 **The API's sailings' routes only read** (E0.8-T01-S02, D120): each of their reads is one of the
 `GetItem`s and `Query`s above, which the API function's role already holds, and they MUST NOT
@@ -646,5 +678,7 @@ the one 404, with no redirect.
 **The API's admin routes only read, but for `PATCH /admin/settings`** (E0.9-T02-S01, D147): each of
 their reads is one of the `Query`s above, which the API function's role already holds, and
 `PATCH /admin/settings` makes one write, the settings' `PutItem`, and no read. **Each reads only
-once the caller is found an admin**, from the token alone, and none reads a user, an identity, an
-admin's item or a search's alert state.
+once the caller is found an admin**, from the token alone, and none reads an identity, an admin's
+item or a search's alert state; only `GET /admin/users` (E0.12-T02-S05) reads the listed users and
+their user items. **While an admin acts as another user, every admin route is the one 404 and
+reads nothing beyond the check of `X-Act-As`** (D252).

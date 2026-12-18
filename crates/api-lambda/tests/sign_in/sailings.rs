@@ -434,12 +434,25 @@ impl Rig {
     /// Handles `method` and `target` (a path, and a query when it holds a `?`) at `now`, and
     /// checks the answer as every answer of these routes is checked.
     fn send_exact(&mut self, method: &str, target: &str, token: Option<&Token>, now: u64) -> Reply {
+        self.send_acting(method, target, token, None, now)
+    }
+
+    /// [`Rig::send_exact`], with `X-Act-As: act_as` when it is given (E0.12-T02-S05, D252).
+    fn send_acting(
+        &mut self,
+        method: &str,
+        target: &str,
+        token: Option<&Token>,
+        act_as: Option<UserId>,
+        now: u64,
+    ) -> Reply {
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let request = ApiRequest {
             method: method.to_owned(),
             path: path.to_owned(),
             query: query.to_owned(),
             authorization: token.map(Token::bearer),
+            act_as: act_as.map(|id| id.to_string()),
             body: None,
         };
         let response = self.harness.api.handle(
@@ -531,7 +544,17 @@ impl Rig {
     }
 
     /// A sailing's entry in `GET /sailings?watch=`, with its id and the days as day numbers.
-    fn entry(&self, sailing: &Sailing, listed: bool, first: u8, last: u8, latest: u32) -> Value {
+    /// `changes` are the day numbers of its changes, newest first, all of them inside the 7 days
+    /// before [`NOW`]; its last change is the first of them.
+    fn entry(
+        &self,
+        sailing: &Sailing,
+        listed: bool,
+        first: u8,
+        last: u8,
+        latest: u32,
+        changes: &[u8],
+    ) -> Value {
         json!({
             "id": self.sailing_id_of(sailing).hyphenated().to_string(),
             "line": serde_json::to_value(sailing.cruise_line).expect("A line"),
@@ -541,6 +564,8 @@ impl Rig {
             "firstListed": day(first).to_string(),
             "lastListed": day(last).to_string(),
             "latestVersion": latest,
+            "changeDays": changes.iter().map(|&number| day(number).to_string()).collect::<Vec<_>>(),
+            "lastChangeDay": changes.first().map(|&number| day(number).to_string()),
         })
     }
 }
@@ -942,6 +967,7 @@ fn a_watch_lists_its_searches_in_id_order_with_their_latest_checks_and_sailings(
     let celebrity_search = json!({
         "cruiseLine": "celebrity",
         "url": CELEBRITY,
+        "lastReadDay": day(4).to_string(),
         "latestCheck": {
             "day": day(4).to_string(),
             "readAt": stamp(day(4), CELEBRITY_READ),
@@ -949,26 +975,27 @@ fn a_watch_lists_its_searches_in_id_order_with_their_latest_checks_and_sailings(
             "sailings": celebrity_read(3).len(),
         },
         "sailings": [
-            rig.entry(&beyond(), true, 1, 4, 1),
-            rig.entry(&removed(), false, 1, 2, 1),
-            rig.entry(&eclipse("Curacao"), true, 1, 4, 2),
-            rig.entry(&hash_ship(), true, 1, 4, 1),
-            rig.entry(&relisted(), true, 1, 4, 1),
-            rig.entry(&shared(), true, 1, 4, 1),
-            rig.entry(&percent_ship(), true, 1, 4, 1),
-            rig.entry(&literal_ship(), true, 1, 4, 1),
+            rig.entry(&beyond(), true, 1, 4, 1, &[]),
+            rig.entry(&removed(), false, 1, 2, 1, &[3]),
+            rig.entry(&eclipse("Curacao"), true, 1, 4, 2, &[2]),
+            rig.entry(&hash_ship(), true, 1, 4, 1, &[]),
+            rig.entry(&relisted(), true, 1, 4, 1, &[3, 2]),
+            rig.entry(&shared(), true, 1, 4, 1, &[]),
+            rig.entry(&percent_ship(), true, 1, 4, 1, &[]),
+            rig.entry(&literal_ship(), true, 1, 4, 1, &[]),
         ],
     });
     let norwegian_search = json!({
         "cruiseLine": "norwegian",
         "url": NORWEGIAN,
+        "lastReadDay": day(2).to_string(),
         "latestCheck": {
             "day": day(3).to_string(),
             "readAt": stamp(day(3), NORWEGIAN_READ),
             "outcome": "failed",
             "reason": "unreachable",
         },
-        "sailings": [rig.entry(&norwegian(), true, 1, 2, 1)],
+        "sailings": [rig.entry(&norwegian(), true, 1, 2, 1, &[])],
     });
     let ids = ids();
     let mut ordered = vec![
@@ -977,7 +1004,14 @@ fn a_watch_lists_its_searches_in_id_order_with_their_latest_checks_and_sailings(
     ];
     ordered.sort_by(|a, b| a.0.cmp(&b.0));
     let searches: Vec<Value> = ordered.into_iter().map(|(_, search)| search).collect();
-    assert_eq!(reply.json(), json!({"searches": searches}));
+    assert_eq!(
+        reply.json(),
+        json!({
+            "searches": searches,
+            "lastCheckDay": day(4).to_string(),
+            "checksStopped": true,
+        })
+    );
 }
 
 #[test]
@@ -987,11 +1021,20 @@ fn a_watch_field_is_named_exactly() {
 
     let body = rig.alice_gets(&watch_path(&watch)).json();
 
-    assert_eq!(keys_of(&body), ["searches"]);
+    assert_eq!(
+        keys_of(&body),
+        ["checksStopped", "lastCheckDay", "searches"]
+    );
     for search in body["searches"].as_array().expect("Searches") {
         assert_eq!(
             keys_of(search),
-            ["cruiseLine", "latestCheck", "sailings", "url"]
+            [
+                "cruiseLine",
+                "lastReadDay",
+                "latestCheck",
+                "sailings",
+                "url"
+            ]
         );
         let check = &search["latestCheck"];
         match check["outcome"].as_str().expect("An outcome") {
@@ -1003,9 +1046,11 @@ fn a_watch_field_is_named_exactly() {
             assert_eq!(
                 keys_of(sailing),
                 [
+                    "changeDays",
                     "date",
                     "firstListed",
                     "id",
+                    "lastChangeDay",
                     "lastListed",
                     "latestVersion",
                     "line",
@@ -1030,9 +1075,10 @@ fn a_search_never_checked_has_a_null_latest_check_and_no_sailings() {
         json!({"searches": [{
             "cruiseLine": "celebrity",
             "url": CELEBRITY_NEVER,
+            "lastReadDay": null,
             "latestCheck": null,
             "sailings": [],
-        }]})
+        }], "lastCheckDay": day(4).to_string(), "checksStopped": true})
     );
 }
 
@@ -1049,14 +1095,15 @@ fn a_search_lists_the_sailings_it_has_a_listing_of_and_no_other() {
         json!({"searches": [{
             "cruiseLine": "celebrity",
             "url": CELEBRITY_OTHER,
+            "lastReadDay": day(4).to_string(),
             "latestCheck": {
                 "day": day(4).to_string(),
                 "readAt": stamp(day(4), OTHER_READ),
                 "outcome": "read",
                 "sailings": 1,
             },
-            "sailings": [rig.entry(&eclipse("Curacao"), true, 3, 4, 2)],
-        }]})
+            "sailings": [rig.entry(&eclipse("Curacao"), true, 3, 4, 2, &[])],
+        }], "lastCheckDay": day(4).to_string(), "checksStopped": true})
     );
 }
 
@@ -1247,6 +1294,7 @@ fn each_user_lists_only_their_own_searches_and_sailings() {
         json!({"searches": [{
             "cruiseLine": "celebrity",
             "url": CELEBRITY_BOB,
+            "lastReadDay": day(4).to_string(),
             "latestCheck": {
                 "day": day(4).to_string(),
                 "readAt": stamp(day(4), BOB_READ),
@@ -1254,10 +1302,10 @@ fn each_user_lists_only_their_own_searches_and_sailings() {
                 "sailings": 2,
             },
             "sailings": [
-                rig.entry(&shared(), true, 2, 4, 1),
-                rig.entry(&bobs_sailing(), true, 2, 4, 1),
+                rig.entry(&shared(), true, 2, 4, 1, &[]),
+                rig.entry(&bobs_sailing(), true, 2, 4, 1, &[]),
             ],
-        }]})
+        }], "lastCheckDay": day(4).to_string(), "checksStopped": true})
     );
     for text in [
         "Celebrity Eclipse",
@@ -1579,6 +1627,7 @@ fn the_user_query_is_checked_after_authentication_and_never_logged() {
         path: path.to_owned(),
         query: query.to_owned(),
         authorization: Some(Token::alice().bearer()),
+        act_as: None,
         body: None,
     };
     let handled = rig.harness.api.respond(
@@ -1739,4 +1788,62 @@ fn two_users_holding_one_search_under_two_urls_each_see_only_their_own() {
         .find(|listing| listing["url"] == CELEBRITY)
         .expect("Alice's listing of the shared search");
     assert_eq!(bobs.json()["listings"][0]["spans"], alices_listing["spans"]);
+}
+
+/// **While an admin acts as a user, `?user=` on a sailing MUST name the acted user** (D125, D252),
+/// so that the browser caches each user's answer apart: the acted user's id gives the acted user's
+/// answer, exactly as they get it themselves, and the admin's own id, or another user's, is the one
+/// 404. `GET /sailings?watch=` answers the acted user's watch, and no other.
+#[test]
+fn while_acting_the_user_query_of_a_sailing_names_the_acted_user() {
+    let mut rig = Rig::new();
+    let admin =
+        Token::for_user("user_test91", Some("admin.rig@example.com")).with("admin", json!(true));
+    let admin_id = rig.harness.login_as(&admin);
+    let bob = rig.bob;
+    let path = rig.path(&bobs_sailing());
+
+    let acted = rig.send_acting(
+        "GET",
+        &format!("{path}?user={bob}"),
+        Some(&admin),
+        Some(bob),
+        NOW,
+    );
+    let own = rig.bob_gets(&path);
+    assert_eq!(acted.status(), 200, "{}", acted.body());
+    assert_eq!(acted.0, own.0, "The acted user's answer is their own");
+
+    let baseline = rig.get_exact(&free_path(), Some(&Token::bob()));
+    for (who, user) in [("the admin", admin_id), ("Alice", rig.alice)] {
+        let reply = rig.send_acting(
+            "GET",
+            &format!("{path}?user={user}"),
+            Some(&admin),
+            Some(bob),
+            NOW,
+        );
+        assert_same_404(
+            &reply,
+            &baseline,
+            &format!("?user= naming {who} while acting"),
+        );
+    }
+    // A sailing only Alice's searches list is not the acted user's.
+    let alices = rig.eclipse_path();
+    let reply = rig.send_acting(
+        "GET",
+        &format!("{alices}?user={bob}"),
+        Some(&admin),
+        Some(bob),
+        NOW,
+    );
+    assert_same_404(&reply, &baseline, "Alice's sailing while acting as Bob");
+
+    let bobs = watch_path(&rig.bobs.clone());
+    let watch = rig.send_acting("GET", &bobs, Some(&admin), Some(bob), NOW);
+    assert_eq!(watch.0, rig.bob_gets(&bobs).0);
+    let both = watch_path(&rig.both.clone());
+    let reply = rig.send_acting("GET", &both, Some(&admin), Some(bob), NOW);
+    assert_same_404(&reply, &baseline, "Alice's watch while acting as Bob");
 }

@@ -531,6 +531,84 @@ where
     assert_eq!(store.latest_check(&empty).expect("Reads"), None);
 }
 
+/// `Store::changes_since` MUST give what `Store::changes` gives from that day on, and nothing of
+/// another search's, nor a check's or a listing's, which sort after a change's.
+fn changes_since_gives_the_changes_from_that_day_on<S: Store>(store: &mut S)
+where
+    S::Error: std::fmt::Debug,
+{
+    let (id, other) = (search("since"), search("since-other"));
+    let keys = [key("Eclipse", 20), key("A#", 10), key("~ Last", 11)];
+    let mut changes: Vec<Change> = Vec::new();
+    for (of_month, kind) in [
+        (1, ChangeKind::New),
+        (8, ChangeKind::Changed),
+        (9, ChangeKind::Removed),
+    ] {
+        for each in &keys {
+            changes.push(change(of_month, each, kind, Some(1), Some(2)));
+        }
+    }
+    for each in changes.iter().rev() {
+        store
+            .put(&id, &Write::Change(each.clone()))
+            .expect("The change is stored");
+    }
+    store
+        .put(
+            &other,
+            &Write::Change(change(9, &keys[0], ChangeKind::New, None, Some(1))),
+        )
+        .expect("The change is stored");
+    // Items that sort after the changes in the search's partition.
+    store
+        .put_check_if_absent(&id, &read_record(9, 3))
+        .expect("The check is stored");
+    store
+        .put(
+            &id,
+            &Write::Listing(listing(&keys[0], 1, vec![span(1, 9)], true, None)),
+        )
+        .expect("The listing is stored");
+
+    let all = store.changes(&id).expect("The changes read");
+    assert_eq!(all, {
+        let mut sorted = changes.clone();
+        sorted.sort_by(|a, b| (a.day, &a.key).cmp(&(b.day, &b.key)));
+        sorted
+    });
+    for first in [day(1), day(2), day(8), day(9), day(10)] {
+        let expected: Vec<Change> = all
+            .iter()
+            .filter(|each| each.day >= first)
+            .cloned()
+            .collect();
+        assert_eq!(
+            store.changes_since(&id, first).expect("The changes read"),
+            expected,
+            "From {first}"
+        );
+    }
+    assert_eq!(store.changes_since(&id, day(9)).expect("Reads").len(), 3);
+    assert_eq!(
+        store
+            .changes_since(&search("since-none"), day(1))
+            .expect("Reads"),
+        Vec::new()
+    );
+}
+
+#[test]
+fn a_dynamodb_stores_changes_since_agree_with_its_changes() {
+    let harness = start!();
+    changes_since_gives_the_changes_from_that_day_on(&mut harness.store());
+}
+
+#[test]
+fn a_memory_stores_changes_since_agree_with_its_changes() {
+    changes_since_gives_the_changes_from_that_day_on(&mut MemoryStore::new());
+}
+
 #[test]
 fn a_dynamodb_stores_narrower_reads_agree_with_its_wide_ones() {
     let harness = start!();

@@ -1,6 +1,7 @@
-//! The admin routes (E0.9-T02-S01; D57, D89, D108, D112, D113, D117, D147, D150, D152):
-//! `GET /admin/searches`, every search the watches hold with its standing; `GET /admin/lines`,
-//! each cruise line's use today; and `GET` and `PATCH /admin/settings`, the instance's settings.
+//! The admin routes (E0.9-T02-S01, E0.12-T02-S05; D57, D89, D108, D112, D113, D117, D147, D150,
+//! D152, D252): `GET /admin/searches`, every search the watches hold with its standing; `GET
+//! /admin/lines`, each cruise line's use today; `GET` and `PATCH /admin/settings`, the instance's
+//! settings; and `GET /admin/users`, the users who are not admins.
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -14,8 +15,13 @@
 //!   through [`history::Store`] (`Query`s only, which the API's role holds), and the settings
 //!   from [`SettingsStore`] (one `Query`).
 //! - **No answer MAY hold a watch's title, owner, user id or id, or an address**, and nothing here
-//!   is logged: a search belongs to no user (D147, 2). A search is named by its id, line and the
-//!   least of the watches' URLs for it in byte order (D108).
+//!   is logged: a search belongs to no user (D147, 2). **The one exception is `GET /admin/users`**
+//!   (E0.12-T02-S05, D212, D252), [`users`], which answers the users who are not admins, each by
+//!   id and address, for an admin to choose whom to act as.
+//! - **While an admin acts as another user, every route here is the one 404** (D252):
+//!   `crate::api` answers it before any function here is called.
+//! - A search is named by its id, line and the least of the watches' URLs for it in byte order
+//!   (D108).
 //! - **Unreadable settings are a 500 on every route here**, as any store error is, since a
 //!   search's `paused` and a line's cannot be told without them.
 //! - **Each call stays within D117's 20 seconds** (`crate::REQUEST_DEADLINE`, which the binary
@@ -52,14 +58,17 @@
 
 use std::cmp::Reverse;
 
+use account::AccountStore;
 use checker::days_searches;
-use history::{CheckRecord, CheckResult, SailingIds, UtcSeconds};
+use history::{CheckRecord, CheckResult, SailingIds};
 use sailing::{CruiseLine, Date};
 use serde_json::{Value, json};
 use store::{Settings, SettingsError, SettingsStore};
 use watch::WatchStore;
 
 use crate::api::{Answer, Failure};
+use crate::checks::day_of;
+use crate::parallel::concurrently;
 use crate::sailings::check_json;
 
 /// Every supported cruise line, in the `sailing` crate's order of lines, which `GET /admin/lines`
@@ -185,13 +194,25 @@ struct Standing {
     last_read_day: Option<Date>,
 }
 
+/// Where the latest read check is in `checks`, oldest day first: the one place a search's last
+/// read check is decided, for `GET /admin/searches` and `GET /sailings?watch=` alike (D247).
+fn last_read_at(checks: &[CheckRecord]) -> Option<usize> {
+    checks
+        .iter()
+        .rposition(|check| matches!(check.result, CheckResult::Read { .. }))
+}
+
+/// The day of the latest read check of `checks`, oldest day first, or none: a search's
+/// `lastReadDay` as `GET /admin/searches` decides it.
+pub(crate) fn last_read_day(checks: &[CheckRecord]) -> Option<Date> {
+    last_read_at(checks).map(|at| checks[at].day)
+}
+
 /// The standing of a search whose checks are `checks`, oldest day first, as
 /// [`history::Store::checks`] gives them (D152). **A search whose line is `paused` is never
 /// failing** (D147, 5): it has no `failing_since`, and keeps its last read day.
 fn standing(checks: &[CheckRecord], paused: bool) -> Standing {
-    let last_read = checks
-        .iter()
-        .rposition(|check| matches!(check.result, CheckResult::Read { .. }));
+    let last_read = last_read_at(checks);
     let failing = !paused
         && checks
             .last()
@@ -295,7 +316,7 @@ where
     H: SailingIds,
     S: SettingsStore,
 {
-    let today = utc_day(now).ok_or(Failure::Store)?;
+    let today = day_of(now)?;
     let settings = read_settings(settings)?;
     let held = days_searches(watches).map_err(|_| Failure::Store)?;
     let mut used = [LineUse::default(); LINES.len()];
@@ -324,11 +345,41 @@ where
     Ok(Answer::Admin(json!({ "day": today, "lines": lines })))
 }
 
-/// The UTC day of `now`, in Unix seconds, through the one UTC formatter.
-fn utc_day(now: u64) -> Option<Date> {
-    i64::try_from(now)
-        .ok()
-        .and_then(|seconds| checker_lambda::utc_day(UtcSeconds(seconds)))
+/// `GET /admin/users` (E0.12-T02-S05, D212, D252): **the users who are not admins**, each by its
+/// `id` and its `email`, `{"users": [{"id", "email"}]}`, **sorted by address**, in the byte order
+/// of the address as stored (in lower case since D200), then by id. The ids come from the users'
+/// items (`AccountStore::users`, one `Query`), and **each address from the user's own item**
+/// (`AccountStore::user`, one `GetItem` each), read [`concurrently`], at most 8 at once (D247). A
+/// listed user whose item is missing is left out, as is one whose item's `admin` flag is true; an
+/// item that cannot be read is a 500, as any store error.
+pub(crate) fn users<A: AccountStore + Sync>(accounts: &A) -> Result<Answer, Failure> {
+    let ids = accounts.users().map_err(|_| Failure::Store)?;
+    // The store's error stays here: only whether the read worked crosses the threads.
+    let read = concurrently(&ids, |id| accounts.user(id).map_err(|_| ()));
+    let mut users = Vec::new();
+    for user in read {
+        match user {
+            Err(()) => return Err(Failure::Store),
+            Ok(Some(user)) if !user.is_admin() => users.push(user),
+            Ok(_) => {}
+        }
+    }
+    users.sort_by(|one, other| {
+        one.email()
+            .expose()
+            .cmp(other.email().expose())
+            .then_with(|| one.id().cmp(other.id()))
+    });
+    let users: Vec<Value> = users
+        .iter()
+        .map(|user| {
+            json!({
+                "id": user.id().to_string(),
+                "email": user.email().expose(),
+            })
+        })
+        .collect();
+    Ok(Answer::Admin(json!({ "users": users })))
 }
 
 #[cfg(test)]

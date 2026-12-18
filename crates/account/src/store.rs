@@ -32,6 +32,9 @@ pub enum MadeUser {
 ///   (D92, D104).
 /// - **The admins are found with one `Query`** of their items, `ADMINS`, `USER#<uuid>`, which
 ///   [`AccountStore::set_admin`] puts and deletes; no store scans the users (D147, 3).
+/// - **The users are found with one `Query`** of their items, `USERS`, `USER#<uuid>`, which
+///   [`AccountStore::list_user`] puts on every login (E0.12-T02-S05, D252); no store scans the
+///   users for them either.
 pub trait AccountStore {
     /// Why a read or a write failed.
     type Error: std::error::Error;
@@ -134,4 +137,25 @@ pub trait AccountStore {
     ///
     /// When the store cannot be read, or an item cannot be read as an admins' item.
     fn admins(&self) -> Result<Vec<UserId>, Self::Error>;
+
+    /// Puts the users' item for the user `id`, `USERS`, `USER#<uuid>`, which holds the user's id
+    /// and nothing else (E0.12-T02-S05, D252): **one write, with no condition**, so that putting
+    /// it again changes nothing. It reads nothing, and does not check that the user is stored:
+    /// `POST /login` calls it last, once the user and its identity are, on every login, so that
+    /// the next login puts right one cut off before it.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be written.
+    fn list_user(&mut self, id: &UserId) -> Result<(), Self::Error>;
+
+    /// The ids the users' items name (`USERS`, `USER#<uuid>`), read with one `Query` of
+    /// `pk = USERS`, every page, in no promised order (E0.12-T02-S05, D252). **It reads no user**:
+    /// an id MAY name a user that is no longer stored, and the reader decides what to do with it.
+    /// A user who has not signed in since v0.12 has no such item, and is not named.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read, or an item cannot be read as a users' item.
+    fn users(&self) -> Result<Vec<UserId>, Self::Error>;
 }

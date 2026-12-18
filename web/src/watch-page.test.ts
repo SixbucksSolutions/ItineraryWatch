@@ -45,11 +45,19 @@ const SAILING = {
   firstListed: "2028-11-02",
   lastListed: "2028-12-01",
   latestVersion: 2,
+  changeDays: ["2028-12-01", "2028-11-29"],
+  lastChangeDay: "2028-12-01",
 } as const;
 // The API answers its searches in the order of their ids, which is not the watch's.
 const SAILINGS = {
   searches: [
-    { cruiseLine: "norwegian", url: NORWEGIAN, latestCheck: null, sailings: [] },
+    {
+      cruiseLine: "norwegian",
+      url: NORWEGIAN,
+      latestCheck: null,
+      lastReadDay: null,
+      sailings: [],
+    },
     {
       cruiseLine: "celebrity",
       url: CELEBRITY,
@@ -59,9 +67,12 @@ const SAILINGS = {
         outcome: "read",
         sailings: 1,
       },
+      lastReadDay: "2028-12-01",
       sailings: [SAILING],
     },
   ],
+  lastCheckDay: "2028-12-01",
+  checksStopped: false,
 };
 
 interface Started {
@@ -173,7 +184,10 @@ describe("WatchPage", () => {
   it("links each sailing by its id, and shows one with no id unlinked", async () => {
     const unlinked = { ...SAILING, id: null, ship: "Celebrity Unlinked", date: "2029-03-21" };
     const [norwegian, celebrity] = SAILINGS.searches;
-    const body = { searches: [norwegian, { ...celebrity, sailings: [SAILING, unlinked] }] };
+    const body = {
+      ...SAILINGS,
+      searches: [norwegian, { ...celebrity, sailings: [SAILING, unlinked] }],
+    };
     const { views } = await started(
       new FakeClerk(true),
       { status: 200, body: userJson(null) },
@@ -356,6 +370,8 @@ describe("the page's words", () => {
         listed: false,
         firstListed: null,
         lastListed: "2028-11-30",
+        changeDays: ["2028-11-30"],
+        lastChangeDay: "2028-11-30",
       }),
     ).toEqual({
       href: `/sailings/${OTHER_SAILING_ID}`,
@@ -375,6 +391,8 @@ describe("the page's words", () => {
         listed: true,
         firstListed: "2028-11-02",
         lastListed: "2028-12-01",
+        changeDays: [],
+        lastChangeDay: null,
       }),
     ).toEqual({
       href: null,

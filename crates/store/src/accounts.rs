@@ -22,6 +22,10 @@
 //!   to a user, then puts or deletes the admins' item on every call, so that the next call puts
 //!   right a call cut off between the two. The condition of every write to a user holds the flag
 //!   as read, so that no write loses another's flag.
+//! - **Every user who signs in is named by a users' item** (E0.12-T02-S05, D252), `USERS`,
+//!   `USER#<uuid>`, holding the user's id and nothing else, put by [`AccountStore::list_user`] with
+//!   one `PutItem` and no condition, so that one `Query` of `pk = USERS` finds every user and no
+//!   scan of the users is made. It holds no address: a user's address is read from their own item.
 //! - **Every read is strongly consistent**, through the store's one helper.
 //! - **A read refuses an item whose fields do not give back its own `pk` and `sk`**, or that has a
 //!   field the type does not list. **No error text holds an address** (every `@` word is hidden,
@@ -44,6 +48,8 @@ use crate::{
 const USER: &str = "USER#";
 /// The partition key of the admins' items.
 const ADMINS: &str = "ADMINS";
+/// The partition key of the users' items (E0.12-T02-S05, D252).
+const USERS: &str = "USERS";
 /// The prefix of an identity's partition key.
 const IDENTITY: &str = "IDENTITY#";
 
@@ -90,6 +96,27 @@ fn admin_from_item(item: HashMap<String, AttributeValue>) -> Result<UserId, Stor
         Ok((ADMINS.to_owned(), admin_sk(&admin.user_id)))
     })
     .map(|admin| admin.user_id)
+}
+
+/// A users' item's attributes but its keys: the user's id, and nothing else (D252).
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct ListedItem {
+    user_id: UserId,
+}
+
+/// A users' item for the user `id`: `USERS`, `USER#<uuid>`.
+fn listed_item(id: &UserId) -> Result<HashMap<String, AttributeValue>, StoreError> {
+    to_item(&ListedItem { user_id: *id }, USERS.to_owned(), admin_sk(id))
+}
+
+/// The user id a users' item names, refused unless it gives back the item's keys. Its error holds
+/// no address, as the item holds none.
+fn listed_from_item(item: HashMap<String, AttributeValue>) -> Result<UserId, StoreError> {
+    from_item(item, |listed: &ListedItem| {
+        Ok((USERS.to_owned(), admin_sk(&listed.user_id)))
+    })
+    .map(|listed| listed.user_id)
 }
 
 /// The condition of a write to the user `read`: it exists and still holds the address, the time
@@ -339,6 +366,18 @@ impl AccountStore for DynamoStore {
             .map(admin_from_item)
             .collect()
     }
+
+    fn list_user(&mut self, id: &UserId) -> Result<(), StoreError> {
+        // One `PutItem` with no condition: putting it again changes nothing.
+        self.put_item(listed_item(id)?, None).map(|_| ())
+    }
+
+    fn users(&self) -> Result<Vec<UserId>, StoreError> {
+        self.query_all(USERS, USER)?
+            .into_iter()
+            .map(listed_from_item)
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -351,7 +390,7 @@ mod tests {
 
     use super::{
         admin_from_item, admin_item, after_refused_identity, identity_from_item, identity_pk,
-        unchanged_since, user_from_item, user_pk,
+        listed_from_item, listed_item, unchanged_since, user_from_item, user_pk,
     };
     use crate::{META, StoreError, to_item};
 
@@ -459,6 +498,37 @@ mod tests {
             s("00000000-0000-0000-0000-000000000000"),
         );
         assert!(admin_from_item(nil).is_err());
+    }
+
+    #[test]
+    fn a_users_item_is_keyed_users_and_the_users_key_and_holds_only_its_id() {
+        let id = UserId::parse("3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13").expect("An id");
+        let item = listed_item(&id).expect("An item");
+        assert_eq!(item.len(), 3);
+        assert_eq!(item.get("pk"), Some(&s("USERS")));
+        assert_eq!(
+            item.get("sk"),
+            Some(&s("USER#3f2a9c1e-5b7d-4e08-9a41-6c0d2b8e7f13"))
+        );
+        assert_eq!(item.get("userId"), Some(&s(&id.to_string())));
+        assert_eq!(listed_from_item(item).expect("Read"), id);
+        // Its id is another's, it has a field it does not list (an address above all), its id is
+        // not a version 4 UUID, or it is an admins' item.
+        let mut other = listed_item(&id).expect("An item");
+        other.insert("userId".to_owned(), s(&UserId::random().to_string()));
+        assert!(listed_from_item(other).is_err());
+        let mut extra = listed_item(&id).expect("An item");
+        extra.insert("email".to_owned(), s("one@example.com"));
+        let error = listed_from_item(extra).expect_err("Refused");
+        assert!(!error.to_string().contains("example.com"), "{error}");
+        let mut nil = listed_item(&id).expect("An item");
+        nil.insert(
+            "userId".to_owned(),
+            s("00000000-0000-0000-0000-000000000000"),
+        );
+        assert!(listed_from_item(nil).is_err());
+        assert!(listed_from_item(admin_item(&id).expect("An item")).is_err());
+        assert!(admin_from_item(listed_item(&id).expect("An item")).is_err());
     }
 
     #[test]

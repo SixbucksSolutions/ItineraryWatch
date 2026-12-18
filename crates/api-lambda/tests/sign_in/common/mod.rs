@@ -299,6 +299,7 @@ pub(crate) fn request(
         path: path.to_owned(),
         query: query.to_owned(),
         authorization: token.map(Token::bearer),
+        act_as: None,
         body: body.map(|text| text.as_bytes().to_vec()),
     }
 }
@@ -373,6 +374,14 @@ impl AccountStore for FaultyStore {
 
     fn admins(&self) -> Result<Vec<UserId>, Self::Error> {
         self.inner.admins().map_err(|_| StoreFault)
+    }
+
+    fn list_user(&mut self, id: &UserId) -> Result<(), Self::Error> {
+        self.inner.list_user(id).map_err(|_| StoreFault)
+    }
+
+    fn users(&self) -> Result<Vec<UserId>, Self::Error> {
+        self.inner.users().map_err(|_| StoreFault)
     }
 }
 
@@ -482,7 +491,7 @@ impl Harness<MemoryAccountStore> {
     }
 }
 
-impl<A: AccountStore> Harness<A> {
+impl<A: AccountStore + Sync> Harness<A> {
     /// An API over `store`.
     pub(crate) fn with_store(store: A) -> Self {
         let api = Api::new(&settings()).expect("The settings are good");
@@ -661,7 +670,29 @@ pub(crate) fn check_every_response(request: &ApiRequest, response: &ApiResponse)
         !body.contains(FAULT_MARK) && !body.contains("cut off") && !body.contains("stored nothing"),
         "The body holds a store's error text, {context}"
     );
-    check_addresses(response, facts.email.as_deref(), &context);
+    // `GET /admin/users` answers the addresses of the users who are not admins, to an admin
+    // (E0.12-T02-S05, D252): its own tests hold which, and that it holds no other.
+    if request.method == "GET" && request.path == "/admin/users" && response.status == 200 {
+        return;
+    }
+    // While an admin acts as another user (D252), a user body is the acted user's, with that
+    // user's own address, which is not the token's.
+    let own = if request.act_as.is_some() {
+        Own::Acted(facts.email.as_deref())
+    } else {
+        Own::Token(facts.email.as_deref())
+    };
+    check_addresses(response, own, &context);
+}
+
+/// Whose address a user body MAY hold.
+#[derive(Clone, Copy)]
+enum Own<'a> {
+    /// The caller's own, from their token's claim.
+    Token(Option<&'a str>),
+    /// The acted user's: one known address, not the token's, which is given, and no other
+    /// (E0.12-T02-S05).
+    Acted(Option<&'a str>),
 }
 
 fn assert_error_shape(json: &Value, context: &str) {
@@ -692,8 +723,8 @@ fn assert_error_shape(json: &Value, context: &str) {
 }
 
 /// Checks that an address is in a body only as the `email` of a user body, and is then the
-/// caller's own, from the caller's token.
-fn check_addresses(response: &ApiResponse, own: Option<&str>, context: &str) {
+/// caller's own, from the caller's token, or the acted user's while acting.
+fn check_addresses(response: &ApiResponse, own: Own<'_>, context: &str) {
     let body = &response.body;
     let user_body = response.status == 200
         && serde_json::from_str::<Value>(body).is_ok_and(|json| json.get("email").is_some());
@@ -724,11 +755,25 @@ fn check_addresses(response: &ApiResponse, own: Option<&str>, context: &str) {
         "The time zone is a name or null, {context}"
     );
     let email = object["email"].as_str().expect("The address is text");
-    assert_eq!(
-        Some(email),
-        own,
-        "A user body holds the caller's own address and no other, {context}"
-    );
+    match own {
+        Own::Token(own) => assert_eq!(
+            Some(email),
+            own,
+            "A user body holds the caller's own address and no other, {context}"
+        ),
+        Own::Acted(token) => {
+            assert!(
+                KNOWN_ADDRESSES.contains(&email),
+                "A user body holds the acted user's address, {context}"
+            );
+            assert_ne!(
+                Some(email),
+                token,
+                "A user body while acting holds the acted user's address, not the caller's, \
+                 {context}"
+            );
+        }
+    }
     for address in KNOWN_ADDRESSES {
         if address != email {
             assert!(

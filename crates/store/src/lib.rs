@@ -379,6 +379,25 @@ impl DynamoStore {
         items.map_err(|error| dynamo(&error))
     }
 
+    /// Every item under `pk` whose `sk` is from `low` to `high`, both included, read consistently,
+    /// every page, in the table's order of `sk`.
+    fn query_between(&self, pk: &str, low: &str, high: &str) -> Result<Vec<Item>, StoreError> {
+        let stream = self
+            .client
+            .query()
+            .table_name(&self.table)
+            .key_condition_expression("pk = :pk AND sk BETWEEN :low AND :high")
+            .expression_attribute_values(":pk", AttributeValue::S(pk.to_owned()))
+            .expression_attribute_values(":low", AttributeValue::S(low.to_owned()))
+            .expression_attribute_values(":high", AttributeValue::S(high.to_owned()))
+            .consistent_read(true)
+            .into_paginator()
+            .items()
+            .send();
+        let items: Result<Vec<Item>, _> = self.block_on(stream.collect());
+        items.map_err(|error| dynamo(&error))
+    }
+
     /// The last item under `pk` whose `sk` begins with `prefix`, in the table's order of `sk`, read
     /// consistently: one `Query`, newest first, limit 1.
     fn query_newest(&self, pk: &str, prefix: &str) -> Result<Option<Item>, StoreError> {
@@ -600,17 +619,16 @@ impl Store for DynamoStore {
 
     fn changes(&self, search: &SearchId) -> Result<Vec<Change>, StoreError> {
         let pk = search_pk(search);
-        let mut changes = self
-            .query_all(&pk, CHANGE)?
-            .into_iter()
-            .map(|item| {
-                from_item(item, |change: &Change| {
-                    Ok((pk.clone(), change_sk(change.day, &change.key)?))
-                })
-            })
-            .collect::<Result<Vec<Change>, _>>()?;
-        changes.sort_by(|a, b| (a.day, &a.key).cmp(&(b.day, &b.key)));
-        Ok(changes)
+        changes_from(&pk, self.query_all(&pk, CHANGE)?)
+    }
+
+    fn changes_since(&self, search: &SearchId, first: Date) -> Result<Vec<Change>, StoreError> {
+        let pk = search_pk(search);
+        // One `Query` on `CHANGE#<first>` to the end of the prefix: every sort key of a change
+        // begins with `CHANGE#` and a day, so it falls in the range from its day on, and no
+        // check's, listing's or other item's does.
+        let low = format!("{CHANGE}{first}");
+        changes_from(&pk, self.query_between(&pk, &low, CHANGE_END)?)
     }
 
     fn versions(&self, key: &SailingKey) -> Result<Vec<Version>, StoreError> {
@@ -715,6 +733,9 @@ const CHECK: &str = "CHECK#";
 const LISTED: &str = "LISTED#";
 /// The prefix of a change's sort key.
 const CHANGE: &str = "CHANGE#";
+/// The least string past every sort key that begins with [`CHANGE`]: its last character, `#`, made
+/// the next one, `$`. No item has it as its sort key, and every change's is below it.
+const CHANGE_END: &str = "CHANGE$";
 /// The prefix of a version's sort key.
 const V: &str = "V#";
 /// The partition key of every watch's item.
@@ -760,6 +781,20 @@ fn check_sk(day: Date) -> String {
 /// A listing's sort key, `LISTED#<sailing key>`.
 fn listed_sk(key: &SailingKey) -> Result<String, StoreError> {
     Ok(format!("{LISTED}{}", key_text(key)?))
+}
+
+/// The changes the items hold, checked against their keys, by day and then by sailing.
+fn changes_from(pk: &str, items: Vec<Item>) -> Result<Vec<Change>, StoreError> {
+    let mut changes = items
+        .into_iter()
+        .map(|item| {
+            from_item(item, |change: &Change| {
+                Ok((pk.to_owned(), change_sk(change.day, &change.key)?))
+            })
+        })
+        .collect::<Result<Vec<Change>, _>>()?;
+    changes.sort_by(|a, b| (a.day, &a.key).cmp(&(b.day, &b.key)));
+    Ok(changes)
 }
 
 /// A change's sort key, `CHANGE#<YYYY-MM-DD>#<sailing key>`.
@@ -1250,11 +1285,11 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        ALERT, CHANGE, CHECK, DayItem, Item, LISTED, META, StoreError, WATCHES, check_from_item,
-        check_sk, day_from_item, day_pk, day_sk, decode_sailing_key, encode_sailing_key,
-        from_attribute, from_item, hide_account_ids, key_text, listed_sk, search_pk,
-        stored_watch_id, to_attribute, to_item, version_from_item, version_item, version_sk,
-        watch_from_item, watch_sk,
+        ALERT, CHANGE, CHANGE_END, CHECK, DayItem, Item, LISTED, META, StoreError, WATCHES,
+        change_sk, check_from_item, check_sk, day_from_item, day_pk, day_sk, decode_sailing_key,
+        encode_sailing_key, from_attribute, from_item, hide_account_ids, key_text, listed_sk,
+        search_pk, stored_watch_id, to_attribute, to_item, version_from_item, version_item,
+        version_sk, watch_from_item, watch_sk,
     };
 
     fn date(text: &str) -> Date {
@@ -1918,6 +1953,45 @@ mod tests {
             )))
             .is_err()
         );
+    }
+
+    #[test]
+    fn the_changes_since_range_holds_every_change_from_its_day_and_no_other_item() {
+        let key = |ship: &str| SailingKey {
+            cruise_line: CruiseLine::Celebrity,
+            ship: ship.to_owned(),
+            departure: date("2028-01-10"),
+        };
+        let low = format!("{CHANGE}{}", date("2027-01-09"));
+        // Every change from that day on is in the range, whatever its ship's name holds, and the
+        // days before it are not.
+        for ship in ["A", "~", "\u{10FFFF}", "A#B", "%", "Ship #1", "z"] {
+            for day in ["2027-01-09", "2027-01-10", "2027-12-31", "9999-12-31"] {
+                let sk = change_sk(date(day), &key(ship)).expect("A sort key");
+                assert!(
+                    low.as_str() <= sk.as_str() && sk.as_str() < CHANGE_END,
+                    "{sk} is outside the range"
+                );
+            }
+            let before = change_sk(date("2027-01-08"), &key(ship)).expect("A sort key");
+            assert!(
+                before.as_str() < low.as_str(),
+                "{before} is inside the range"
+            );
+        }
+        // No other item under a search is.
+        for sk in [
+            check_sk(date("2027-01-10")),
+            listed_sk(&key("A")).expect("A sort key"),
+            META.to_owned(),
+            ALERT.to_owned(),
+            "ATTEMPT#2027-01-10".to_owned(),
+        ] {
+            assert!(
+                !(low.as_str() <= sk.as_str() && sk.as_str() <= CHANGE_END),
+                "{sk} is inside the range"
+            );
+        }
     }
 
     #[test]

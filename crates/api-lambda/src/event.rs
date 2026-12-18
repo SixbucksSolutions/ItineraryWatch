@@ -19,12 +19,16 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
 
-/// The one request header the API reads.
+/// The request header the token is read from.
 const AUTHORIZATION: &str = "authorization";
+
+/// The request header that names the user an admin acts as (E0.12-T02-S05, D252).
+const ACT_AS: &str = "x-act-as";
 
 /// One request, from an HTTP API's payload format 2.0 event.
 ///
-/// **Only the `Authorization` header is kept**: no cookie, and no other header, is read.
+/// **Only the `Authorization` and `X-Act-As` headers are kept**: no cookie, and no other header,
+/// is read.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ApiRequest {
     /// The method, as `requestContext.http.method` gives it, such as `GET`.
@@ -40,12 +44,17 @@ pub struct ApiRequest {
     pub query: String,
     /// The `Authorization` header's value as received, if any.
     pub authorization: Option<String>,
+    /// The `X-Act-As` header's value as received, if any (E0.12-T02-S05, D252): the id of the user
+    /// an admin acts as, which `Api::respond` checks, once, before any route reads it. **A header
+    /// sent twice is kept as API Gateway joins it, the values with a comma between them**, which
+    /// no user id holds, so that it is malformed.
+    pub act_as: Option<String>,
     /// The body's bytes, decoded from base64 when `isBase64Encoded` is true, if any.
     pub body: Option<Vec<u8>>,
 }
 
-/// `Debug` holds the method and the path and hides the header's value and the body, which hold a
-/// token and MAY hold an address.
+/// `Debug` holds the method and the path and hides the headers' values and the body, which hold a
+/// token, text a caller chose and MAY hold an address.
 impl fmt::Debug for ApiRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ApiRequest")
@@ -53,6 +62,7 @@ impl fmt::Debug for ApiRequest {
             .field("path", &self.path)
             .field("query", &self.query)
             .field("authorization", &self.authorization.as_ref().map(|_| ".."))
+            .field("act_as", &self.act_as.as_ref().map(|_| ".."))
             .field("body", &self.body.as_ref().map(Vec::len))
             .finish()
     }
@@ -116,7 +126,8 @@ impl Payload {
 impl ApiRequest {
     /// The request in `event`: `requestContext.http.method` and `rawPath`, which MUST be strings;
     /// `rawQueryString`, a string if present, and empty when absent or null; `headers`, an object
-    /// of strings if present, whose names are compared lower-cased; and `body`, a string if
+    /// of strings if present, whose names are compared lower-cased, `X-Act-As` named twice kept
+    /// with a comma between its values, as API Gateway joins it; and `body`, a string if
     /// present, decoded from standard base64 when `isBase64Encoded` is true.
     ///
     /// # Errors
@@ -145,6 +156,7 @@ impl ApiRequest {
             Some(_) => return Err(BadEvent("The event's `headers` is not an object.")),
         };
         let mut authorization = None;
+        let mut act_as: Option<String> = None;
         for (name, value) in headers {
             let value = value
                 .as_str()
@@ -156,6 +168,12 @@ impl ApiRequest {
                     ));
                 }
                 authorization = Some(value.to_owned());
+            } else if name.eq_ignore_ascii_case(ACT_AS) {
+                // Named twice, in two cases: joined as API Gateway joins a repeated header.
+                act_as = Some(match act_as {
+                    None => value.to_owned(),
+                    Some(first) => format!("{first},{value}"),
+                });
             }
         }
         let encoded = match event.get("isBase64Encoded") {
@@ -178,6 +196,7 @@ impl ApiRequest {
             path: path.to_owned(),
             query: query.to_owned(),
             authorization,
+            act_as,
             body,
         })
     }

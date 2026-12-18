@@ -224,7 +224,7 @@ export class WatchPage {
       ready: true,
       title: watch.value.title,
       changeHref: `${watchHref(this.#id)}/change`,
-      searches: searchViews(watch.value, sailings.ok ? sailings.value : undefined, zones),
+      searches: searchViews(watch.value, sailings.ok ? sailings.value.searches : undefined, zones),
       confirmText: `Remove “${watch.value.title}”? Its history is kept.`,
       canSignIn: sailings.ok ? false : sailings.signIn,
       error: sailings.ok ? null : sailings.error,
