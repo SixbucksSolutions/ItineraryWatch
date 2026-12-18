@@ -11,7 +11,7 @@
 // - **`LOST`'s people are read at the login, and every later call for them is the one 404**
 //   (D264), as when the API stops finding someone between the login and the page's own read.
 // - **It answers only the paths and ids it makes up, and the world's ids it reads** (`measure-world.ts`,
-//   which it MUST NOT change), with `example.com` and `example.org` addresses alone.
+//   which it MUST NOT change), with `example.com` addresses alone.
 import { ARNOLD, HAROLD, LOST, PEOPLE, type Person } from "./look-acting.ts";
 import { type FakeAnswer, type FakeRequest, type Fixture, json } from "./measure-fakes.ts";
 import { CHECKS_FACTS, SAILING_ID, sailingHistory } from "./measure-world.ts";

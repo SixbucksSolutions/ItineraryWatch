@@ -89,7 +89,7 @@ describe("ActingStore", () => {
 
 describe("addressPieces", () => {
   it("parts a long address after each dot and hyphen before the @, and before the @", () => {
-    const email = "margaret.and.theodore.ellsworth-whitcombe.family@example.org";
+    const email = "margaret.and.theodore.ellsworth-whitcombe.family@example.com";
     const pieces = addressPieces(email);
     expect(pieces).toStrictEqual([
       "margaret.",
@@ -98,7 +98,7 @@ describe("addressPieces", () => {
       "ellsworth-",
       "whitcombe.",
       "family",
-      "@example.org",
+      "@example.com",
     ]);
     expect(pieces.join("")).toBe(email);
   });

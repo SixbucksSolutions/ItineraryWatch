@@ -76,7 +76,7 @@ function submission(): { readonly preventDefault: () => void; readonly prevented
 describe("the matching", () => {
   it("narrows to the addresses holding what was typed anywhere in them, in any case", () => {
     expect(optionsOf(PEOPLE, " OLD", false)).toStrictEqual([
-      { id: ARNOLD.id, email: ARNOLD.email, before: "arn", hit: "old", after: "@example.org" },
+      { id: ARNOLD.id, email: ARNOLD.email, before: "arn", hit: "old", after: "@example.com" },
       { id: HAROLD.id, email: HAROLD.email, before: "har", hit: "old", after: "@example.com" },
     ]);
     expect(optionsOf(PEOPLE, "Whitcombe", false).map(({ hit }) => hit)).toStrictEqual([

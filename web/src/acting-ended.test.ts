@@ -100,13 +100,13 @@ describe("followEnded", () => {
     await followEnded({ session: () => Promise.resolve(SIGNED_OUT), acting: store }, (note) => {
       shown.push(note);
     });
-    store.start({ ...HAROLD, email: "arnold@example.org" });
+    store.start({ ...HAROLD, email: "arnold@example.com" });
     store.lose();
     store.start(HAROLD);
     store.end();
     expect(shown).toStrictEqual([
       { email: HAROLD.email, place: "top" },
-      { email: "arnold@example.org", place: "bar" },
+      { email: "arnold@example.com", place: "bar" },
     ]);
   });
 

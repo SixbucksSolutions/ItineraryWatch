@@ -1,7 +1,7 @@
 // Acting as another user in the look check (E0.12-T03-S05, D257): the made-up people an admin can
 // act as, and the pages drawn while acting. RFC 2119 keywords; the capitals are load-bearing.
 //
-// - **Every person is made up**: `example.com` and `example.org` addresses, and UUIDv4s that name
+// - **Every person is made up**: `example.com` addresses, and UUIDv4s that name
 //   no one. `look-fixture-acting.ts` answers for them alone.
 // - **A page drawn while acting needs the acted user in the tab's `sessionStorage` before it
 //   loads** (`src/acting.ts`): `ActingSpec`'s `acting`, which `look-check.ts` sets from `storageOf`
@@ -33,25 +33,25 @@ export const HAROLD: Person = {
 /** Someone with no watches yet, whose address shares a match with Harold's. */
 export const ARNOLD: Person = {
   id: "7a2b3c4d-5e6f-4a7b-9c8d-0e1f2a3b4c5d",
-  email: "arnold@example.org",
+  email: "arnold@example.com",
 };
 
 /** Someone with a long address, which the bar breaks only where it may part. */
 export const LONG: Person = {
   id: "8b3c4d5e-6f7a-4b8c-a9d0-1e2f3a4b5c6d",
-  email: "margaret.and.theodore.ellsworth-whitcombe.family@example.org",
+  email: "margaret.and.theodore.ellsworth-whitcombe.family@example.com",
 };
 
 /** Someone the API stops finding after the login: the fixture lists them nowhere. */
 export const GONE: Person = {
   id: "0d5e6f7a-8b9c-4d0e-a1f2-3a4b5c6d7e8f",
-  email: "gone@example.org",
+  email: "gone@example.com",
 };
 
 /** Someone with a long address the API stops finding after the login: D264's longest words. */
 export const GONE_LONG: Person = {
   id: "1e6f7a8b-9c0d-4e1f-b2a3-4b5c6d7e8f9a",
-  email: "bartholomew.and.henrietta.vanderhoeven-ashcombe.household@example.org",
+  email: "bartholomew.and.henrietta.vanderhoeven-ashcombe.household@example.com",
 };
 
 /** The people the API stops finding after the login, whom the fixture lists nowhere. */
