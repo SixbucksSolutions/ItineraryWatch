@@ -4,10 +4,13 @@
 //
 // - **`changeDays` MUST be days, each once, newest first, and `lastChangeDay` a day or `null`**
 //   (`checks-facts.ts`).
-// - **`changes` MUST be a list of exactly `{day, kind, words}`**: each `day` a `YYYY-MM-DD` day,
-//   each `kind` one of `new`, `changed` and `removed`, and each `words` a list of text, **their
-//   days exactly `changeDays`, in order**. A sailing without it, or with one of another shape, is
-//   refused, and so is the answer that holds it, as the client's "unexpected" failure.
+// - **`changes` MUST be a list of `{day, kind, words}`**: each `day` a `YYYY-MM-DD` day, each
+//   `kind` one of `new`, `changed` and `removed`, and each `words` a list of text. **Any other key
+//   of an entry is ignored**, as every reader here ignores one, so that the API MAY add a field
+//   before the app reads it. A sailing without it, or with one of another shape, is refused, and
+//   so is the answer that holds it, as the client's "unexpected" failure.
+// - **Its days MUST NOT be checked against `changeDays`** (D269): an answer whose changes' days
+//   differ from them is read as it is, and the page draws its news from `changes`.
 // - **It is what a watch's page says of each change**, its kind and its words, so that the page
 //   reads no sailing's history (D266).
 import { changeDaysOf, dayOrNull, isRecord } from "./checks-facts.ts";
@@ -42,9 +45,6 @@ export interface SailingDays {
   readonly lastChangeDay: string | null;
 }
 
-/** The names of a change's fields, sorted: a change MUST have exactly these. */
-const CHANGE_FIELDS = ["day", "kind", "words"].join();
-
 /** `value` as a list of text, or `undefined` when it is not one. */
 function textsOf(value: unknown): readonly string[] | undefined {
   if (!Array.isArray(value)) {
@@ -54,9 +54,12 @@ function textsOf(value: unknown): readonly string[] | undefined {
   return texts.every((text) => typeof text === "string") ? texts : undefined;
 }
 
-/** A change from `value`, exactly `{day, kind, words}`, or `undefined` when it is not one. */
+/**
+ * A change from `value`, `{day, kind, words}` with any other key ignored, or `undefined` when it is
+ * not one.
+ */
 export function changeOf(value: unknown): SailingChange | undefined {
-  if (!isRecord(value) || Object.keys(value).toSorted().join() !== CHANGE_FIELDS) {
+  if (!isRecord(value)) {
     return undefined;
   }
   const { day, kind, words } = value;
@@ -70,20 +73,17 @@ export function changeOf(value: unknown): SailingChange | undefined {
 }
 
 /**
- * A sailing's changes from `value`, or `undefined` when it is not a list of changes **whose days
- * are exactly `changeDays`, in order**.
+ * A sailing's changes from `value`, or `undefined` when it is not a list of changes. **Their days
+ * are not checked against the sailing's `changeDays`** (D269).
  */
-export function changesOf(
-  value: unknown,
-  changeDays: readonly string[],
-): readonly SailingChange[] | undefined {
-  if (!Array.isArray(value) || value.length !== changeDays.length) {
+export function changesOf(value: unknown): readonly SailingChange[] | undefined {
+  if (!Array.isArray(value)) {
     return undefined;
   }
   const changes: SailingChange[] = [];
-  for (const [index, item] of (value as readonly unknown[]).entries()) {
+  for (const item of value as readonly unknown[]) {
     const change = changeOf(item);
-    if (change === undefined || change.day !== changeDays[index]) {
+    if (change === undefined) {
       return undefined;
     }
     changes.push(change);
@@ -101,7 +101,7 @@ export function sailingDaysOf(
   lastChangeDay: unknown,
 ): SailingDays | undefined {
   const days = changeDaysOf(changeDays);
-  const told = days === undefined ? undefined : changesOf(changes, days);
+  const told = changesOf(changes);
   const last = dayOrNull(lastChangeDay);
   if (days === undefined || told === undefined || last === undefined) {
     return undefined;

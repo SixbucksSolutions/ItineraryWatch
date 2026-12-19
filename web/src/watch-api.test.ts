@@ -270,8 +270,7 @@ describe("the readers", () => {
     { ...SAILING, lastChangeDay: undefined },
     { ...SAILING, lastChangeDay: "soon" },
     { ...SAILING, lastChangeDay: 1 },
-    // Its changes (E0.12-T04-S01, D269): a list of exactly {day, kind, words}, their days its
-    // `changeDays`.
+    // Its changes (E0.12-T04-S01, D269): a list of {day, kind, words}.
     SAILING_BEFORE,
     { ...SAILING, changes: undefined },
     { ...SAILING, changes: null },
@@ -282,10 +281,6 @@ describe("the readers", () => {
     { ...SAILING, changes: [{ day: "2028-12-01", kind: "changed" }, SAILING.changes[1]] },
     { ...SAILING, changes: [{ day: "2028-12-01", words: [] }, SAILING.changes[1]] },
     { ...SAILING, changes: [{ kind: "changed", words: [] }, SAILING.changes[1]] },
-    {
-      ...SAILING,
-      changes: [{ ...SAILING.changes[0], extra: true }, SAILING.changes[1]],
-    },
     { ...SAILING, changes: [{ ...SAILING.changes[0], day: "2028-12-1" }, SAILING.changes[1]] },
     { ...SAILING, changes: [{ ...SAILING.changes[0], day: null }, SAILING.changes[1]] },
     { ...SAILING, changes: [{ ...SAILING.changes[0], day: 1 }, SAILING.changes[1]] },
@@ -296,15 +291,33 @@ describe("the readers", () => {
     { ...SAILING, changes: [{ ...SAILING.changes[0], words: "Words" }, SAILING.changes[1]] },
     { ...SAILING, changes: [{ ...SAILING.changes[0], words: [1] }, SAILING.changes[1]] },
     { ...SAILING, changes: [{ ...SAILING.changes[0], words: [null] }, SAILING.changes[1]] },
-    // Days that are not its `changeDays`: one short, one more, and out of order.
+  ])("refuses the sailing %j", (value: unknown) => {
+    expect(listedSailingOf(value)).toBeUndefined();
+  });
+
+  it("reads a change with a key it does not know, and ignores that key", () => {
+    const changes = [{ ...SAILING.changes[0], extra: true }, SAILING.changes[1]];
+    expect(listedSailingOf({ ...SAILING, changes })?.changes).toStrictEqual(SAILING.changes);
+  });
+
+  // D269: the days of a sailing's changes are not checked against its `changeDays`: one short,
+  // one more, out of order, and days of change with none.
+  const unmatched = [
     { ...SAILING, changes: [SAILING.changes[0]] },
     { ...SAILING, changes: [] },
     { ...SAILING, changes: [...SAILING.changes, SAILING.changes[1]] },
     { ...SAILING, changes: [SAILING.changes[1], SAILING.changes[0]] },
     { ...SAILING, changeDays: [], lastChangeDay: null },
-  ])("refuses the sailing %j", (value: unknown) => {
-    expect(listedSailingOf(value)).toBeUndefined();
-  });
+  ] as const;
+  it.each([...unmatched.keys()])(
+    "reads sailing %i of those whose changes' days are not its days of change",
+    (index: number) => {
+      const value = unmatched[index];
+      const read = listedSailingOf(value);
+      expect(read?.changes).toStrictEqual(value?.changes);
+      expect(read?.changeDays).toStrictEqual(value?.changeDays);
+    },
+  );
 
   it("reads a sailing's days of change, newest first, and none", () => {
     expect(listedSailingOf(SAILING)).toEqual(

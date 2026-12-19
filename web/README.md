@@ -639,9 +639,10 @@ draws a shape in its place until the watch is read (D260).
   `null` before any check) and `checksStopped` (a boolean); `GET /sailings?watch={id}` also answers
   each search's `lastReadDay` (a day or `null`) and each sailing's `changeDays` (days, each once,
   newest first), `lastChangeDay` (a day or `null`) and, since E0.12-T04-S01 (D269), `changes` (a
-  list of exactly `{day, kind, words}`, each `day` a day, `kind` `new`, `changed` or `removed`,
-  `words` a list of text, and their days exactly `changeDays`, in order). **An answer without any
-  of them, or with one of another shape, is the client's "unexpected" failure**
+  list of `{day, kind, words}`, each `day` a day, `kind` `new`, `changed` or `removed`, `words` a
+  list of text; any other key of an entry is ignored, and their days are not checked against
+  `changeDays`). **An answer without any of them, or with one of another shape, is the client's
+  "unexpected" failure**
   (`src/checks-facts.ts`, `src/api.ts`' `watchesOf` and `src/watch-api.ts`' `watchSailingsOf`).
   **The reader before `changes` read an answer holding it as one without it**, which a test held
   before the reader changed, so a page already open when the API gained the field kept working.

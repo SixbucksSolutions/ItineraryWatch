@@ -2,9 +2,9 @@
 // E0.12-T04-S01, D247, D266, D269, the mock's rulings 7 and 8 and its "What earns yellow"). RFC
 // 2119 keywords; the capitals are load-bearing.
 //
-// - **"In the last 7 days" is the API's own window**, each listed sailing's `changes`, whose days
-//   are its `changeDays`: today and the six UTC days before it (D247), so that the page and the API
-//   never disagree on it.
+// - **"In the last 7 days" is the API's own window**, each listed sailing's `changes`: today and
+//   the six UTC days before it (D247), so that the page and the API never disagree on it. **The
+//   news MUST be drawn from `changes` alone**, never from `changeDays` (D269).
 // - **Each change is told apart by its word and its icon**: New, Changed or No longer listed (the
 //   mock's tie 2), **from the kind the API gives each change** (`changes`, D269), its `removed`
 //   being "No longer listed". No history is read for it.
