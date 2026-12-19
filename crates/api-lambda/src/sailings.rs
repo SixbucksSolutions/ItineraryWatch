@@ -408,6 +408,11 @@ fn numbers_named(change: &Change) -> [Option<u32>; 2] {
 /// version alone** (`Store::latest_versions`, one `Query` each). Either way the newest read is the
 /// sailing's latest version, and no read is added: each sailing's one read of its versions is
 /// still one, made one after another.
+///
+/// **A sailing's latest version MUST NOT depend on what its changes name** (D269). When the
+/// versions from the oldest number named are none, which only a corrupt store gives, since a
+/// change names only a version its check stored, the sailing's latest version is read as every
+/// other sailing's is (`Store::latest_versions`): that one extra read is made in that case only.
 fn versions_read<H: SailingIds>(
     history: &H,
     keys: &[SailingKey],
@@ -430,7 +435,11 @@ fn versions_read<H: SailingIds>(
                 let versions = history
                     .versions_from(key, first)
                     .map_err(|_| Failure::Store)?;
-                read.insert(key.clone(), versions);
+                if versions.is_empty() {
+                    rest.push(key.clone());
+                } else {
+                    read.insert(key.clone(), versions);
+                }
             }
             None => rest.push(key.clone()),
         }

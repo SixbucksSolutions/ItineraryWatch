@@ -10,7 +10,8 @@
 //!   words are `summary::differences` from its `before` version to its `after`**, and agree with
 //!   the `changes` `GET /sailings/{id}` gives that version; **a `new` one's are its itinerary's
 //!   title, trimmed**, or none when that is empty; **a `removed` one's are none**.
-//! - **A version an item names that is not stored gives no words, never an error.**
+//! - **A version an item names that is not stored gives no words, never an error**, and leaves the
+//!   sailing's `latestVersion` its newest stored version (D269).
 //! - **A sailing's changes are its search's own** (D75): two searches that list one sailing each
 //!   give only theirs.
 
@@ -285,6 +286,11 @@ fn a_version_a_change_names_that_is_not_stored_gives_no_words_and_no_error() {
         entry(&body, "Ship 3")["changes"],
         json!([change(1, "new", &[])])
     );
+    // D269: a sailing's latest version is its newest stored one, whatever a change names: each
+    // ship stored version 1 alone, Ship 3's change naming none at or above it.
+    for ship in ["Ship 1", "Ship 2", "Ship 3"] {
+        assert_eq!(entry(&body, ship)["latestVersion"], json!(1), "{ship}");
+    }
 }
 
 #[test]
