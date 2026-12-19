@@ -7,8 +7,9 @@
 //!   `changeDays`, newest first**, so that their days are exactly its `changeDays`, and `[]` for a
 //!   sailing with none. A change before the window is not one of them.
 //! - **Each entry is `{"day", "kind", "words"}`**, `kind` the item's own. **A `changed` sailing's
-//!   words are `summary::differences` from its `before` version to its `after`**, and agree with
-//!   the `changes` `GET /sailings/{id}` gives that version; **a `new` one's are its itinerary's
+//!   words are `summary::differences` from its `before` version to its `after`**, which equal the
+//!   `changes` `GET /sailings/{id}` gives the `after` version when, as here, no other search wrote
+//!   a version between the two; **a `new` one's are its itinerary's
 //!   title, trimmed**, or none when that is empty; **a `removed` one's are none**.
 //! - **A version an item names that is not stored gives no words, never an error**, and leaves the
 //!   sailing's `latestVersion` its newest stored version (D269).
@@ -236,6 +237,58 @@ fn a_sailing_changed_on_two_days_has_two_entries_newest_first_and_none_before_th
     assert_eq!(before["changes"], json!([]));
     assert_eq!(before["changeDays"], json!([]));
     assert_eq!(before["lastChangeDay"], json!(day_ago(8).to_string()));
+}
+
+#[test]
+fn a_change_dated_after_today_is_left_out_of_changes_and_change_days() {
+    let mut harness = Harness::new();
+    let (_, watch) = alice_with(&mut harness, CELEBRITY, "Alice's watch");
+    let id = id_of(CruiseLine::Celebrity, CELEBRITY);
+    read(
+        &mut harness,
+        &id,
+        14,
+        vec![ship(1, "Nassau"), ship(2, "Nassau")],
+    );
+    read(
+        &mut harness,
+        &id,
+        3,
+        vec![ship(1, "Aruba"), ship(2, "Nassau")],
+    );
+    // Change items dated tomorrow, put behind the history's back: one for ship 1, changed three
+    // days ago too, and one for ship 2, never changed.
+    let tomorrow = Date::new(2027, 1, 16).expect("A real date");
+    assert!(tomorrow > day_ago(0), "Tomorrow is after today");
+    for (number, kind, before, after) in [
+        (1, ChangeKind::Changed, Some(1), Some(2)),
+        (2, ChangeKind::Removed, None, None),
+    ] {
+        harness
+            .history
+            .put(
+                &id,
+                &Write::Change(Change {
+                    day: tomorrow,
+                    key: ship(number, "Nassau").key(),
+                    kind,
+                    before,
+                    after,
+                }),
+            )
+            .expect("The change is stored");
+    }
+
+    let body = sailings_of(&mut harness, &watch);
+
+    let words = summary::differences(&ship(1, "Nassau"), &ship(1, "Aruba"));
+    let changed = entry(&body, "Ship 1");
+    assert_eq!(changed["changes"], json!([change(3, "changed", &words)]));
+    assert_eq!(changed["changeDays"], json!([day_ago(3).to_string()]));
+    assert_eq!(changed["lastChangeDay"], json!(day_ago(3).to_string()));
+    let quiet = entry(&body, "Ship 2");
+    assert_eq!(quiet["changes"], json!([]));
+    assert_eq!(quiet["changeDays"], json!([]));
 }
 
 #[test]
