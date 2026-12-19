@@ -156,7 +156,8 @@ a finding in any of them MUST fail it (D30).
 
 **`scripts/measure.ts` measures how each page loads** (E0.12-T02-S01, D246): Largest Contentful
 Paint, Cumulative Layout Shift at load and on going to another page, text drawn and then replaced by
-other words, and bytes loaded by the app's, the API's and Clerk's origins, each page at 390, 1280
+other words, the fonts Chrome drew the text in and whether any swapped (E0.12-T04-S02), and bytes
+loaded by the app's, the API's and Clerk's origins, each page at 390, 1280
 and 2560 pixels wide, cold (a new browser context, an empty cache) and warm (reached by a link in
 the same context). Each cell is run 5 times and written as `median [min–max]`. RFC 2119 keywords,
 and the capitals are load-bearing. **The method, the throttling's values and where they come from,
@@ -200,12 +201,34 @@ node scripts/measure.ts compare <first file> <second file>
 - **The one dependency is `playwright-core`, pinned to `1.66.0`** like every other (D77), with
   Playwright's driver and none of its browsers. A newer version expects another Chromium revision,
   so its pin and the host's browser MUST be moved together.
+- **A font swap is read from the fonts Chrome drew the text in, not from CSS** (E0.12-T04-S02,
+  D253): the computed `font-family` stays the same when a face arrives late, so it cannot show a
+  swap. `scripts/measure-font-reader.ts` asks the Chrome DevTools Protocol's
+  `CSS.getPlatformFontsForNode` for every text node Chrome laid out and shows, less `.hidden-text`
+  (D262), when Chrome reports the page's first contentful paint, every 100ms after it, and once
+  more at rest, and **a text whose words stay the same while its fonts change is a swap**
+  (`scripts/measure-fonts.ts`). `table` writes a second table of each cell's swaps, how many runs
+  drew in a web font at the first reading and at rest, and how long after the first paint the
+  first reading was. **The target is also not met when a run read no font at rest, or when a
+  run's first reading held no web font and its reading at rest held one.** **Its blind spots**:
+  a text node replaced by another with the same words in another font (caught only by that
+  whole-page rule); a form control's value and placeholder, a pseudo-element's text, and text in a
+  shadow root or an iframe; a fallback drawn for less than about one interval (100ms plus the
+  reading's own time); and the first reading's lag after the first paint, from 2ms before to 16ms
+  after it in the after's runs. In all 360 samples of the after each run's fonts at the first
+  reading were its fonts at rest. **It MUST NOT be trusted for a face with `font-display: block` or
+  `auto`**:
+  Chrome lays out text in the fallback while it hides it in the block period, so the reading
+  takes a hidden fallback for a drawn one and reports a swap that nobody saw. Inter is preloaded
+  and `optional`, for which Chrome holds the first paint until the font is there or its 100ms
+  have passed, so no reading of the app's pages falls in a block period. The record's
+  "The font-swap reading" holds the planted probe that shows both.
 - **Two runs of one build agree within the noise**: `compare` lists each cell and metric whose
   ranges do not overlap and whose medians differ by more than 100ms of LCP, 0.005 of CLS or 2% of
   bytes, and each count of replaced texts whose ranges do not overlap and whose medians differ.
 - **The pure parts have unit tests** (`scripts/measure-*.test.ts`): the throttle, the statistics,
-  the `_headers` rules, the text analysis, the build's instance, the report, and both fakes, which
-  the app's own readers must accept.
+  the `_headers` rules, the text analysis, the fonts' readings and swaps, the build's instance, the
+  report, and both fakes, which the app's own readers MUST accept, or the tests fail.
 
 ## How it builds
 
@@ -332,9 +355,14 @@ bytes, with the release's `LICENSE.txt`, the SIL Open Font License 1.1, beside i
   is, and an old name is never served with other bytes. `no-cache` was not chosen: every page load
   would then revalidate the font before using it, a round trip that `font-display: optional` could
   lose, drawing the page in the system's font.
-- **The whole variable font is served, not a subset, and whether to subset it is E0.12-T04-S01's
-  call** (D250), with the baseline's numbers and T04's: a throttled first visit MAY draw in the
-  system's font. `docs/runs/v0.12-beautification.md` holds it as an open point.
+- **The whole variable font is served, not a subset** (D250). **E0.12-T04-S02 measured its cost**:
+  a throttled cold first visit draws its first page in the system's font, since Inter arrives
+  after the first paint, and every later page in Inter, with no swap on any page.
+  `docs/runs/v0.12-beautification.md`, "Inter's cost", holds the numbers: 353 kB never drawn on
+  that first page, about 138ms to the scripts, and 52 to 56ms to the first paint. **The architect
+  ruled to keep the whole font, with no subset in v0.12** (D270). **Dropping the preload is noted
+  as a later option, and nothing more in v0.12**: it would likely remove the first-paint and
+  script costs, at the price of Inter on a fast first visit.
 - **A new version MUST be taken from Inter's own release**, its name, `index.html`'s preload,
   `app.css`' `@font-face`, `src/font.test.ts`' hash and this section changed together.
 
@@ -390,18 +418,44 @@ npm run look-check
   requests answered through the Chrome DevTools Protocol's Fetch domain, unthrottled. So the
   header's three links and the header's last item on the column's right edge are measured. A
   request no fake answers is refused and is a finding.
-- **A page T03 has not rebuilt** (`rebuilt: false` in its list, which is every page today) has its
-  own targets and its own broken words listed as not counted, by size, since its markup decides
-  both (D250); the shell's always count, and every other rule holds on every page. **T03 MUST set
-  `rebuilt` on each page it rebuilds**, and MUST settle there WCAG 2.5.5's exception for a link
-  inside a sentence and the privacy policy's long addresses at 200% text, the latter in CSS and
-  never by changing the policy's words (D250).
+- **It draws these states besides each page's loaded one, and no others** (E0.12-T04-S02,
+  `scripts/look-states.ts`), each at all four sizes, light and dark, from its own fixture:
+  - **Loading**, signed in, on home, a watch, its change form, a sailing, Settings and Admin: every
+    `GET` to the API is held and never answered (`look-fixture-loading.ts`), and the page is
+    measured once its loading shapes are there and 400ms more, past the stylesheet's 250ms.
+  - **A failed read**, signed in, on the same six pages: every `GET` is the API's 500
+    (`look-fixture-failed.ts`), so each page draws its own failure and its "Try again".
+  - **A failed login**, signed in, on home and Settings: `POST /login` is the API's 500, and the
+    header offers no Admin, since the user is not known.
+  - **An empty home**, signed in: `GET /watches` holds no watches (`look-fixture-empty.ts`).
+  - **The watch form's summary of errors**, signed in, on `/watches/new`: the form is saved empty
+    (`press`), and the page is measured once `#problems` is there.
+  - **Clerk unavailable**, signed out, on home, the new watch's form, a watch, a sailing, Settings
+    and Admin, which draws "Not found" to anyone it cannot know is an admin: the app's file of
+    Clerk's package is failed, so Clerk cannot load.
+  - **D262's 10-second fallback**, signed out, on home: Clerk's Frontend API is never answered, and
+    the unavailable page MUST NOT be drawn sooner than 10 seconds after the page starts loading.
+
+  **A state MUST be seen before its page is measured**: each names a CSS selector only it draws
+  (`ready`), and a state not drawn, or drawn too soon, is a finding. It does not draw a write that
+  fails (a watch saved or removed, Settings or Admin saved), a sign-out that fails, a watch or a
+  sailing that is not found, a failed read of only one of a page's calls, or any state while acting
+  but `scripts/look-acting.ts`'.
+- **A page T03 has not rebuilt** (`rebuilt: false` in its list) has its own targets and its own
+  broken words listed as not counted, by size, since its markup decides both (D250); the shell's
+  always count, and every other rule holds on every page. **T03 rebuilt every page** (D267), so
+  every page in `scripts/look-pages.ts` and `scripts/look-acting.ts` is `rebuilt` and nothing is
+  left uncounted (E0.12-T04-S02). WCAG 2.5.5's exception for a link inside a sentence is one rule
+  (D256), and the privacy policy's long addresses MUST be settled in CSS, never by changing its
+  words (D250); the check finds nothing on it at 200% text.
 - **`--plant <fault>` plants one fault of a kind in every page before it is measured** (contrast,
   size, body, link, control, covered, overflow, broken, capital, h1, edge, skip, csp, lone-link,
   link-pair, sentence-link, which MUST pass, and, in the signed-in header, nav-link and nav-edge;
-  `scripts/look-plant.ts`), `--page <path>` checks one path, and `--session signed-in` or `--session
-  signed-out` one session; a registered rule's own faults are planted by their names too. **A pass
-  MUST NOT be believed until each kind but `sentence-link` has been seen to fail.**
+  `scripts/look-plant.ts`), `--page <path>` checks one path, `--session signed-in` or `--session
+  signed-out` one session, and `--state <state>` the pages drawn in one state; a registered
+  rule's own faults are planted by their names too. **A pass MUST NOT be believed until each kind
+  but `sentence-link` has been seen to fail**, nor a state's pages until a fault has failed on
+  them.
 - **It exits 1 on any finding, and 0 when there is none.**
 
 **T03 grows the check in modules of their own** (D257), so that stories running at once add their
