@@ -75,7 +75,11 @@ export class FontReader {
     }
   }
 
-  /** Takes one reading and keeps it if `document` is still the tab's. */
+  /**
+   * Takes one reading and keeps it if `document` is still the tab's. **A reading that fails ends the
+   * readings every `INTERVAL_MS`**: the document went while it was read, and the next document's
+   * readings start afresh at its first paint, or the tab was closed, and nothing is left to read.
+   */
   async #keep(document: number): Promise<void> {
     try {
       const reading = await this.#read();
@@ -83,7 +87,9 @@ export class FontReader {
         this.#readings.push(reading);
       }
     } catch {
-      // The document went while it was read: the next document's readings start afresh.
+      if (document === this.#document) {
+        this.#reading = false;
+      }
     }
   }
 

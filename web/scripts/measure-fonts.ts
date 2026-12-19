@@ -70,7 +70,10 @@ export interface FontSwap {
 export interface PlatformFonts {
   /** How many readings were taken, the one at rest included. */
   readonly readings: number;
-  /** Milliseconds from the first contentful paint to the first reading, or `null` without one. */
+  /**
+   * Whole milliseconds from the first contentful paint to the first reading, or `null` without one;
+   * a little below 0 when the reading was timed before the paint's own time.
+   */
   readonly firstLagMs: number | null;
   /** The fonts of the drawn text in the first reading. */
   readonly atFirst: readonly string[];
@@ -167,7 +170,9 @@ export function platformFontsOf(
   const [first] = readings;
   return {
     readings: readings.length,
-    firstLagMs: first === undefined || fcpMs === null ? null : first.t - fcpMs,
+    // Whole milliseconds, and never `-0`: a reading MAY be timed a little before the paint's own
+    // time, which Chrome gives the frame as it is shown.
+    firstLagMs: first === undefined || fcpMs === null ? null : Math.round(first.t - fcpMs) + 0,
     atFirst: fontsIn(first),
     atRest: fontsIn(readings.at(-1)),
     swaps: swapsOf(readings),

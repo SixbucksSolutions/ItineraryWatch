@@ -155,7 +155,7 @@ describe("platformFontsOf", () => {
         reading(130, at(1, "A heading", SYSTEM)),
         reading(900, at(1, "A heading", INTER), at(2, "More", INTER)),
       ],
-      112,
+      111.6,
     );
     expect(fonts).toEqual({
       readings: 2,
@@ -164,6 +164,11 @@ describe("platformFontsOf", () => {
       atRest: [INTER],
       swaps: [{ text: "A heading", from: [SYSTEM], to: [INTER], t: 900 }],
     });
+  });
+
+  // `toBe` compares with `Object.is`, so it tells 0 from -0.
+  it("gives the lag in whole milliseconds, and 0, never -0, for a reading just before the paint", () => {
+    expect(platformFontsOf([reading(100.2, at(1, "A", INTER))], 100.4).firstLagMs).toBe(0);
   });
 
   it("gives no lag without a first contentful paint, and no fonts without a reading", () => {
