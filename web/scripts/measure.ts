@@ -1,7 +1,8 @@
 // Measures how the web app loads: Largest Contentful Paint, layout shift, text drawn and then
-// replaced, and bytes loaded, for each page at 390, 1280 and 2560 pixels wide, cold and warm
-// (E0.12-T02-S01, D246). RFC 2119 keywords; the capitals are load-bearing. `web/README.md` says how
-// to run it, and `docs/runs/v0.12-beautification.md` holds its method and the baseline.
+// replaced, the fonts Chrome drew the text in and their swaps (E0.12-T04-S02), and bytes loaded,
+// for each page at 390, 1280 and 2560 pixels wide, cold and warm (E0.12-T02-S01, D246). RFC 2119
+// keywords; the capitals are load-bearing. `web/README.md` says how to run it, and
+// `docs/runs/v0.12-beautification.md` holds its method and the baseline.
 //
 //   node scripts/measure.ts local --out <file> [--runs 5] [--widths 390,1280,2560] [--tools <dir>]
 //   node scripts/measure.ts live <origin> --out <file> [--runs 5] [--widths ...] [--tools <dir>]
@@ -19,6 +20,7 @@ import { parseArgs } from "node:util";
 
 import { VIEWPORTS } from "./measure-plan.ts";
 import { cellsOf, compareRuns, evaluateTargets, tableMarkdown } from "./measure-report.ts";
+import { fontTableMarkdown } from "./measure-report-fonts.ts";
 import {
   DEFAULT_TOOLS,
   measureLive,
@@ -58,6 +60,7 @@ async function table(path: string): Promise<void> {
     `${meta.kind}, ${meta.origin}, commit ${meta.commit}, ${String(meta.runs)} runs, ${meta.startedAt} to ${meta.finishedAt}\n`,
   );
   console.log(tableMarkdown(cells));
+  console.log(`\n${fontTableMarkdown(cells)}`);
   console.log("\n| Target | Met | Detail |\n| --- | --- | --- |");
   for (const { target, met, detail } of evaluateTargets(cells)) {
     console.log(`| ${target} | ${met ? "Met" : "Not met"} | ${detail} |`);

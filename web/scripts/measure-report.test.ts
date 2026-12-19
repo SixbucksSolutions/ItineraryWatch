@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { PlatformFonts } from "./measure-fonts.ts";
 import {
   type Cell,
   cellsOf,
@@ -8,6 +9,26 @@ import {
   type Recorded,
   tableMarkdown,
 } from "./measure-report.ts";
+import { fontsOfCell, fontTableMarkdown } from "./measure-report-fonts.ts";
+
+const INTER = "Inter Variable (web)";
+const SYSTEM = "DejaVu Sans";
+
+/** A page drawn in `atFirst` and then `atRest`, with `swaps` swaps. */
+function drawn(atFirst: string, atRest: string, swaps = 0): PlatformFonts {
+  return {
+    readings: 3,
+    firstLagMs: 14,
+    atFirst: [atFirst],
+    atRest: [atRest],
+    swaps: Array.from({ length: swaps }, () => ({
+      text: "A heading",
+      from: [atFirst],
+      to: [atRest],
+      t: 840,
+    })),
+  };
+}
 
 function sample(overrides: Partial<Recorded> = {}): Recorded {
   return {
@@ -23,6 +44,7 @@ function sample(overrides: Partial<Recorded> = {}): Recorded {
     replaced: [],
     fontChanges: [],
     webFonts: [],
+    platformFonts: drawn(INTER, INTER),
     bytes: { app: 1000, api: 100, clerk: 50, other: 0 },
     requests: { app: 3, api: 2, clerk: 2, other: 0 },
     calls: ["POST /login"],
@@ -90,20 +112,76 @@ describe("tableMarkdown", () => {
   });
 });
 
+describe("fontsOfCell", () => {
+  it("counts the runs drawn in a web font at first and at rest, and sums up the swaps", () => {
+    const fonts = fontsOfCell([
+      sample({ platformFonts: drawn(INTER, INTER), run: 1 }),
+      sample({ platformFonts: drawn(SYSTEM, SYSTEM), run: 2 }),
+      sample({ platformFonts: drawn(SYSTEM, INTER, 2), run: 3 }),
+    ]);
+    expect(fonts).toMatchObject({
+      webAtFirst: 1,
+      webAtRest: 2,
+      runs: 3,
+      atRest: [SYSTEM, INTER],
+      swaps: { median: 0, min: 0, max: 2 },
+      firstLag: { median: 14 },
+    });
+  });
+
+  // A results file older than E0.12-T04-S02, such as the baseline's, did not read the fonts.
+  it("is null for runs that did not read the fonts", () => {
+    const { platformFonts: _unread, ...older } = sample();
+    expect(fontsOfCell([older])).toBeNull();
+  });
+});
+
+describe("fontTableMarkdown", () => {
+  it("writes one row a cell, with its swaps and how many runs drew in a web font", () => {
+    const lines = fontTableMarkdown(
+      cellsOf([sample({ platformFonts: drawn(SYSTEM, SYSTEM) }), sample({ run: 2 })]),
+    ).split("\n");
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(
+      /^\| Page \| Width \| Visit \| Font swaps \| Web font at first paint /u,
+    );
+    expect(lines[2]).toBe(
+      `| \`/\` | 1280 | Cold | 0 [0–0] | 1 of 2 | 1 of 2 | ${SYSTEM}, ${INTER} | 14 [14–14] |`,
+    );
+  });
+});
+
 describe("evaluateTargets", () => {
-  it("meets the shift, text and LCP targets for a clean page, and never the font one", () => {
+  it("meets every target for a clean page drawn in one font", () => {
     const results = evaluateTargets([cellOf(), cellOf({ mode: "warm", lcpMs: 200 })]);
-    expect(results.map(({ met }) => met)).toEqual([true, false, true, true, true]);
+    expect(results.map(({ met }) => met)).toEqual([true, true, true, true, true]);
+    expect(results[1]?.detail).toContain("0 of 2 cells swapped");
+    expect(results[1]?.detail).toContain("2 of 2 cells drew in a web font at rest in every run");
   });
 
   it("fails each target a bad cell breaks, and names the worst cell", () => {
     const results = evaluateTargets([
-      cellOf({ clsLoad: 0.02, replaced: [{ before: "a", after: null, t: 1 }], lcpMs: 3000 }),
+      cellOf({
+        clsLoad: 0.02,
+        replaced: [{ before: "a", after: null, t: 1 }],
+        lcpMs: 3000,
+        platformFonts: drawn(SYSTEM, INTER, 2),
+      }),
       cellOf({ mode: "warm", lcpMs: 1500 }),
     ]);
     expect(results.map(({ met }) => met)).toEqual([false, false, false, false, false]);
     expect(results[0]?.detail).toContain("worst 0.0200 at `/`, 1280px, cold");
+    expect(results[1]?.detail).toContain("1 of 2 cells swapped");
+    expect(results[1]?.detail).toContain("worst 2 at `/`, 1280px, cold");
     expect(results[3]?.detail).toContain("worst 1500");
+  });
+
+  // The baseline's results file did not read the fonts, so it cannot meet the font target.
+  it("does not meet the font target when a cell did not read the fonts", () => {
+    const { platformFonts: _unread, ...older } = sample();
+    const [font] = evaluateTargets(cellsOf([older])).slice(1);
+    expect(font?.met).toBe(false);
+    expect(font?.detail).toContain("1 of 1 cells have no reading of the fonts Chrome drew in");
   });
 });
 

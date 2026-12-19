@@ -6,6 +6,7 @@
 import type { Sample } from "./measure-run.ts";
 import { LABELS, type PageId } from "./measure-plan.ts";
 import { agrees, format, summarize, type Summary } from "./measure-stats.ts";
+import { type CellFonts, fontsOfCell } from "./measure-report-fonts.ts";
 
 /** A sample and the run it came from, as the results file holds it. */
 export type Recorded = Sample & { readonly run: number };
@@ -21,6 +22,8 @@ export interface Cell {
   readonly replaced: Summary;
   readonly fontChanges: Summary;
   readonly webFonts: Summary;
+  /** What Chrome drew the text in, or `null` when no run of the cell read it (`fontsOfCell`). */
+  readonly fonts: CellFonts | null;
   readonly bytesApp: Summary;
   readonly bytesApi: Summary;
   readonly bytesClerk: Summary;
@@ -40,7 +43,7 @@ const PAGE_ORDER: readonly PageId[] = [
   "notFound",
 ];
 
-function some(values: readonly (number | null)[]): Summary | null {
+export function some(values: readonly (number | null)[]): Summary | null {
   const found = values.filter((value): value is number => value !== null);
   return found.length === 0 ? null : summarize(found);
 }
@@ -67,6 +70,7 @@ export function cellsOf(samples: readonly Recorded[]): readonly Cell[] {
       replaced: summarize(group.map(({ replaced }) => replaced.length)),
       fontChanges: summarize(group.map(({ fontChanges }) => fontChanges.length)),
       webFonts: summarize(group.map(({ webFonts }) => webFonts.length)),
+      fonts: fontsOfCell(group),
       bytesApp: summarize(group.map(({ bytes }) => bytes.app)),
       bytesApi: summarize(group.map(({ bytes }) => bytes.api)),
       bytesClerk: summarize(group.map(({ bytes }) => bytes.clerk)),
@@ -82,9 +86,9 @@ export function cellsOf(samples: readonly Recorded[]): readonly Cell[] {
   );
 }
 
-const MISSING = "None";
+export const MISSING = "None";
 
-function cellText(summary: Summary | null, digits: number): string {
+export function cellText(summary: Summary | null, digits: number): string {
   return summary === null ? MISSING : format(summary, digits);
 }
 
@@ -110,6 +114,28 @@ export function tableMarkdown(cells: readonly Cell[]): string {
     ].join(" | "),
   );
   return [...header, ...rows.map((row) => `| ${row} |`)].join("\n");
+}
+
+/** The "No font swap" target: no drawn text changed its font, in any run of any cell. */
+function fontTarget(cells: readonly Cell[]): TargetResult {
+  const target =
+    "No font swap: Inter preloaded with `font-display: optional`, a page drawn once in one font";
+  const unread = cells.filter(({ fonts }) => fonts === null);
+  if (unread.length > 0) {
+    const loaded = cells.filter((cell) => cell.fontChanges.max > 0 || cell.webFonts.max > 0);
+    return {
+      target,
+      met: false,
+      detail: `${String(unread.length)} of ${String(cells.length)} cells have no reading of the fonts Chrome drew in (a results file older than E0.12-T04-S02), so a swap could not be seen; ${String(loaded.length)} of ${String(cells.length)} cells loaded a web font or changed the font family of drawn text`,
+    };
+  }
+  const swapping = cells.filter(({ fonts }) => (fonts?.swaps.max ?? 0) > 0);
+  const inWeb = cells.filter(({ fonts }) => fonts !== null && fonts.webAtRest === fonts.runs);
+  return {
+    target,
+    met: swapping.length === 0,
+    detail: `${String(swapping.length)} of ${String(cells.length)} cells swapped the font of drawn text in some run; ${String(inWeb.length)} of ${String(cells.length)} cells drew in a web font at rest in every run; ${worst(cells, (cell) => cell.fonts?.swaps.max ?? null)}`,
+  };
 }
 
 /** The epic's LCP targets, in milliseconds. */
@@ -139,12 +165,13 @@ function worst(cells: readonly Cell[], value: (cell: Cell) => number | null): st
 /**
  * Judge `cells` against the epic's targets for item 4: no layout shift, no font swap, nothing
  * drawn replaced by other words, and Largest Contentful Paint of 1.0s or less warm and 2.5s or
- * less cold. **A target is judged on every cell's median**, and its detail names the worst cell.
+ * less cold. **A target is judged on every cell's median**, and its detail names the worst cell;
+ * **the font target on every run**, since one swap is one too many, and as not met when the cells
+ * do not hold the fonts Chrome drew in.
  */
 export function evaluateTargets(cells: readonly Cell[]): readonly TargetResult[] {
   const shifting = cells.filter((cell) => cell.clsLoad.max > 0 || (cell.clsLeave?.max ?? 0) > 0);
   const replacing = cells.filter((cell) => cell.replaced.max > 0);
-  const fonts = cells.filter((cell) => cell.fontChanges.max > 0 || cell.webFonts.max > 0);
   const slow = (mode: "cold" | "warm", limit: number): Cell[] =>
     cells.filter((cell) => cell.mode === mode && (cell.lcp?.median ?? 0) > limit);
   const lcp = (cell: Cell): number | null => cell.lcp?.median ?? null;
@@ -158,12 +185,7 @@ export function evaluateTargets(cells: readonly Cell[]): readonly TargetResult[]
       met: shifting.length === 0,
       detail: `${String(shifting.length)} of ${String(cells.length)} cells had a shift in some run; ${worst(cells, (cell) => Math.max(cell.clsLoad.max, cell.clsLeave?.max ?? 0))}`,
     },
-    {
-      target:
-        "No font swap: Inter preloaded with `font-display: optional`, a page drawn once in one font",
-      met: false,
-      detail: `Inter is not served yet, so the means the target names are not in place; ${String(fonts.length)} of ${String(cells.length)} cells loaded a web font or changed the font family of drawn text`,
-    },
+    fontTarget(cells),
     {
       target: "Nothing drawn is replaced by other words",
       met: replacing.length === 0,
