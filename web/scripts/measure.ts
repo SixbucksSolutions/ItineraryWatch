@@ -4,7 +4,7 @@
 // keywords; the capitals are load-bearing. `web/README.md` says how to run it, and
 // `docs/runs/v0.12-beautification.md` holds its method and the baseline.
 //
-//   node scripts/measure.ts local --out <file> [--runs 5] [--widths 390,1280,2560] [--tools <dir>]
+//   node scripts/measure.ts local --out <file> [--runs 5] [--widths 390,1280,2560] [--pages new,change] [--tools <dir>]
 //   node scripts/measure.ts live <origin> --out <file> [--runs 5] [--widths ...] [--tools <dir>]
 //   node scripts/measure.ts table <file>
 //   node scripts/measure.ts compare <first file> <second file>
@@ -18,7 +18,7 @@ import { readFile } from "node:fs/promises";
 import process from "node:process";
 import { parseArgs } from "node:util";
 
-import { VIEWPORTS } from "./measure-plan.ts";
+import { isPageId, PATHS, VIEWPORTS } from "./measure-plan.ts";
 import { cellsOf, compareRuns, evaluateTargets, tableMarkdown } from "./measure-report.ts";
 import { fontTableMarkdown } from "./measure-report-fonts.ts";
 import {
@@ -87,14 +87,22 @@ async function main(): Promise<void> {
       runs: { type: "string", default: "5" },
       widths: { type: "string", default: VIEWPORTS.map(({ width }) => width).join(",") },
       tools: { type: "string", default: DEFAULT_TOOLS },
+      pages: { type: "string", default: "" },
     },
   });
   const [command, first, second] = positionals;
+  const pages = values.pages.split(",").filter((name) => name !== "");
+  const unknown = pages.filter((name) => !isPageId(name));
+  if (unknown.length > 0) {
+    console.error(`--pages takes the walk's pages: ${Object.keys(PATHS).join(", ")}.`);
+    process.exit(2);
+  }
   const options: Options = {
     runs: Number(values.runs),
     widths: values.widths.split(",").map(Number),
     tools: values.tools,
     out: values.out ?? "",
+    pages: pages.filter((name) => isPageId(name)),
   };
   if (command === "table" && first !== undefined) {
     await table(first);
