@@ -358,8 +358,11 @@ bytes, with the release's `LICENSE.txt`, the SIL Open Font License 1.1, beside i
 - **The whole variable font is served, not a subset** (D250). **E0.12-T04-S02 measured its cost**:
   a throttled cold first visit draws its first page in the system's font, since Inter arrives
   after the first paint, and every later page in Inter, with no swap on any page.
-  `docs/runs/v0.12-beautification.md`, "Inter's cost", holds the numbers and the recommendation;
-  **whether to subset it is the architect's call**.
+  `docs/runs/v0.12-beautification.md`, "Inter's cost", holds the numbers: 353 kB never drawn on
+  that first page, about 138ms to the scripts, and 52 to 56ms to the first paint. **The architect
+  ruled to keep the whole font, with no subset in v0.12** (D270). **Dropping the preload is noted
+  as a later option, and nothing more in v0.12**: it would likely remove the first-paint and
+  script costs, at the price of Inter on a fast first visit.
 - **A new version MUST be taken from Inter's own release**, its name, `index.html`'s preload,
   `app.css`' `@font-face`, `src/font.test.ts`' hash and this section changed together.
 
@@ -415,6 +418,29 @@ npm run look-check
   requests answered through the Chrome DevTools Protocol's Fetch domain, unthrottled. So the
   header's three links and the header's last item on the column's right edge are measured. A
   request no fake answers is refused and is a finding.
+- **It draws these states besides each page's loaded one, and no others** (E0.12-T04-S02,
+  `scripts/look-states.ts`), each at all four sizes, light and dark, from its own fixture:
+  - **Loading**, signed in, on home, a watch, its change form, a sailing, Settings and Admin: every
+    `GET` to the API is held and never answered (`look-fixture-loading.ts`), and the page is
+    measured once its loading shapes are there and 400ms more, past the stylesheet's 250ms.
+  - **A failed read**, signed in, on the same six pages: every `GET` is the API's 500
+    (`look-fixture-failed.ts`), so each page draws its own failure and its "Try again".
+  - **A failed login**, signed in, on home and Settings: `POST /login` is the API's 500, and the
+    header offers no Admin, since the user is not known.
+  - **An empty home**, signed in: `GET /watches` holds no watches (`look-fixture-empty.ts`).
+  - **The watch form's summary of errors**, signed in, on `/watches/new`: the form is saved empty
+    (`press`), and the page is measured once `#problems` is there.
+  - **Clerk unavailable**, signed out, on home, the new watch's form, a watch, a sailing, Settings
+    and Admin, which draws "Not found" to anyone it cannot know is an admin: the app's file of
+    Clerk's package is failed, so Clerk cannot load.
+  - **D262's 10-second fallback**, signed out, on home: Clerk's Frontend API is never answered, and
+    the unavailable page MUST NOT be drawn sooner than 10 seconds after the page starts loading.
+
+  **A state MUST be seen before its page is measured**: each names a CSS selector only it draws
+  (`ready`), and a state not drawn, or drawn too soon, is a finding. It does not draw a write that
+  fails (a watch saved or removed, Settings or Admin saved), a sign-out that fails, a watch or a
+  sailing that is not found, a failed read of only one of a page's calls, or any state while acting
+  but `scripts/look-acting.ts`'.
 - **A page T03 has not rebuilt** (`rebuilt: false` in its list) has its own targets and its own
   broken words listed as not counted, by size, since its markup decides both (D250); the shell's
   always count, and every other rule holds on every page. **T03 rebuilt every page** (D267), so
@@ -425,9 +451,11 @@ npm run look-check
 - **`--plant <fault>` plants one fault of a kind in every page before it is measured** (contrast,
   size, body, link, control, covered, overflow, broken, capital, h1, edge, skip, csp, lone-link,
   link-pair, sentence-link, which MUST pass, and, in the signed-in header, nav-link and nav-edge;
-  `scripts/look-plant.ts`), `--page <path>` checks one path, and `--session signed-in` or `--session
-  signed-out` one session; a registered rule's own faults are planted by their names too. **A pass
-  MUST NOT be believed until each kind but `sentence-link` has been seen to fail.**
+  `scripts/look-plant.ts`), `--page <path>` checks one path, `--session signed-in` or `--session
+  signed-out` one session, and `--state <state>` the pages drawn in one state; a registered
+  rule's own faults are planted by their names too. **A pass MUST NOT be believed until each kind
+  but `sentence-link` has been seen to fail**, nor a state's pages until a fault has failed on
+  them.
 - **It exits 1 on any finding, and 0 when there is none.**
 
 **T03 grows the check in modules of their own** (D257), so that stories running at once add their
