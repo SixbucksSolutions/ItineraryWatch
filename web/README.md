@@ -156,7 +156,8 @@ a finding in any of them MUST fail it (D30).
 
 **`scripts/measure.ts` measures how each page loads** (E0.12-T02-S01, D246): Largest Contentful
 Paint, Cumulative Layout Shift at load and on going to another page, text drawn and then replaced by
-other words, and bytes loaded by the app's, the API's and Clerk's origins, each page at 390, 1280
+other words, the fonts Chrome drew the text in and whether any swapped (E0.12-T04-S02), and bytes
+loaded by the app's, the API's and Clerk's origins, each page at 390, 1280
 and 2560 pixels wide, cold (a new browser context, an empty cache) and warm (reached by a link in
 the same context). Each cell is run 5 times and written as `median [min–max]`. RFC 2119 keywords,
 and the capitals are load-bearing. **The method, the throttling's values and where they come from,
@@ -200,12 +201,26 @@ node scripts/measure.ts compare <first file> <second file>
 - **The one dependency is `playwright-core`, pinned to `1.66.0`** like every other (D77), with
   Playwright's driver and none of its browsers. A newer version expects another Chromium revision,
   so its pin and the host's browser MUST be moved together.
+- **A font swap is read from the fonts Chrome drew the text in, not from CSS** (E0.12-T04-S02,
+  D253): the computed `font-family` stays the same when a face arrives late, so it cannot show a
+  swap. `scripts/measure-font-reader.ts` asks the Chrome DevTools Protocol's
+  `CSS.getPlatformFontsForNode` for every text node Chrome laid out and shows, less `.hidden-text`
+  (D262), when Chrome reports the page's first contentful paint, every 100ms after it, and once
+  more at rest, and **a text whose words stay the same while its fonts change is a swap**
+  (`scripts/measure-fonts.ts`). `table` writes a second table of each cell's swaps, how many runs
+  drew in a web font at the first reading and at rest, and how long after the first paint the
+  first reading was. **It MUST NOT be trusted for a face with `font-display: block` or `auto`**:
+  Chrome lays out text in the fallback while it hides it in the block period, so the reading
+  takes a hidden fallback for a drawn one and reports a swap that nobody saw. Inter is preloaded
+  and `optional`, for which Chrome holds the first paint until the font is there or its 100ms
+  have passed, so no reading of the app's pages falls in a block period. The record's
+  "The font-swap reading" holds the planted probe that shows both.
 - **Two runs of one build agree within the noise**: `compare` lists each cell and metric whose
   ranges do not overlap and whose medians differ by more than 100ms of LCP, 0.005 of CLS or 2% of
   bytes, and each count of replaced texts whose ranges do not overlap and whose medians differ.
 - **The pure parts have unit tests** (`scripts/measure-*.test.ts`): the throttle, the statistics,
-  the `_headers` rules, the text analysis, the build's instance, the report, and both fakes, which
-  the app's own readers must accept.
+  the `_headers` rules, the text analysis, the fonts' readings and swaps, the build's instance, the
+  report, and both fakes, which the app's own readers must accept.
 
 ## How it builds
 
@@ -332,9 +347,11 @@ bytes, with the release's `LICENSE.txt`, the SIL Open Font License 1.1, beside i
   is, and an old name is never served with other bytes. `no-cache` was not chosen: every page load
   would then revalidate the font before using it, a round trip that `font-display: optional` could
   lose, drawing the page in the system's font.
-- **The whole variable font is served, not a subset, and whether to subset it is E0.12-T04-S01's
-  call** (D250), with the baseline's numbers and T04's: a throttled first visit MAY draw in the
-  system's font. `docs/runs/v0.12-beautification.md` holds it as an open point.
+- **The whole variable font is served, not a subset** (D250). **E0.12-T04-S02 measured its cost**:
+  a throttled cold first visit draws its first page in the system's font, since Inter arrives
+  after the first paint, and every later page in Inter, with no swap on any page.
+  `docs/runs/v0.12-beautification.md`, "Inter's cost", holds the numbers and the recommendation;
+  **whether to subset it is the architect's call**.
 - **A new version MUST be taken from Inter's own release**, its name, `index.html`'s preload,
   `app.css`' `@font-face`, `src/font.test.ts`' hash and this section changed together.
 
@@ -390,12 +407,13 @@ npm run look-check
   requests answered through the Chrome DevTools Protocol's Fetch domain, unthrottled. So the
   header's three links and the header's last item on the column's right edge are measured. A
   request no fake answers is refused and is a finding.
-- **A page T03 has not rebuilt** (`rebuilt: false` in its list, which is every page today) has its
-  own targets and its own broken words listed as not counted, by size, since its markup decides
-  both (D250); the shell's always count, and every other rule holds on every page. **T03 MUST set
-  `rebuilt` on each page it rebuilds**, and MUST settle there WCAG 2.5.5's exception for a link
-  inside a sentence and the privacy policy's long addresses at 200% text, the latter in CSS and
-  never by changing the policy's words (D250).
+- **A page T03 has not rebuilt** (`rebuilt: false` in its list) has its own targets and its own
+  broken words listed as not counted, by size, since its markup decides both (D250); the shell's
+  always count, and every other rule holds on every page. **T03 rebuilt every page** (D267), so
+  every page in `scripts/look-pages.ts` and `scripts/look-acting.ts` is `rebuilt` and nothing is
+  left uncounted (E0.12-T04-S02). WCAG 2.5.5's exception for a link inside a sentence is one rule
+  (D256), and the privacy policy's long addresses MUST be settled in CSS, never by changing its
+  words (D250); the check finds nothing on it at 200% text.
 - **`--plant <fault>` plants one fault of a kind in every page before it is measured** (contrast,
   size, body, link, control, covered, overflow, broken, capital, h1, edge, skip, csp, lone-link,
   link-pair, sentence-link, which MUST pass, and, in the signed-in header, nav-link and nav-edge;
