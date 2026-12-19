@@ -16,6 +16,7 @@ export const PLANTS = [
   "broken",
   "capital",
   "h1",
+  "no-h1",
   "edge",
   "skip",
   "csp",
@@ -26,8 +27,19 @@ export const PLANTS = [
   "sentence-link",
 ] as const;
 
-/** Plant `fault` if it is a change of style. Runs in the page: it MUST be self-contained. */
+/**
+ * Plant `fault` if it is a change of style, or `no-h1`, which takes the page's heading away. Runs in
+ * the page: it MUST be self-contained.
+ */
 export function plantStyle(fault: string): void {
+  // A loaded page with its heading taken away, which MUST be found: only a loading state's shape
+  // of a heading not known yet stands in for one.
+  if (fault === "no-h1") {
+    for (const heading of document.querySelectorAll("h1")) {
+      heading.remove();
+    }
+    return;
+  }
   const link = document.querySelector<HTMLElement>("footer a");
   const style: Record<string, readonly [HTMLElement | null, Readonly<Record<string, string>>]> = {
     // #777777 is under 4.5:1 on the light page and on the dark one, so it fails as large text too.
