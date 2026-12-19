@@ -209,7 +209,15 @@ node scripts/measure.ts compare <first file> <second file>
   more at rest, and **a text whose words stay the same while its fonts change is a swap**
   (`scripts/measure-fonts.ts`). `table` writes a second table of each cell's swaps, how many runs
   drew in a web font at the first reading and at rest, and how long after the first paint the
-  first reading was. **It MUST NOT be trusted for a face with `font-display: block` or `auto`**:
+  first reading was. **The target is also not met when a run read no font at rest, or when a
+  run's first reading held no web font and its reading at rest held one.** **Its blind spots**:
+  a text node replaced by another with the same words in another font (caught only by that
+  whole-page rule); a form control's value and placeholder, a pseudo-element's text, and text in a
+  shadow root or an iframe; a fallback drawn for less than about one interval (100ms plus the
+  reading's own time); and the first reading's lag after the first paint, from 2ms before to 16ms
+  after it in the after's runs. In all 360 samples of the after each run's fonts at the first
+  reading were its fonts at rest. **It MUST NOT be trusted for a face with `font-display: block` or
+  `auto`**:
   Chrome lays out text in the fallback while it hides it in the block period, so the reading
   takes a hidden fallback for a drawn one and reports a swap that nobody saw. Inter is preloaded
   and `optional`, for which Chrome holds the first paint until the font is there or its 100ms
@@ -220,7 +228,7 @@ node scripts/measure.ts compare <first file> <second file>
   bytes, and each count of replaced texts whose ranges do not overlap and whose medians differ.
 - **The pure parts have unit tests** (`scripts/measure-*.test.ts`): the throttle, the statistics,
   the `_headers` rules, the text analysis, the fonts' readings and swaps, the build's instance, the
-  report, and both fakes, which the app's own readers must accept.
+  report, and both fakes, which the app's own readers MUST accept, or the tests fail.
 
 ## How it builds
 
