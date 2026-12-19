@@ -3,8 +3,8 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 > **Written 2026-11-29 by ItineraryWatch's first architect on the host, and kept up to date by each
-> architect since; last on 2026-12-18 at about 4:00pm EST, when v0.12's T03 was
-> done.** One architect session works a full day (D64), and Terry runs
+> architect since; last on 2026-12-18 at about 10:00pm EST, when Terry stopped
+> mid-T04.** One architect session works a full day (D64), and Terry runs
 > `/clear` on it between epics (D65), so this file is how the architect starts each epic, in the
 > same session or a new one. It assumes you have read [AGENTS.md](../AGENTS.md). Where this file
 > and AGENTS.md or `docs/decisions.md` disagree, those win, and the disagreement is a bug to fix
@@ -12,18 +12,29 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ## Start here
 
-**First, if you are an architect session started or cleared after 4:00pm EST on 2026-12-18**, do
+**First, if you are an architect session started or cleared after 10:00pm EST on 2026-12-18**, do
 this before anything below, which is history:
 
-1. **T03 is done and closed** (D267): all five stories merged and deployed, D256 to D266 their
-   calls, its dev lead archived and `v0.12-T03` stopped. Terry asked the keeper to keep T03's `m`
-   lease to 12:58am EST on 2026-12-19.
-2. **T04 started on Terry's "start T04" at about 4:15pm EST** (D268): two stories, its brief
-   [docs/briefs/v0.12-T04.md](briefs/v0.12-T04.md), cap 4.5 hours. **On resume: wait for the
-   keeper's own GO-AHEAD on T04's plan lease (D222), start the dev lead with the brief, check it is
-   Opus/high, then add `v0.12-T04` to `scripts/milestones.json` (cap 4.5, tickets 134 and S02's)
-   and raise `v0.12`'s cap to 20.5.** S01's field needs the architect's approval before it is
-   built.
+1. **Terry stopped work for the night at about 10:00pm EST, mid-T04**, and the host was stopped.
+   T03 is done and closed (D267). Terry released T03's lease at 6:05pm.
+2. **T04 is two stories** (D268, brief [docs/briefs/v0.12-T04.md](briefs/v0.12-T04.md)), its dev
+   lead "ItineraryWatch v0.12 T04 dev lead (EC2)", `local_6a683848-3b36-4c1e-9236-7c33ecb8248f`,
+   started at 6:37pm EST, Opus/high, and **not archived**: resume it by message.
+   - **S01, card #134: merged** as PR #145 (d775880), deployed green (D269). A watch's page from
+     home loads in about 0.82s warm. #134 is in Ready For Review.
+   - **S02, card #136: draft PR #146**, branch `e0.12-t04-s02` at `90cbdc5`, pushed. Measured with
+     every target met (D270). What is left, in its description: confirm `npm run check` and
+     `lint:md` on the last three commits and show the new `h1` plant failing on a loaded page;
+     rerun the full look check; measure the two form pages (`measure.ts --pages`); write D270's two
+     look-check calls into the record and `web/README.md`; the reviewer's second look from
+     `0d44ab2`. Its worktree and scratch are on the host's disk.
+3. **`v0.12-T04` still reports** (cap 4.5 hours from 6:37pm EST, about 3.4 used); `v0.12`'s cap is
+   20.5. **On resume**: the keeper takes T04's plan lease again (`--turn T04`), sends its own
+   GO-AHEAD (D222), then the architect messages the dev lead to finish S02. Once #146 merges and
+   deploys, T04 is done; then Terry's word to archive and stop, and **the demo** (the epic's "The
+   demo").
+4. **Open for after v0.12**: running the watch route's per-listing reads at once (D269); a cut Inter,
+   or dropping its preload, if Terry wants Inter on a first visit (D270).
 
 **First, if you are an architect session started or cleared after 10:15pm EST on 2026-12-17**, do
 this before anything below, which is history:
