@@ -5669,3 +5669,17 @@ overrule it.
   app, and a test proves the reader a page already open runs accepts the new answer.
 - **The per-listing reads still run one after another** (D249). Running them at once would not
   show on `measure.ts`, which fakes the API, and is **left open for after v0.12**.
+
+## D270: Inter stays whole in v0.12
+
+**The architect, 2026-12-18**, on E0.12-T04-S02's measurements (card #136). Terry MAY overrule it.
+
+- **Inter is served whole, not cut down to the characters the app uses.** Every target is met on
+  T04's numbers; a cut needs a tool the repository does not hold; and too narrow a cut would draw a
+  port's accented letters in the fallback in the middle of a word.
+- **So a first visit on a slow connection draws its page in the system font**, with no swap, since
+  Inter is `font-display: optional`, and every visit after draws in Inter. It costs a first visit
+  about 52ms to its first paint. **If Terry wants Inter on a first visit, a cut font is a story
+  after v0.12.**
+- **A sailing page reached by a link takes about 0.82s warm**, from T03's 0.66s, since the watch's
+  page no longer reads its history first (D266): still within the 1.0s target.
