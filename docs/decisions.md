@@ -5681,5 +5681,9 @@ overrule it.
   Inter is `font-display: optional`, and every visit after draws in Inter. It costs a first visit
   about 52ms to its first paint. **If Terry wants Inter on a first visit, a cut font is a story
   after v0.12.**
+- **The look check's new states** (E0.12-T04-S02): a loading state whose heading is not yet known,
+  drawn as a shape, needs no `h1` until it loads, as D260 has it, while every loaded page still
+  needs its one; and the watch form's "Try again" is drawn under its note, as home's and a watch's
+  are, since beside the note it ended 24 pixels short of the column at 390 pixels with 200% text.
 - **A sailing page reached by a link takes about 0.82s warm**, from T03's 0.66s, since the watch's
   page no longer reads its history first (D266): still within the 1.0s target.
