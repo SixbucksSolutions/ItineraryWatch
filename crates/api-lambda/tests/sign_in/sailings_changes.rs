@@ -292,6 +292,91 @@ fn a_change_dated_after_today_is_left_out_of_changes_and_change_days() {
 }
 
 #[test]
+fn a_new_sailings_words_are_its_first_versions_title_though_it_changed_since() {
+    let mut harness = Harness::new();
+    let (user, watch) = alice_with(&mut harness, CELEBRITY, "Alice's watch");
+    let id = id_of(CruiseLine::Celebrity, CELEBRITY);
+    read(&mut harness, &id, 14, vec![ship(1, "Nassau")]);
+    // Ship 4 is new five days ago, as version 1, and changed two days ago, as version 2, with
+    // another title and port.
+    read(
+        &mut harness,
+        &id,
+        5,
+        vec![ship(1, "Nassau"), titled(4, "Nassau", "First Title")],
+    );
+    read(
+        &mut harness,
+        &id,
+        2,
+        vec![ship(1, "Nassau"), titled(4, "Aruba", "Second Title")],
+    );
+
+    let body = sailings_of(&mut harness, &watch);
+
+    let words = summary::differences(
+        &titled(4, "Nassau", "First Title"),
+        &titled(4, "Aruba", "Second Title"),
+    );
+    let sailing = entry(&body, "Ship 4");
+    assert_eq!(
+        sailing["changes"],
+        json!([
+            change(2, "changed", &words),
+            change(5, "new", &["First Title".to_owned()]),
+        ])
+    );
+    assert_eq!(
+        sailing["changes"][0]["words"],
+        history_changes(&mut harness, &user, sailing, 2)
+    );
+    assert_eq!(sailing["latestVersion"], json!(2));
+}
+
+#[test]
+fn a_new_sailings_words_are_its_own_version_though_another_search_wrote_a_later_one() {
+    let mut harness = Harness::new();
+    let (_, watch) = alice_with(&mut harness, CELEBRITY, "Alice's watch");
+    let (one, two) = (
+        id_of(CruiseLine::Celebrity, CELEBRITY),
+        id_of(CruiseLine::Celebrity, CELEBRITY_OTHER),
+    );
+    for search in [&one, &two] {
+        read(&mut harness, search, 14, vec![ship(1, "Nassau")]);
+    }
+    // Alice's search finds ship 4 new five days ago, as version 1. Another search, which lists it
+    // from three days ago, reads it changed two days ago, as version 2; Alice's search has no
+    // check since, so its one change of ship 4 is the new one, which names version 1.
+    read(
+        &mut harness,
+        &one,
+        5,
+        vec![ship(1, "Nassau"), titled(4, "Nassau", "First Title")],
+    );
+    read(
+        &mut harness,
+        &two,
+        3,
+        vec![ship(1, "Nassau"), titled(4, "Nassau", "First Title")],
+    );
+    read(
+        &mut harness,
+        &two,
+        2,
+        vec![ship(1, "Nassau"), titled(4, "Aruba", "Second Title")],
+    );
+
+    let body = sailings_of(&mut harness, &watch);
+
+    let sailing = entry(&body, "Ship 4");
+    assert_eq!(
+        sailing["changes"],
+        json!([change(5, "new", &["First Title".to_owned()])])
+    );
+    assert_eq!(sailing["latestVersion"], json!(2));
+}
+
+#[test]
 fn a_version_a_change_names_that_is_not_stored_gives_no_words_and_no_error() {
     let mut harness = Harness::new();
     let (_, watch) = alice_with(&mut harness, CELEBRITY, "Alice's watch");
