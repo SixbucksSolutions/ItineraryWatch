@@ -125,6 +125,8 @@ describe("fontsOfCell", () => {
       runs: 3,
       atRest: [SYSTEM, INTER],
       swaps: { median: 0, min: 0, max: 2 },
+      emptyAtRest: 0,
+      webArrived: 1,
       firstLag: { median: 14 },
     });
   });
@@ -174,6 +176,29 @@ describe("evaluateTargets", () => {
     expect(results[1]?.detail).toContain("1 of 2 cells swapped");
     expect(results[1]?.detail).toContain("worst 2 at `/`, 1280px, cold");
     expect(results[3]?.detail).toContain("worst 1500");
+  });
+
+  // A Chromium where every `CSS.getPlatformFontsForNode` fails would read no font and no swap.
+  it("does not meet the font target when a run read no font at rest", () => {
+    const [, font] = evaluateTargets([
+      cellOf({ platformFonts: { ...drawn(INTER, INTER), atFirst: [], atRest: [] } }),
+    ]);
+    expect(font?.met).toBe(false);
+    expect(font?.detail).toContain("1 of 1 cells had a run with no font read at rest");
+  });
+
+  // A node replaced by one with the same words in the web font is no swap of one node.
+  it("does not meet the font target when a page went from no web font to one", () => {
+    const [, font] = evaluateTargets([cellOf({ platformFonts: drawn(SYSTEM, INTER) })]);
+    expect(font?.met).toBe(false);
+    expect(font?.detail).toContain(
+      "1 of 1 cells had a run whose first reading held no web font and whose reading at rest held one",
+    );
+  });
+
+  it("meets the font target for a page drawn in the system's font to the end", () => {
+    const [, font] = evaluateTargets([cellOf({ platformFonts: drawn(SYSTEM, SYSTEM) })]);
+    expect(font?.met).toBe(true);
   });
 
   // The baseline's results file did not read the fonts, so it cannot meet the font target.

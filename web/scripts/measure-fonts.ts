@@ -170,7 +170,7 @@ export function platformFontsOf(
   const [first] = readings;
   return {
     readings: readings.length,
-    // Whole milliseconds, and never `-0`: a reading MAY be timed a little before the paint's own
+    // Whole milliseconds, and never `-0`: a reading may be timed a little before the paint's own
     // time, which Chrome gives the frame as it is shown.
     firstLagMs: first === undefined || fcpMs === null ? null : Math.round(first.t - fcpMs) + 0,
     atFirst: fontsIn(first),

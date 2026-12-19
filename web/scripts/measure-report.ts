@@ -5,7 +5,7 @@
 // the median and the range** (`measure-stats.ts`).
 import type { Sample } from "./measure-run.ts";
 import { LABELS, type PageId } from "./measure-plan.ts";
-import { agrees, format, summarize, type Summary } from "./measure-stats.ts";
+import { agrees, cellText, format, some, summarize, type Summary } from "./measure-stats.ts";
 import { type CellFonts, fontsOfCell } from "./measure-report-fonts.ts";
 
 /** A sample and the run it came from, as the results file holds it. */
@@ -42,11 +42,6 @@ const PAGE_ORDER: readonly PageId[] = [
   "privacy",
   "notFound",
 ];
-
-export function some(values: readonly (number | null)[]): Summary | null {
-  const found = values.filter((value): value is number => value !== null);
-  return found.length === 0 ? null : summarize(found);
-}
 
 /** The cells of `samples`, pages in the walk's order, then widths, cold before warm. */
 export function cellsOf(samples: readonly Recorded[]): readonly Cell[] {
@@ -86,12 +81,6 @@ export function cellsOf(samples: readonly Recorded[]): readonly Cell[] {
   );
 }
 
-export const MISSING = "None";
-
-export function cellText(summary: Summary | null, digits: number): string {
-  return summary === null ? MISSING : format(summary, digits);
-}
-
 /** The baseline table: one row a cell. Times are milliseconds, bytes the wire's, CLS unitless. */
 export function tableMarkdown(cells: readonly Cell[]): string {
   const header = [
@@ -116,7 +105,10 @@ export function tableMarkdown(cells: readonly Cell[]): string {
   return [...header, ...rows.map((row) => `| ${row} |`)].join("\n");
 }
 
-/** The "No font swap" target: no drawn text changed its font, in any run of any cell. */
+/**
+ * The "No font swap" target: in no run of any cell did a drawn text change its font, did the page
+ * go from no web font at its first reading to one at rest, or did the reading at rest find no font.
+ */
 function fontTarget(cells: readonly Cell[]): TargetResult {
   const target =
     "No font swap: Inter preloaded with `font-display: optional`, a page drawn once in one font";
@@ -129,12 +121,21 @@ function fontTarget(cells: readonly Cell[]): TargetResult {
       detail: `${String(unread.length)} of ${String(cells.length)} cells have no reading of the fonts Chrome drew in (a results file older than E0.12-T04-S02), so a swap could not be seen; ${String(loaded.length)} of ${String(cells.length)} cells loaded a web font or changed the font family of drawn text`,
     };
   }
+  const of = (found: readonly Cell[]): string =>
+    `${String(found.length)} of ${String(cells.length)}`;
   const swapping = cells.filter(({ fonts }) => (fonts?.swaps.max ?? 0) > 0);
+  const empty = cells.filter(({ fonts }) => (fonts?.emptyAtRest ?? 0) > 0);
+  const arrived = cells.filter(({ fonts }) => (fonts?.webArrived ?? 0) > 0);
   const inWeb = cells.filter(({ fonts }) => fonts !== null && fonts.webAtRest === fonts.runs);
+  const reasons = [
+    `${of(swapping)} cells swapped the font of drawn text in some run`,
+    `${of(arrived)} cells had a run whose first reading held no web font and whose reading at rest held one`,
+    `${of(empty)} cells had a run with no font read at rest, so a swap could not be seen`,
+  ];
   return {
     target,
-    met: swapping.length === 0,
-    detail: `${String(swapping.length)} of ${String(cells.length)} cells swapped the font of drawn text in some run; ${String(inWeb.length)} of ${String(cells.length)} cells drew in a web font at rest in every run; ${worst(cells, (cell) => cell.fonts?.swaps.max ?? null)}`,
+    met: swapping.length === 0 && arrived.length === 0 && empty.length === 0,
+    detail: `${reasons.join("; ")}; ${of(inWeb)} cells drew in a web font at rest in every run; ${worst(cells, (cell) => cell.fonts?.swaps.max ?? null)}`,
   };
 }
 
@@ -165,9 +166,10 @@ function worst(cells: readonly Cell[], value: (cell: Cell) => number | null): st
 /**
  * Judge `cells` against the epic's targets for item 4: no layout shift, no font swap, nothing
  * drawn replaced by other words, and Largest Contentful Paint of 1.0s or less warm and 2.5s or
- * less cold. **A target is judged on every cell's median**, and its detail names the worst cell;
- * **the font target on every run**, since one swap is one too many, and as not met when the cells
- * do not hold the fonts Chrome drew in.
+ * less cold. **The LCP targets are judged on every cell's median; layout shift and replaced text
+ * on every cell's maximum**, so one run that shifts or replaces text fails them; **and the font
+ * target on every run**, since one swap is one too many, and as not met when the cells do not hold
+ * the fonts Chrome drew in or a run read none at rest. Each detail names the worst cell.
  */
 export function evaluateTargets(cells: readonly Cell[]): readonly TargetResult[] {
   const shifting = cells.filter((cell) => cell.clsLoad.max > 0 || (cell.clsLeave?.max ?? 0) > 0);

@@ -9,7 +9,7 @@
 //   not bring up to date first.
 // - **How near the first paint the first reading is** is kept with the sample (`firstLagMs`): the
 //   time from the paint to the reading's own `performance.now()`. The first paint of a page whose
-//   web font arrives late MAY be read a frame or two after it; a swap needs the font to arrive, which
+//   web font arrives late may be read a frame or two after it; a swap needs the font to arrive, which
 //   takes at least a round trip.
 // - **A new document drops the readings of the one before** (`init`), so that each page of a walk
 //   has its own.
