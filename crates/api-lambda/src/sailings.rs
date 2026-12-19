@@ -77,11 +77,14 @@
 //!   each of the search's `CHANGE#` items of the sailing in the same window, newest first, so that
 //!   their days are exactly its `changeDays`**, and `[]` for a sailing with none. `kind` is the
 //!   item's own, `new`, `changed` or `removed`. **`words` are a `changed` sailing's
-//!   `summary::differences` from the item's `before` version to its `after`**, the words `GET
-//!   /sailings/{id}` gives that version's `changes`; **a `new` one's `after` version's itinerary's
-//!   title**, trimmed, as one line, or none when it is empty; and none for a `removed` one. **A
-//!   version the item names that is not stored gives none, never an error.** They are a search's
-//!   own (D75): two searches that list one sailing each give only their own changes.
+//!   `summary::differences` from the item's `before` version to its `after`**, the search's own
+//!   view (D75), which equal the `changes` `GET /sailings/{id}` gives the `after` version when no
+//!   other search wrote a version between the two, since every search that reads a sailing
+//!   numbers its versions in one sequence (`history::compare`'s `version_for`); **a `new` one's
+//!   `after` version's itinerary's title**, trimmed, as one line, or none when it is empty; and
+//!   none for a `removed` one. **A version the item names that is not stored gives none, never an
+//!   error**, and leaves the sailing's `latestVersion` its newest stored version. They are a
+//!   search's own (D75): two searches that list one sailing each give only their own changes.
 //! - **The instance's facts are read after the watch is found**, so that a 404 reads no settings
 //!   and no one else's watch: the settings, the one `Query` of `WATCHES`, and each unpaused
 //!   search's latest check, at once (`crate::checks`). **A watch's own search whose latest check
@@ -93,8 +96,11 @@
 //!   version** (`Store::latest_versions`), **or, for a sailing with a `new` or `changed` change in
 //!   the window, every version from the oldest number those changes name on**
 //!   (`Store::versions_from`, one bounded `Query`, D269), whose newest is its latest: no request is
-//!   added, and a sailing changed on `k` days of the window reads its `k + 1` newest versions where
-//!   it read one. It is `private, no-store`, since it follows a watch its caller changes (D120, 8).
+//!   added. **That read is the versions from the oldest one a change names**, so it holds every
+//!   version written since, by this search or by another that reads the sailing. **When it holds
+//!   none, which only a corrupt store gives, the sailing's latest version is read as well**
+//!   (`Store::latest_versions`), so that its `latestVersion` never depends on what a change names.
+//!   It is `private, no-store`, since it follows a watch its caller changes (D120, 8).
 //! - **A time is RFC 3339 in UTC, whole seconds, with `Z`**, through the `utc` crate; a day is
 //!   `YYYY-MM-DD`. Both are machine formats, which the web app formats for a person (D67).
 
@@ -457,7 +463,8 @@ fn versions_read<H: SailingIds>(
 /// `{"day", "kind", "words"}`, `kind` the `CHANGE#` item's own, in `history::ChangeKind`'s JSON.
 ///
 /// **Its `words`**: a `changed` sailing's are `summary::differences` from its `before` version to
-/// its `after`, the words `GET /sailings/{id}` gives a version's `changes`; a `new` one's are its
+/// its `after`, the search's own view (D75), which equal the `changes` `GET /sailings/{id}` gives
+/// the `after` version when no other search wrote a version between the two; a `new` one's are its
 /// `after` version's itinerary's title, trimmed, as one line, or none when that is empty, the web
 /// app adding the period; a `removed` one's are none. **A version the item names that `versions`
 /// lacks gives none, and is never an error.**

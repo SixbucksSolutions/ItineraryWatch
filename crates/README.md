@@ -776,10 +776,14 @@ cargo lambda build --release --arm64 --locked
     so that their days are exactly its `changeDays`**, in the same order, and `[]`, never missing,
     for a sailing with none. **`kind` is the item's own**, `new`, `changed` or `removed`
     (`history::ChangeKind`'s JSON). **`words`**: for `changed`, `summary::differences` from the
-    item's `before` version to its `after`, the words `GET /sailings/{id}` gives that version's
-    `changes`; for `new`, the `after` version's itinerary's title, trimmed, as one line, or `[]`
-    when it is empty, the web app adding the period; for `removed`, `[]`. **A version the item
-    names that is not stored gives `[]`, and is never an error.** **They are the search's own**
+    item's `before` version to its `after`, the search's own view (D75), which equal the `changes`
+    `GET /sailings/{id}` gives the `after` version when no other search wrote a version between the
+    two: every search that reads a sailing numbers its versions in one sequence
+    (`history::compare`'s `version_for`), so another search MAY add versions between them; for
+    `new`, the `after` version's itinerary's title, trimmed, as one line, or `[]` when it is empty,
+    the web app adding the period; for `removed`, `[]`. **A version the item names that is not
+    stored gives `[]`, and is never an error**, and the sailing's `latestVersion` stays its newest
+    stored version. **They are the search's own**
     (D75): two searches that list one sailing each give only their own changes, and a test holds
     it (`tests/sign_in/sailings_changes.rs`). Its words come from the versions the route reads
     anyway, in a bounded range ("The reads", below).
@@ -813,10 +817,15 @@ cargo lambda build --release --arm64 --locked
       name** (`Store::versions_from`: the lowest of the changed items' `before` and of every such
       item's `after`), whose newest is its latest version and from which its `changes`' words are
       made. **No request is added**: each listed sailing still has one read of its versions, and
-      the reads of one search's sailings are still one after another (D249). A sailing changed on
-      `k` days of the window reads its `k + 1` newest versions where it read one, so **for 50
-      listed sailings with 12 of them changed once each, the version reads touch 62 items instead
-      of 50**; a new sailing reads its one version, as before. `api_facts.rs` counts the reads
+      the reads of one search's sailings are still one after another (D249). **The read is the
+      versions from the oldest one a change names**, every version written since, by this search
+      or another. **When one search alone writes the sailing's versions**, a sailing changed on `k`
+      days of the window reads its `k + 1` newest versions where it read one, so **for 50 listed
+      sailings with 12 of them changed once each, the version reads touch 62 items instead of
+      50**; a new sailing reads its one version, as before. **When the range holds no version**,
+      which only a corrupt store gives, the sailing's latest version is read as well, the one read
+      this route adds, so that `latestVersion` never depends on what a change names.
+      `api_facts.rs` counts the reads
       (`a_changed_sailings_version_read_is_the_range_from_its_oldest_needed_version`).
     - **The reads that are made at once** are the instance's latest checks and the watch's
       searches, by `src/parallel.rs`: at most 8 at a time, the calling thread's among them, each
