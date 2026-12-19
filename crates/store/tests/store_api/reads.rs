@@ -7,7 +7,9 @@
 
 use std::collections::BTreeMap;
 
-use history::{Change, ChangeKind, MemoryStore, Store, Write};
+use history::{
+    Change, ChangeKind, MemoryStore, SailingIdStore, Store, Version, Write, ensure_sailing_id,
+};
 use sailing::{CruiseLine, FailureReason, SailingKey};
 use store::encode_sailing_key;
 
@@ -607,6 +609,92 @@ fn a_dynamodb_stores_changes_since_agree_with_its_changes() {
 #[test]
 fn a_memory_stores_changes_since_agree_with_its_changes() {
     changes_since_gives_the_changes_from_that_day_on(&mut MemoryStore::new());
+}
+
+/// `Store::versions_from` MUST give what `Store::versions` gives from that number on (E0.12-T04-S01,
+/// D269), in the order of the numbers and not of their text, nothing of another sailing's, and not
+/// the sailing's id item, which sits beside its versions; **a `first` above every version gives
+/// none, and so does one above the highest number a key holds**.
+fn versions_from_gives_the_versions_from_that_number_on<S: SailingIdStore>(store: &mut S)
+where
+    S::Error: std::fmt::Debug,
+{
+    let id = search("from");
+    let eclipse = sailing("Celebrity Eclipse", 10);
+    let numbered = sailing("Celebrity Eclipse II", 10);
+    // Nine and ten, and ninety-nine and a hundred, are in order as numbers and not as text.
+    for number in [10, 2, 9, 1, 100, 99, 11] {
+        store
+            .put(&id, &Write::Version(version(&eclipse, number, 2)))
+            .expect("The version is stored");
+    }
+    store
+        .put(&id, &Write::Version(version(&numbered, 50, 2)))
+        .expect("The version is stored");
+    ensure_sailing_id(store, &eclipse.key()).expect("The id is made");
+
+    let all = store.versions(&eclipse.key()).expect("The versions read");
+    assert_eq!(
+        all.iter().map(|each| each.number).collect::<Vec<_>>(),
+        vec![1, 2, 9, 10, 11, 99, 100]
+    );
+    for first in [0, 1, 2, 3, 10, 11, 12, 99, 100] {
+        let expected: Vec<Version> = all
+            .iter()
+            .filter(|each| each.number >= first)
+            .cloned()
+            .collect();
+        assert_eq!(
+            store
+                .versions_from(&eclipse.key(), first)
+                .expect("The versions read"),
+            expected,
+            "From {first}"
+        );
+    }
+    assert_eq!(
+        store
+            .versions_from(&eclipse.key(), 99)
+            .expect("Reads")
+            .iter()
+            .map(|each| each.number)
+            .collect::<Vec<_>>(),
+        vec![99, 100]
+    );
+    // Above every version, and above the highest number `V#<nnnnnn>` holds.
+    for first in [101, 999_999, 1_000_000, u32::MAX] {
+        assert_eq!(
+            store
+                .versions_from(&eclipse.key(), first)
+                .expect("The versions read"),
+            Vec::new(),
+            "From {first}"
+        );
+    }
+    assert_eq!(
+        store
+            .versions_from(&numbered.key(), 1)
+            .expect("The versions read"),
+        vec![version(&numbered, 50, 2)],
+        "Ship Eclipse II reads only its own"
+    );
+    assert_eq!(
+        store
+            .versions_from(&key("Never Read", 10), 1)
+            .expect("The versions read"),
+        Vec::new()
+    );
+}
+
+#[test]
+fn a_dynamodb_stores_versions_from_agree_with_its_versions() {
+    let harness = start!();
+    versions_from_gives_the_versions_from_that_number_on(&mut harness.store());
+}
+
+#[test]
+fn a_memory_stores_versions_from_agree_with_its_versions() {
+    versions_from_gives_the_versions_from_that_number_on(&mut MemoryStore::new());
 }
 
 #[test]

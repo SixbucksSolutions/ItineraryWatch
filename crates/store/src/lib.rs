@@ -641,6 +641,24 @@ impl Store for DynamoStore {
         versions.sort_by_key(|version| version.number);
         Ok(versions)
     }
+
+    fn versions_from(&self, key: &SailingKey, first: u32) -> Result<Vec<Version>, StoreError> {
+        let pk = sailing_pk(key)?;
+        // No key holds a number past `MAX_VERSION`, so none is stored from there on.
+        if first > MAX_VERSION {
+            return Ok(Vec::new());
+        }
+        // One `Query` on `V#<first>` to `V#<MAX_VERSION>`: a version's sort key is `V#` and six
+        // digits, so the text's order is the numbers', and no other item under a sailing's key
+        // begins with `V#`.
+        let mut versions = self
+            .query_between(&pk, &version_sk(first), &version_sk(MAX_VERSION))?
+            .into_iter()
+            .map(version_from_item)
+            .collect::<Result<Vec<_>, _>>()?;
+        versions.sort_by_key(|version| version.number);
+        Ok(versions)
+    }
 }
 
 impl WatchStore for DynamoStore {
@@ -1285,11 +1303,11 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        ALERT, CHANGE, CHANGE_END, CHECK, DayItem, Item, LISTED, META, StoreError, WATCHES,
-        change_sk, check_from_item, check_sk, day_from_item, day_pk, day_sk, decode_sailing_key,
-        encode_sailing_key, from_attribute, from_item, hide_account_ids, key_text, listed_sk,
-        search_pk, stored_watch_id, to_attribute, to_item, version_from_item, version_item,
-        version_sk, watch_from_item, watch_sk,
+        ALERT, CHANGE, CHANGE_END, CHECK, DayItem, Item, LISTED, MAX_VERSION, META, StoreError,
+        WATCHES, change_sk, check_from_item, check_sk, day_from_item, day_pk, day_sk,
+        decode_sailing_key, encode_sailing_key, from_attribute, from_item, hide_account_ids,
+        key_text, listed_sk, search_pk, stored_watch_id, to_attribute, to_item, version_from_item,
+        version_item, version_sk, watch_from_item, watch_sk,
     };
 
     fn date(text: &str) -> Date {
@@ -1992,6 +2010,40 @@ mod tests {
                 "{sk} is inside the range"
             );
         }
+    }
+
+    #[test]
+    fn the_versions_from_range_holds_every_version_from_its_number_and_no_other_item() {
+        let high = version_sk(MAX_VERSION);
+        for first in [1, 2, 9, 10, 99, 100, 123_456, MAX_VERSION] {
+            let low = version_sk(first);
+            // Every version from that number on is in the range, and the numbers before it are
+            // not: six digits sort as their numbers do.
+            for number in [first, first + 1, first * 10, MAX_VERSION] {
+                if number > MAX_VERSION {
+                    continue;
+                }
+                let sk = version_sk(number);
+                assert!(
+                    low <= sk && sk <= high,
+                    "{sk} is outside the range from {first}"
+                );
+            }
+            for number in [0, first - 1, first / 10] {
+                if number >= first {
+                    continue;
+                }
+                let sk = version_sk(number);
+                assert!(sk < low, "{sk} is inside the range from {first}");
+            }
+            // No other item under a sailing's key is: its id item, `ID`.
+            assert!(
+                !(low.as_str() <= "ID" && "ID" <= high.as_str()),
+                "The id item is inside the range from {first}"
+            );
+        }
+        assert_eq!(version_sk(1), "V#000001");
+        assert_eq!(high, "V#999999");
     }
 
     #[test]

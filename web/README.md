@@ -56,10 +56,10 @@ check](#the-look-check)).
 | `src/session.ts` | The page load's session: Clerk loaded, then `POST /login` when a user is signed in |
 | `src/context.ts` | What every page is given, the sign-in every page offers, the sign-out that only `/settings` draws, and the header's state and links |
 | `src/home.ts`, `src/home-rows.ts`, `src/settings.ts`, `src/not-found.ts` | The state of `/` and its rows, of `/settings`, its places by region and its words, and of "Not found" |
-| `src/watch-api.ts` | The client's watch routes and `GET /sailings?watch={id}`, the supported lines and their names, and the readers that check each answer's shape |
+| `src/watch-api.ts`, `src/watch-changes.ts` | The client's watch routes and `GET /sailings?watch={id}`, the supported lines and their names, and the readers that check each answer's shape; and the reader of a listed sailing's days of change and its `changes` (E0.12-T04-S01, D269) |
 | `src/checks-facts.ts` | The readers of the checks' two facts, `lastCheckDay` and `checksStopped`, and of a day and a list of days, which `src/api.ts` and `src/watch-api.ts` use (E0.12-T02-S03, D247) |
 | `src/watch-form.ts`, `src/watch-form-view.ts`, `src/watch-fields.ts` | The watch's form, new or changed, and its removal: its state, its words, and its fields with what the form can tell of them before sending |
-| `src/watch-page.ts`, `src/watch-lines.ts`, `src/watch-news.ts`, `src/watch-folds.ts` | A watch's page: its state and reads; each line's words and "What changed" when nothing is news; the news, grouped by day; and the folds left open, kept for the tab |
+| `src/watch-page.ts`, `src/watch-lines.ts`, `src/watch-news.ts`, `src/watch-folds.ts` | A watch's page: its state and reads; each line's words and "What changed" when nothing is news; the news, grouped by day, each change's kind and lines from its sailing's `changes` (D269); and the folds left open, kept for the tab |
 | `src/watch-words.ts`, `src/Pieces.svelte` | A sentence in its pieces, its dates and times apart, and the component that draws one |
 | `src/sailing.ts` | The state of a sailing's page: loading, not found, sign in, a failure, or the sailing read |
 | `src/sailing-found.ts` | A sailing that was read, as its page shows it: whether it is listed now, the latest change, its days, its earlier changes and its searches |
@@ -180,10 +180,10 @@ node scripts/measure.ts compare <first file> <second file>
   `index.html`, as the Worker does. The signed-in pages are measured against fakes of Clerk's
   Frontend API and of the API, on `https://clerk.example.com` and `https://api.example.com`
   (`measure-clerk.ts`, `measure-fakes.ts`). **A request to either origin that no fake answers stops
-  the run.** The fake answers the history of every sailing the walk's watch lists, since a watch's
-  page reads each one changed in the last 7 days (E0.12-T03-S02, D259): the walk's sailing's own,
-  and for each other sailing the same history under its id, line, ship and date. The folder is
-  removed when the run ends.
+  the run.** **The fake answers the walk's sailing's history alone** (E0.12-T04-S01, D269): a
+  watch's page reads no history, each sailing's changes being in `GET /sailings?watch=`'s answer,
+  which the fake gives with its `changes`, so a page that asked for another sailing's history
+  would stop the run. The folder is removed when the run ends.
 - **`live` measures the live site's signed-out pages**, `/`, `/privacy` and `/no-such-page`, and
   only reads them: the API's and Clerk's origins are read from the live page's Content Security
   Policy, a `GET` to Clerk's origin is let through, and any other request to either origin is
@@ -576,16 +576,19 @@ sign-in's words or the failure's note under it; a watch's page, whose heading is
 draws a shape in its place until the watch is read (D260).
 
 - **A watch's page, at `/watches/{id}`, opens on its news** (`src/watch-page.ts`). It reads
-  `GET /watches/{id}` and `GET /sailings?watch={id}` at once, then **`GET /sailings/{id}?user=` for
-  each sailing changed in the last 7 days, all at once, and draws the page once** (D259); the
-  browser caches each history (D83, D120). **A history that cannot be read leaves its row with its
-  link and its day**, and the rest of the page is drawn.
+  `GET /watches/{id}` and `GET /sailings?watch={id}` at once, **and draws the page once** (D259).
+  **It MUST NOT read any sailing's history** (`GET /sailings/{id}`): each sailing's `changes` in the
+  second answer say what each change was (E0.12-T04-S01, D266, D269), which took away D259's
+  second round of reads, a history and its preflight for each changed sailing. A test holds that
+  the page sends no request for a history.
 - **Checks that have stopped are said first**, "ItineraryWatch has not checked since …" (D247).
   **"What changed in the last 7 days" groups the changes under each day, newest first**, on the
   news's yellow panel, each row told by its word and icon, "New", "Changed" or "No longer listed",
-  with the API's words of the change or a new sailing's itinerary from its history
-  (`src/watch-news.ts`). A day's kind is read from the sailing's listing and its history, since
-  `changeDays` gives days alone. **With no news, "What changed" says what is known**: "Nothing
+  with the API's words of the change or a new sailing's itinerary, a period added unless it ends in
+  one, `!` or `?` (`src/watch-news.ts`). **Each change's kind and words are its sailing's
+  `changes`'**, the API's `removed` being "No longer listed", and a row in a line's list is tagged
+  with its newest change's kind. A sailing whose `id` is `null` has no link, and its kind and words
+  all the same. **With no news, "What changed" says what is known**: "Nothing
   changed on …", always with its date, "No sailings found on …", or, where checks have stopped, "Last
   checked on …", with the day of the last change.
 - **A search that could not be read says so, calm and uncolored**, with the day it was last read,
@@ -635,9 +638,14 @@ draws a shape in its place until the watch is read (D260).
   /watches` and `GET /sailings?watch={id}` each answer `lastCheckDay` (a `YYYY-MM-DD` day, or
   `null` before any check) and `checksStopped` (a boolean); `GET /sailings?watch={id}` also answers
   each search's `lastReadDay` (a day or `null`) and each sailing's `changeDays` (days, each once,
-  newest first) and `lastChangeDay` (a day or `null`). **An answer without any of them, or with one
-  of another shape, is the client's "unexpected" failure** (`src/checks-facts.ts`, `src/api.ts`'
-  `watchesOf` and `src/watch-api.ts`' `watchSailingsOf`).
+  newest first), `lastChangeDay` (a day or `null`) and, since E0.12-T04-S01 (D269), `changes` (a
+  list of `{day, kind, words}`, each `day` a day, `kind` `new`, `changed` or `removed`, `words` a
+  list of text; any other key of an entry is ignored, and their days are not checked against
+  `changeDays`). **An answer without any of them, or with one of another shape, is the client's
+  "unexpected" failure**
+  (`src/checks-facts.ts`, `src/api.ts`' `watchesOf` and `src/watch-api.ts`' `watchSailingsOf`).
+  **The reader before `changes` read an answer holding it as one without it**, which a test held
+  before the reader changed, so a page already open when the API gained the field kept working.
 - **Every time a person reads MUST be `src/time.ts`' `instant`**, in the user's stored zone, or
   the browser's labelled with its abbreviation (D120 6), or with its offset from GMT, such as
   `GMT+9`, for a zone `Intl` names no abbreviation for. A date stays `YYYY-MM-DD` (D67), with its

@@ -544,8 +544,8 @@ impl Rig {
     }
 
     /// A sailing's entry in `GET /sailings?watch=`, with its id and the days as day numbers.
-    /// `changes` are the day numbers of its changes, newest first, all of them inside the 7 days
-    /// before [`NOW`]; its last change is the first of them.
+    /// `changes` are its changes, newest first, each its day's number, its kind and its words, all
+    /// of them inside the 7 days before [`NOW`]; its last change is the first of them.
     fn entry(
         &self,
         sailing: &Sailing,
@@ -553,7 +553,7 @@ impl Rig {
         first: u8,
         last: u8,
         latest: u32,
-        changes: &[u8],
+        changes: &[(u8, &str, Vec<String>)],
     ) -> Value {
         json!({
             "id": self.sailing_id_of(sailing).hyphenated().to_string(),
@@ -564,8 +564,17 @@ impl Rig {
             "firstListed": day(first).to_string(),
             "lastListed": day(last).to_string(),
             "latestVersion": latest,
-            "changeDays": changes.iter().map(|&number| day(number).to_string()).collect::<Vec<_>>(),
-            "lastChangeDay": changes.first().map(|&number| day(number).to_string()),
+            "changeDays": changes
+                .iter()
+                .map(|(number, _, _)| day(*number).to_string())
+                .collect::<Vec<_>>(),
+            "changes": changes
+                .iter()
+                .map(|(number, kind, words)| {
+                    json!({"day": day(*number).to_string(), "kind": kind, "words": words})
+                })
+                .collect::<Vec<_>>(),
+            "lastChangeDay": changes.first().map(|(number, _, _)| day(*number).to_string()),
         })
     }
 }
@@ -976,10 +985,31 @@ fn a_watch_lists_its_searches_in_id_order_with_their_latest_checks_and_sailings(
         },
         "sailings": [
             rig.entry(&beyond(), true, 1, 4, 1, &[]),
-            rig.entry(&removed(), false, 1, 2, 1, &[3]),
-            rig.entry(&eclipse("Curacao"), true, 1, 4, 2, &[2]),
+            rig.entry(&removed(), false, 1, 2, 1, &[(3, "removed", Vec::new())]),
+            rig.entry(
+                &eclipse("Curacao"),
+                true,
+                1,
+                4,
+                2,
+                &[(
+                    2,
+                    "changed",
+                    summary::differences(&eclipse("Aruba"), &eclipse("Curacao")),
+                )],
+            ),
             rig.entry(&hash_ship(), true, 1, 4, 1, &[]),
-            rig.entry(&relisted(), true, 1, 4, 1, &[3, 2]),
+            rig.entry(
+                &relisted(),
+                true,
+                1,
+                4,
+                1,
+                &[
+                    (3, "new", vec![relisted().itinerary.title]),
+                    (2, "removed", Vec::new()),
+                ],
+            ),
             rig.entry(&shared(), true, 1, 4, 1, &[]),
             rig.entry(&percent_ship(), true, 1, 4, 1, &[]),
             rig.entry(&literal_ship(), true, 1, 4, 1, &[]),
@@ -1047,6 +1077,7 @@ fn a_watch_field_is_named_exactly() {
                 keys_of(sailing),
                 [
                     "changeDays",
+                    "changes",
                     "date",
                     "firstListed",
                     "id",

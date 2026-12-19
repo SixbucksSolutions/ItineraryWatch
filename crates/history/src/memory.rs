@@ -263,6 +263,14 @@ impl Store for MemoryStore {
             .map(|(_, version)| version.clone())
             .collect())
     }
+
+    fn versions_from(&self, key: &SailingKey, first: u32) -> Result<Vec<Version>, Self::Error> {
+        Ok(self
+            .versions
+            .range((key.clone(), first)..=(key.clone(), u32::MAX))
+            .map(|(_, version)| version.clone())
+            .collect())
+    }
 }
 
 impl AttemptStore for MemoryStore {

@@ -9,6 +9,7 @@ import {
   NOT_CHECKED,
   reasonSentence,
   stateOf,
+  topOf,
 } from "./watch-lines.ts";
 import { checkSentence as pageCheckSentence } from "./watch-page.ts";
 import { plain } from "./watch-words.ts";
@@ -75,6 +76,45 @@ describe("answerOf", () => {
     expect(said?.lines.map(({ failed: marked }) => marked)).toStrictEqual([true, false]);
   });
 
+  it("says above the news that a read search had no changes when its sailings' changes are none", () => {
+    const failed = search({
+      cruiseLine: "norwegian",
+      latestCheck: {
+        day: "2028-12-01",
+        readAt: "2028-12-01T10:00:05Z",
+        outcome: "failed",
+        reason: "refused",
+      },
+      lastReadDay: null,
+    });
+    const sailing = {
+      id: SAILING_ID,
+      line: "celebrity" as const,
+      ship: "Celebrity A",
+      date: "2029-03-14",
+      listed: true,
+      firstListed: "2028-10-01",
+      lastListed: "2028-12-01",
+      lastChangeDay: "2028-12-01",
+    };
+    const told = {
+      day: "2028-12-01",
+      kind: "changed",
+      words: ["Nassau is now Bimini."],
+    } as const;
+    const lines = (changeDays: readonly string[], changes: readonly (typeof told)[]) =>
+      topOf([search({ sailings: [{ ...sailing, changeDays, changes }] }), failed]).map(
+        ({ words }) => plain(words),
+      );
+    // D269: the news, and so whether a search had any, is drawn from `changes` alone.
+    expect(lines(["2028-12-01"], [])).toContain(
+      "Celebrity Cruises was checked on 2028-12-01, with no changes.",
+    );
+    expect(lines([], [told])).not.toContain(
+      "Celebrity Cruises was checked on 2028-12-01, with no changes.",
+    );
+  });
+
   it("gives the last change's day beside Nothing changed and its date", () => {
     const listed = {
       id: SAILING_ID,
@@ -85,6 +125,7 @@ describe("answerOf", () => {
       firstListed: "2028-10-01",
       lastListed: "2028-12-01",
       changeDays: [],
+      changes: [],
       lastChangeDay: "2028-11-03",
     };
     const said = answerOf(answer([search({ sailings: [listed] })]));

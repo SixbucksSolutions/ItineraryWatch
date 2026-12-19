@@ -30,8 +30,9 @@ use crate::{
 ///   routes, E0.8-T01-S02). Each has a default built on those two, which is correct for any store;
 ///   **a store over a table SHOULD override each with its one item or its narrower read**, as
 ///   `DynamoDB`'s and [`MemoryStore`](crate::MemoryStore) do. **[`Store::changes_since`] is the
-///   same for [`Store::changes`]** (E0.12-T02-S03, D247): its default is correct for any store,
-///   and `DynamoDB`'s is the one bounded `Query`.
+///   same for [`Store::changes`]** (E0.12-T02-S03, D247), **and [`Store::versions_from`] for
+///   [`Store::versions`]** (E0.12-T04-S01, D269): each default is correct for any store, and
+///   `DynamoDB`'s is the one bounded `Query`.
 pub trait Store {
     /// Why a read or a write failed.
     type Error: std::error::Error;
@@ -152,6 +153,22 @@ pub trait Store {
     ///
     /// When the store cannot be read.
     fn versions(&self, key: &SailingKey) -> Result<Vec<Version>, Self::Error>;
+
+    /// The sailing's versions numbered `first` or higher, oldest first, as [`Store::versions`]
+    /// gives them (E0.12-T04-S01, D266, D269). **A store over a table SHOULD override it with one
+    /// `Query` bounded by the number** (`V#<first>` to the highest number a key holds), so that a
+    /// reader of a sailing's last few versions does not read every version it has ever had; the
+    /// default reads them all and drops the older. Its newest is the sailing's latest version, as
+    /// [`Store::latest_versions`] gives it, whenever it returns any.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read.
+    fn versions_from(&self, key: &SailingKey, first: u32) -> Result<Vec<Version>, Self::Error> {
+        let mut versions = self.versions(key)?;
+        versions.retain(|version| version.number >= first);
+        Ok(versions)
+    }
 }
 
 /// Why [`record_check`] stored nothing, or did not finish.

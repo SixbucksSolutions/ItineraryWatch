@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type Fetch, WORDS } from "./api.ts";
+import { WORDS } from "./api.ts";
 import type { ClerkLike } from "./auth.ts";
 import { FakeClerk } from "./fake-clerk.ts";
 import { UNAVAILABLE } from "./session.ts";
@@ -11,7 +11,6 @@ import {
   fakeContext,
   OTHER_SAILING_ID,
   SAILING_ID,
-  USER_ID,
   userJson,
 } from "./testing.ts";
 import { UNKNOWN, WatchPage, type WatchPageView } from "./watch-page.ts";
@@ -31,7 +30,7 @@ const WATCH = {
   ],
 };
 
-/** A listed sailing of the API's shape, changed on `changeDays`. */
+/** A listed sailing of the API's shape, changed on `changeDays` as `changes` says. */
 function sailing(
   id: string | null,
   ship: string,
@@ -48,6 +47,7 @@ function sailing(
     lastListed: "2028-12-01",
     latestVersion: 2,
     changeDays: [],
+    changes: [],
     lastChangeDay: null,
     ...more,
   };
@@ -79,67 +79,42 @@ const SAILINGS = {
       sailings: [
         sailing(SAILING_ID, "Celebrity Made Up", "2029-03-14", {
           changeDays: ["2028-12-01"],
+          changes: [
+            {
+              day: "2028-12-01",
+              kind: "changed",
+              words: ["2029-03-16: Made Up Port replaces At sea."],
+            },
+          ],
           lastChangeDay: "2028-12-01",
         }),
         sailing(OTHER_SAILING_ID, "Celebrity Other", "2029-03-02", {
           firstListed: "2028-11-29",
           changeDays: ["2028-11-29"],
+          changes: [{ day: "2028-11-29", kind: "new", words: ["7 Night Made Up"] }],
           lastChangeDay: "2028-11-29",
         }),
         sailing(THIRD_ID, "Celebrity Gone", "2029-03-20", {
           listed: false,
           lastListed: "2028-11-30",
           changeDays: ["2028-12-01"],
+          changes: [{ day: "2028-12-01", kind: "removed", words: [] }],
           lastChangeDay: "2028-12-01",
         }),
         sailing(null, "Celebrity Quiet", "2029-04-01", { lastChangeDay: "2028-10-01" }),
+        // A sailing with no id has no link, but its kind and its words all the same.
+        sailing(null, "Celebrity Unready", "2029-04-08", {
+          firstListed: "2028-11-29",
+          changeDays: ["2028-11-29"],
+          changes: [{ day: "2028-11-29", kind: "new", words: ["10 Night Not Ready!"] }],
+          lastChangeDay: "2028-11-29",
+        }),
       ],
     },
   ],
   lastCheckDay: "2028-12-01",
   checksStopped: false,
 };
-
-/** A sailing's history of the API's shape, `id`'s, with a change on 2028-12-01. */
-function history(id: string, ship: string): Readonly<Record<string, unknown>> {
-  const record = (title: string): Readonly<Record<string, unknown>> => ({
-    cruiseLine: "celebrity",
-    ship,
-    departure: "2029-03-14",
-    itinerary: { code: "MU7", title },
-    days: [{ date: "2029-03-14", stops: [{ kind: "at_sea" }] }],
-  });
-  return {
-    id,
-    line: "celebrity",
-    ship,
-    date: "2029-03-14",
-    versions: [
-      {
-        number: 1,
-        sailing: record("7 Night Made Up"),
-        firstRead: "2028-11-02T10:00:05Z",
-        lastRead: "2028-11-30T10:00:05Z",
-        changes: [],
-      },
-      {
-        number: 2,
-        sailing: record("7 Night Made Up"),
-        firstRead: "2028-12-01T10:00:05Z",
-        lastRead: "2028-12-01T10:00:05Z",
-        changes: ["2029-03-16: Made Up Port replaces At sea."],
-      },
-    ],
-    listings: [
-      {
-        cruiseLine: "celebrity",
-        url: CELEBRITY,
-        listed: true,
-        spans: [{ first: "2028-11-02", last: "2028-12-01" }],
-      },
-    ],
-  };
-}
 
 interface Started {
   readonly page: WatchPage;
@@ -148,44 +123,15 @@ interface Started {
   readonly navigated: string[];
 }
 
-/**
- * `fetch`, each history's answer held for a turn of the event loop, with what was asked and
- * answered written to `log` in order: a page that awaits each history in turn asks the next only
- * after the last is answered.
- */
-function held(fetch: Fetch, log: { readonly push: (line: string) => void }): Fetch {
-  return async (url, init) => {
-    const isHistory = url.includes("?user=");
-    log.push(`asked ${url}`);
-    const answer = await fetch(url, init);
-    if (isHistory) {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    }
-    log.push(`answered ${url}`);
-    return answer;
-  };
-}
-
 /** The page at `/watches/{id}`, started for `clerk`, the fake API giving `answers`. */
-function started(
+async function started(
   clerk: ClerkLike | "unavailable",
-  ...answers: readonly Answer[]
-): Promise<Started> {
-  return startedWith(clerk, (fetch) => fetch, ...answers);
-}
-
-/** As `started`, the fake API's `fetch` wrapped by `wrap`. */
-async function startedWith(
-  clerk: ClerkLike | "unavailable",
-  wrap: (fetch: Fetch) => Fetch,
   ...answers: readonly Answer[]
 ): Promise<Started> {
   const fake = new FakeFetch(...answers);
   const views: WatchPageView[] = [];
   const navigated: string[] = [];
-  const context = fakeContext(clerk, wrap(fake.fetch), PATH, "Asia/Tokyo", (path) => {
+  const context = fakeContext(clerk, fake.fetch, PATH, "Asia/Tokyo", (path) => {
     navigated.push(path);
   });
   const page = new WatchPage(context, (view) => {
@@ -197,20 +143,13 @@ async function startedWith(
 
 const LOGIN: Answer = { status: 200, body: userJson("Europe/Lisbon") };
 
-/** The third history's answer, as read. */
-const THIRD: Answer = { status: 200, body: history(THIRD_ID, "Celebrity Gone") };
-
-/** The page with the watch, its sailings and the three histories, the third's `third`. */
-function shown(third: Answer = THIRD, wrap: (fetch: Fetch) => Fetch = (fetch) => fetch) {
-  return startedWith(
+/** The page with the watch and its sailings. */
+function shown(sailings: Readonly<Record<string, unknown>> = SAILINGS): Promise<Started> {
+  return started(
     new FakeClerk(true),
-    wrap,
     LOGIN,
     { status: 200, body: WATCH },
-    { status: 200, body: SAILINGS },
-    { status: 200, body: history(SAILING_ID, "Celebrity Made Up") },
-    { status: 200, body: history(OTHER_SAILING_ID, "Celebrity Other") },
-    third,
+    { status: 200, body: sailings },
   );
 }
 
@@ -239,46 +178,32 @@ describe("WatchPage", () => {
     expect(UNKNOWN.title).toBe("");
   });
 
-  it("reads the watch and its sailings at once, then each changed sailing's history", async () => {
+  it("reads the watch and its sailings at once, and nothing more", async () => {
     const { fake } = await shown();
     expect(fake.sent.map((sent) => sent.url)).toStrictEqual([
       "https://api.example.com/login",
       `https://api.example.com/watches/${WATCH_ID}`,
       `https://api.example.com/sailings?watch=${WATCH_ID}`,
-      `https://api.example.com/sailings/${SAILING_ID}?user=${USER_ID}`,
-      `https://api.example.com/sailings/${OTHER_SAILING_ID}?user=${USER_ID}`,
-      `https://api.example.com/sailings/${THIRD_ID}?user=${USER_ID}`,
     ]);
   });
 
-  it("asks for every history before any is answered (D259)", async () => {
-    const log: string[] = [];
-    const { views } = await shown(THIRD, (fetch) => held(fetch, log));
-    const histories = log.filter((line) => line.includes("?user="));
-    expect(histories.map((line) => line.split(" ")[0])).toStrictEqual([
-      "asked",
-      "asked",
-      "asked",
-      "answered",
-      "answered",
-      "answered",
-    ]);
-    expect(last(views).phase).toBe("ready");
+  // D266, D269: the changes' kinds and words come in `GET /sailings?watch=`'s answer.
+  it("sends no request for any sailing's history, though its sailings changed", async () => {
+    const { fake, views } = await shown();
+    expect(last(views).news.flatMap((day) => day.rows)).toHaveLength(4);
+    const paths = fake.sent.map((sent) => new URL(sent.url).pathname);
+    expect(paths.filter((path) => /^\/sailings\/[^/?]+/u.test(path))).toStrictEqual([]);
+    expect(paths).toContain("/sailings");
   });
 
-  it("reads no history when nothing changed in the last 7 days", async () => {
+  it("reads nothing more when nothing changed in the last 7 days", async () => {
     const quiet = {
       ...SAILINGS,
       searches: [
         { ...SAILINGS.searches[1], sailings: [sailing(SAILING_ID, "Celebrity A", "2029-03-14")] },
       ],
     };
-    const { fake, views } = await started(
-      new FakeClerk(true),
-      LOGIN,
-      { status: 200, body: WATCH },
-      { status: 200, body: quiet },
-    );
+    const { fake, views } = await shown(quiet);
     expect(fake.sent).toHaveLength(3);
     const view = last(views);
     expect(view.news).toStrictEqual([]);
@@ -302,22 +227,16 @@ describe("WatchPage", () => {
       ["Celebrity Made Up", "changed", "Changed", ["2029-03-16: Made Up Port replaces At sea."]],
       ["Celebrity Gone", "gone", "No longer listed", []],
     ]);
-    expect(second?.rows.map((row) => [row.name, row.tag?.kind, row.lines])).toStrictEqual([
-      ["Celebrity Other", "new", ["7 Night Made Up."]],
-    ]);
+    expect(second?.rows.map((row) => [row.name, row.tag?.kind, row.href, row.lines])).toStrictEqual(
+      [
+        ["Celebrity Other", "new", `/sailings/${OTHER_SAILING_ID}`, ["7 Night Made Up."]],
+        ["Celebrity Unready", "new", null, ["10 Night Not Ready!"]],
+      ],
+    );
     expect(first?.rows[0]?.href).toBe(`/sailings/${SAILING_ID}`);
     expect(plain(first?.rows[0]?.departs)).toBe("Departs Wednesday 2029-03-14");
     expect(view.answer).toBeNull();
     expect(view.top).toStrictEqual([]);
-  });
-
-  it("keeps a sailing's row, its link and its day, when its history cannot be read", async () => {
-    const view = last((await shown({ status: 500, body: { error: "internal" } })).views);
-    const gone = view.news[0]?.rows[1];
-    expect(gone?.name).toBe("Celebrity Gone");
-    expect(gone?.href).toBe(`/sailings/${THIRD_ID}`);
-    expect(gone?.tag?.kind).toBe("gone");
-    expect(view.error).toBeNull();
   });
 
   it("puts each line in one block, its sailings folded with its link and its address", async () => {
@@ -328,21 +247,27 @@ describe("WatchPage", () => {
     ]);
     const [celebrity, norwegian] = view.lines;
     expect(plain(celebrity?.state)).toBe(
-      "Last checked 2028-12-01 10:00am. 3\u00A0sailings listed.",
+      "Last checked 2028-12-01 10:00am. 4\u00A0sailings listed.",
     );
     expect(celebrity?.fold).toStrictEqual({
       name: "celebrity-sailings",
-      label: "See all 3\u00A0sailings",
+      label: "See all 4\u00A0sailings",
     });
     expect(celebrity?.rows.map((row) => [row.name, row.href])).toStrictEqual([
       ["Celebrity Made Up", `/sailings/${SAILING_ID}`],
       ["Celebrity Other", `/sailings/${OTHER_SAILING_ID}`],
       ["Celebrity Quiet", null],
+      ["Celebrity Unready", null],
     ]);
+    // Each row's tag is its newest change's kind.
     expect(celebrity?.rows.map((row) => plain(row.tag?.words) + plain(row.soft))).toStrictEqual([
       "Changed on 2028-12-01",
       "New on 2028-11-29",
       "Its page is not ready yet.",
+      "New on 2028-11-29",
+    ]);
+    expect(celebrity?.gone?.rows.map((row) => plain(row.tag?.words))).toStrictEqual([
+      "No longer listed on 2028-12-01",
     ]);
     expect(celebrity?.gone?.label).toBe("1\u00A0sailing no longer listed");
     expect(celebrity?.outside).toBe("See this search on Celebrity's site");
@@ -361,12 +286,7 @@ describe("WatchPage", () => {
       lastCheckDay: "2028-11-28",
       checksStopped: true,
     };
-    const { views } = await started(
-      new FakeClerk(true),
-      LOGIN,
-      { status: 200, body: WATCH },
-      { status: 200, body: stopped },
-    );
+    const { views } = await shown(stopped);
     const view = last(views);
     expect(plain(view.stopped)).toBe("ItineraryWatch has not checked since 2028-11-28.");
     expect(view.answer?.lines.map(({ words }) => plain(words))).toStrictEqual([
@@ -388,15 +308,7 @@ describe("WatchPage", () => {
         },
       ],
     };
-    const { views } = await started(
-      new FakeClerk(true),
-      LOGIN,
-      { status: 200, body: WATCH },
-      { status: 200, body: failing },
-      { status: 200, body: history(SAILING_ID, "Celebrity Made Up") },
-      { status: 200, body: history(OTHER_SAILING_ID, "Celebrity Other") },
-      { status: 200, body: history(THIRD_ID, "Celebrity Gone") },
-    );
+    const { views } = await shown(failing);
     const view = last(views);
     expect(view.top.map(({ words }) => plain(words))).toStrictEqual([
       "ItineraryWatch could not check Norwegian Cruise Line on 2028-12-01, and last checked it on 2028-11-30. It will try again tomorrow.",

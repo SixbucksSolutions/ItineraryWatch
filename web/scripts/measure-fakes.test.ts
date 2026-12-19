@@ -69,6 +69,20 @@ describe("the API's fakes, read by the app's own readers", () => {
       changeDays: ["2026-12-17", "2026-12-14"],
       lastChangeDay: "2026-12-17",
     });
+    // Its changes (E0.12-T04-S01, D269), each with its history's words, as a watch's page draws
+    // them; a sailing no longer listed was removed.
+    const history = sailingOfId(SAILING_ID)(
+      body(apiAnswer(request("GET", `/sailings/${SAILING_ID}`, { user: USER_ID }))),
+    );
+    expect(sailings[0]?.changes).toStrictEqual([
+      { day: "2026-12-17", kind: "changed", words: history?.versions[2]?.changes },
+      { day: "2026-12-14", kind: "changed", words: history?.versions[1]?.changes },
+    ]);
+    const kinds = new Set(sailings.flatMap(({ changes }) => changes.map(({ kind }) => kind)));
+    expect(kinds).toStrictEqual(new Set(["changed", "removed"]));
+    for (const { listed, changes } of sailings) {
+      expect(changes.every(({ kind }) => kind === (listed ? "changed" : "removed"))).toBe(true);
+    }
     expect(sailings.map(({ lastChangeDay }) => lastChangeDay)).toContain(null);
     const ids = sailings.map(({ id }) => id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -96,26 +110,18 @@ describe("the API's fakes, read by the app's own readers", () => {
     expect(apiAnswer(request("GET", `/sailings/${SAILING_ID}`, { user: "other" }))).toBeUndefined();
   });
 
-  it("answers each listed sailing's history, as a watch's page reads them (D259)", () => {
+  // A watch's page reads no history since E0.12-T04-S01 (D266, D269), so the fake answers none
+  // but the walk's sailing's, and a page that asked for another would fail the run.
+  it("answers no other listed sailing's history, since a watch's page reads none", () => {
     const sailings = watchSailingsOf(
       body(apiAnswer(request("GET", "/sailings", { watch: WATCH_ID }))),
     );
-    const listed = sailings?.searches.flatMap((search) =>
-      search.sailings.map((sailing) => [search.cruiseLine, sailing] as const),
-    );
-    expect(listed).toHaveLength(24);
-    const others = (listed ?? []).filter(([, sailing]) => sailing.id !== SAILING_ID);
+    const others = (sailings?.searches ?? [])
+      .flatMap((search) => search.sailings)
+      .filter((sailing) => sailing.id !== SAILING_ID);
     expect(others).toHaveLength(23);
-    for (const [cruiseLine, { id, ship, date }] of others) {
-      const history = sailingOfId(id ?? "")(
-        body(apiAnswer(request("GET", `/sailings/${id ?? ""}`, { user: USER_ID }))),
-      );
-      expect(history).toMatchObject({ id, line: cruiseLine, ship, date });
-      expect(history?.versions.map((version) => version.sailing.ship)).toStrictEqual([
-        ship,
-        ship,
-        ship,
-      ]);
+    for (const { id } of others) {
+      expect(apiAnswer(request("GET", `/sailings/${id ?? ""}`, { user: USER_ID }))).toBeUndefined();
     }
     expect(apiAnswer(request("GET", `/sailings/${WATCH_ID}`, { user: USER_ID }))).toBeUndefined();
   });

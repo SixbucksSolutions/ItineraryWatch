@@ -15,7 +15,7 @@ import {
   type SearchSailings,
   type WatchSailings,
 } from "./watch-api.ts";
-import { type Histories, listRow, type RowView } from "./watch-news.ts";
+import { listRow, type RowView } from "./watch-news.ts";
 import { count, date, moment, type Words, words } from "./watch-words.ts";
 
 /** A fold of a line's block, by the name its open state is kept under. */
@@ -172,7 +172,6 @@ export function lineView(
   cruiseLine: CruiseLine,
   url: string,
   search: SearchSailings | undefined,
-  histories: Histories,
   zones: Zones,
 ): LineView {
   const sailings = search?.sailings ?? [];
@@ -184,16 +183,14 @@ export function lineView(
     state: search === undefined ? null : stateOf(search, listed.length, zones),
     failed: search?.latestCheck?.outcome === "failed",
     fold: { name: `${cruiseLine}-sailings`, label: foldLabel(listed.length) },
-    rows: listed.map((sailing, n) => listRow(sailing, `${cruiseLine}-${String(n)}`, histories)),
+    rows: listed.map((sailing, n) => listRow(sailing, `${cruiseLine}-${String(n)}`)),
     gone:
       gone.length === 0
         ? null
         : {
             name: `${cruiseLine}-gone`,
             label: `${count(gone.length, "sailing")} no longer listed`,
-            rows: gone.map((sailing, n) =>
-              listRow(sailing, `${cruiseLine}-gone-${String(n)}`, histories),
-            ),
+            rows: gone.map((sailing, n) => listRow(sailing, `${cruiseLine}-gone-${String(n)}`)),
           },
     url,
     outside: `See this search on ${SHORT[cruiseLine]}'s site`,
@@ -268,7 +265,8 @@ export function answerOf(sailings: WatchSailings): AnswerView | null {
 
 /**
  * What stands above the news: each search that could not be read, and that each other one with
- * no news had no changes, so that nothing says "Nothing changed" beside a failure.
+ * no news had no changes, so that nothing says "Nothing changed" beside a failure. **A search has
+ * no news when none of its sailings has `changes`** (D269), the news's own source.
  */
 export function topOf(searches: readonly SearchSailings[]): readonly SaidLine[] {
   const failed = searches.filter((search) => search.latestCheck?.outcome === "failed");
@@ -278,7 +276,7 @@ export function topOf(searches: readonly SearchSailings[]): readonly SaidLine[] 
   const quiet = searches.filter(
     (search) =>
       search.latestCheck?.outcome === "read" &&
-      search.sailings.every((sailing) => sailing.changeDays.length === 0),
+      search.sailings.every((sailing) => sailing.changes.length === 0),
   );
   return [
     ...failed.flatMap((search) => failedLine(search)),

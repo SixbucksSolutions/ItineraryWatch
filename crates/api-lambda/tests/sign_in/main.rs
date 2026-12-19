@@ -33,6 +33,7 @@ mod patch;
 mod preflight;
 mod protocol;
 mod sailings;
+mod sailings_changes;
 mod users;
 mod verifier_accepts;
 mod verifier_refuses;

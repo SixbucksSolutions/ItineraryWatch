@@ -62,12 +62,13 @@ describe("the acting fixture, read by the app's own readers", () => {
       HEADERS,
     );
     expect(sailingOfId(SAILING_ID)(body(sailing))).toBeDefined();
+    // The world answers no other sailing's history, since a watch's page reads none (D269).
     const listed = sailingId("norwegian", 1);
     const other = fixture(
       request("GET", `/sailings/${listed}`, HAROLD.id, { user: HAROLD.id }),
       HEADERS,
     );
-    expect(sailingOfId(listed)(body(other))).toBeDefined();
+    expect(other).toBeUndefined();
     const watches = watchesOf(body(fixture(request("GET", "/watches", ARNOLD.id), HEADERS)));
     expect(watches?.watches).toStrictEqual([]);
   });

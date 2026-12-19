@@ -837,6 +837,62 @@ fn a_searchs_changes_are_read_bounded_by_the_window_never_all_of_them() {
     assert_eq!(counted.changes.load(Ordering::SeqCst), 0);
 }
 
+/// **A changed sailing's one read of its versions is the bounded range from the oldest version its
+/// changes in the window name** (E0.12-T04-S01, D269), and no request is added: each listed
+/// sailing still has one read of its versions. In `history_of_changes`, ship 1 changed on the
+/// window's first day (versions 2 to 3) and today (3 to 4), so it reads versions 2 to 4; ship 5,
+/// new, reads its version 1; ships 2 (removed), 3 (changed before the window) and 4 read their
+/// latest alone. That is 7 items where 5 were read before.
+#[test]
+fn a_changed_sailings_version_read_is_the_range_from_its_oldest_needed_version() {
+    let mut harness = Harness::new();
+    let (watch, _) = history_of_changes(&mut harness);
+    let counted = CountedHistory::of(std::mem::take(&mut harness.history));
+
+    let request = request(
+        "GET",
+        &format!("/sailings?watch={watch}"),
+        Some(&Token::alice()),
+        None,
+    );
+    let response = harness.api.handle(
+        &mut harness.store,
+        &mut harness.watches,
+        &counted,
+        &mut harness.queue,
+        &mut harness.settings,
+        &request,
+        crate::common::NOW,
+    );
+
+    assert_eq!(response.status, 200, "{}", response.body);
+    let body: Value = serde_json::from_str(&response.body).expect("JSON");
+    let listed = body["searches"][0]["sailings"]
+        .as_array()
+        .expect("Sailings")
+        .len();
+    assert_eq!(listed, 5);
+    // One read of its versions a listed sailing: no request is added.
+    assert_eq!(
+        count(&counted.latest_versions) + count(&counted.versions_from),
+        listed
+    );
+    assert_eq!(count(&counted.versions_from), 2, "Ships 1 and 5");
+    assert_eq!(count(&counted.latest_versions), 3, "Ships 2, 3 and 4");
+    assert_eq!(
+        count(&counted.versions_from_items),
+        3 + 1,
+        "Ship 1's versions 2 to 4, and ship 5's version 1"
+    );
+    // Never every version of a sailing, and never one version at a time.
+    assert_eq!(count(&counted.versions), 0);
+    assert_eq!(count(&counted.version), 0);
+    // The latest version is still the newest of them.
+    assert_eq!(entry(&body, "Ship 1")["latestVersion"], json!(4));
+    assert_eq!(entry(&body, "Ship 5")["latestVersion"], json!(1));
+    assert_eq!(entry(&body, "Ship 3")["latestVersion"], json!(2));
+}
+
 // A change a cut-off check left pending (D251).
 
 /// `now` at 06:00 UTC, `days` days before 2027-01-15.
@@ -1101,6 +1157,15 @@ struct CountedHistory {
     listings: AtomicUsize,
     changes: AtomicUsize,
     changes_since: AtomicUsize,
+    /// The sailings whose latest version was read (`Store::latest_versions`): one `Query` each.
+    latest_versions: AtomicUsize,
+    /// The calls of `Store::versions_from`: one bounded `Query` each.
+    versions_from: AtomicUsize,
+    /// The versions those calls gave: the items their `Query`s touched.
+    versions_from_items: AtomicUsize,
+    /// The calls of `Store::versions` and of `Store::version`, which the route never makes.
+    versions: AtomicUsize,
+    version: AtomicUsize,
     running: AtomicUsize,
     most: AtomicUsize,
     nap: Duration,
@@ -1119,6 +1184,11 @@ impl CountedHistory {
             listings: AtomicUsize::new(0),
             changes: AtomicUsize::new(0),
             changes_since: AtomicUsize::new(0),
+            latest_versions: AtomicUsize::new(0),
+            versions_from: AtomicUsize::new(0),
+            versions_from_items: AtomicUsize::new(0),
+            versions: AtomicUsize::new(0),
+            version: AtomicUsize::new(0),
             running: AtomicUsize::new(0),
             most: AtomicUsize::new(0),
             nap,
@@ -1162,10 +1232,12 @@ impl Store for CountedHistory {
         &self,
         keys: &[SailingKey],
     ) -> Result<std::collections::BTreeMap<SailingKey, Version>, MemoryError> {
+        self.latest_versions.fetch_add(keys.len(), Ordering::SeqCst);
         self.inner.latest_versions(keys)
     }
 
     fn version(&self, key: &SailingKey, number: u32) -> Result<Option<Version>, MemoryError> {
+        self.version.fetch_add(1, Ordering::SeqCst);
         self.inner.version(key, number)
     }
 
@@ -1201,7 +1273,16 @@ impl Store for CountedHistory {
     }
 
     fn versions(&self, key: &SailingKey) -> Result<Vec<Version>, MemoryError> {
+        self.versions.fetch_add(1, Ordering::SeqCst);
         self.inner.versions(key)
+    }
+
+    fn versions_from(&self, key: &SailingKey, first: u32) -> Result<Vec<Version>, MemoryError> {
+        self.versions_from.fetch_add(1, Ordering::SeqCst);
+        let versions = self.inner.versions_from(key, first)?;
+        self.versions_from_items
+            .fetch_add(versions.len(), Ordering::SeqCst);
+        Ok(versions)
     }
 }
 
@@ -1459,6 +1540,10 @@ fn a_404_of_the_sailings_reads_none_of_the_instance_and_no_ones_watches() {
         &instance.history.listings,
         &instance.history.changes,
         &instance.history.changes_since,
+        &instance.history.latest_versions,
+        &instance.history.versions_from,
+        &instance.history.versions,
+        &instance.history.version,
     ] {
         assert_eq!(count(read), 0, "No read of the history");
     }
@@ -1488,6 +1573,8 @@ fn the_watches_reads_are_the_user_the_one_query_the_settings_and_each_searchs_la
         &instance.history.listings,
         &instance.history.changes,
         &instance.history.changes_since,
+        &instance.history.latest_versions,
+        &instance.history.versions_from,
     ] {
         assert_eq!(count(other), 0);
     }
@@ -1521,6 +1608,16 @@ fn the_sailings_reads_add_the_watch_and_each_of_its_searchs_own_reads() {
         "A bounded read of changes each"
     );
     assert_eq!(count(&instance.history.changes), 0);
+    // One read of its versions a listed sailing, Celebrity's two and Norwegian's one, and since
+    // none changed in the window, each its latest version alone (E0.12-T04-S01, D269).
+    assert_eq!(
+        count(&instance.history.latest_versions),
+        3,
+        "A latest version each"
+    );
+    assert_eq!(count(&instance.history.versions_from), 0);
+    assert_eq!(count(&instance.history.versions), 0);
+    assert_eq!(count(&instance.history.version), 0);
     let body = reply.json();
     let norwegian = body["searches"]
         .as_array()

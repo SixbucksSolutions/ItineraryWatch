@@ -30,6 +30,7 @@ function sailingJson(changeDays: readonly string[] = []): Record<string, unknown
     lastListed: "2028-12-01",
     latestVersion: 1,
     changeDays,
+    changes: changeDays.map((day) => ({ day, kind: "changed", words: [] })),
     lastChangeDay: changeDays[0] ?? null,
   };
 }
@@ -126,6 +127,7 @@ function search(
       firstListed: "2028-11-01",
       lastListed: "2028-12-01",
       changeDays,
+      changes: changeDays.map((day) => ({ day, kind: "changed", words: [] })),
       lastChangeDay: changeDays[0] ?? null,
     })),
   };
