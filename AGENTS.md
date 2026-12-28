@@ -21,10 +21,10 @@ design calls (D2).
 - **The design decisions:** [docs/decisions.md](docs/decisions.md). **Each design call MUST be
   recorded there**, before or with the change that makes it.
 - **Where agents run** (D1, D8): **the architect, its dev leads and their subagents MUST run on
-  ItineraryWatch's agentspace host**, in `/home/ubuntu/ItineraryWatch`. **One keeper session stays
-  on the laptop** for the lease, the messages to agentspace's architect and the board's Bot
-  writes, and makes no design calls. An agent on the host that needs one of those asks the keeper,
-  through Terry or `SendMessage`.
+  ItineraryWatch's agentspace host**, in `/data/itinerarywatch-git-repo/ItineraryWatch`, on the
+  host's data disk. **One keeper session stays on the laptop** for the lease, the messages to
+  agentspace's architect and the board's Bot writes, and makes no design calls. An agent on the
+  host that needs one of those asks the keeper, through Terry or `SendMessage`.
 - **How agents talk** (D56): **the architect, the keeper and agentspace's architect MUST reach one
   another with `SendMessage`**, Claude Code's cross-session messaging. The keeper is the laptop
   session "ItineraryWatch Agentspace keeper (laptop)" (D78); the architect replies to the `from` on
@@ -100,8 +100,10 @@ and the guide disagree about compute, the guide wins**, and this section MUST be
 
 1. **Terry says work starts.**
 2. **The keeper takes the architect's lease:**
-   `agentspace lease create --project itinerarywatch --size s --ttl 24h --wait` (size `s`, D80). It
-   is not a `--resident` lease, since that takes size `xs` or `m` only.
+   `agentspace lease create --project itinerarywatch --size s --memory 8
+   --disk itinerarywatch-git-repo:32,iops=3000,mbps=125 --label 0577 --ttl 24h --wait`, one command
+   on one line (size `s`, D80; the disk holds the repository). It is not a `--resident` lease, since
+   that takes size `xs` or `m` only.
    It MUST read `state` and connect only when it is `ready`; a first lease is `pending` while its
    host starts, and an exit code of 0 does not mean `ready`. **The lease starts the host: nobody
    starts one by hand.**
@@ -155,7 +157,8 @@ and the guide disagree about compute, the guide wins**, and this section MUST be
   the worktree, such as `CARGO_TARGET_DIR=/home/ubuntu/.cache/itinerarywatch-target-<story>`, and
   **two worktrees MUST NOT share one**: Cargo names a workspace member's build by its path inside
   the workspace, so a shared directory can check one worktree's sources against another's, silently.
-  The main checkout uses `/home/ubuntu/.cache/itinerarywatch-target`.
+  The main checkout uses `/home/ubuntu/.cache/itinerarywatch-target`. These directories are on the
+  host's boot disk, not its data disk.
 - **A dev lead MUST clear its stories' build output and scratch once their PRs are merged**: the
   host's disk is shared by every turn.
 - **An agent MUST delete scratch by its exact path, and only what it made** (D227). It MUST NOT use
