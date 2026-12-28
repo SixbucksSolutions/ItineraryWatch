@@ -53,9 +53,10 @@
         <div>
           <strong>{FAILED_HEADING}</strong>
           <p>{view.error}</p>
-          <button class="button main" type="button" onclick={form.again}>Try again</button>
         </div>
       </div>
+      <!-- "Try again" is under its note, as on home and a watch's page (the architect, 2026-12-18). -->
+      <button class="button main" type="button" onclick={form.again}>Try again</button>
     {/if}
     {#if view.phase === "unknown" || view.phase === "loading"}
       <!-- Its words for a screen reader alone, and only shapes drawn (D260). -->

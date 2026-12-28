@@ -3,7 +3,7 @@
 //
 // Run on the agentspace host, from `web/`, after `npm run build`:
 //
-//   node scripts/look-check.ts [--page <path>] [--plant <fault>]
+//   node scripts/look-check.ts [--page <path>] [--session <session>] [--state <state>] [--plant <fault>]
 //
 // It serves `dist/` with Vite's preview, on this machine alone, with the headers `dist/_headers`
 // gives every response, the Content Security Policy among them, as Cloudflare would. It opens each
@@ -30,6 +30,9 @@
 // - **A page drawn while an admin acts as another user** (`look-acting.ts`, E0.12-T03-S05) gets
 //   the acted user in the tab's `sessionStorage` before the page's own scripts run, through the
 //   Chrome DevTools Protocol; every other page gets it empty (`load`).
+// - **A page drawn in a state** (`look-states.ts`, E0.12-T04-S02) is loaded until its state is
+//   drawn, not until the network is quiet, since a loading page's reads are never answered; the
+//   state's name is set before it loads, for its fixture, and `--state` checks its pages alone.
 // - **`--plant <fault>` plants one fault of a kind in every page before it is measured**, so that a
 //   pass is believed only once each kind has been seen to fail (`PLANTS`).
 import { readFileSync } from "node:fs";
@@ -45,6 +48,7 @@ import { measureBroken, measureLayout, measureTargets, measureTexts } from "./lo
 import { PAGES } from "./look-pages.ts";
 import { PLANTS, plantMarkup, plantStyle } from "./look-plant.ts";
 import { checkRules, RULE_PLANTS } from "./look-rules.ts";
+import { drawState, enter, isState, routeSignedOut } from "./look-states.ts";
 import { serveSignedIn, signIn, type SignedIn } from "./look-signed-in.ts";
 
 /** The mock's tools on the host, whose fonts and libraries the browser needs, read-only. */
@@ -73,7 +77,12 @@ async function inTurn<T>(items: readonly T[], step: (item: T) => Promise<void>):
 }
 
 const { values } = parseArgs({
-  options: { page: { type: "string" }, plant: { type: "string" }, session: { type: "string" } },
+  options: {
+    page: { type: "string" },
+    plant: { type: "string" },
+    session: { type: "string" },
+    state: { type: "string" },
+  },
 });
 const fault = values.plant ?? "";
 if (fault !== "" && !(PLANTS as readonly string[]).includes(fault) && !RULE_PLANTS.has(fault)) {
@@ -84,12 +93,13 @@ const sessionOf = (page: PageSpec): string => (page.signedIn ? "signed-in" : "si
 const pages = PAGES.filter(
   (page) =>
     (values.page === undefined || page.path === values.page) &&
-    (values.session === undefined || sessionOf(page) === values.session),
+    (values.session === undefined || sessionOf(page) === values.session) &&
+    (values.state === undefined || (isState(page) && page.state === values.state)),
 );
 if (pages.length === 0) {
   console.error(
     `--page takes one of: ${[...new Set(PAGES.map((page) => page.path))].join(", ")}; ` +
-      "--session takes signed-in or signed-out.",
+      "--session takes signed-in or signed-out; --state takes one of look-states.ts' states.",
   );
   process.exit(2);
 }
@@ -144,15 +154,7 @@ async function pageAt(
     return page;
   }
   // Every response from the app gets `_headers`' headers; every other origin is answered 503.
-  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Playwright's own type.
-  await context.route("**/*", async (route) => {
-    if (route.request().url().startsWith(`${origin}/`)) {
-      const response = await route.fetch();
-      await route.fulfill({ response, headers: { ...response.headers(), ...extra } });
-    } else {
-      await route.fulfill({ status: 503, body: "" });
-    }
-  });
+  await routeSignedOut(context, origin, extra);
   return page;
 }
 
@@ -171,15 +173,17 @@ function openEveryFold(): void {
  * The tab's `sessionStorage` on `app` holds only `storage`, set before the page's own scripts run
  * (E0.12-T03-S05, D264): a page drawn while acting needs the acted user there, and every other
  * page needs it empty, since the pages of a session share a tab. The script runs on `app` alone,
- * and is removed once the page has loaded.
+ * and is removed once the page has loaded. A page in a state is loaded until its state is drawn
+ * (`look-states.ts`), and each finding of that is returned.
  */
 async function load(
   // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Playwright's own type.
   page: Page,
   url: string,
+  spec: PageSpec,
   app: string,
-  storage: Readonly<Record<string, string>>,
-): Promise<void> {
+): Promise<readonly string[]> {
+  const storage = storageOf(spec);
   const cdp = await page.context().newCDPSession(page);
   // A script to evaluate on a new document runs only while the session's Page domain is enabled.
   await cdp.send("Page.enable");
@@ -190,15 +194,20 @@ async function load(
     }
   }`;
   const { identifier } = await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source });
-  await page.goto(url, { waitUntil: "networkidle" });
+  const startedAt = Date.now();
+  await page.goto(url, { waitUntil: isState(spec) ? "load" : "networkidle" });
   await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
   await cdp.detach();
-  await page.waitForSelector("h1");
-  await page.waitForTimeout(300);
+  const drawn = isState(spec) ? await drawState(page, spec, startedAt) : [];
+  if (!isState(spec)) {
+    await page.waitForSelector("h1");
+    await page.waitForTimeout(300);
+  }
   await page.evaluate(openEveryFold);
   // A fold opens in the stylesheet's 240ms (`--fold`), its content clipped until then
   // (E0.12-T03-S02): what it holds is measured once it is open.
   await page.waitForTimeout(300);
+  return drawn;
 }
 
 /** Measure `spec` in `page`, at `size`, and print what it finds. */
@@ -219,7 +228,8 @@ async function check(page: Page, spec: PageSpec, size: Size, label: string): Pro
     errors.push(`The page threw: ${error.message.slice(0, 110)}`);
   });
   const base = spec.signedIn ? (signedIn?.origins.app ?? origin) : origin;
-  await load(page, `${base}${spec.path}`, base, storageOf(spec));
+  enter(spec);
+  const drawn = await load(page, `${base}${spec.path}`, spec, base);
   await page.evaluate(plantStyle, fault);
   await page.evaluate(plantMarkup, fault);
   const plantRule = RULE_PLANTS.get(fault);
@@ -237,11 +247,11 @@ async function check(page: Page, spec: PageSpec, size: Size, label: string): Pro
   page.removeAllListeners("pageerror");
   const unanswered = signedIn?.problems.unanswered.splice(0) ?? [];
   const refused = unanswered.map((call) => `No fake answered ${call}`);
-  const found = [...findings(m, spec, size), ...ruled, ...errors, ...refused];
+  const found = [...drawn, ...findings(m, spec, size), ...ruled, ...errors, ...refused];
   tally.measured += 1;
   tally.targets += m.targets.length;
   bodies.set(`${size.width}x${size.zoom}`, m.body);
-  const name = `${spec.path}, ${sessionOf(spec)}`;
+  const name = `${spec.path}, ${sessionOf(spec)}${isState(spec) ? `, ${spec.state}` : ""}`;
   for (const line of uncounted(m, spec, m.root)) {
     // Light and dark draw the same boxes and words: each is listed once, by its size.
     later.set(name, (later.get(name) ?? new Set()).add(`${size.width} x${size.zoom}: ${line}`));

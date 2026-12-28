@@ -16,7 +16,8 @@
 //   words of the same block. A link that stands alone, a button and a field are never exempt.
 // - **Overflow**: nothing MAY reach past the window's right edge, and no word MAY be broken.
 // - **Words**: each line a person reads MUST start with a capital, a digit or an address (AGENTS.md).
-// - **The shell**: one `h1`; the header's links exactly as the page's session gives them, which
+// - **The shell**: one `h1`, except in a loading state whose heading is not known yet, which draws
+//   its title as a shape (`.bone.title`) and no `h1` (the architect, 2026-12-18); the header's links exactly as the page's session gives them, which
 //   never hold "Sign out" (it is on `/settings` alone, D250); the wordmark and the footer's link on
 //   the column's left edge, and the header's last item on its right edge on a wide screen; the skip
 //   link shown when it has the focus.
@@ -73,6 +74,8 @@ export interface Measurement {
   /** Lines a person reads that start with a small letter. */
   readonly small: readonly string[];
   readonly h1: number;
+  /** Whether `main` draws a heading's shape, `.bone.title`: a loading state's unknown heading. */
+  readonly titleBone: boolean;
   /** The words of each item in the header's navigation, in order: none when signed out. */
   readonly nav: readonly string[];
   /** The column's left and right edges, inside `main`'s padding. */
@@ -218,7 +221,8 @@ export function findings(m: Measurement, page: PageSpec, size: Size): readonly s
     }
   }
   found.push(...m.small.map((line) => `A line starting with a small letter: "${line}"`));
-  if (m.h1 !== 1) {
+  // A loading state that does not know its heading yet draws its shape, and no `h1`, alone.
+  if (m.h1 !== 1 && !(m.h1 === 0 && m.titleBone)) {
     found.push(`${m.h1} h1 headings, not 1`);
   }
   if (m.nav.join(" | ") !== page.nav.join(" | ")) {

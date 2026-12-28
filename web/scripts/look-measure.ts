@@ -206,6 +206,7 @@ export function measureLayout(): Omit<Measurement, "texts" | "small" | "targets"
     over: document.documentElement.scrollWidth - innerWidth,
     cut,
     h1: document.querySelectorAll("h1").length,
+    titleBone: document.querySelector("main .bone.title") !== null,
     nav: Array.from(
       document.querySelectorAll(".site nav > *"),
       // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The DOM's own type.

@@ -98,19 +98,21 @@ export function storageOf(page: PageSpec): Readonly<Record<string, string>> {
   return acting === null ? {} : { [ACTING_KEY]: JSON.stringify(acting) };
 }
 
-/** A page drawn while the admin acts as `person`, rebuilt in the design if `rebuilt`. */
-const as = (person: Person, path: string, rebuilt = false): ActingSpec => ({
+/**
+ * A page drawn while the admin acts as `person`. **Every page is rebuilt in the design** (D267), so
+ * each one's own targets and broken words count as findings (E0.12-T04-S02).
+ */
+const as = (person: Person, path: string): ActingSpec => ({
   path,
   signedIn: true,
   nav: ACTING_NAV,
-  rebuilt,
+  rebuilt: true,
   acting: person,
 });
 
 /**
  * The pages drawn while acting (the mock's `*-as*` shots): home for each person, a watch, a sailing,
- * a new watch, Settings, and `/admin`, which is the one "Not found" page while acting. A page is
- * `rebuilt` as its own story leaves it: E0.12-T03-S04's Settings is.
+ * a new watch, Settings, and `/admin`, which is the one "Not found" page while acting.
  */
 export const ACTING_PAGES: readonly ActingSpec[] = [
   as(HAROLD, "/"),
@@ -119,8 +121,8 @@ export const ACTING_PAGES: readonly ActingSpec[] = [
   as(HAROLD, `/watches/${WATCH_ID}`),
   as(HAROLD, `/sailings/${SAILING_ID}`),
   as(HAROLD, "/watches/new"),
-  as(HAROLD, "/settings", true),
-  as(LONG, "/settings", true),
+  as(HAROLD, "/settings"),
+  as(LONG, "/settings"),
   as(HAROLD, "/admin"),
 ];
 
@@ -129,6 +131,6 @@ export const ACTING_PAGES: readonly ActingSpec[] = [
  * short address and for a long one, which gives the phone D264's longest words.
  */
 export const ENDED_PAGES: readonly EndedSpec[] = [
-  { path: "/", signedIn: true, nav: ACTING_NAV, rebuilt: false, acting: null, lost: GONE },
-  { path: "/", signedIn: true, nav: ACTING_NAV, rebuilt: false, acting: null, lost: GONE_LONG },
+  { path: "/", signedIn: true, nav: ACTING_NAV, rebuilt: true, acting: null, lost: GONE },
+  { path: "/", signedIn: true, nav: ACTING_NAV, rebuilt: true, acting: null, lost: GONE_LONG },
 ];

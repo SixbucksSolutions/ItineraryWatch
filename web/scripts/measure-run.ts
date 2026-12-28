@@ -13,8 +13,12 @@
 //   fails the run.**
 // - **On the live site nothing is faked**: the Fetch domain only guards the API's origin and
 //   Clerk's, continuing a `GET` to Clerk's and failing anything else.
+// - **The fonts Chrome drew the page's text in are read from its first paint until it is read**
+//   (`measure-font-reader.ts`, E0.12-T04-S02), so that a swap is seen.
 import type { Browser, Page } from "playwright-core";
 
+import { FontReader } from "./measure-font-reader.ts";
+import { type FontReading, type PlatformFonts, platformFontsOf } from "./measure-fonts.ts";
 import { intercept, type Problems } from "./measure-intercept.ts";
 import { type ByOrigin, type Origins, settle, totals, Tracker } from "./measure-network.ts";
 import {
@@ -63,6 +67,12 @@ export interface Sample {
   readonly fontChanges: readonly FontChange[];
   /** The families of the web fonts that loaded, if any. */
   readonly webFonts: readonly string[];
+  /**
+   * The fonts Chrome drew the page's text in, at its first paint and at rest, and its swaps
+   * (`measure-fonts.ts`). **Absent in a results file older than E0.12-T04-S02**, which did not
+   * read them.
+   */
+  readonly platformFonts?: PlatformFonts;
   readonly bytes: ByOrigin;
   readonly requests: ByOrigin;
   /** The calls to the API's origin, as `METHOD path`, a preflight included. */
@@ -77,7 +87,7 @@ async function openPage(
   target: Target,
   viewport: { readonly width: number; readonly height: number },
   problems: Problems,
-): Promise<{ page: Page; tracker: Tracker; errors: string[] }> {
+): Promise<{ page: Page; tracker: Tracker; fonts: FontReader; errors: string[] }> {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
@@ -87,6 +97,7 @@ async function openPage(
   await intercept(cdp, target.origins, target.faked, THROTTLE, problems);
   const tracker = new Tracker(target.origins);
   tracker.attach(cdp);
+  const fonts = await FontReader.attach(cdp);
   const errors: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "error") {
@@ -97,7 +108,7 @@ async function openPage(
     errors.push(brief(error.message, 120));
   });
   await page.addInitScript(installRecorder, PREVIOUS_KEY);
-  return { page, tracker, errors };
+  return { page, tracker, fonts, errors };
 }
 
 /** Clicks the link a step leaves by, adding it first when no page has it. */
@@ -123,6 +134,7 @@ function sampleOf(
   index: number,
   width: number,
   reading: Reading,
+  fontReadings: readonly FontReading[],
   tracker: Tracker,
   errors: readonly string[],
 ): Sample {
@@ -146,6 +158,7 @@ function sampleOf(
     })),
     fontChanges: report.fontChanges,
     webFonts: reading.fonts,
+    platformFonts: platformFontsOf(fontReadings, reading.fcp),
     bytes,
     requests,
     calls: tracker
@@ -169,7 +182,7 @@ export async function runTrail(
   viewport: { readonly width: number; readonly height: number },
   problems: Problems,
 ): Promise<readonly Sample[]> {
-  const { page, tracker, errors } = await openPage(browser, target, viewport, problems);
+  const { page, tracker, fonts, errors } = await openPage(browser, target, viewport, problems);
   const done: { sample: Sample; record: boolean }[] = [];
   const left = (reading: Reading): void => {
     const last = done.at(-1);
@@ -185,11 +198,12 @@ export async function runTrail(
     await page.goto(`${target.origins.app}${PATHS[first.page]}`, { waitUntil: "load" });
     for (const [index, step] of trail.steps.entries()) {
       await settle(tracker);
+      const fontReadings = await fonts.atRest();
       const reading = await page.evaluate<Reading>(READ_EXPRESSION);
       await page.evaluate(STOP_EXPRESSION);
       left(reading);
       done.push({
-        sample: sampleOf(step, index, viewport.width, reading, tracker, errors),
+        sample: sampleOf(step, index, viewport.width, reading, fontReadings, tracker, errors),
         record: step.record,
       });
       errors.length = 0;

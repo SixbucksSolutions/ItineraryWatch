@@ -50,6 +50,7 @@ const CLEAN: Measurement = {
   broken: [],
   small: [],
   h1: 1,
+  titleBone: false,
   nav: [],
   column: [24, 366],
   brandLeft: 24,
@@ -150,11 +151,17 @@ describe("findings", () => {
     ["a small letter", { small: ["planted"] }, 'A line starting with a small letter: "planted"'],
     ["two h1s", { h1: 2 }, "2 h1 headings, not 1"],
     ["no h1", { h1: 0 }, "0 h1 headings, not 1"],
+    ["two h1s beside a heading's shape", { h1: 2, titleBone: true }, "2 h1 headings, not 1"],
     ["the wordmark off the edge", { brandLeft: 30 }, "The wordmark is 6.0px off"],
     ["the footer off the edge", { footerLeft: 23 }, "The footer's link is -1.0px off"],
     ["a hidden skip link", { skipShown: false }, "The skip link is not whole"],
   ])("finds %s", (_, change, words) => {
     expect(findings({ ...CLEAN, ...change }, SHELL, PHONE).join("\n")).toContain(words);
+  });
+
+  // A loading state whose heading is not known yet draws its shape, and no `h1`.
+  it("exempts no h1 beside a heading's shape", () => {
+    expect(findings({ ...CLEAN, h1: 0, titleBone: true }, SHELL, PHONE)).toStrictEqual([]);
   });
 
   it("holds large text to 4.5:1 alone", () => {

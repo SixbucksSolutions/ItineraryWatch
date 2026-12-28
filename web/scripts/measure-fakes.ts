@@ -46,6 +46,12 @@ export interface FakeAnswer {
   readonly body: string;
 }
 
+/**
+ * The answer that is never sent: a request a fixture answers with it is held, unanswered, until
+ * its page goes (the look check's loading state, E0.12-T04-S02). The walk's world never gives it.
+ */
+export const HOLD: FakeAnswer = Object.freeze({ status: 0, headers: {}, body: "" });
+
 /** A JSON answer with `status`, `value` as its body and `headers` beside its content type. */
 export function json(
   status: number,

@@ -120,6 +120,28 @@ export function signedInTrails(): readonly Trail[] {
   ];
 }
 
+/** Whether `name` is one of the walk's pages. */
+export function isPageId(name: string): name is PageId {
+  return Object.hasOwn(PATHS, name);
+}
+
+/**
+ * `trails` measuring `pages` alone (`--pages`, E0.12-T04-S02): a cold trail of another page is
+ * dropped, and a step on another page is still walked, unrecorded, so that **each warm visit comes
+ * after the same pages as in the whole walk**, and its numbers are comparable with the whole walk's.
+ */
+export function onlyPages(trails: readonly Trail[], pages: readonly PageId[]): readonly Trail[] {
+  return trails
+    .map((trail): Trail => ({
+      ...trail,
+      steps: trail.steps.map((one) => ({
+        ...one,
+        record: one.record && pages.includes(one.page),
+      })),
+    }))
+    .filter((trail) => trail.steps.some(({ record }) => record));
+}
+
 /** The signed-out trails of the live site: home, the privacy policy and a path that is no page. */
 export function signedOutTrails(): readonly Trail[] {
   const walk: Trail = {

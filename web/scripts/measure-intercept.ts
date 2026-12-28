@@ -10,14 +10,21 @@
 //   with no hold-back and without reaching the route's handler, so this module uses the Fetch
 //   domain directly: a preflight reaches it, and is answered as the API answers it.
 // - **A request that no fake answers fails the run**: it is refused with `BlockedByClient` and
-//   written to `Problems.unanswered`.
+//   written to `Problems.unanswered`. **A request a fixture answers with `HOLD` is never
+//   answered**, and stays paused until its page goes.
 // - **Live, nothing is faked**: the guard continues a `GET` to Clerk's origin, which an anonymous
 //   visitor's page makes, and refuses anything else to Clerk's origin and every request to the
 //   API's, which a signed-out page never makes.
 import type { CDPSession } from "playwright-core";
 
 import { clerkAnswer } from "./measure-clerk.ts";
-import { apiAnswer, type FakeAnswer, type FakeRequest, type Fixture } from "./measure-fakes.ts";
+import {
+  apiAnswer,
+  type FakeAnswer,
+  type FakeRequest,
+  type Fixture,
+  HOLD,
+} from "./measure-fakes.ts";
 import type { Origins } from "./measure-network.ts";
 import { sleep } from "./measure-network.ts";
 import { holdBack, type Throttle } from "./measure-throttle.ts";
@@ -100,6 +107,9 @@ export async function intercept(
     const answer = answerOf(request, origins, Math.floor(Date.now() / 1000), fixtures);
     if (answer === undefined) {
       refuse();
+      return;
+    }
+    if (answer === HOLD) {
       return;
     }
     const body = Buffer.from(answer.body);

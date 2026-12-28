@@ -53,3 +53,17 @@ export function agrees(
   const overlap = first.min <= again.max && again.min <= first.max;
   return overlap || Math.abs(first.median - again.median) <= tolerance;
 }
+
+/** The summary of the values that are not `null`, or `null` when none is. */
+export function some(values: readonly (number | null)[]): Summary | null {
+  const found = values.filter((value): value is number => value !== null);
+  return found.length === 0 ? null : summarize(found);
+}
+
+/** What a table writes for a number no run had. */
+export const MISSING = "None";
+
+/** `summary` as `format` writes it, or `MISSING` for `null`. */
+export function cellText(summary: Readonly<Summary> | null, digits: number): string {
+  return summary === null ? MISSING : format(summary, digits);
+}

@@ -20,7 +20,14 @@ import playwright from "playwright-core/package.json" with { type: "json" };
 import { buildLocal } from "./measure-build.ts";
 import type { Problems } from "./measure-intercept.ts";
 import { liveOrigins } from "./measure-origins.ts";
-import { signedInTrails, signedOutTrails, type Trail, VIEWPORTS } from "./measure-plan.ts";
+import {
+  onlyPages,
+  type PageId,
+  signedInTrails,
+  signedOutTrails,
+  type Trail,
+  VIEWPORTS,
+} from "./measure-plan.ts";
 import type { Recorded } from "./measure-report.ts";
 import { runTrail, type Sample, type Target } from "./measure-run.ts";
 import { serveDist } from "./measure-server.ts";
@@ -57,6 +64,8 @@ export interface Options {
   readonly tools: string;
   /** Where the results file is written. */
   readonly out: string;
+  /** The pages measured, or every page when empty (`onlyPages`). */
+  readonly pages: readonly PageId[];
 }
 
 /** The folder of the mock's tools on the agentspace host. */
@@ -126,7 +135,8 @@ async function measure(
   const startedAt = new Date().toISOString();
   const browser = await launch(options.tools);
   try {
-    const trails = kind === "local" ? signedInTrails() : signedOutTrails();
+    const all = kind === "local" ? signedInTrails() : signedOutTrails();
+    const trails = options.pages.length === 0 ? all : onlyPages(all, options.pages);
     const problems: Problems = { unanswered: [] };
     const samples: Recorded[] = [];
     for (let run = 1; run <= options.runs; run += 1) {
