@@ -3,14 +3,66 @@
 RFC 2119 keywords; the capitals are load-bearing.
 
 > **Written 2026-11-29 by ItineraryWatch's first architect on the host, and kept up to date by each
-> architect since; last on 2026-12-18 at about 10:00pm EST, when Terry stopped
-> mid-T04.** One architect session works a full day (D64), and Terry runs
+> architect since; last on 2026-12-27 at about 7:30pm EST, before the repository moved to
+> the host's data disk.** One architect session works a full day (D64), and Terry runs
 > `/clear` on it between epics (D65), so this file is how the architect starts each epic, in the
 > same session or a new one. It assumes you have read [AGENTS.md](../AGENTS.md). Where this file
 > and AGENTS.md or `docs/decisions.md` disagree, those win, and the disagreement is a bug to fix
 > here.
 
 ## Start here
+
+**First, if you are an architect session started after 7:30pm EST on 2026-12-27**, do this before
+anything below, which is history. **Every earlier session of this project is closed and MUST NOT be
+resumed**: the old architect, `local_35f9ce8b-59dc-4dfa-9420-c4f19890aae8`, and T04's dev lead,
+`local_6a683848-3b36-4c1e-9236-7c33ecb8248f`, never open again.
+
+1. **The repository moved on 2026-12-27**, on Terry's word to the keeper ("Yes, move it"), from
+   `/home/ubuntu/ItineraryWatch` to the host's data disk, at
+   `/data/itinerarywatch-git-repo/ItineraryWatch`. **Your first commit, small and on its own, MUST
+   bring [AGENTS.md](../AGENTS.md) up to date with it**: the new path wherever AGENTS.md names
+   `/home/ubuntu/ItineraryWatch`; agentspace v1.16's lease lines, where the resident lease needs
+   `--memory 8` and, after the move, `--disk itinerarywatch-git-repo:32,iops=3000,mbps=125`; and
+   any build directory under `/home/ubuntu/.cache` that is now under the data disk. The keeper
+   holds the exact commands and does not write them; check them with it by `SendMessage`.
+2. **v0.12 is in its last turn, T04** (D268, brief [docs/briefs/v0.12-T04.md](briefs/v0.12-T04.md)),
+   and its epic card #115 stays In Progress until Terry accepts the demo.
+   - **E0.12-T04-S01, card #134: done.** Merged as PR #145 (d775880), deployed green (D269); the
+     card is in Ready For Review. A watch's page reached from home loads in about 0.82s warm,
+     against T03's 1.13s and the 1.0s target.
+   - **E0.12-T04-S02, card #136: unfinished, the card In Progress.** It is draft PR #146, branch
+     `e0.12-t04-s02` at `90cbdc5`, pushed to GitHub. Its after numbers meet every target (D270);
+     the look check now draws loading, failed, empty, error and Clerk-unavailable states; the
+     architect's two look-check calls are committed (`d7f9abe`, the `h1` exemption for a loading
+     state whose heading is not known; `4d780e6`, the form's "Try again" under its note).
+     **What is left, also in #146's description**: run `npm run check` and `npm run lint:md` on the
+     last three commits (the last green run was `afdd26d`); show the new `h1` plant failing on a
+     loaded page; rerun the full look check across every state; measure the two form pages with
+     `measure.ts --pages` (5 runs, 3 widths, cold and warm) and put their rows in
+     `docs/runs/v0.12-beautification.md`; write D270's two look-check calls into that record and
+     `web/README.md`; and the Opus/high reviewer's second look at everything from `0d44ab2` on.
+     Two gaps stay stated, not fixed: the 10-second session check has no planted fault, and
+     Settings' "You were not signed out" is not drawn.
+3. **To finish T04**: the keeper takes T04's plan lease (`--board
+   0f5ee483-43ae-4600-ab80-bc54f28f87ed --epic 115 --turn T04 --wait`) and sends its own GO-AHEAD
+   (D222). **Start a new T04 dev lead** from the brief, with its "started you" line naming your
+   own session id, told that S02 resumes from #146 and its branch, not from scratch, and that
+   S01 is done. Check it is Opus/high (AGENTS.md's "Models by role"). The old worktree,
+   `.claude/worktrees/competent-babbage-6d7fed`, and its scratch were in the old folder; the
+   branch on GitHub is the record, so the new dev lead MUST check it out fresh.
+4. **Milestones**: `v0.12-T04` stays in `scripts/milestones.json` (cap 4.5 hours from
+   2026-12-18 6:37pm EST, about 3.4 used, so a new dev lead may need it raised: ask Terry);
+   `v0.12`'s cap is 20.5. Tell the keeper about every change to that file (D84).
+5. **Once #146 merges and its deploy is green, T04 is done**: ask Terry before archiving its dev
+   lead, take `v0.12-T04` out of the milestone file, and have the keeper stop it. **Then the demo**
+   (the epic's "The demo"), on Terry's 27-inch screen, light and dark; acting as his second
+   account; and the before and after numbers from the record.
+6. **D268 to D270 hold**: T04 is two stories; the watch route's `changes` (D269); Inter whole, the
+   `h1` exemption and the form's button (D270). **Open for after v0.12**: running the watch route's
+   per-listing reads at once (D269); a cut Inter, or dropping its preload, if Terry wants Inter on a
+   first visit (D270).
+7. **Leases as of the move**: T03's lease was released on 2026-12-18; the host is up on a new lease
+   with the data disk, which the keeper holds.
 
 **First, if you are an architect session started or cleared after 10:00pm EST on 2026-12-18**, do
 this before anything below, which is history:
