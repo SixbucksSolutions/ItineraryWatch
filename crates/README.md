@@ -97,8 +97,8 @@ cargo lambda build --release --arm64 --locked
   function: it has no Lambda handler, and MUST NOT be deployed.** The deploy builds the six
   deployed, each through `cargo-lambda-cdk` with its own `--bin` (`infra/README.md`).
 - **On the agentspace host each worktree MUST build into its own target directory** (D73),
-  such as `CARGO_TARGET_DIR=/home/ubuntu/.cache/itinerarywatch-target-<story>`, and so MUST the
-  `cargo lambda build` that `cdk synth` runs. Two worktrees MUST NOT share one.
+  such as `CARGO_TARGET_DIR=/data/itinerarywatch-git-repo/build/itinerarywatch-target-<story>`, and
+  so MUST the `cargo lambda build` that `cdk synth` runs. Two worktrees MUST NOT share one.
 
 ## `checker-lambda`
 

@@ -1371,8 +1371,8 @@ and a finding MUST fail it (D30).
 notifier and the API**, so it needs the Rust toolchain that `crates/rust-toolchain.toml` pins and
 `cargo-lambda` 1.9.2 on the `PATH` (`crates/README.md` says how to install them). **On the
 agentspace host it MUST run with the worktree's own `CARGO_TARGET_DIR`** (D73, AGENTS.md), such as
-`/home/ubuntu/.cache/itinerarywatch-target-<story>`, which `cargo lambda build` reads from the
-environment like `cargo`.
+`/data/itinerarywatch-git-repo/build/itinerarywatch-target-<story>`, which `cargo lambda build`
+reads from the environment like `cargo`.
 
 **On an agent's machine they MUST run with `AWS_EC2_METADATA_DISABLED=true` and with no AWS
 credential in the environment (D45)**, so that the CDK app, its tests and the CDK CLI cannot reach

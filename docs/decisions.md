@@ -1282,7 +1282,7 @@ like all agents named in the future". This replaces D71's name for the keeper.
 - **D71 stands in one part**: an agent SHOULD reach a session by its session id, or by replying to
   the `from` on its messages, rather than by a name a document records, since the names are Terry's.
 
-## D73: Each worktree on the host builds into its own target directory
+## D73: Each worktree on the host builds into its own target directory (its place changed by D271)
 
 **The architect, 2026-11-30**, on a finding by v0.4 T01's dev lead. This replaces AGENTS.md's rule,
 from 2026-11-29, that every Rust build on the host SHOULD share one target directory.
@@ -5687,3 +5687,33 @@ overrule it.
   are, since beside the note it ended 24 pixels short of the column at 390 pixels with 200% text.
 - **A sailing page reached by a link takes about 0.82s warm**, from T03's 0.66s, since the watch's
   page no longer reads its history first (D266): still within the 1.0s target.
+
+## D271: The repository's disk ends with its lease, so every release names it
+
+**The architect, 2027-01-01**, on agentspace v1.25's terms, which the keeper reported on for this
+project since 6:54am EST and the architect checked with `agentspace guide` and
+`agentspace project show`. Terry MAY overrule it.
+
+- **What changed:** a release that does not name a data disk, or a lease that expires, now deletes
+  that disk for good. agentspace keeps no backup. The repository has been on
+  `itinerarywatch-git-repo` since 2026-12-27.
+- **Every release MUST carry `--retain-data-dir itinerarywatch-git-repo`**, a turn's lease included,
+  and the keeper MUST renew or release before `expires_at`. AGENTS.md's "Starting and ending work on
+  agentspace" holds the lines.
+- **Every lease MUST name the host `architect`, its platform and the disk.** A disk's speed is no
+  longer a choice, so `iops=` and `mbps=` are gone from the lines.
+- **Every agent MUST run `agentspace guide` and read it whole** before it asks for, changes or
+  releases a machine, or copies or deletes what is on its disks.
+- **What is kept off the host:** code, documents and records are kept by git, and every session MUST
+  push as it goes. **Anything else that cannot be made again MUST have a copy off the host.** Build
+  output, `node_modules/`, `infra/.venv/`, `cdk.out/` and the pinned tools can be made again, and
+  need none.
+- **One thing does not meet that yet: the mock's source** (D208, D213), 939 files and 110 MB, v0.12's
+  reference for the look. Its only copy is at
+  `/data/itinerarywatch-git-repo/from-old-home/itinerarywatch-mock/`; the published page holds the
+  mock itself, but not its notes, shots and checks. **Where its second copy goes is Terry's call**,
+  since the repository is public (D92) and D208 left it out. Until then only the named release keeps
+  it.
+- **Builds move to the data disk**, under `/data/itinerarywatch-git-repo/build/` (this changes where
+  D73 puts them; the rest of D73 stands). The host was made anew on 2026-12-27 with an 11 GiB boot
+  disk, 2.6 GiB of it free, and the main checkout's build came to 8.1 GiB.
